@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 
+	"gitlab.rand0m.me/share/katalog/backend/internal/attempts"
 	"gitlab.rand0m.me/share/katalog/backend/internal/config"
 	"gitlab.rand0m.me/share/katalog/backend/internal/db"
 	"gitlab.rand0m.me/share/katalog/backend/internal/httpx"
@@ -86,6 +87,7 @@ func run(cfg config.API) error {
 	}
 
 	katasSvc := katas.New(gdb, reposSvc)
+	attemptsSvc := attempts.New(gdb, reposSvc)
 
 	api := http.NewServeMux()
 	api.Handle("GET /api/v1/instance", instance.Handler(gdb))
@@ -94,6 +96,7 @@ func run(cfg config.API) error {
 	oauth.MountAPI(api, oauthSrv)
 	repos.MountAPI(api, reposSvc)
 	katas.Mount(api, katasSvc)
+	attempts.Mount(api, attemptsSvc)
 	api.HandleFunc("GET /api/v1/schemas/kata-manifest/v1.json", manifest.ServeSchema)
 	api.HandleFunc("/api/v1/", httpx.NotFound)
 

@@ -1,0 +1,127 @@
+package attempts
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+
+	"gorm.io/gorm"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/db/dbtest"
+	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
+	"gitlab.rand0m.me/share/katalog/backend/internal/katas"
+	"gitlab.rand0m.me/share/katalog/backend/internal/manifest"
+	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
+)
+
+type answer struct {
+	status int
+	code   string
+}
+
+// fakeGit is the git binary: PUT creates, POST …/fetch seeds, POST …/refs answers from refAnswers
+// in order (201 once they run out). It records the bodies of fetch and refs calls.
+type fakeGit struct {
+	mu         sync.Mutex
+	fetches    []map[string]string
+	refs       []map[string]string
+	refAnswers []answer
+}
+
+func (f *fakeGit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r.Method == http.MethodPut {
+		w.WriteHeader(http.StatusCreated)
+		return
+	}
+	var body map[string]string
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	switch {
+	case strings.HasSuffix(r.URL.Path, "/fetch"):
+		f.fetches = append(f.fetches, body)
+		w.WriteHeader(http.StatusCreated)
+	case strings.HasSuffix(r.URL.Path, "/refs"):
+		f.refs = append(f.refs, body)
+		a := answer{status: http.StatusCreated}
+		if len(f.refAnswers) > 0 {
+			a, f.refAnswers = f.refAnswers[0], f.refAnswers[1:]
+		}
+		w.WriteHeader(a.status)
+		fmt.Fprintf(w, `{"error":{"code":%q}}`, a.code)
+	default:
+		w.WriteHeader(http.StatusTeapot)
+	}
+}
+
+func (f *fakeGit) answerRefs(as ...answer) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refAnswers = as
+}
+
+func (f *fakeGit) lastRef() map[string]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.refs[len(f.refs)-1]
+}
+
+func newTestService(t *testing.T) (*Service, *fakeGit) {
+	t.Helper()
+	f := &fakeGit{}
+	srv := httptest.NewServer(f)
+	t.Cleanup(srv.Close)
+	rs := repos.New(dbtest.New(t), repos.Config{PublicURL: "https://www.katalog.test",
+		GitInternalURL: srv.URL, InternalSecret: "0123456789abcdef0123456789abcdef"})
+	return New(rs.DB, rs), f
+}
+
+func createUser(t *testing.T, gdb *gorm.DB, handle string, role identity.Role) *identity.User {
+	t.Helper()
+	u := &identity.User{Handle: handle, Role: role, Status: identity.StatusActive}
+	if err := gdb.Create(u).Error; err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+// publishKata inserts a published kata of owner with version v1.0.0 (commit "1"×40, the example
+// kata's manifest: three objectives) as its latest.
+func publishKata(t *testing.T, gdb *gorm.DB, owner *identity.User, name string) (*repos.Repository, *katas.KataVersion) {
+	t.Helper()
+	r := &repos.Repository{OwnerID: &owner.ID, Name: name, Kind: repos.KindKata, Visibility: repos.VisibilitySignedIn}
+	if err := gdb.Create(r).Error; err != nil {
+		t.Fatal(err)
+	}
+	k := &katas.Kata{}
+	k.ID = r.ID
+	if err := gdb.Create(k).Error; err != nil {
+		t.Fatal(err)
+	}
+	return r, addVersion(t, gdb, r, katas.Semver{Major: 1}, strings.Repeat("1", 40), true)
+}
+
+// addVersion inserts a version of the example manifest, making it the latest when latest is set.
+func addVersion(t *testing.T, gdb *gorm.DB, kata *repos.Repository, sv katas.Semver, commit string, latest bool) *katas.KataVersion {
+	t.Helper()
+	m, err := manifest.Load(os.DirFS("../../../examples/katas/go-worker-pool"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := &katas.KataVersion{KataID: kata.ID, Major: sv.Major, Minor: sv.Minor, Patch: sv.Patch,
+		CommitSHA: commit, Manifest: *m, LearnerInstructions: "learn"}
+	if err := gdb.Create(v).Error; err != nil {
+		t.Fatal(err)
+	}
+	if latest {
+		if err := gdb.Model(&katas.Kata{}).Where("id = ?", kata.ID).Update("latest_version_id", v.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	return v
+}

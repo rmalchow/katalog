@@ -1,6 +1,7 @@
 package repos
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -139,4 +140,80 @@ func (c *gitClient) blob(ctx context.Context, id uuid.UUID, object, quarantine s
 		return nil, fmt.Errorf("%w: blob: %v", ErrGitUnavailable, err)
 	}
 	return data, nil
+}
+
+// fetchTimeout bounds a fork's fetch, which copies a commit and its history between repositories.
+const fetchTimeout = 60 * time.Second
+
+// post sends body as JSON to a write endpoint with its own timeout and returns the status and the
+// error envelope's code. Transport errors and 5xx wrap ErrGitUnavailable.
+func (c *gitClient) post(ctx context.Context, path string, timeout time.Duration, body any) (int, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	data, err := json.Marshal(body)
+	if err != nil {
+		return 0, "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(data))
+	if err != nil {
+		return 0, "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.secret)
+	req.Header.Set("Content-Type", "application/json")
+	client := *c.http
+	client.Timeout = 0 // the context carries this call's timeout
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, "", fmt.Errorf("%w: POST %s: %v", ErrGitUnavailable, path, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 500 {
+		return 0, "", fmt.Errorf("%w: POST %s: status %d", ErrGitUnavailable, path, resp.StatusCode)
+	}
+	var env struct {
+		Error struct{ Code string } `json:"error"`
+	}
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&env) // success bodies carry no code
+	return resp.StatusCode, env.Error.Code, nil
+}
+
+// fetch has the git binary copy object (and its history) from source into id and point ref at it.
+// Anything but 200/201 that is not ErrGitUnavailable is a plain error: the caller passes a stored
+// commit, so 404/409/422 mean a bug or a corrupted repository.
+func (c *gitClient) fetch(ctx context.Context, id, source uuid.UUID, object, ref string) error {
+	status, code, err := c.post(ctx, repoPath(id, "/fetch"), fetchTimeout,
+		map[string]string{"source": source.String(), "object": object, "ref": ref})
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK && status != http.StatusCreated {
+		return fmt.Errorf("git fetch %s into %s: status %d %s", object, id, status, code)
+	}
+	return nil
+}
+
+// createRef has the git binary create ref at object, optionally only if object is reachable from
+// reachableFrom. created is false when ref already pointed at object.
+func (c *gitClient) createRef(ctx context.Context, id uuid.UUID, ref, object, reachableFrom string) (bool, error) {
+	body := map[string]string{"ref": ref, "object": object}
+	if reachableFrom != "" {
+		body["reachableFrom"] = reachableFrom
+	}
+	status, code, err := c.post(ctx, repoPath(id, "/refs"), 10*time.Second, body)
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case status == http.StatusCreated:
+		return true, nil
+	case status == http.StatusOK:
+		return false, nil
+	case status == http.StatusConflict:
+		return false, ErrRefExists
+	case status == http.StatusUnprocessableEntity && code == "not_a_commit":
+		return false, ErrNotCommit
+	case status == http.StatusUnprocessableEntity && code == "not_reachable":
+		return false, ErrNotReachable
+	}
+	return false, fmt.Errorf("git create-ref %s in %s: status %d %s", ref, id, status, code)
 }

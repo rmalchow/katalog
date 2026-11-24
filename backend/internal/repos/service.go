@@ -50,8 +50,16 @@ func (s *Service) Enabled() bool { return s.git != nil }
 
 // Create inserts the repo and has the git binary initialise it inside one transaction, so a failed
 // initialisation leaves no row. owner nil means the platform.
-// ponytail: a DB transaction held across one short HTTP call (10 s timeout); fine at this scale.
 func (s *Service) Create(ctx context.Context, owner *identity.User, name string, kind Kind, vis Visibility) (*Repository, error) {
+	return s.create(ctx, owner, name, kind, vis, nil)
+}
+
+// create is Create with an optional seed step that runs after the git binary initialised the repo,
+// still inside the transaction; its error rolls back the row and is returned as is.
+// ponytail: a DB transaction held across the HTTP calls (10 s init, plus up to 60 s for a fork's
+// fetch); fine at this scale.
+func (s *Service) create(ctx context.Context, owner *identity.User, name string, kind Kind, vis Visibility,
+	seed func(ctx context.Context, id uuid.UUID) error) (*Repository, error) {
 	if !s.Enabled() {
 		return nil, ErrGitUnavailable
 	}
@@ -71,6 +79,9 @@ func (s *Service) Create(ctx context.Context, owner *identity.User, name string,
 		}
 		if err := s.git.create(ctx, r.ID); err != nil {
 			return fmt.Errorf("%w: %v", ErrGitUnavailable, err)
+		}
+		if seed != nil {
+			return seed(ctx, r.ID)
 		}
 		return nil
 	})

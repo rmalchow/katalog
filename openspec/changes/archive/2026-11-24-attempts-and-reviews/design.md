@@ -311,6 +311,14 @@ repository (the api passes a version's stored commit) and becomes a plain error 
 call uses a 60 s timeout. `// ponytail:` a DB transaction held across two git calls, up to 70 s;
 fine at this scale, and the same trade-off L1 made for one call.
 
+Deviation (implementation): the `attempts` row is inserted by `Start` after `Fork`'s transaction
+has committed, not inside it, so `Fork` stays a plain `repos` call that knows nothing about
+attempts. If that insert fails, an attempt repository without an `attempts` row remains (a
+`ponytail:` comment in `start.go` names it); its owner can still clone it, and a new start takes
+the next number. Also, `Start` answers 404 for any `private` kata (a draft), even when the caller is
+its author: `repos.CanRead` alone would let the author start an attempt at their own draft, which
+the spec ("a draft … 404") forbids.
+
 Why a fetch and not a copy of the whole repository: the attempt gets the kata's history up to that
 version (the learner can `git log` how the author built the starter files), but none of the author's
 later commits, other branches or tags.
