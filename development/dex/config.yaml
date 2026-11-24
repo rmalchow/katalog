@@ -1,0 +1,27 @@
+# Dev-only OIDC provider (in-memory, nothing persists). The image entrypoint
+# renders this gomplate template (mounted as .tpl) from the container environment
+# (BASE_DOMAIN, DEV_DEX_CLIENT_SECRET in compose); Dex has no ${VAR} expansion.
+issuer: https://dex.{{ getenv "BASE_DOMAIN" }}
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5556
+oauth2:
+  skipApprovalScreen: true
+enablePasswordDB: true
+staticClients:
+  - id: katalog
+    name: Katalog (dev)
+    secret: {{ getenv "DEV_DEX_CLIENT_SECRET" }}
+    redirectURIs:
+      - https://www.{{ getenv "BASE_DOMAIN" }}/api/v1/auth/oidc/dex/callback
+# Password for both users: "password" (bcrypt hash from Dex's own example config).
+staticPasswords:
+  - email: admin@example.com
+    username: admin
+    userID: 0190a000-0000-7000-8000-000000000001
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+  - email: alice@example.com
+    username: alice
+    userID: 0190a000-0000-7000-8000-000000000002
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"

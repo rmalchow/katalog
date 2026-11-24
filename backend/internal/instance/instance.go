@@ -22,6 +22,8 @@ type Settings struct {
 	SelfSignup   bool
 	ImprintURL   string
 	PrivacyURL   string
+
+	ProfileVisibility string // "public" | "signed_in" | "private"; not in the public JSON
 }
 
 func (Settings) TableName() string { return "instance_settings" }
@@ -34,6 +36,8 @@ func EnsureSeeded(ctx context.Context, gdb *gorm.DB, seed config.InstanceSeed) e
 		SelfSignup:   seed.SelfSignup,
 		ImprintURL:   seed.ImprintURL,
 		PrivacyURL:   seed.PrivacyURL,
+
+		ProfileVisibility: seed.ProfileVisibility,
 	}
 	return gdb.WithContext(ctx).
 		Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "singleton"}}, DoNothing: true}).

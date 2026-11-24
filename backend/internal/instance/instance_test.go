@@ -14,15 +14,15 @@ import (
 func TestSeeding(t *testing.T) {
 	gdb := dbtest.New(t)
 	ctx := context.Background()
-	first := config.InstanceSeed{Name: "Dojo", PasswordAuth: true, SelfSignup: true}
+	first := config.InstanceSeed{Name: "Dojo", PasswordAuth: true, SelfSignup: true, ProfileVisibility: "private"}
 	if err := EnsureSeeded(ctx, gdb, first); err != nil {
 		t.Fatal(err)
 	}
-	if err := EnsureSeeded(ctx, gdb, config.InstanceSeed{Name: "Other", PasswordAuth: true}); err != nil {
+	if err := EnsureSeeded(ctx, gdb, config.InstanceSeed{Name: "Other", PasswordAuth: true, ProfileVisibility: "public"}); err != nil {
 		t.Fatal(err)
 	}
 	s, err := Get(ctx, gdb)
-	if err != nil || s.Name != "Dojo" || !s.SelfSignup {
+	if err != nil || s.Name != "Dojo" || !s.SelfSignup || s.ProfileVisibility != "private" {
 		t.Fatalf("got %+v, %v", s, err)
 	}
 }
@@ -34,7 +34,7 @@ func TestConcurrentSeed(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := EnsureSeeded(context.Background(), gdb, config.InstanceSeed{Name: "A", PasswordAuth: true}); err != nil {
+			if err := EnsureSeeded(context.Background(), gdb, config.InstanceSeed{Name: "A", PasswordAuth: true, ProfileVisibility: "public"}); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -49,15 +49,23 @@ func TestConcurrentSeed(t *testing.T) {
 
 func TestCheckConstraint(t *testing.T) {
 	gdb := dbtest.New(t)
-	err := EnsureSeeded(context.Background(), gdb, config.InstanceSeed{Name: "X", PasswordAuth: false, SelfSignup: true})
+	err := EnsureSeeded(context.Background(), gdb, config.InstanceSeed{Name: "X", PasswordAuth: false, SelfSignup: true, ProfileVisibility: "public"})
 	if err == nil {
 		t.Fatal("want check violation")
 	}
 }
 
+func TestVisibilityCheck(t *testing.T) {
+	gdb := dbtest.New(t)
+	err := EnsureSeeded(context.Background(), gdb, config.InstanceSeed{Name: "X", PasswordAuth: true, ProfileVisibility: "friends"})
+	if err == nil {
+		t.Fatal("want check violation for friends")
+	}
+}
+
 func TestHandler(t *testing.T) {
 	gdb := dbtest.New(t)
-	seed := config.InstanceSeed{Name: "Dojo", PasswordAuth: true, ImprintURL: "https://e.x/i"}
+	seed := config.InstanceSeed{Name: "Dojo", PasswordAuth: true, ImprintURL: "https://e.x/i", ProfileVisibility: "signed_in"}
 	if err := EnsureSeeded(context.Background(), gdb, seed); err != nil {
 		t.Fatal(err)
 	}

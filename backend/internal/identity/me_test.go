@@ -1,0 +1,189 @@
+package identity
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/google/uuid"
+)
+
+// meMux mounts the /me routes the way group 11 will.
+func meMux(s *Service) http.Handler {
+	m := http.NewServeMux()
+	m.Handle("GET /me", RequireUser(http.HandlerFunc(s.GetMe)))
+	m.Handle("PATCH /me", RequireUser(http.HandlerFunc(s.PatchMe)))
+	m.Handle("POST /me/password", RequireUser(http.HandlerFunc(s.ChangePassword)))
+	m.Handle("DELETE /me/identities/{id}", RequireUser(http.HandlerFunc(s.UnlinkIdentity)))
+	return Authenticate(s, m)
+}
+
+func meJSON(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
+		t.Fatalf("body %q: %v", w.Body.String(), err)
+	}
+	return m
+}
+
+func meWantCode(t *testing.T, w *httptest.ResponseRecorder, status int, code string) {
+	t.Helper()
+	if w.Code != status {
+		t.Fatalf("status %d, want %d (%s)", w.Code, status, w.Body.String())
+	}
+	if code != "" {
+		if got := meJSON(t, w)["error"].(map[string]any)["code"]; got != code {
+			t.Fatalf("code %v, want %s", got, code)
+		}
+	}
+}
+
+func meLink(t *testing.T, s *Service, u *User, provider string) *OIDCIdentity {
+	t.Helper()
+	i := &OIDCIdentity{UserID: u.ID, Provider: provider, Subject: uuid.NewString(), Email: "x@example.com"}
+	if err := s.DB.Create(i).Error; err != nil {
+		t.Fatal(err)
+	}
+	return i
+}
+
+func meSessions(t *testing.T, s *Service, u *User) int64 {
+	t.Helper()
+	var n int64
+	s.DB.Model(&Session{}).Where("user_id = ?", u.ID).Count(&n)
+	return n
+}
+
+func TestMeGetAndAuth(t *testing.T) {
+	s, _ := newTestService(t)
+	h := meMux(s)
+	meWantCode(t, serve(h, "GET", "/me", "", nil), 401, "unauthorized")
+
+	u := createUser(t, s, "a@example.com", withPassword("correct horse battery"))
+	meLink(t, s, u, "dex")
+	m := meJSON(t, serve(h, "GET", "/me", "", signedInClient(t, s, u)))
+	if m["handle"] != u.Handle || m["email"] != "a@example.com" || m["emailVerified"] != true ||
+		m["role"] != "user" || m["hasPassword"] != true || m["profileVisibility"] != nil ||
+		m["profileVisibilityDefault"] != "public" || len(m["identities"].([]any)) != 1 {
+		t.Fatalf("unexpected body %v", m)
+	}
+	if _, ok := m["status"]; ok {
+		t.Fatal("status must be omitted")
+	}
+}
+
+func TestMePatch(t *testing.T) {
+	s, _ := newTestService(t)
+	h := meMux(s)
+	u := createUser(t, s, "a@example.com")
+	other := createUser(t, s, "b@example.com")
+	c := signedInClient(t, s, u)
+
+	w := serve(h, "PATCH", "/me", `{"handle":" Alice ","displayName":" Al ","profileVisibility":"private"}`, c)
+	m := meJSON(t, w)
+	if w.Code != 200 || m["handle"] != "alice" || m["displayName"] != "Al" || m["profileVisibility"] != "private" {
+		t.Fatalf("%d %v", w.Code, m)
+	}
+	// absent leaves visibility alone; null clears it
+	m = meJSON(t, serve(h, "PATCH", "/me", `{"displayName":"Al2"}`, c))
+	if m["profileVisibility"] != "private" {
+		t.Fatalf("absent changed visibility: %v", m)
+	}
+	m = meJSON(t, serve(h, "PATCH", "/me", `{"profileVisibility":null}`, c))
+	if m["profileVisibility"] != nil {
+		t.Fatalf("null did not clear: %v", m)
+	}
+
+	meWantCode(t, serve(h, "PATCH", "/me", `{"handle":"`+other.Handle+`"}`, c), 409, "handle_taken")
+	meWantCode(t, serve(h, "PATCH", "/me", `{"handle":"admin"}`, c), 400, "invalid_handle")
+	meWantCode(t, serve(h, "PATCH", "/me", `{"profileVisibility":"everyone"}`, c), 400, "bad_request")
+	meWantCode(t, serve(h, "PATCH", "/me", `{"displayName":"a\u0007b"}`, c), 400, "bad_request")
+	long := make([]byte, 101)
+	for i := range long {
+		long[i] = 'x'
+	}
+	meWantCode(t, serve(h, "PATCH", "/me", `{"displayName":"`+string(long)+`"}`, c), 400, "bad_request")
+}
+
+func TestMePassword(t *testing.T) {
+	s, _ := newTestService(t)
+	h := meMux(s)
+	u := createUser(t, s, "a@example.com", withPassword("old password 123"))
+	c := signedInClient(t, s, u)
+	signedInClient(t, s, u) // second session
+
+	meWantCode(t, serve(h, "POST", "/me/password", `{"currentPassword":"wrong","newPassword":"new password 123"}`, c), 401, "invalid_credentials")
+	meWantCode(t, serve(h, "POST", "/me/password", `{"currentPassword":"old password 123","newPassword":"short"}`, c), 400, "weak_password")
+	if w := serve(h, "POST", "/me/password", `{"currentPassword":"old password 123","newPassword":"new password 123"}`, c); w.Code != 204 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if n := meSessions(t, s, u); n != 1 {
+		t.Fatalf("%d sessions left, want only the current one", n)
+	}
+	if w := serve(h, "GET", "/me", "", c); w.Code != 200 {
+		t.Fatal("current session must survive")
+	}
+	var got User
+	s.DB.First(&got, "id = ?", u.ID)
+	if ok, _ := CheckPassword(*got.PasswordHash, "new password 123"); !ok {
+		t.Fatal("password not changed")
+	}
+}
+
+func TestMeFirstPassword(t *testing.T) {
+	s, _ := newTestService(t)
+	h := meMux(s)
+	u := createUser(t, s, "a@example.com")
+	meLink(t, s, u, "dex")
+	c := signedInClient(t, s, u)
+	if w := serve(h, "POST", "/me/password", `{"newPassword":"first password 1"}`, c); w.Code != 204 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if m := meJSON(t, serve(h, "GET", "/me", "", c)); m["hasPassword"] != true {
+		t.Fatal("no password after set")
+	}
+
+	// password auth off
+	s.DB.Exec("UPDATE instance_settings SET self_signup = false, password_auth = false")
+	v := createUser(t, s, "v@example.com")
+	meWantCode(t, serve(h, "POST", "/me/password", `{"newPassword":"first password 1"}`, signedInClient(t, s, v)), 403, "password_auth_disabled")
+	s.DB.Exec("UPDATE instance_settings SET password_auth = true")
+
+	// no email
+	n := createUser(t, s, "")
+	meLink(t, s, n, "dex")
+	meWantCode(t, serve(h, "POST", "/me/password", `{"newPassword":"first password 1"}`, signedInClient(t, s, n)), 409, "email_required")
+}
+
+func TestMeUnlink(t *testing.T) {
+	s, _ := newTestService(t)
+	h := meMux(s)
+	u := createUser(t, s, "a@example.com")
+	i1, i2 := meLink(t, s, u, "dex"), meLink(t, s, u, "github")
+	c := signedInClient(t, s, u)
+	del := func(id string) *httptest.ResponseRecorder { return serve(h, "DELETE", "/me/identities/"+id, "", c) }
+
+	meWantCode(t, del("nope"), 404, "not_found")
+	stranger := createUser(t, s, "b@example.com")
+	foreign := meLink(t, s, stranger, "dex")
+	meWantCode(t, del(foreign.ID.String()), 404, "not_found")
+
+	if w := del(i1.ID.String()); w.Code != 204 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	// last identity, no password -> refused and kept
+	meWantCode(t, del(i2.ID.String()), 409, "last_identity")
+	var n int64
+	s.DB.Model(&OIDCIdentity{}).Where("user_id = ?", u.ID).Count(&n)
+	if n != 1 {
+		t.Fatalf("%d identities, want 1", n)
+	}
+	// with a password and password auth on it is allowed
+	hash, _ := HashPassword("some password 12")
+	s.DB.Model(u).Update("password_hash", hash)
+	if w := del(i2.ID.String()); w.Code != 204 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}

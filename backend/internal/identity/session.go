@@ -1,0 +1,154 @@
+package identity
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/httpx"
+)
+
+const sessionCookie = "katalog_session"
+
+// refreshAfter: a session's expiry slides forward at most once per this interval.
+const refreshAfter = time.Hour
+
+// newToken returns 32 random bytes base64url-encoded (43 chars) and the SHA-256 hash that is stored.
+func newToken() (string, []byte) {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b) // crypto/rand.Read never fails
+	t := base64.RawURLEncoding.EncodeToString(b)
+	return t, hashToken(t)
+}
+
+func hashToken(t string) []byte {
+	h := sha256.Sum256([]byte(t))
+	return h[:]
+}
+
+// createSession stores a new session for the user and returns its token.
+func (s *Service) createSession(ctx context.Context, userID uuid.UUID) (string, error) {
+	gdb := s.DB.WithContext(ctx)
+	// ponytail: unindexed sweep on every sign-in; with millions of rows add an index on expires_at or a periodic job.
+	if err := gdb.Where("expires_at < ?", time.Now()).Delete(&Session{}).Error; err != nil {
+		return "", err
+	}
+	token, hash := newToken()
+	err := gdb.Create(&Session{UserID: userID, TokenHash: hash, ExpiresAt: time.Now().Add(s.Cfg.SessionTTL)}).Error
+	return token, err
+}
+
+func (s *Service) setSessionCookie(w http.ResponseWriter, token string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: token, Path: "/", MaxAge: int(s.Cfg.SessionTTL.Seconds()),
+		HttpOnly: true, Secure: s.secureCookies(), SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (s *Service) clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Path: "/", MaxAge: -1,
+		HttpOnly: true, Secure: s.secureCookies(), SameSite: http.SameSiteLaxMode,
+	})
+}
+
+type ctxKey struct{}
+
+type principal struct {
+	user      *User
+	sessionID uuid.UUID
+}
+
+// Authenticate puts the user of a live session of an active user into the request context.
+// Without one the request continues anonymously, and a stale cookie is cleared.
+func Authenticate(s *Service, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie(sessionCookie)
+		if err != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		p, err := s.lookup(r.Context(), w, c.Value)
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			s.clearSessionCookie(w)
+		case err != nil:
+			httpx.Internal(w, err)
+			return
+		default:
+			r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, p))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// lookup resolves a session token, sliding the expiry (and re-sending the cookie) when due.
+func (s *Service) lookup(ctx context.Context, w http.ResponseWriter, token string) (principal, error) {
+	gdb := s.DB.WithContext(ctx)
+	now := time.Now()
+	var sess Session
+	if err := gdb.Where("token_hash = ? AND expires_at > ?", hashToken(token), now).First(&sess).Error; err != nil {
+		return principal{}, err
+	}
+	var u User
+	if err := gdb.Where("id = ? AND status = ?", sess.UserID, StatusActive).First(&u).Error; err != nil {
+		return principal{}, err
+	}
+	if now.Sub(sess.UpdatedAt) > refreshAfter {
+		if err := gdb.Model(&sess).Update("expires_at", now.Add(s.Cfg.SessionTTL)).Error; err != nil {
+			return principal{}, err
+		}
+		s.setSessionCookie(w, token)
+	}
+	return principal{user: &u, sessionID: sess.ID}, nil
+}
+
+// UserFrom returns the signed-in user put into ctx by Authenticate.
+func UserFrom(ctx context.Context) (*User, bool) {
+	p, ok := ctx.Value(ctxKey{}).(principal)
+	return p.user, ok
+}
+
+// currentSessionID returns the session the request was authenticated with.
+func currentSessionID(ctx context.Context) (uuid.UUID, bool) {
+	p, ok := ctx.Value(ctxKey{}).(principal)
+	return p.sessionID, ok
+}
+
+// RequireUser answers 401 unauthorized to anonymous requests.
+func RequireUser(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := UserFrom(r.Context()); !ok {
+			httpx.Error(w, http.StatusUnauthorized, "unauthorized", "sign-in required")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// RequireAdmin answers 401 unauthorized to anonymous requests and 403 forbidden to non-admins.
+func RequireAdmin(next http.Handler) http.Handler {
+	return RequireUser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, _ := UserFrom(r.Context()); u.Role != RoleAdmin {
+			httpx.Error(w, http.StatusForbidden, "forbidden", "admin role required")
+			return
+		}
+		next.ServeHTTP(w, r)
+	}))
+}
+
+// deleteSessions deletes all of the user's sessions, except the one named by except when not nil.
+func (s *Service) deleteSessions(ctx context.Context, userID uuid.UUID, except *uuid.UUID) error {
+	q := s.DB.WithContext(ctx).Where("user_id = ?", userID)
+	if except != nil {
+		q = q.Where("id <> ?", *except)
+	}
+	return q.Delete(&Session{}).Error
+}

@@ -115,6 +115,7 @@ status)
 	else
 		echo "ui        off   (no frontend/ yet; admin-ui too)"
 	fi
+	echo "dex       https://dex.$domain   (OIDC test users: admin@example.com, alice@example.com / password)"
 	echo "mailpit   http://127.0.0.1:$(setting DEV_MAILPIT_PORT 8290)   (every email the stack sends)"
 	echo "traefik   http://127.0.0.1:8295/dashboard/"
 	echo "postgres  postgres://$(setting DEV_POSTGRES_USER katalog)@127.0.0.1:$(setting DEV_POSTGRES_PORT 5452)/$(setting DEV_POSTGRES_DB katalog)   (password in development/.env)"

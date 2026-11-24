@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/mail"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -32,6 +35,22 @@ type InstanceSeed struct {
 	SelfSignup   bool
 	ImprintURL   string
 	PrivacyURL   string
+
+	ProfileVisibility string // "public" | "signed_in" | "private"
+}
+
+type SMTP struct {
+	Host     string // empty: mail goes to the log
+	Port     int
+	TLS      string // "starttls" | "tls" | "none"
+	Username string
+	Password string
+	From     string
+}
+
+type OIDCProvider struct {
+	ID, Name, Issuer, ClientID, ClientSecret string
+	Provisioning                             string // "off" | "on" | "approval"
 }
 
 type API struct {
@@ -40,6 +59,12 @@ type API struct {
 	Migrate     bool
 	Profile     Profile // kept for the startup log line only
 	Instance    InstanceSeed
+
+	PublicURL       string // no trailing slash
+	SessionTTL      time.Duration
+	BootstrapAdmins []string // lowercased addresses
+	SMTP            SMTP
+	OIDC            []OIDCProvider
 }
 
 type MCP struct {
@@ -123,6 +148,69 @@ func (l *loader) httpURL(key string) string {
 	return v
 }
 
+// integer returns the value of key as an int within [min, max].
+func (l *loader) integer(key string, def, min, max int) int {
+	v := os.Getenv(key)
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < min || n > max {
+		l.fail("%s must be an integer from %d to %d, got %q", key, min, max, v)
+		return def
+	}
+	return n
+}
+
+// list splits a comma separated value, trimming blanks and dropping empty items.
+func (l *loader) list(key string) []string {
+	var out []string
+	for _, p := range strings.Split(os.Getenv(key), ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// address returns v parsed as a bare, lowercased email address; key names it in the error.
+func (l *loader) address(key, v string) string {
+	a, err := mail.ParseAddress(v)
+	if err != nil || a.Address != v {
+		l.fail("%s must be a plain email address, got %q", key, v)
+		return ""
+	}
+	return strings.ToLower(a.Address)
+}
+
+var providerID = regexp.MustCompile(`^[a-z][a-z0-9]{0,30}$`)
+
+func (l *loader) oidc() []OIDCProvider {
+	var out []OIDCProvider
+	seen := map[string]bool{}
+	for _, id := range l.list("KATALOG_OIDC_PROVIDERS") {
+		if !providerID.MatchString(id) {
+			l.fail("KATALOG_OIDC_PROVIDERS: id %q must match %s", id, providerID)
+			continue
+		}
+		if seen[id] {
+			l.fail("KATALOG_OIDC_PROVIDERS: duplicate id %q", id)
+			continue
+		}
+		seen[id] = true
+		p := "KATALOG_OIDC_" + strings.ToUpper(id) + "_"
+		pr := OIDCProvider{ID: id, ClientID: l.required(p + "CLIENT_ID"), ClientSecret: l.required(p + "CLIENT_SECRET")}
+		pr.Issuer = l.httpURL(p + "ISSUER")
+		if os.Getenv(p+"ISSUER") == "" {
+			l.fail("%sISSUER is required", p)
+		}
+		pr.Name = l.str(p+"NAME", id)
+		pr.Provisioning = l.oneOf(p+"PROVISIONING", "approval", "off", "on", "approval")
+		out = append(out, pr)
+	}
+	return out
+}
+
 func (l *loader) common(defAddr string) Common {
 	c := Common{
 		ListenAddr:    l.str("KATALOG_LISTEN_ADDR", defAddr),
@@ -161,6 +249,47 @@ func LoadAPI() (API, error) {
 	if i.SelfSignup && !i.PasswordAuth {
 		l.fail("KATALOG_SELF_SIGNUP cannot be true while KATALOG_PASSWORD_AUTH is false")
 	}
+
+	visDef := "signed_in"
+	if c.Profile == ProfileSaaS {
+		visDef = "public"
+	}
+	i.ProfileVisibility = l.oneOf("KATALOG_PROFILE_VISIBILITY", visDef, "public", "signed_in", "private")
+
+	c.PublicURL = strings.TrimRight(l.httpURL("KATALOG_PUBLIC_URL"), "/")
+	if c.PublicURL == "" {
+		c.PublicURL = "http://localhost:8080"
+	}
+	c.SessionTTL = l.duration("KATALOG_SESSION_TTL", 720*time.Hour)
+	if c.SessionTTL <= 0 {
+		l.fail("KATALOG_SESSION_TTL must be positive")
+		c.SessionTTL = 720 * time.Hour
+	}
+	for _, a := range l.list("KATALOG_BOOTSTRAP_ADMINS") {
+		if a = l.address("KATALOG_BOOTSTRAP_ADMINS", a); a != "" {
+			c.BootstrapAdmins = append(c.BootstrapAdmins, a)
+		}
+	}
+
+	m := &c.SMTP
+	m.Host = l.str("KATALOG_SMTP_HOST", "")
+	m.Port = l.integer("KATALOG_SMTP_PORT", 587, 1, 65535)
+	m.TLS = l.oneOf("KATALOG_SMTP_TLS", "starttls", "starttls", "tls", "none")
+	m.Username = l.str("KATALOG_SMTP_USERNAME", "")
+	m.Password = l.str("KATALOG_SMTP_PASSWORD", "")
+	if (m.Username == "") != (m.Password == "") {
+		l.fail("KATALOG_SMTP_USERNAME and KATALOG_SMTP_PASSWORD must be set together")
+	}
+	if m.Username != "" && m.TLS == "none" {
+		l.fail("KATALOG_SMTP_TLS must not be none when KATALOG_SMTP_USERNAME is set (the password would travel in clear text)")
+	}
+	if f := os.Getenv("KATALOG_SMTP_FROM"); f != "" {
+		m.From = l.address("KATALOG_SMTP_FROM", f)
+	} else if u, err := url.Parse(c.PublicURL); err == nil {
+		m.From = "noreply@" + u.Hostname()
+	}
+
+	c.OIDC = l.oidc()
 	return c, l.err()
 }
 

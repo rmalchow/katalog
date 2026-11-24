@@ -27,6 +27,7 @@ append any setting new in `.env.example` to your `.env`.
 | `postgres` | 5452 | development database (named volume) |
 | `postgres-test` | 5453 | tmpfs, no fsync; started by `dev test` only (`tools` profile) |
 | `mailpit` | 8290 (UI), 8292 (SMTP) | catches all mail |
+| `dex` | via traefik only | local OIDC provider (`ghcr.io/dexidp/dex`, in-memory), config `development/dex/config.yaml`; test users `admin@example.com` and `alice@example.com`, password `password` |
 | `traefik` | :443, dashboard 127.0.0.1:8295 | `https://www.$BASE_DOMAIN`, `https://admin.$BASE_DOMAIN` |
 
 Ports avoid the selfservice (808x/809x, 1080, 4200, 4300) and spec-harness (8180–8186, 5442,
@@ -68,6 +69,7 @@ because the file provider does not interpolate `${BASE_DOMAIN}` and labels do.
 | `admin.$BASE_DOMAIN` | `/api…` | api (admin endpoints check the role) |
 | `admin.$BASE_DOMAIN` | everything else | admin-ui |
 | `mail.$BASE_DOMAIN` | | mailpit |
+| `dex.$BASE_DOMAIN` | | dex |
 | `$BASE_DOMAIN` | | redirect to `www.` |
 
 The certificate is one Let's Encrypt certificate for `$BASE_DOMAIN` plus `*.$BASE_DOMAIN`, via
@@ -82,10 +84,35 @@ it is requested once, not on every start. Let's Encrypt allows 5 duplicates per 
 per week. While iterating on the ACME config, use the
 staging CA (commented line in `traefik.yml`).
 
+## Signing in locally
+
+Password account:
+
+1. Sign up (`POST /api/v1/auth/signup`, or the UI once it exists). The api sends the verification
+   email to Mailpit, `https://mail.$BASE_DOMAIN`.
+2. Take the token from the link in that email and `curl` the verify endpoint with it.
+3. Log in with the same email and password.
+
+Dex: open `https://www.$BASE_DOMAIN/api/v1/auth/oidc/dex/start` in the browser and sign in as
+`admin@example.com` or `alice@example.com` (password `password`).
+
+Bootstrap admin: `KATALOG_BOOTSTRAP_ADMINS` defaults to `admin@example.com`, so on a fresh database
+the first sign-in with that address (by password or Dex) becomes admin. Override it in
+`development/.env`.
+
+OIDC needs the real certificate: the api reaches Dex through Traefik under the same
+`https://dex.$BASE_DOMAIN` URL as the browser (Traefik has that name as a network alias) and
+verifies its TLS certificate. Without `development/traefik.env` Traefik serves a self-signed one,
+and Dex login ends in `idp_unavailable`; password login is unaffected.
+
+Dex has no `${VAR}` expansion of its own: the image entrypoint renders `dex/config.yaml` as a
+gomplate template (`{{ getenv "BASE_DOMAIN" }}`), which is why compose mounts it as `config.yaml.tpl`.
+
 ## Images
 
 - Own images: `harbor.rand0m.me/public/`.
 - Traefik: `harbor.rand0m.me/public/traefik:v3.6`.
+- Dex: `ghcr.io/dexidp/dex:v2.46.0`.
 - Upstream bases (`golang:1.26-alpine`, `postgres:17-alpine`, `node:24-bookworm-slim`,
   `axllent/mailpit:v1.27`) come from Docker Hub; harbor.rand0m.me has no Docker Hub proxy yet.
 

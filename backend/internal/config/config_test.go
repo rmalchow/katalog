@@ -12,7 +12,12 @@ func env(t *testing.T, kv ...string) {
 	t.Helper()
 	for _, k := range []string{"KATALOG_DATABASE_URL", "KATALOG_PROFILE", "KATALOG_MIGRATE", "KATALOG_SELF_SIGNUP",
 		"KATALOG_PASSWORD_AUTH", "KATALOG_LOG_LEVEL", "KATALOG_LOG_FORMAT", "KATALOG_IMPRINT_URL",
-		"KATALOG_PRIVACY_URL", "KATALOG_INSTANCE_NAME", "KATALOG_LISTEN_ADDR", "KATALOG_SHUTDOWN_GRACE"} {
+		"KATALOG_PRIVACY_URL", "KATALOG_INSTANCE_NAME", "KATALOG_LISTEN_ADDR", "KATALOG_SHUTDOWN_GRACE",
+		"KATALOG_PROFILE_VISIBILITY", "KATALOG_PUBLIC_URL", "KATALOG_SESSION_TTL", "KATALOG_BOOTSTRAP_ADMINS",
+		"KATALOG_SMTP_HOST", "KATALOG_SMTP_PORT", "KATALOG_SMTP_TLS", "KATALOG_SMTP_USERNAME", "KATALOG_SMTP_PASSWORD",
+		"KATALOG_SMTP_FROM", "KATALOG_OIDC_PROVIDERS", "KATALOG_OIDC_DEX_ISSUER", "KATALOG_OIDC_DEX_CLIENT_ID",
+		"KATALOG_OIDC_DEX_CLIENT_SECRET", "KATALOG_OIDC_DEX_NAME", "KATALOG_OIDC_DEX_PROVISIONING",
+		"KATALOG_OIDC_GOOGLE_ISSUER", "KATALOG_OIDC_GOOGLE_CLIENT_ID", "KATALOG_OIDC_GOOGLE_CLIENT_SECRET"} {
 		t.Setenv(k, "")
 	}
 	for i := 0; i < len(kv); i += 2 {
@@ -51,7 +56,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.ListenAddr != ":8080" || c.ShutdownGrace != 5*time.Second || c.LogFormat != "json" || c.LogLevel != slog.LevelInfo ||
-		!c.Migrate || c.Profile != ProfileSelfhosted || c.Instance != (InstanceSeed{Name: "Katalog", PasswordAuth: true}) {
+		!c.Migrate || c.Profile != ProfileSelfhosted || c.Instance != (InstanceSeed{Name: "Katalog", PasswordAuth: true, ProfileVisibility: "signed_in"}) {
 		t.Errorf("unexpected defaults: %+v", c)
 	}
 	m, err := LoadMCP()
@@ -94,4 +99,85 @@ func TestBadLogLevelAndImprint(t *testing.T) {
 	env(t, "KATALOG_DATABASE_URL", "postgres://x", "KATALOG_LOG_LEVEL", "loud", "KATALOG_IMPRINT_URL", "/imprint")
 	_, err := LoadAPI()
 	wantErr(t, err, "KATALOG_LOG_LEVEL", "KATALOG_IMPRINT_URL")
+}
+
+func load(t *testing.T, kv ...string) (API, error) {
+	env(t, append([]string{"KATALOG_DATABASE_URL", "postgres://x"}, kv...)...)
+	return LoadAPI()
+}
+
+func TestIdentityDefaults(t *testing.T) {
+	c, err := load(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.PublicURL != "http://localhost:8080" || c.SessionTTL != 720*time.Hour || c.SMTP.Host != "" || len(c.OIDC) != 0 ||
+		c.SMTP.Port != 587 || c.SMTP.TLS != "starttls" || c.SMTP.From != "noreply@localhost" || c.Instance.ProfileVisibility != "signed_in" {
+		t.Errorf("unexpected defaults: %+v", c)
+	}
+	c, _ = load(t, "KATALOG_PROFILE", "saas", "KATALOG_PUBLIC_URL", "https://www.example.org/")
+	if c.Instance.ProfileVisibility != "public" || c.PublicURL != "https://www.example.org" || c.SMTP.From != "noreply@www.example.org" {
+		t.Errorf("saas: %+v", c)
+	}
+}
+
+func TestProfileVisibility(t *testing.T) {
+	c, err := load(t, "KATALOG_PROFILE", "saas", "KATALOG_PROFILE_VISIBILITY", "private")
+	if err != nil || c.Instance.ProfileVisibility != "private" {
+		t.Errorf("override: %v %+v", err, c.Instance)
+	}
+	_, err = load(t, "KATALOG_PROFILE_VISIBILITY", "friends")
+	wantErr(t, err, "KATALOG_PROFILE_VISIBILITY")
+}
+
+func TestOIDC(t *testing.T) {
+	c, err := load(t, "KATALOG_OIDC_PROVIDERS", "dex, google",
+		"KATALOG_OIDC_DEX_ISSUER", "https://dex.example", "KATALOG_OIDC_DEX_CLIENT_ID", "k", "KATALOG_OIDC_DEX_CLIENT_SECRET", "s",
+		"KATALOG_OIDC_DEX_NAME", "Dex (dev)", "KATALOG_OIDC_DEX_PROVISIONING", "on",
+		"KATALOG_OIDC_GOOGLE_ISSUER", "https://accounts.google.com", "KATALOG_OIDC_GOOGLE_CLIENT_ID", "g", "KATALOG_OIDC_GOOGLE_CLIENT_SECRET", "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []OIDCProvider{
+		{"dex", "Dex (dev)", "https://dex.example", "k", "s", "on"},
+		{"google", "google", "https://accounts.google.com", "g", "t", "approval"},
+	}
+	if len(c.OIDC) != 2 || c.OIDC[0] != want[0] || c.OIDC[1] != want[1] {
+		t.Errorf("got %+v", c.OIDC)
+	}
+}
+
+func TestOIDCErrors(t *testing.T) {
+	dex := []string{"KATALOG_OIDC_PROVIDERS", "dex", "KATALOG_OIDC_DEX_ISSUER", "https://d", "KATALOG_OIDC_DEX_CLIENT_ID", "k"}
+	_, err := load(t, dex...)
+	wantErr(t, err, "KATALOG_OIDC_DEX_CLIENT_SECRET")
+	_, err = load(t, "KATALOG_OIDC_PROVIDERS", "Bad-ID")
+	wantErr(t, err, "Bad-ID")
+	_, err = load(t, "KATALOG_OIDC_PROVIDERS", "dex,dex")
+	wantErr(t, err, "duplicate")
+	_, err = load(t, append(dex, "KATALOG_OIDC_DEX_CLIENT_SECRET", "s", "KATALOG_OIDC_DEX_PROVISIONING", "maybe")...)
+	wantErr(t, err, "KATALOG_OIDC_DEX_PROVISIONING")
+}
+
+func TestSMTP(t *testing.T) {
+	_, err := load(t, "KATALOG_SMTP_HOST", "h", "KATALOG_SMTP_USERNAME", "u", "KATALOG_SMTP_PASSWORD", "p", "KATALOG_SMTP_TLS", "none")
+	wantErr(t, err, "KATALOG_SMTP_TLS")
+	_, err = load(t, "KATALOG_SMTP_USERNAME", "u")
+	wantErr(t, err, "KATALOG_SMTP_PASSWORD")
+	_, err = load(t, "KATALOG_SMTP_PORT", "70000")
+	wantErr(t, err, "KATALOG_SMTP_PORT")
+}
+
+func TestBootstrapAdmins(t *testing.T) {
+	c, err := load(t, "KATALOG_BOOTSTRAP_ADMINS", " Admin@Example.com, ,b@x.org")
+	if err != nil || len(c.BootstrapAdmins) != 2 || c.BootstrapAdmins[0] != "admin@example.com" || c.BootstrapAdmins[1] != "b@x.org" {
+		t.Errorf("got %v %v", c.BootstrapAdmins, err)
+	}
+	_, err = load(t, "KATALOG_BOOTSTRAP_ADMINS", "not-an-address")
+	wantErr(t, err, "KATALOG_BOOTSTRAP_ADMINS")
+}
+
+func TestSessionTTL(t *testing.T) {
+	_, err := load(t, "KATALOG_SESSION_TTL", "0s")
+	wantErr(t, err, "KATALOG_SESSION_TTL")
 }

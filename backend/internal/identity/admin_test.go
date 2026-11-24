@@ -1,0 +1,201 @@
+package identity
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"testing"
+)
+
+func adminMux(s *Service) http.Handler {
+	m := http.NewServeMux()
+	for pat, f := range map[string]http.HandlerFunc{
+		"GET /admin/users":               s.ListUsers,
+		"POST /admin/users":              s.InviteUser,
+		"PATCH /admin/users/{id}":        s.PatchUser,
+		"POST /admin/users/{id}/approve": s.ApproveUser,
+		"POST /admin/users/{id}/reject":  s.RejectUser,
+	} {
+		m.Handle(pat, RequireAdmin(f))
+	}
+	return Authenticate(s, m)
+}
+
+func adminSetup(t *testing.T) (*Service, http.Handler, *User, *http.Cookie) {
+	s, _ := newTestService(t)
+	a := createUser(t, s, "admin@example.com", withRole(RoleAdmin))
+	return s, adminMux(s), a, signedInClient(t, s, a)
+}
+
+func adminUsers(t *testing.T, w *httptest.ResponseRecorder) []map[string]any {
+	t.Helper()
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var b struct{ Users []map[string]any }
+	if err := json.Unmarshal(w.Body.Bytes(), &b); err != nil {
+		t.Fatal(err)
+	}
+	return b.Users
+}
+
+func TestAdminAccess(t *testing.T) {
+	s, h, _, _ := adminSetup(t)
+	meWantCode(t, serve(h, "GET", "/admin/users", "", nil), 401, "unauthorized")
+	u := createUser(t, s, "u@example.com")
+	meWantCode(t, serve(h, "GET", "/admin/users", "", signedInClient(t, s, u)), 403, "forbidden")
+}
+
+func TestAdminListPagination(t *testing.T) {
+	s, h, _, c := adminSetup(t)
+	createUser(t, s, "p1@example.com", withStatus(StatusPending))
+	createUser(t, s, "p2@example.com", withStatus(StatusPending))
+	createUser(t, s, "p3@example.com", withStatus(StatusPending))
+	meLink(t, s, createUser(t, s, "o@example.com"), "dex")
+
+	pend := adminUsers(t, serve(h, "GET", "/admin/users?status=pending", "", c))
+	if len(pend) != 3 {
+		t.Fatalf("%d pending", len(pend))
+	}
+	p1 := adminUsers(t, serve(h, "GET", "/admin/users?status=pending&limit=2", "", c))
+	p2 := adminUsers(t, serve(h, "GET", fmt.Sprintf("/admin/users?status=pending&limit=2&after=%v", p1[1]["id"]), "", c))
+	if len(p1) != 2 || len(p2) != 1 || p2[0]["id"] != pend[2]["id"] || p1[0]["id"] != pend[0]["id"] {
+		t.Fatalf("pages %v %v", p1, p2)
+	}
+	all := adminUsers(t, serve(h, "GET", "/admin/users", "", c))
+	last := all[len(all)-1]
+	if last["email"] != "o@example.com" || fmt.Sprint(last["providers"]) != "[dex]" || last["hasPassword"] != false {
+		t.Fatalf("item %v", last)
+	}
+	for _, q := range []string{"limit=0", "limit=101", "limit=x", "status=bogus", "after=zzz"} {
+		meWantCode(t, serve(h, "GET", "/admin/users?"+q, "", c), 400, "bad_request")
+	}
+}
+
+func TestAdminApproveReject(t *testing.T) {
+	s, h, _, c := adminSetup(t)
+	rec := func() int { return 0 }
+	_ = rec
+	p := createUser(t, s, "p@example.com", withStatus(StatusPending))
+	q := createUser(t, s, "q@example.com", withStatus(StatusPending))
+	act := createUser(t, s, "act@example.com")
+
+	if w := serve(h, "POST", "/admin/users/"+p.ID.String()+"/approve", "", c); w.Code != 204 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var got User
+	s.DB.First(&got, "id = ?", p.ID)
+	if got.Status != StatusActive {
+		t.Fatal("not active")
+	}
+	meWantCode(t, serve(h, "POST", "/admin/users/"+p.ID.String()+"/approve", "", c), 409, "not_pending")
+	meWantCode(t, serve(h, "POST", "/admin/users/"+act.ID.String()+"/reject", "", c), 409, "not_pending")
+	meWantCode(t, serve(h, "POST", "/admin/users/bad/approve", "", c), 404, "not_found")
+	meWantCode(t, serve(h, "POST", "/admin/users/00000000-0000-7000-8000-000000000000/reject", "", c), 404, "not_found")
+
+	meLink(t, s, q, "dex")
+	if w := serve(h, "POST", "/admin/users/"+q.ID.String()+"/reject", "", c); w.Code != 204 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var n int64
+	s.DB.Model(&User{}).Where("id = ?", q.ID).Count(&n)
+	var k int64
+	s.DB.Model(&OIDCIdentity{}).Where("user_id = ?", q.ID).Count(&k)
+	if n != 0 || k != 0 {
+		t.Fatalf("user %d identities %d remain", n, k)
+	}
+}
+
+func TestAdminApproveMail(t *testing.T) {
+	s, rec := newTestService(t)
+	a := createUser(t, s, "admin@example.com", withRole(RoleAdmin))
+	p := createUser(t, s, "p@example.com", withStatus(StatusPending))
+	w := serve(adminMux(s), "POST", "/admin/users/"+p.ID.String()+"/approve", "", signedInClient(t, s, a))
+	if w.Code != 204 {
+		t.Fatal(w.Code)
+	}
+	if _, ok := rec.Last("p@example.com"); !ok {
+		t.Fatal("no approval mail")
+	}
+}
+
+func TestAdminInviteThenSetPassword(t *testing.T) {
+	s, rec := newTestService(t)
+	a := createUser(t, s, "admin@example.com", withRole(RoleAdmin))
+	h, c := adminMux(s), signedInClient(t, s, a)
+
+	w := serve(h, "POST", "/admin/users", `{"handle":"Bob","email":"Bob@Example.com"}`, c)
+	if w.Code != 201 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var item map[string]any
+	json.Unmarshal(w.Body.Bytes(), &item)
+	if item["handle"] != "bob" || item["email"] != "bob@example.com" || item["status"] != "active" ||
+		item["hasPassword"] != false || item["emailVerified"] != false {
+		t.Fatalf("item %v", item)
+	}
+	m, ok := rec.Last("bob@example.com")
+	if !ok {
+		t.Fatal("no invite mail")
+	}
+	tok := regexp.MustCompile(`token=([^\s]+)`).FindStringSubmatch(m.Body)
+	if tok == nil {
+		t.Fatalf("no link in %q", m.Body)
+	}
+
+	// What POST /auth/password-reset/confirm does (group 6), done by hand with the same primitives.
+	u, err := consumeToken(t.Context(), s.DB, PurposeResetPassword, tok[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, _ := HashPassword("bobs new password")
+	if err := s.DB.Model(u).Updates(map[string]any{"password_hash": hash, "email_verified_at": u.CreatedAt}).Error; err != nil {
+		t.Fatal(err)
+	}
+	var bob User
+	s.DB.First(&bob, "id = ?", u.ID)
+	if ok, _ := CheckPassword(*bob.PasswordHash, "bobs new password"); !ok || bob.EmailVerifiedAt == nil {
+		t.Fatal("bob cannot log in")
+	}
+
+	meWantCode(t, serve(h, "POST", "/admin/users", `{"handle":"bob","email":"other@example.com"}`, c), 409, "handle_taken")
+	meWantCode(t, serve(h, "POST", "/admin/users", `{"handle":"bob2","email":"bob@example.com"}`, c), 409, "email_taken")
+	meWantCode(t, serve(h, "POST", "/admin/users", `{"handle":"admin","email":"z@example.com"}`, c), 400, "invalid_handle")
+	meWantCode(t, serve(h, "POST", "/admin/users", `{"handle":"zed","email":"nope"}`, c), 400, "bad_request")
+
+	s.DB.Exec("UPDATE instance_settings SET self_signup = false, password_auth = false")
+	meWantCode(t, serve(h, "POST", "/admin/users", `{"handle":"zed","email":"z@example.com"}`, c), 409, "password_auth_disabled")
+}
+
+func TestAdminPatch(t *testing.T) {
+	s, h, a, c := adminSetup(t)
+	u := createUser(t, s, "u@example.com")
+	uc := signedInClient(t, s, u)
+	path := "/admin/users/" + u.ID.String()
+
+	if w := serve(h, "PATCH", path, `{"status":"disabled"}`, c); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if n := meSessions(t, s, u); n != 0 {
+		t.Fatalf("%d sessions after disable", n)
+	}
+	if w := serve(meMux(s), "GET", "/me", "", uc); w.Code != 401 {
+		t.Fatal("disabled user still signed in")
+	}
+	if w := serve(h, "PATCH", path, `{"status":"active","role":"admin"}`, c); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	meWantCode(t, serve(h, "PATCH", path, `{"status":"pending"}`, c), 400, "bad_request")
+	meWantCode(t, serve(h, "PATCH", path, `{"role":"root"}`, c), 400, "bad_request")
+	meWantCode(t, serve(h, "PATCH", "/admin/users/nope", `{}`, c), 404, "not_found")
+
+	// two admins: demoting self is fine, then the remaining one is the last
+	if w := serve(h, "PATCH", "/admin/users/"+a.ID.String(), `{"role":"user"}`, c); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	c2 := signedInClient(t, s, u)
+	meWantCode(t, serve(h, "PATCH", path, `{"role":"user"}`, c2), 409, "last_admin")
+	meWantCode(t, serve(h, "PATCH", path, `{"status":"disabled"}`, c2), 409, "last_admin")
+}

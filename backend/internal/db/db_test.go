@@ -1,12 +1,14 @@
 package db_test
 
 import (
+	"io/fs"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/db"
 	"gitlab.rand0m.me/share/katalog/backend/internal/db/dbtest"
+	"gitlab.rand0m.me/share/katalog/backend/migrations"
 )
 
 type widget struct {
@@ -58,8 +60,12 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	if err := gdb.Raw(`SELECT count(*) FROM goose_db_version WHERE version_id > 0`).Scan(&versions).Error; err != nil {
 		t.Fatal(err)
 	}
-	if versions != 1 {
-		t.Fatalf("applied migrations = %d, want 1", versions)
+	files, err := fs.Glob(migrations.FS, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if versions != int64(len(files)) {
+		t.Fatalf("applied migrations = %d, want %d", versions, len(files))
 	}
 }
 

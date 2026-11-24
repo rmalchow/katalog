@@ -100,6 +100,23 @@ services:
       - "traefik.http.routers.katalog-mail.service=katalog-mail"
       - "traefik.http.services.katalog-mail.loadbalancer.server.port=8025"
 
+  # Local OIDC provider with two fixed users (development/dex/config.yaml).
+  dex:
+    image: ghcr.io/dexidp/dex:v2.46.0
+    command: ["dex", "serve", "/etc/dex/config.yaml.tpl"]
+    environment:
+      BASE_DOMAIN: ${BASE_DOMAIN:?set in development/.env}
+      DEV_DEX_CLIENT_SECRET: ${DEV_DEX_CLIENT_SECRET:?set in development/.env}
+    volumes:
+      - ./dex/config.yaml:/etc/dex/config.yaml.tpl:ro
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.katalog-dex.rule=Host(`dex.${BASE_DOMAIN}`)"
+      - "traefik.http.routers.katalog-dex.tls=true"
+      - "traefik.http.routers.katalog-dex.service=katalog-dex"
+      - "traefik.http.services.katalog-dex.loadbalancer.server.port=5556"
+
   api:
     <<: *go-service
     command: air -c ../development/air/api.toml
@@ -110,6 +127,16 @@ services:
       KATALOG_DATABASE_URL: postgres://${DEV_POSTGRES_USER}:${DEV_POSTGRES_PASSWORD}@postgres:5432/${DEV_POSTGRES_DB}?sslmode=disable
       KATALOG_SMTP_HOST: mailpit
       KATALOG_SMTP_PORT: "1025"
+      KATALOG_SMTP_TLS: none
+      KATALOG_BOOTSTRAP_ADMINS: ${KATALOG_BOOTSTRAP_ADMINS:-admin@example.com}
+      # Dex is the local OIDC provider; the api reaches it through traefik
+      # (network alias below), so the issuer URL is the same as the browser's.
+      KATALOG_OIDC_PROVIDERS: dex
+      KATALOG_OIDC_DEX_ISSUER: https://dex.${BASE_DOMAIN}
+      KATALOG_OIDC_DEX_CLIENT_ID: katalog
+      KATALOG_OIDC_DEX_CLIENT_SECRET: ${DEV_DEX_CLIENT_SECRET:?set in development/.env}
+      KATALOG_OIDC_DEX_NAME: Dex (dev)
+      KATALOG_OIDC_DEX_PROVISIONING: ${KATALOG_OIDC_DEX_PROVISIONING:-on}
       KATALOG_PROFILE: ${KATALOG_PROFILE:-saas}
       KATALOG_INSTANCE_NAME: ${KATALOG_INSTANCE_NAME:-Katalog (dev)}
     ports:
@@ -231,6 +258,12 @@ services:
   traefik:
     image: harbor.rand0m.me/public/traefik:v3.6
     restart: unless-stopped
+    # Containers (the api) resolve dex.${BASE_DOMAIN} to traefik, as the
+    # browser does, so the OIDC issuer URL is the same from both.
+    networks:
+      default:
+        aliases:
+          - dex.${BASE_DOMAIN}
     ports:
       - "443:443"
       - "127.0.0.1:8295:8080"
