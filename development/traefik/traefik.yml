@@ -1,0 +1,75 @@
+# Traefik STATIC configuration for katalog's local stack.
+#
+# Traefik runs with network_mode: host and routes to the services where
+# compose publishes them on 127.0.0.1. Routes are in dynamic/routes.yml.
+#
+# Static configuration comes from exactly ONE source: this file, or env vars,
+# or CLI flags. They do not merge, so with this file mounted any TRAEFIK_* env
+# var is ignored. What the lego DNS provider needs (HTTPREQ_*) is still read
+# from the environment (traefik/traefik.env, untracked).
+
+entryPoints:
+  # :443 is also what the selfservice and portal stacks bind: run one stack at
+  # a time.
+  websecure:
+    address: ":443"
+    asDefault: true
+    http:
+      tls: {}
+  # Dashboard and API, loopback only.
+  traefik:
+    address: "127.0.0.1:8295"
+
+providers:
+  file:
+    directory: /etc/traefik/dynamic
+    watch: true
+
+api:
+  dashboard: true
+  insecure: true
+
+ping: {}
+
+log:
+  level: INFO
+
+# ACME / Let's Encrypt over DNS-01.
+#
+# The name is the WILDCARD *.portal-local.acmealias.org, not
+# katalog.portal-local.acmealias.org itself. DNS-01 for a name writes a TXT
+# record at _acme-challenge.<name>, and only
+# _acme-challenge.portal-local.acmealias.org is delegated to the httpreq
+# endpoint; _acme-challenge.katalog.… just answers the zone's 127.0.0.1
+# wildcard, so a certificate for that exact name cannot be issued. The
+# wildcard is validated at the delegated name and covers katalog.….
+#
+# The name set {wildcard} is the selfservice stack's too, so the two share
+# Let's Encrypt's five duplicates per identical set per week. acme.json is
+# kept in development/data/traefik/, so a certificate is requested once and
+# then renewed, not re-issued on every start.
+#
+# The certificate is requested by the default TLS store in dynamic/tls.yml.
+# Routers only say `tls: {}` and pick up the store's certificate.
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      email: acme@acmealias.org
+      # Staging CA: untrusted certificates, generous rate limits. Uncomment
+      # while iterating on this file, then delete data/traefik/acme.json when
+      # switching back.
+      # caServer: https://acme-staging-v02.api.letsencrypt.org/directory
+      storage: /letsencrypt/acme.json
+      dnsChallenge:
+        provider: httpreq
+        # Check the TXT record against public resolvers. The zone's own
+        # records answer 127.0.0.1, and a local resolver cache is how a
+        # propagation check hangs on a stale NXDOMAIN.
+        resolvers:
+          - "1.1.1.1:53"
+          - "8.8.8.8:53"
+        # The delegated zone's nameservers refuse direct queries from some
+        # networks, so lego's authoritative-NS stage times out although the
+        # record is live. Let's Encrypt validates on its own anyway.
+        propagation:
+          disableANSChecks: true

@@ -1,0 +1,142 @@
+#!/bin/sh
+# The one entry point for local development. Run from anywhere:
+#
+#   development/dev up                 start the stack (hot reload)
+#   development/dev help               everything else
+#
+# test and check run exactly the scripts CI runs (backend/scripts/), so the
+# two cannot drift.
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$root"
+dev="$root/development"
+
+DEV_UID=$(id -u)
+DEV_GID=$(id -g)
+KATALOG_DEV_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/katalog"
+# Bump the tag when development/go-dev/Dockerfile changes.
+KATALOG_GO_DEV_IMAGE=katalog-go-dev:1.26-air1.67.4
+export DEV_UID DEV_GID KATALOG_DEV_CACHE KATALOG_GO_DEV_IMAGE
+
+# The ui service joins once frontend/ exists.
+if [ -f "$root/frontend/package.json" ]; then
+	COMPOSE_PROFILES=ui
+else
+	COMPOSE_PROFILES=
+fi
+export COMPOSE_PROFILES
+
+compose() { docker compose -f "$dev/docker-compose.yml" "$@"; }
+
+prepare() {
+	if [ ! -f "$dev/.env" ]; then
+		cp "$dev/.env.example" "$dev/.env"
+		echo "created development/.env from .env.example"
+	fi
+	# Settings added to .env.example since this .env was made are appended
+	# with their example values, so an older .env keeps working.
+	for key in $(sed -n 's/^\([A-Z_][A-Z0-9_]*\)=.*/\1/p' "$dev/.env.example"); do
+		if ! grep -q "^$key=" "$dev/.env"; then
+			grep "^$key=" "$dev/.env.example" >> "$dev/.env"
+			echo "added $key to development/.env from .env.example"
+		fi
+	done
+	mkdir -p "$KATALOG_DEV_CACHE/go" "$KATALOG_DEV_CACHE/go-build" \
+		"$dev/data/traefik" \
+		"$dev/data/ui/node_modules" "$dev/data/ui/angular-cache" "$dev/data/ui/npm-cache"
+	if [ -d "$root/frontend" ]; then
+		# Nested mount points, created as the user before dockerd would.
+		mkdir -p "$root/frontend/node_modules" "$root/frontend/.angular"
+	fi
+	if ! docker image inspect "$KATALOG_GO_DEV_IMAGE" >/dev/null 2>&1; then
+		echo "building $KATALOG_GO_DEV_IMAGE"
+		docker build -q -t "$KATALOG_GO_DEV_IMAGE" "$dev/go-dev" >/dev/null
+	fi
+}
+
+# setting NAME DEFAULT: a value from development/.env.
+setting() {
+	v=$(sed -n "s/^$1=//p" "$dev/.env" 2>/dev/null | tail -n 1)
+	echo "${v:-$2}"
+}
+
+usage() {
+	cat <<'USAGE'
+usage: development/dev <command>
+
+  up [service...]       start the stack (or part of it); safe to re-run
+  down                  stop, keep data
+  reset                 stop, delete the database volume, start again
+  status                services, health, and where to reach them
+  logs <service> [-f]   a service's logs
+  psql [psql args]      a psql shell on the development database
+  test [go test args]   the test suite, as CI runs it (starts its own postgres)
+  check                 the structural checks, as CI runs them
+USAGE
+}
+
+cmd="${1:-help}"
+[ "$#" -gt 0 ] && shift
+
+case "$cmd" in
+up)
+	prepare
+	if [ ! -f "$dev/traefik/traefik.env" ]; then
+		echo "note: no development/traefik/traefik.env (see traefik.env.example);"
+		echo "      traefik serves a self-signed certificate until it exists"
+	fi
+	compose up -d "$@"
+	echo "starting; the first build takes a while — development/dev status"
+	;;
+down)
+	# Every profile, so postgres-test (started by test) stops too.
+	compose --profile tools --profile ui down
+	;;
+reset)
+	prepare
+	compose --profile tools --profile ui down -v
+	compose up -d
+	;;
+status)
+	prepare
+	compose ps
+	echo
+	echo "site      https://katalog.portal-local.acmealias.org   (traefik: /api, /mcp, everything else the ui)"
+	echo "api       http://127.0.0.1:$(setting DEV_API_PORT 8280)   (/livez, /readyz)"
+	echo "mcp       http://127.0.0.1:$(setting DEV_MCP_PORT 8281)/mcp"
+	if [ -n "$COMPOSE_PROFILES" ]; then
+		echo "ui        http://127.0.0.1:$(setting DEV_UI_PORT 4400)"
+	else
+		echo "ui        off   (no frontend/ yet)"
+	fi
+	echo "mailpit   http://127.0.0.1:$(setting DEV_MAILPIT_PORT 8290)   (every email the stack sends)"
+	echo "traefik   http://127.0.0.1:8295/dashboard/"
+	echo "postgres  postgres://$(setting DEV_POSTGRES_USER katalog)@127.0.0.1:$(setting DEV_POSTGRES_PORT 5452)/$(setting DEV_POSTGRES_DB katalog)   (password in development/.env)"
+	;;
+logs)
+	[ "$#" -ge 1 ] || { echo "usage: development/dev logs <service> [-f]"; exit 2; }
+	compose logs "$@"
+	;;
+psql)
+	# -T when not on a terminal, so `dev psql -c '...'` works from scripts.
+	if [ -t 0 ]; then tty=""; else tty="-T"; fi
+	compose exec $tty postgres sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"' psql "$@"
+	;;
+test)
+	prepare
+	compose --profile tools up -d --wait postgres-test
+	compose --profile tools run --rm tools scripts/test.sh "$@"
+	;;
+check)
+	prepare
+	compose --profile tools run --rm --no-deps tools scripts/check.sh
+	;;
+help | -h | --help)
+	usage
+	;;
+*)
+	usage
+	exit 2
+	;;
+esac

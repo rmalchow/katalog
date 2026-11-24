@@ -1,0 +1,27 @@
+# Hot reload for cmd/api under `development/dev up`. Run from backend/, the Go
+# module, which the compose file makes the working directory.
+root = "."
+tmp_dir = "/tmp/air"
+
+[build]
+  cmd = "go build -o /tmp/air/api ./cmd/api"
+  bin = "/tmp/air/api"
+  # Watch only what this binary is built from, so a save in another binary's
+  # tree does not restart this one. internal/ is shared: editing it restarts
+  # every binary, correctly.
+  include_dir = ["cmd/api", "internal", "migrations"]
+  include_ext = ["go", "sql"]
+  exclude_regex = ["_test\\.go$"]
+  delay = 500
+  # false keeps the last good build running when a save does not compile.
+  stop_on_error = false
+  # SIGINT first, so the process drains the way it would in production.
+  send_interrupt = true
+  kill_delay = "6s"
+
+[log]
+  time = false
+
+[screen]
+  clear_on_rebuild = false
+  keep_scroll = true

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenSpec Changes</title>
+<link rel="stylesheet" href="../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="index.html">← Proposal name</a></p>
+<h1>OpenSpec changes</h1>
+<p class="status">Split of <a href="index.html">Proposal name</a> · YYYY-MM-DD</p>
+<div class="banner">
+  Shaping proposal. It has no authority. Where this page and the <a href="index.html">index</a> disagree,
+  the index wins.
+</div>
+
+<h2>What this page is</h2>
+<ul>
+  <li>The proposed split of this proposal into OpenSpec changes, each as <code>/opsx:propose</code> would
+    name it, with a very brief proposal, its spec deltas, dependencies and what it carries.</li>
+  <li>The proposal transitions <strong>completely</strong>: every section and decision must be carried by
+    one of these changes (coverage check below). Only then does the folder move to
+    <code>docs/proposals/archive/</code>.</li>
+  <li>Open questions stay attached to the change that has to settle them before it is archived.</li>
+  <li>External prerequisites, not split here: other proposals or changes this one waits for.</li>
+</ul>
+
+<h2>Recommended order</h2>
+<p>
+  A diagram of the changes and their dependencies (an arrow means "archived, or at least implemented,
+  before"; leave transitive edges out), then the waves: changes in one wave do not depend on each other.
+</p>
+<table>
+  <tr><th>Wave</th><th>Changes</th><th>Notes</th></tr>
+  <tr><td>1</td><td>A1</td><td>No dependency inside this proposal.</td></tr>
+  <tr><td>2</td><td>A2</td><td></td></tr>
+</table>
+<ul>
+  <li>Propose in wave order too: a change is only proposed once the specs it MODIFIES exist, i.e. its
+    predecessors are archived.</li>
+</ul>
+
+<h2>A — track name</h2>
+<p>One line on what the track covers, if the changes fall into tracks. Otherwise drop the heading.</p>
+
+<div class="chg">
+<h3>A1 · <code>change-name</code></h3>
+<dl>
+  <dt>Why</dt><dd>One or two sentences: the problem this change alone solves.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>New or changed behaviour, entities, binaries — bullets, brief.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>new-capability</code> (new) · MODIFIED <code>existing-capability</code></dd>
+  <dt>Depends on</dt><dd>Changes or external prerequisites that land first; "none".</dd>
+  <dt>Carries</dt><dd>Which parts of the proposal (goal bullets, entities, § numbers, detail pages) this
+    change takes over.</dd>
+  <dt>Settles</dt><dd>Open questions that must be answered, or explicitly deferred, before it archives.</dd>
+</dl>
+</div>
+
+<h2>Coverage check</h2>
+<table>
+  <tr><th>Proposal part</th><th>Carried by</th></tr>
+  <tr><td>Goal</td><td>A1</td></tr>
+  <tr><td>Affected services: …</td><td></td></tr>
+  <tr><td>New entities: …</td><td></td></tr>
+  <tr><td>Additional deployments / integration tasks</td><td></td></tr>
+  <tr><td>Proposed solution § 1 …</td><td></td></tr>
+  <tr><td>Rejected alternatives, detail pages</td><td>the change whose design records them; or "none:
+    archived with the proposal"</td></tr>
+</table>
+
+<div class="open">
+<h2>Open, and who settles it</h2>
+<table>
+  <tr><th>Open question (index Open list)</th><th>Settled by</th></tr>
+  <tr><td></td><td></td></tr>
+</table>
+</div>
+</main>
+</body>
+</html>

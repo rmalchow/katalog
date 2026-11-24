@@ -1,0 +1,194 @@
+name: katalog
+
+# The local stack: PostgreSQL, Mailpit, the api and mcp binaries built from
+# source and hot-reloaded by air, the Angular dev server, and Traefik in front
+# at https://katalog.portal-local.acmealias.org. Run it through
+# `development/dev`, which sets DEV_UID, DEV_GID, KATALOG_DEV_CACHE and
+# KATALOG_GO_DEV_IMAGE (and builds that image) before calling compose.
+#
+# Credentials, ports and log settings come from development/.env (compose reads
+# it for interpolation). There is no env_file for the app services: each gets
+# only the variables listed for it, so the database password never reaches mcp.
+#
+# Images: Traefik from harbor.rand0m.me/public; the upstream bases (golang,
+# postgres, node, mailpit) from Docker Hub until they are mirrored there.
+
+x-go-service: &go-service
+  image: ${KATALOG_GO_DEV_IMAGE:?run through development/dev}
+  user: "${DEV_UID:?run through development/dev}:${DEV_GID:?run through development/dev}"
+  # The repository is mounted whole; Go runs in the module.
+  working_dir: /app/backend
+  environment: &go-env
+    HOME: /tmp
+    GOPATH: /go
+    GOCACHE: /go-build
+    GOFLAGS: -modcacherw
+    GOTOOLCHAIN: local
+    KATALOG_LOG_FORMAT: ${KATALOG_LOG_FORMAT:-text}
+    KATALOG_LOG_LEVEL: ${KATALOG_LOG_LEVEL:-debug}
+    KATALOG_SHUTDOWN_GRACE: ${KATALOG_SHUTDOWN_GRACE:-5s}
+  volumes:
+    - ..:/app
+    # Module and build caches live outside the repository, so they are
+    # neither committed nor watched by air.
+    - ${KATALOG_DEV_CACHE:?run through development/dev}/go:/go
+    - ${KATALOG_DEV_CACHE}/go-build:/go-build
+  restart: unless-stopped
+
+x-go-healthcheck: &go-healthcheck
+  interval: 30s
+  timeout: 5s
+  retries: 3
+  # A service is still compiling during start_period: probes then are cheap
+  # and do not count as failures, and it turns healthy within seconds of
+  # actually being up.
+  start_period: 300s
+  start_interval: 2s
+
+x-postgres-env: &postgres-env
+  POSTGRES_USER: ${DEV_POSTGRES_USER:?set in development/.env}
+  POSTGRES_PASSWORD: ${DEV_POSTGRES_PASSWORD:?set in development/.env}
+  POSTGRES_DB: ${DEV_POSTGRES_DB:?set in development/.env}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment: *postgres-env
+    ports:
+      - "127.0.0.1:${DEV_POSTGRES_PORT:-5452}:5432"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # The server `dev test` runs against, apart from the development data.
+  # Nothing here outlives a run, so it is in memory and skips fsync. Never
+  # started by `up`.
+  postgres-test:
+    image: postgres:17-alpine
+    profiles: [tools]
+    restart: "no"
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+    environment: *postgres-env
+    ports:
+      - "127.0.0.1:${DEV_POSTGRES_TEST_PORT:-5453}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Catches every email the stack sends.
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - "127.0.0.1:${DEV_MAILPIT_PORT:-8290}:8025"
+      - "127.0.0.1:${DEV_MAILPIT_SMTP_PORT:-8292}:1025"
+    restart: unless-stopped
+
+  api:
+    <<: *go-service
+    command: air -c ../development/air/api.toml
+    environment:
+      <<: *go-env
+      KATALOG_LISTEN_ADDR: ":8080"
+      KATALOG_PUBLIC_URL: https://katalog.portal-local.acmealias.org
+      KATALOG_DATABASE_URL: postgres://${DEV_POSTGRES_USER}:${DEV_POSTGRES_PASSWORD}@postgres:5432/${DEV_POSTGRES_DB}?sslmode=disable
+      KATALOG_SMTP_HOST: mailpit
+      KATALOG_SMTP_PORT: "1025"
+    ports:
+      - "127.0.0.1:${DEV_API_PORT:-8280}:8080"
+    healthcheck:
+      <<: *go-healthcheck
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  mcp:
+    <<: *go-service
+    command: air -c ../development/air/mcp.toml
+    environment:
+      <<: *go-env
+      KATALOG_LISTEN_ADDR: ":8081"
+      KATALOG_PUBLIC_URL: https://katalog.portal-local.acmealias.org
+      # The mcp server talks to the api, never to the database.
+      KATALOG_API_INTERNAL_URL: http://api:8080
+    ports:
+      - "127.0.0.1:${DEV_MCP_PORT:-8281}:8081"
+    healthcheck:
+      <<: *go-healthcheck
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/readyz"]
+    depends_on:
+      api:
+        condition: service_started
+
+  # The Angular app with hot reload (ng serve). Under the `ui` profile until
+  # frontend/ exists; `development/dev up` adds the profile once it does.
+  # node_modules, the npm cache and the Angular cache live in
+  # development/data/ui/, outside the source; `dev` pre-creates them as the
+  # user, otherwise dockerd creates them root-owned and npm cannot write.
+  ui:
+    image: node:24-bookworm-slim
+    profiles: [ui]
+    restart: unless-stopped
+    user: "${DEV_UID:?run through development/dev}:${DEV_GID:?run through development/dev}"
+    environment:
+      HOME: /tmp
+      npm_config_cache: /cache/npm
+      NG_CLI_ANALYTICS: "false"
+      # Empty: inotify. On Docker Desktop, e.g. NG_POLL=1000.
+      NG_POLL: ${NG_POLL:-}
+    working_dir: /app
+    ports:
+      - "127.0.0.1:${DEV_UI_PORT:-4400}:4400"
+    volumes:
+      - ../frontend:/app
+      - ./data/ui/node_modules:/app/node_modules
+      - ./data/ui/angular-cache:/app/.angular
+      - ./data/ui/npm-cache:/cache/npm
+    # npm ci only when the lockfile is newer than the last install.
+    # node_modules/.bin/ng rather than npx: npx as PID 1 logs "npm error
+    # signal SIGTERM" on every stop. $$ defers expansion to the container.
+    command: ["sh", "-c", "[ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; exec node_modules/.bin/ng serve --host 0.0.0.0 --port 4400 $${NG_POLL:+--poll $$NG_POLL}"]
+
+  # https://katalog.portal-local.acmealias.org on :443. Host networking, so
+  # the routes reach the services where they are published on 127.0.0.1.
+  # Binds the same :443 as the selfservice and portal stacks: run one stack
+  # at a time. The certificate is kept in development/data/traefik/acme.json
+  # across restarts (Let's Encrypt issues 5 duplicates per week).
+  traefik:
+    image: harbor.rand0m.me/public/traefik:v3.6
+    restart: unless-stopped
+    network_mode: host
+    # The only env_file in the stack: lego's HTTPREQ_* credentials, which
+    # nothing else receives. Without it Traefik still routes, on its own
+    # self-signed certificate; `dev up` says so.
+    env_file:
+      - path: ./traefik/traefik.env
+        required: false
+    volumes:
+      - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./traefik/dynamic:/etc/traefik/dynamic:ro
+      - ./data/traefik:/letsencrypt
+
+  # One-off runs of the CI scripts (`dev test`, `dev check`), on the same
+  # image and caches as the services.
+  tools:
+    <<: *go-service
+    profiles: [tools]
+    restart: "no"
+    environment:
+      <<: *go-env
+      KATALOG_TEST_DATABASE_URL: postgres://${DEV_POSTGRES_USER}:${DEV_POSTGRES_PASSWORD}@postgres-test:5432/${DEV_POSTGRES_DB}?sslmode=disable
+
+volumes:
+  postgres:

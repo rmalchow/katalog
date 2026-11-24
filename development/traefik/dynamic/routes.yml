@@ -1,0 +1,27 @@
+# Routing for https://katalog.portal-local.acmealias.org
+#
+# Traefik runs with network_mode: host, so 127.0.0.1 here is the host, where
+# compose publishes each service (ports in development/.env.example; change
+# both together). Prefixes are passed through, not stripped: the api serves
+# /api/..., the mcp server /mcp.
+http:
+  routers:
+    katalog-api:
+      rule: "Host(`katalog.portal-local.acmealias.org`) && PathPrefix(`/api`)"
+      service: katalog-api
+      tls: {}
+    katalog-mcp:
+      rule: "Host(`katalog.portal-local.acmealias.org`) && PathPrefix(`/mcp`)"
+      service: katalog-mcp
+      tls: {}
+    katalog-ui:
+      rule: "Host(`katalog.portal-local.acmealias.org`)"
+      service: katalog-ui
+      tls: {}
+      # Lowest priority, so every prefix above wins.
+      priority: 1
+
+  services:
+    katalog-api: { loadBalancer: { servers: [ { url: "http://127.0.0.1:8280" } ] } }
+    katalog-mcp: { loadBalancer: { servers: [ { url: "http://127.0.0.1:8281" } ] } }
+    katalog-ui:  { loadBalancer: { servers: [ { url: "http://127.0.0.1:4400" } ] } }

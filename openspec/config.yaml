@@ -1,0 +1,21 @@
+schema: spec-driven
+
+context: |
+  Katalog: an online service for AI-assisted coding lessons ("kata" + German "Katalog", catalogue).
+  Users register, then use a CLI and an MCP server to take lessons and contribute lessons to a
+  shared library. Any language or tool (Go, Rust, Terraform, ...), beginners included.
+  Grew out of the gocourse repo (AI teacher persona, lesson library with a map, template and run log).
+  Stack: Go backend, Angular frontend, Go CLI and MCP server.
+  Shaping happens in docs/proposals/ (HTML, no authority) before changes exist; see AGENTS.md.
+  proposal.md and design.md are verbose: explain terms inline, worked examples with real paths,
+  record rejected alternatives. Spec deltas are terse and normative; particulars go in scenarios.
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always include a "Non-goals" section
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
