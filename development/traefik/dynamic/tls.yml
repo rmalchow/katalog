@@ -1,9 +1,0 @@
-# The one certificate for the whole stack: see the ACME block in ../traefik.yml
-# for why it is *.portal-local.acmealias.org and not the katalog name.
-tls:
-  stores:
-    default:
-      defaultGeneratedCert:
-        resolver: letsencrypt
-        domain:
-          main: "*.portal-local.acmealias.org"

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scoring</title>
+<link rel="stylesheet" href="../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="../index.html">← Proposals in shaping</a></p>
+<h1>Scoring: events, scores and badges</h1>
+<p class="status">Deferred · started 2026-11-24 · not split into changes yet</p>
+<div class="banner">
+  <strong>Deferred.</strong> This is the haziest part, so it waits until katas and attempts exist. Until then, the only
+  commitment is that <a href="../kata-library/index.html">kata-library</a> records what happens (attempts,
+  submissions, reviews) in a form scoring can be derived from later. Everything below is notes.
+</div>
+<div class="banner">
+  Shaping proposal. It has no authority. Keep it brief: only <em>Proposed solution</em> may grow.
+  Once the shape is clear, split it into OpenSpec changes, then move it to
+  <code>docs/proposals/archive/</code>.
+</div>
+
+<h2>Goal</h2>
+<ul>
+  <li>A very flexible, extensible system for scores and achievement badges.</li>
+  <li>Instance admins and kata authors can add badges without a code release.</li>
+  <li>Scores and badges are public by default, shown on profiles (see <a href="../foundation/index.html">foundation</a>).</li>
+</ul>
+
+<h2>Affected services</h2>
+<ul>
+  <li><strong>Components:</strong> api (event log, rule evaluation), frontend (profile scores and badges, admin
+    badge editor), cli and mcp (report progress, show results).</li>
+  <li><strong>Outside this repo:</strong> possibly Open Badges export later.</li>
+</ul>
+
+<h2>New entities and API surfaces</h2>
+<ul>
+  <li><strong>Events:</strong> an append-only log of what users did.</li>
+  <li><strong>Rules:</strong> definitions that turn events into scores and badges.</li>
+  <li><strong>Badge definitions:</strong> name, image, criteria, tiers, and the source that defined it.</li>
+  <li><strong>Awards:</strong> who earned what, when, and the evidence (the events behind it).</li>
+  <li><strong>Score dimensions:</strong> XP, per-language skill, contributor reputation, ….</li>
+  <li><strong>API:</strong> report progress, read a profile's scores and badges, manage rules as admin.</li>
+</ul>
+
+<h2>Additional deployments</h2>
+<ul>
+  <li>None. Possibly a background worker for recomputing.</li>
+</ul>
+
+<h2>Integration tasks</h2>
+<ul>
+  <li>Default badge set shipped with the platform.</li>
+  <li>Badge images: storage and serving.</li>
+</ul>
+
+<h2>Proposed solution</h2>
+<ul>
+  <li><strong>Everything is an event:</strong> attempt started, submission made, review received, kata passed,
+    kata published, kata forked, change merged, someone passed your kata. Terms as in
+    <a href="../kata-library/index.html">kata-library</a>.</li>
+  <li><strong>Scores and badges are derived:</strong> rules evaluated over the event log, not counters in code.
+    Change a rule or add a badge, replay the events, and it's awarded retroactively.</li>
+  <li><strong>Rules are data:</strong> built-in rule types (count, streak, threshold, "first to…"), plus an
+    expression language as the escape hatch. CEL, Google's Common Expression Language, fits Go well.</li>
+  <li><strong>Three places define badges:</strong> the platform, instance admins, and kata authors (in the kata's
+    repo manifest, for that kata).</li>
+  <li><strong>Evidence:</strong> every award links to the events that earned it.</li>
+  <li><strong>Trust comes from the reviewer kind:</strong> every review says who or what reviewed (AI, human,
+    later server AI). AI reviews run on the learner's machine, so they're self-reported, and public scores
+    invite cheating. Start with an honour system: scores are motivation, not credentials, and the profile says so.
+    Rules can ask for a reviewer kind ("passed with a human review"), so server-side reviews added later give
+    "verified" scores and badges without changing the model.</li>
+</ul>
+
+<div class="open">
+<h2>Open</h2>
+<ul>
+  <li>How much weight do self-reported reviews carry compared with human (and later server) reviews?</li>
+  <li>Built-in rule types vs a full expression language: where's the line?</li>
+  <li>Do author-defined badges need review on the SaaS (spam, inflation)?</li>
+  <li>Leaderboards: yes, no, opt-in?</li>
+  <li>Do scores carry across instances (federation), or stay per instance?</li>
+  <li>Open Badges export: worth it?</li>
+</ul>
+</div>
+</main>
+</body>
+</html>

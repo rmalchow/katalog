@@ -22,11 +22,12 @@ append any setting new in `.env.example` to your `.env`.
 |---|---|---|
 | `api` | 8280 | `backend/cmd/api`, hot-reloaded by air |
 | `mcp` | 8281 | `backend/cmd/mcp`, hot-reloaded by air; gets no DB credentials |
-| `ui` | 4400 | `ng serve` of `frontend/`; joins automatically once `frontend/package.json` exists |
+| `ui` | 4400 | `ng serve www` (public app) of `frontend/`; joins automatically once `frontend/package.json` exists |
+| `admin-ui` | 4401 | `ng serve admin` (admin app) of the same workspace; shares `node_modules`, waits for `ui`'s install |
 | `postgres` | 5452 | development database (named volume) |
 | `postgres-test` | 5453 | tmpfs, no fsync; started by `dev test` only (`tools` profile) |
 | `mailpit` | 8290 (UI), 8292 (SMTP) | catches all mail |
-| `traefik` | :443, dashboard 127.0.0.1:8295 | https://katalog.portal-local.acmealias.org |
+| `traefik` | :443, dashboard 127.0.0.1:8295 | `https://www.$BASE_DOMAIN`, `https://admin.$BASE_DOMAIN` |
 
 Ports avoid the selfservice (808x/809x, 1080, 4200, 4300) and spec-harness (8180–8186, 5442,
 8035) stacks. Traefik's :443 is the same as theirs; the stacks are never run at the same time.
@@ -51,25 +52,34 @@ npm can't write). `npm ci` runs only when `package-lock.json` is newer than the 
 
 ## Traefik and the certificate
 
-`*.portal-local.acmealias.org` resolves to 127.0.0.1. Traefik (host networking) routes
-`katalog.portal-local.acmealias.org`:
+`BASE_DOMAIN` in `development/.env` (default `katalog.acmealias.org`) is the only place the domain
+is written down. Its apex and wildcard resolve to 127.0.0.1, so no `/etc/hosts` entries are needed.
+`dev status` prints the real URLs.
 
-| Path | Backend |
-|---|---|
-| `/api…` | 127.0.0.1:8280 |
-| `/mcp…` | 127.0.0.1:8281 |
-| everything else | 127.0.0.1:4400 |
+Routing is on docker labels in `development/docker-compose.yml`: Traefik reads them through the
+docker socket and reaches the containers on the compose network. Labels, not a dynamic file,
+because the file provider does not interpolate `${BASE_DOMAIN}` and labels do.
 
-The certificate is a Let's Encrypt wildcard for `*.portal-local.acmealias.org`, via DNS-01 with
-lego's `httpreq` provider. Only the wildcard (and apex) can be issued, because only
-`_acme-challenge.portal-local.acmealias.org` is delegated. The reasoning is in
-`development/traefik/traefik.yml`.
+| Host | Path | Service |
+|---|---|---|
+| `www.$BASE_DOMAIN` | `/api…` | api |
+| `www.$BASE_DOMAIN` | `/mcp…` | mcp |
+| `www.$BASE_DOMAIN` | everything else | ui |
+| `admin.$BASE_DOMAIN` | `/api…` | api (admin endpoints check the role) |
+| `admin.$BASE_DOMAIN` | everything else | admin-ui |
+| `mail.$BASE_DOMAIN` | | mailpit |
+| `$BASE_DOMAIN` | | redirect to `www.` |
 
-To enable it, copy `development/traefik/traefik.env.example` to `development/traefik/traefik.env`
+The certificate is one Let's Encrypt certificate for `$BASE_DOMAIN` plus `*.$BASE_DOMAIN`, via
+DNS-01 with lego's `httpreq` provider, requested once by the default TLS store on the traefik
+container's labels. Routers only say `tls=true`. `_acme-challenge.$BASE_DOMAIN` must be delegated
+to the httpreq endpoint. The reasoning is in `development/traefik/traefik.yml`.
+
+To enable it, copy `development/traefik.env.example` to `development/traefik.env`
 (git-ignored) and fill in the `HTTPREQ_*` credentials. Without that file Traefik still routes, on a
 self-signed certificate. The issued certificate is kept in `development/data/traefik/acme.json`, so
 it is requested once, not on every start. Let's Encrypt allows 5 duplicates per identical name set
-per week, and the selfservice stack uses the same set. While iterating on the ACME config, use the
+per week. While iterating on the ACME config, use the
 staging CA (commented line in `traefik.yml`).
 
 ## Images

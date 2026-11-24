@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foundation</title>
+<link rel="stylesheet" href="../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="../index.html">← Proposals in shaping</a></p>
+<h1>Foundation: basic plumbing for SaaS and self-hosted</h1>
+<p class="status">Shaping · started 2026-11-24 · not split into changes yet</p>
+<div class="banner">
+  Shaping proposal. It has no authority. Keep it brief: only <em>Proposed solution</em> may grow.
+  Once the shape is clear, split it into OpenSpec changes, then move it to
+  <code>docs/proposals/archive/</code>.
+</div>
+
+<h2>Goal</h2>
+<ul>
+  <li>Rough outline of the plumbing every feature depends on: config, persistence, identity, API, clients, packaging.</li>
+  <li>The SaaS is one shared community platform, in the style of Stack Overflow or GitHub. There are no
+    organisations or tenants, and no billing plans.</li>
+  <li>The same code runs as the public SaaS and as a self-hosted instance. Where they differ, it's
+    <strong>configuration</strong>, never a fork or a build flag.</li>
+  <li>Visibility works like GitHub: users and their scores are public by default; kata content needs a login.</li>
+  <li>This marks out what's needed. It doesn't design any of it.</li>
+  <li>Related proposals: <a href="../kata-library/index.html">kata-library</a> (katas, attempts and submissions on git),
+    <a href="../scoring/index.html">scoring</a> (events, scores, badges; deferred).</li>
+</ul>
+
+<h2>Affected services</h2>
+<ul>
+  <li><strong>Components:</strong> api (core), mcp, frontend (Angular, new, its own container), cli (new).</li>
+  <li><strong>Outside this repo:</strong> container images on <code>harbor.rand0m.me/public/</code>, a public
+    domain and hosting for the SaaS, a package index for the CLI, and docs for self-hosters.</li>
+</ul>
+
+<h2>New entities and API surfaces</h2>
+<ul>
+  <li><strong>Teacher personas:</strong> platform defaults (operator can add) and community personas shared in the library (see
+    <a href="../kata-library/index.html">kata-library</a>).</li>
+  <li><strong>Instance settings:</strong> what the instance is and allows (name, password auth on/off, self-signup on/off, OIDC providers, legal links).</li>
+  <li><strong>Users, identities, sessions, API tokens:</strong> one user can have several identities (local password, OIDC subjects).</li>
+  <li><strong>Stars and follows:</strong> users star katas and follow users. There are no comments.</li>
+  <li><strong>Pending accounts:</strong> OIDC users waiting for admin approval, where an IdP is set up that way.</li>
+  <li><strong>Roles:</strong> at least instance admin vs user.</li>
+  <li><strong>Visibility:</strong> a per-user profile visibility setting, plus an instance-wide default.</li>
+  <li><strong>HTTP API:</strong> versioned, the only way to reach data. Auth, me, admin, health.</li>
+  <li><strong>MCP:</strong> remote, over HTTPS, authenticated via OAuth. Kata tools come later.</li>
+  <li><strong>OAuth authorization server:</strong> authorize, token and metadata endpoints, client registration, consent screen.</li>
+  <li><strong>CLI:</strong> <code>login</code> against a chosen instance URL, <code>logout</code>, <code>whoami</code>.</li>
+  <li><strong>UI:</strong> sign-in and sign-up, a public profile page (<code>/&lt;username&gt;</code>), account and tokens, privacy settings, a minimal admin page (users, approvals).</li>
+</ul>
+
+<h2>Additional deployments</h2>
+<ul>
+  <li>PostgreSQL.</li>
+  <li>Qdrant (vector database) for semantic search. Only needed when embeddings are on. Postgres stays the source
+    of truth, and Qdrant can be rebuilt from it. Chosen over pgvector (the Postgres extension); reason not recorded yet.</li>
+  <li>Frontend in its own container: static files in production, <code>ng serve</code> next to air in development.</li>
+  <li>Optional: an embedding provider (hosted API or a local model server), SMTP relay, object storage (S3-compatible, with local disk as the fallback).</li>
+  <li>Locally: maybe an OIDC provider (Keycloak, Dex, …) in compose to test that path.</li>
+</ul>
+
+<h2>Integration tasks</h2>
+<ul>
+  <li>Traefik routes for the frontend, api, mcp and git.</li>
+  <li>Qdrant in the dev compose file and as an optional service in the self-host compose file.</li>
+  <li>Secrets: DB credentials, session/signing keys, OIDC client secrets, SMTP. They go in untracked files with <code>*.example</code> files.</li>
+  <li>CI: build and push images, run migrations, publish the CLI.</li>
+  <li>A self-hosting artefact: a reference compose file plus a config reference.</li>
+</ul>
+
+<h2>Proposed solution</h2>
+
+<h3>One binary set, two profiles</h3>
+<table>
+  <tr><th>Concern</th><th>SaaS (typical)</th><th>Self-hosted (typical)</th></tr>
+  <tr><td>Password auth</td><td>on</td><td>on or off</td></tr>
+  <tr><td>Self-signup (needs password auth)</td><td>on, with email verification</td><td>usually off</td></tr>
+  <tr><td>OIDC providers</td><td>several social IdPs, auto-provisioned</td><td>company IdP, auto-provisioned with or without admin approval</td></tr>
+  <tr><td>Email</td><td>required</td><td>optional; flows that need it degrade or turn off</td></tr>
+  <tr><td>First admin</td><td>seeded by operator</td><td>bootstrap via env / first-run</td></tr>
+  <tr><td>Abuse protection</td><td>rate limits, quotas</td><td>mostly off</td></tr>
+  <tr><td>Legal pages</td><td>imprint, privacy, terms</td><td>optional links</td></tr>
+  <tr><td>Profile visibility default</td><td>public</td><td>signed-in users only, or private</td></tr>
+  <tr><td>Embeddings (semantic search)</td><td>on, hosted provider</td><td>optional: local model server, or off (then no Qdrant)</td></tr>
+  <tr><td>File storage</td><td>object storage</td><td>local disk or object storage</td></tr>
+</table>
+<p>A "profile" is just a set of defaults. Every row can still be set on its own.</p>
+
+<h3>Plumbing pieces</h3>
+<ul>
+  <li><strong>Configuration:</strong> env vars (optionally a file), checked at startup. Each service reads only its own vars.</li>
+  <li><strong>Persistence:</strong> Postgres through GORM, UUID primary keys, SQL migrations in
+    <code>backend/migrations/</code>, run at deploy time.</li>
+  <li><strong>Admin interface:</strong> a separate, small Angular app on its own host (<code>admin.&lt;domain&gt;</code>)
+    using the same api; admin endpoints check the role. Users, approvals, reports, personas, agent definitions,
+    instance settings.</li>
+  <li><strong>Identity:</strong> three independent switches, in any combination:
+    <ul>
+      <li><em>password auth</em>: on or off;</li>
+      <li><em>self-signup</em>: on or off. It needs password auth: users who sign up themselves get a password account;</li>
+      <li><em>OIDC</em>: zero or more IdPs. For each one, auto-provisioning is off (only users who already exist can
+        log in), on, or on with admin approval (a new user waits as pending until an admin accepts them).</li>
+    </ul>
+    Plus account linking (password and OIDC identities on one user) and sessions for the browser.</li>
+  <li><strong>Client auth:</strong> CLI and MCP get personal API tokens, preferably through a browser/device login flow, not by copy-paste.</li>
+  <li><strong>Authorization:</strong> simple role checks in the api. No teams or organisations.</li>
+  <li><strong>Visibility:</strong> three tiers: public (profiles, scores, kata metadata), signed-in (kata content),
+    owner or admin (settings, tokens). Users can switch their profile to private.</li>
+  <li><strong>Privacy (SaaS):</strong> state clearly at signup that profiles are public, use handles rather than real
+    names, make deletion real, and offer a data export.</li>
+  <li><strong>Email:</strong> an optional outbound mail interface: verification, password reset, invites.</li>
+  <li><strong>Observability:</strong> structured logs, health and readiness endpoints, maybe metrics.</li>
+  <li><strong>Community (SaaS and self-hosted alike):</strong> stars on katas and follows between users, shown on
+    profiles. No comments.</li>
+  <li><strong>Packaging:</strong> images per binary and a documented self-host compose file. Upgrades run migrations.</li>
+</ul>
+
+<h3>MCP and CLI</h3>
+<ul>
+  <li><strong>The CLI is the backbone:</strong> it handles login, git (fork, branch, push a submission) and works in
+    every coding agent that can run shell commands.</li>
+  <li><strong>MCP is a thin adapter on top of the api:</strong> it's the widest-supported way into AI tools (Claude,
+    Cursor, VS Code, Codex, Gemini CLI, …). It also reaches chat apps with no shell, and can hand kata instructions to
+    the agent as prompts.</li>
+  <li><strong>Remote only, over HTTPS</strong> (MCP's streamable HTTP transport). There's no local stdio server.</li>
+  <li><strong>We build the OAuth authorization server</strong> into the api. MCP clients log in through it. The CLI's
+    browser login can use the same server.</li>
+  <li>Agent skills that wrap the CLI, AGENTS.md and the MCP config come together in a generated <em>workspace</em>
+    (see <a href="../kata-library/index.html">kata-library</a>): clone it and the AI tool is set up.</li>
+</ul>
+
+<h3>Later: server-side perks</h3>
+<ul>
+  <li>No billing now. If plans ever come, they come with extra server-side perks, e.g. server-side models for AI
+    reviews. That's a reviewer kind in <a href="../kata-library/index.html">kata-library</a>, so nothing here needs a
+    hook for it now.</li>
+</ul>
+
+<h3>Modular monolith, not microservices</h3>
+<ul>
+  <li>The <strong>api</strong> is one binary holding all the domain logic (identity, OAuth, katas, attempts, reviews),
+    with clear internal module boundaries.</li>
+  <li><strong>A separate binary only when it runs differently</strong>, not to split up the domain: <code>mcp</code>
+    (a thin protocol adapter, stateless) and <code>git</code> (git over HTTPS, with its own load profile and its own
+    volume of bare repos; it asks the api who may read or write what). Later perhaps background workers.</li>
+  <li><strong>Why:</strong> one database and plain function calls, no network calls between services; few
+    containers for self-hosters; easy local development. The module boundaries keep the option to split later, if load
+    ever demands it.</li>
+  <li><strong>Rejected:</strong> microservices from the start. They mean distributed transactions, a service per
+    concept, and a heavy self-host footprint, for a project with one developer and no scale problem yet.</li>
+</ul>
+
+<h3>Shape</h3>
+<pre>
+ browser ──► frontend ─┐
+ cli ──────────────────┼──► api ──► postgres
+ AI tool ──► mcp ──────┘     │
+                             ├──► Qdrant             (optional)
+                             ├──► OIDC provider(s)   (optional)
+                             ├──► SMTP               (optional)
+                             └──► object storage     (optional)
+</pre>
+
+<div class="open">
+<h2>Open</h2>
+<ul>
+  <li>Does following show a feed (activity of people you follow), or only lists?</li>
+</ul>
+</div>
+</main>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # local dev secrets (committed as *.example)
 development/.env
-development/traefik/traefik.env
+development/traefik.env
 development/data/
 
 # Angular mount points (contents live in development/data/ui/)

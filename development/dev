@@ -44,7 +44,8 @@ prepare() {
 	done
 	mkdir -p "$KATALOG_DEV_CACHE/go" "$KATALOG_DEV_CACHE/go-build" \
 		"$dev/data/traefik" \
-		"$dev/data/ui/node_modules" "$dev/data/ui/angular-cache" "$dev/data/ui/npm-cache"
+		"$dev/data/ui/node_modules" "$dev/data/ui/angular-cache" "$dev/data/ui/angular-cache-admin" \
+		"$dev/data/ui/npm-cache"
 	if [ -d "$root/frontend" ]; then
 		# Nested mount points, created as the user before dockerd would.
 		mkdir -p "$root/frontend/node_modules" "$root/frontend/.angular"
@@ -82,8 +83,8 @@ cmd="${1:-help}"
 case "$cmd" in
 up)
 	prepare
-	if [ ! -f "$dev/traefik/traefik.env" ]; then
-		echo "note: no development/traefik/traefik.env (see traefik.env.example);"
+	if [ ! -f "$dev/traefik.env" ]; then
+		echo "note: no development/traefik.env (see traefik.env.example);"
 		echo "      traefik serves a self-signed certificate until it exists"
 	fi
 	compose up -d "$@"
@@ -102,13 +103,17 @@ status)
 	prepare
 	compose ps
 	echo
-	echo "site      https://katalog.portal-local.acmealias.org   (traefik: /api, /mcp, everything else the ui)"
+	domain=$(setting BASE_DOMAIN katalog.acmealias.org)
+	echo "site      https://www.$domain   (traefik: /api, /mcp, everything else the ui)"
+	echo "admin     https://admin.$domain   (traefik: /api, everything else the admin ui)"
+	echo "mail      https://mail.$domain"
 	echo "api       http://127.0.0.1:$(setting DEV_API_PORT 8280)   (/livez, /readyz)"
 	echo "mcp       http://127.0.0.1:$(setting DEV_MCP_PORT 8281)/mcp"
 	if [ -n "$COMPOSE_PROFILES" ]; then
 		echo "ui        http://127.0.0.1:$(setting DEV_UI_PORT 4400)"
+		echo "admin-ui  http://127.0.0.1:$(setting DEV_ADMIN_UI_PORT 4401)"
 	else
-		echo "ui        off   (no frontend/ yet)"
+		echo "ui        off   (no frontend/ yet; admin-ui too)"
 	fi
 	echo "mailpit   http://127.0.0.1:$(setting DEV_MAILPIT_PORT 8290)   (every email the stack sends)"
 	echo "traefik   http://127.0.0.1:8295/dashboard/"

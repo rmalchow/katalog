@@ -19,8 +19,10 @@ openspec/           specs and changes
   only through the api. Angular frontend. A CLI for learners comes later.
 - Run everything through `development/dev` (`up`, `status`, `logs`, `test`, `check`, …). `test` and
   `check` run `backend/scripts/*.sh`, exactly what CI runs. Details: `docs/development.md`.
-- Locally the site is https://katalog.portal-local.acmealias.org (Traefik on :443, shared with other
-  stacks of the owner's that never run at the same time).
+- Persistence: PostgreSQL through GORM; primary keys are UUIDs.
+- Locally the site is https://www.katalog.acmealias.org, the admin app https://admin.katalog.acmealias.org
+  (Traefik on :443, shared with other stacks of the owner's that never run at the same time). The domain
+  is `BASE_DOMAIN` in `development/.env`; everything else derives from it.
 - Images: own images go to `harbor.rand0m.me/public/`. Never use the owner's work registries
   (`harbor.infra.cvcl.services` etc.): this is a personal project.
 
@@ -93,6 +95,6 @@ over a definition. Record what was **rejected** and why. Length is not a fault h
 - Implement changes in series, one at a time.
 - Stage the work and let the owner review the staged diff before each commit. Never `git commit -a`.
 - Push only when asked.
-- Secrets live only in untracked files (`development/.env`, `development/traefik/traefik.env`), with
+- Secrets live only in untracked files (`development/.env`, `development/traefik.env`), with
   committed `*.example` files. Never ask for secrets in chat; the owner fills those files.
 - Each service gets only the environment variables it reads (no shared `env_file`).
