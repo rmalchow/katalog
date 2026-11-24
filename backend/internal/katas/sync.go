@@ -31,6 +31,7 @@ func (s *Service) Sync(ctx context.Context, repo *repos.Repository) error {
 	for _, v := range have {
 		known[v.Semver()] = true
 	}
+	added := 0
 	for _, ref := range refs {
 		v, isVersion, err := ParseTag(ref.Name)
 		if !isVersion || err != nil || known[v] {
@@ -54,22 +55,28 @@ func (s *Service) Sync(ctx context.Context, repo *repos.Repository) error {
 		if t := m.Instructions.Teacher; t != nil {
 			kv.TeacherInstructions = &t.Content
 		}
-		if err := gdb.Clauses(clause.OnConflict{DoNothing: true}).Create(kv).Error; err != nil {
-			return err
+		res := gdb.Clauses(clause.OnConflict{DoNothing: true}).Create(kv)
+		if res.Error != nil {
+			return res.Error
 		}
+		added += int(res.RowsAffected)
 		known[v] = true
 	}
 	if err := gdb.Exec(`UPDATE katas SET latest_version_id = (SELECT id FROM kata_versions WHERE kata_id = ?
 		ORDER BY major DESC, minor DESC, patch DESC LIMIT 1), updated_at = now() WHERE id = ?`, repo.ID, repo.ID).Error; err != nil {
 		return err
 	}
-	if repo.Visibility != repos.VisibilityPrivate || len(known) == 0 {
-		return nil
+	if repo.Visibility == repos.VisibilityPrivate && len(known) > 0 {
+		if err := s.Repos.SetVisibility(ctx, repo.ID, repos.VisibilitySignedIn); err != nil {
+			return err
+		}
+		repo.Visibility = repos.VisibilitySignedIn
 	}
-	if err := s.Repos.SetVisibility(ctx, repo.ID, repos.VisibilitySignedIn); err != nil {
-		return err
+	if added > 0 {
+		for _, f := range s.versionsAdded {
+			f(ctx, repo.ID)
+		}
 	}
-	repo.Visibility = repos.VisibilitySignedIn
 	return nil
 }
 

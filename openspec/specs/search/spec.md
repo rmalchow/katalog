@@ -1,0 +1,163 @@
+# search Specification
+
+## Purpose
+TBD - created by archiving change kata-search. Update Purpose after archive.
+## Requirements
+### Requirement: Kata search
+Anyone, including anonymous clients, SHALL be able to search published katas with `GET /api/v1/search/katas`. The search SHALL consider only each kata's latest version and SHALL never return drafts. Each result SHALL contain the kata's catalogue listing item, a score, how it matched (`fulltext`, `semantic`, `both`, or `filters` when no query text is given) and its rank in each list that found it. Results SHALL be ordered by score, highest first, and SHALL NOT contain kata content or excerpts of the indexed text. The response SHALL state whether semantic search contributed (`used`), was not applicable or not configured (`off`), or failed (`unavailable`).
+
+#### Scenario: Anonymous search
+- **WHEN** an anonymous client requests `GET /api/v1/search/katas?q=worker%20pool`
+- **THEN** it receives status 200 with results carrying title, summary, licence and classification, and without instructions, checks, author emails or text excerpts
+
+#### Scenario: Draft not found
+- **WHEN** a draft's text matches the query
+- **THEN** the draft is not among the results, also for its owner
+
+#### Scenario: Only the latest version counts
+- **WHEN** only an older version of a kata contains the query's words
+- **THEN** that kata is not a full-text result
+
+#### Scenario: No query text
+- **WHEN** a client requests `GET /api/v1/search/katas?language=go` without `q`
+- **THEN** the published katas listing `go` are returned newest first with `matchedBy` `filters` and `semantic` `off`
+
+### Requirement: Search parameters
+The endpoint SHALL accept `q` of at most 500 characters, the filters `language`, `tool`, `topic`, `difficulty`, `maxMinutes` and `owner`, `forMe`, and `limit` from 1 to 50 (default 20). Invalid values SHALL be rejected with status 400 and code `bad_request`.
+
+#### Scenario: Limit out of range
+- **WHEN** a client requests `limit=51`
+- **THEN** it receives status 400 with code `bad_request`
+
+#### Scenario: Invalid difficulty
+- **WHEN** a client requests `difficulty=expert`
+- **THEN** it receives status 400 with code `bad_request`
+
+#### Scenario: Query too long
+- **WHEN** `q` has 501 characters
+- **THEN** it receives status 400 with code `bad_request`
+
+### Requirement: Search filters
+Filters SHALL restrict results from both full-text and semantic matching and SHALL be combined with AND. `language`, `tool` and `topic` SHALL match when the latest version lists the value; `difficulty` SHALL match exactly; `maxMinutes` SHALL match estimated minutes up to the value; `owner` SHALL match a handle case-insensitively or `katalog` for platform katas, and an unknown owner SHALL yield no results. Filtering SHALL be decided by the database, never by data held only in the vector store. Ranks SHALL be positions after filtering.
+
+#### Scenario: Language and time
+- **WHEN** a client searches with `language=go&maxMinutes=50`
+- **THEN** every result lists `go` and estimates at most 50 minutes
+
+#### Scenario: Stale vector payload
+- **WHEN** the vector store returns a kata whose latest version no longer satisfies the filters
+- **THEN** that kata is not a result
+
+#### Scenario: Unknown owner
+- **WHEN** a client searches with `owner=nobody` and no such handle exists
+- **THEN** it receives status 200 with no results
+
+### Requirement: Full-text matching
+The api SHALL match query text against each latest version's search text in PostgreSQL. A kata SHALL match when its text contains any of the query's words after normalisation, and katas whose title or summary and classification contain the words SHALL rank above katas where they appear only in the remaining text. No query text SHALL cause an error. Full-text matching SHALL reflect a newly published version as soon as it is published.
+
+#### Scenario: Any word matches
+- **WHEN** a client searches for `concurrency for someone coming from Python`
+- **THEN** katas containing `concurrency` but not `python`, and katas containing `python` but not `concurrency`, are both results
+
+#### Scenario: Title outranks body
+- **WHEN** one kata has `channels` in its title and another only in its learner instructions
+- **THEN** the first ranks higher in the full-text list
+
+#### Scenario: Query syntax is text
+- **WHEN** `q` is `a & !b :* 'c'`
+- **THEN** the response has status 200
+
+#### Scenario: Published version is immediately searchable
+- **WHEN** a version is published and searched for by its title right after the push
+- **THEN** the kata is a full-text result
+
+### Requirement: Semantic matching
+When semantic search is configured, the api SHALL embed the query text with the configured OpenAI-compatible embeddings endpoint and model and SHALL retrieve the nearest katas from Qdrant. When semantic search is not configured, or the embeddings endpoint or Qdrant fails or does not answer within 3 seconds, the search SHALL answer from full-text matching and filters alone.
+
+#### Scenario: Meaning without shared words
+- **WHEN** a kata about goroutines for asyncio users never contains `concurrency` or `python` and a client searches for `concurrency for someone coming from Python`
+- **THEN** the kata is a result with `matchedBy` `semantic`
+
+#### Scenario: Not configured
+- **WHEN** `KATALOG_EMBEDDINGS_URL` is unset
+- **THEN** results have `matchedBy` `fulltext` and the response has `semantic` `off`
+
+#### Scenario: Provider down
+- **WHEN** the embeddings endpoint is unreachable during a search
+- **THEN** the response has status 200, full-text results and `semantic` `unavailable`
+
+### Requirement: Rank fusion
+Full-text and semantic results SHALL be merged by Reciprocal Rank Fusion with k = 60: a kata's score SHALL be the sum over the lists containing it of `1 / (60 + rank)`, with ties ordered by newer kata first. Each list SHALL contribute at most 50 candidates.
+
+#### Scenario: Found by both
+- **WHEN** a kata is first in the full-text list and second in the semantic list
+- **THEN** its score is 1/61 + 1/62 and its `matchedBy` is `both`
+
+#### Scenario: One list only
+- **WHEN** semantic search is off
+- **THEN** results keep the full-text order with scores `1 / (60 + rank)`
+
+### Requirement: Search for me
+A signed-in user SHALL be able to request `forMe=true`, which SHALL exclude every kata the user has passed at any version, as defined by the attempts capability, from both lists before ranking. Open attempts SHALL NOT exclude a kata. Anonymous requests with `forMe=true` SHALL receive status 401.
+
+#### Scenario: Passed kata excluded
+- **WHEN** a user who passed `katalog/go-worker-pool` searches with `forMe=true`
+- **THEN** that kata is not a result even if it matches
+
+#### Scenario: Passed at an older version
+- **WHEN** the user passed `v1.0.0` and the kata's latest version is `v1.1.0`
+- **THEN** the kata is excluded
+
+#### Scenario: Anonymous for me
+- **WHEN** an anonymous client requests `forMe=true`
+- **THEN** it receives status 401 with code `unauthorized`
+
+### Requirement: Search indexing
+When semantic search is configured, the api SHALL keep one vector per published kata, computed from its latest version's search text, in a Qdrant collection named after the embedding model and document prefix. Indexing SHALL run in the background: publishing SHALL NOT wait for or fail because of the embeddings endpoint or Qdrant. Failed indexing SHALL be retried with increasing delays. A kata whose vector is missing, belongs to an older version or to another collection SHALL be indexed again, and a configured model change SHALL therefore re-index every published kata into the new collection. When the current collection is missing at startup, every published kata SHALL be indexed again.
+
+#### Scenario: New version indexed
+- **WHEN** `v1.1.0` becomes a kata's latest version
+- **THEN** within seconds the kata's vector is replaced by one of `v1.1.0`'s search text
+
+#### Scenario: Provider down during a push
+- **WHEN** a version is published while the embeddings endpoint is down
+- **THEN** the push succeeds, and the kata is indexed after the endpoint is reachable again
+
+#### Scenario: Model changed
+- **WHEN** the api restarts with a different `KATALOG_EMBEDDINGS_MODEL`
+- **THEN** every published kata is indexed into the new model's collection and searches use that collection
+
+#### Scenario: Vector store wiped
+- **WHEN** the api starts and the current collection does not exist
+- **THEN** every published kata is indexed again
+
+### Requirement: Search reindex
+Admins SHALL be able to rebuild the vector index with `POST /api/v1/admin/search/reindex`, which SHALL discard the current collection, re-index every published kata in the background and answer status 202 with the number of katas queued. It SHALL answer 409 with code `semantic_search_off` when semantic search is not configured and 503 with code `search_unavailable` when Qdrant cannot be reached. Non-admins SHALL receive status 403.
+
+#### Scenario: Reindex
+- **WHEN** an admin posts to `/api/v1/admin/search/reindex` while 12 katas are published
+- **THEN** the response has status 202 and `queued` 12, and all 12 are indexed again
+
+#### Scenario: Semantic search off
+- **WHEN** an admin posts to the reindex endpoint while `KATALOG_EMBEDDINGS_URL` is unset
+- **THEN** the response has status 409 with code `semantic_search_off`
+
+#### Scenario: Not an admin
+- **WHEN** a user without the admin role posts to the reindex endpoint
+- **THEN** the response has status 403 with code `forbidden`
+
+### Requirement: Search configuration
+Semantic search SHALL be enabled exactly when `KATALOG_EMBEDDINGS_URL` is set, which SHALL then require `KATALOG_EMBEDDINGS_MODEL` and `KATALOG_QDRANT_URL`. `KATALOG_EMBEDDINGS_API_KEY`, `KATALOG_EMBEDDINGS_QUERY_PREFIX`, `KATALOG_EMBEDDINGS_DOCUMENT_PREFIX` and `KATALOG_QDRANT_API_KEY` SHALL be optional. Setting `KATALOG_QDRANT_URL` without `KATALOG_EMBEDDINGS_URL` SHALL be a configuration error. Vector dimensions SHALL be taken from the model's answers. The api's readiness SHALL NOT depend on the embeddings endpoint or Qdrant.
+
+#### Scenario: Model missing
+- **WHEN** the api starts with `KATALOG_EMBEDDINGS_URL` set and `KATALOG_EMBEDDINGS_MODEL` unset
+- **THEN** it refuses to start with an error naming `KATALOG_EMBEDDINGS_MODEL`
+
+#### Scenario: Qdrant without embeddings
+- **WHEN** the api starts with `KATALOG_QDRANT_URL` set and `KATALOG_EMBEDDINGS_URL` unset
+- **THEN** it refuses to start with an error naming both variables
+
+#### Scenario: Qdrant down
+- **WHEN** semantic search is configured and Qdrant is unreachable
+- **THEN** `/readyz` returns 200
+

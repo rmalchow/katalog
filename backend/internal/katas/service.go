@@ -27,6 +27,14 @@ type Service struct {
 	Repos *repos.Service
 	git   reader
 	log   *slog.Logger
+
+	versionsAdded []func(ctx context.Context, kataID uuid.UUID)
+}
+
+// OnVersionsAdded registers f to run after Sync inserted at least one version (latest recomputed,
+// visibility settled, no transaction open). Call it at startup only: the slice is read unlocked.
+func (s *Service) OnVersionsAdded(f func(ctx context.Context, kataID uuid.UUID)) {
+	s.versionsAdded = append(s.versionsAdded, f)
 }
 
 var (

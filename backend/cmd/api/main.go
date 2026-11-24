@@ -7,6 +7,10 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/google/uuid"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/attempts"
 	"gitlab.rand0m.me/share/katalog/backend/internal/config"
@@ -20,6 +24,7 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/oauth"
 	"gitlab.rand0m.me/share/katalog/backend/internal/profiles"
 	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
+	"gitlab.rand0m.me/share/katalog/backend/internal/search"
 	"gitlab.rand0m.me/share/katalog/backend/internal/server"
 )
 
@@ -89,6 +94,17 @@ func run(cfg config.API) error {
 	katasSvc := katas.New(gdb, reposSvc)
 	attemptsSvc := attempts.New(gdb, reposSvc)
 
+	searchSvc := search.New(gdb, cfg.Search, katasSvc, attemptsSvc)
+	katasSvc.OnVersionsAdded(func(context.Context, uuid.UUID) { searchSvc.Poke() })
+	if cfg.Search.Enabled() {
+		slog.Info("semantic search", "enabled", true, "model", cfg.Search.EmbeddingsModel, "collection", searchSvc.Collection())
+	} else {
+		slog.Warn("semantic search disabled: set KATALOG_EMBEDDINGS_URL (and KATALOG_QDRANT_URL) to enable it; full-text search still works")
+	}
+	runCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go searchSvc.Run(runCtx)
+
 	api := http.NewServeMux()
 	api.Handle("GET /api/v1/instance", instance.Handler(gdb))
 	identity.Mount(api, svc, oidc)
@@ -97,6 +113,7 @@ func run(cfg config.API) error {
 	repos.MountAPI(api, reposSvc)
 	katas.Mount(api, katasSvc)
 	attempts.Mount(api, attemptsSvc)
+	search.Mount(api, searchSvc)
 	api.HandleFunc("GET /api/v1/schemas/kata-manifest/v1.json", manifest.ServeSchema)
 	api.HandleFunc("/api/v1/", httpx.NotFound)
 

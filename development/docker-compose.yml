@@ -3,6 +3,8 @@ name: katalog
 # The local stack: PostgreSQL, Mailpit, the api, mcp and git binaries built from
 # source and hot-reloaded by air, the Angular dev servers (www and admin), and
 # Traefik in front at https://www.${BASE_DOMAIN} and https://admin.${BASE_DOMAIN}.
+# Plus Qdrant (vector database) and Ollama (embedding model server) for
+# semantic search; only the api talks to them.
 # Run it through
 # `development/dev`, which sets DEV_UID, DEV_GID, KATALOG_DEV_CACHE and
 # KATALOG_GO_DEV_IMAGE (and builds that image) before calling compose.
@@ -14,7 +16,7 @@ name: katalog
 # or git, and mcp gets no internal secret (api and git share it).
 #
 # Images: Traefik from harbor.rand0m.me/public; the upstream bases (golang,
-# postgres, node, mailpit) from Docker Hub until they are mirrored there.
+# postgres, node, mailpit, qdrant, ollama) from Docker Hub until they are mirrored there.
 
 x-go-service: &go-service
   image: ${KATALOG_GO_DEV_IMAGE:?run through development/dev}
@@ -142,6 +144,13 @@ services:
       KATALOG_INSTANCE_NAME: ${KATALOG_INSTANCE_NAME:-Katalog (dev)}
       KATALOG_GIT_INTERNAL_URL: http://git:8082
       KATALOG_INTERNAL_SECRET: ${DEV_INTERNAL_SECRET:?set in development/.env}
+      # Semantic search. No depends_on: the api starts and serves without
+      # them; comment these two out to run without semantic search.
+      KATALOG_EMBEDDINGS_URL: http://ollama:11434/v1
+      KATALOG_EMBEDDINGS_MODEL: nomic-embed-text
+      KATALOG_EMBEDDINGS_QUERY_PREFIX: "search_query: "
+      KATALOG_EMBEDDINGS_DOCUMENT_PREFIX: "search_document: "
+      KATALOG_QDRANT_URL: http://qdrant:6333
     ports:
       - "127.0.0.1:${DEV_API_PORT:-8280}:8080"
     # /api on both hosts: the admin app uses the same api (admin endpoints
@@ -164,6 +173,51 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_started
+
+  # Vector database for semantic search; data in development/data/qdrant/.
+  qdrant:
+    image: qdrant/qdrant:v1.20.2
+    user: "${DEV_UID:?run through development/dev}:${DEV_GID:?run through development/dev}"
+    environment:
+      QDRANT__STORAGE__STORAGE_PATH: /qdrant/storage
+      QDRANT__STORAGE__SNAPSHOTS_PATH: /qdrant/storage/snapshots
+      QDRANT__TELEMETRY_DISABLED: "true"
+    ports:
+      - "127.0.0.1:${DEV_QDRANT_PORT:-8283}:6333"
+    volumes:
+      - ./data/qdrant:/qdrant/storage
+    restart: unless-stopped
+
+  # Embedding model server (OpenAI-compatible /v1/embeddings); models in development/data/ollama/.
+  ollama:
+    image: ollama/ollama:0.40.18
+    user: "${DEV_UID:?run through development/dev}:${DEV_GID:?run through development/dev}"
+    environment:
+      HOME: /tmp
+      OLLAMA_MODELS: /models
+    ports:
+      - "127.0.0.1:${DEV_OLLAMA_PORT:-8284}:11434"
+    volumes:
+      - ./data/ollama:/models
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  # Downloads the embedding model once; a no-op when it is already in data/ollama.
+  ollama-pull:
+    image: ollama/ollama:0.40.18
+    user: "${DEV_UID:?run through development/dev}:${DEV_GID:?run through development/dev}"
+    environment:
+      HOME: /tmp
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["ollama", "pull", "nomic-embed-text"]
+    restart: "no"
+    depends_on:
+      ollama:
+        condition: service_healthy
 
   mcp:
     <<: *go-service

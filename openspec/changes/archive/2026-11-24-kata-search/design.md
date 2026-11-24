@@ -362,6 +362,18 @@ CREATE INDEX kata_versions_search_tsv_idx ON kata_versions USING gin (search_tsv
   they apply to the rows the GIN lookup found (or, with empty `q`, scan the published katas). Add a
   `jsonb_path_ops` GIN index on `manifest` when the catalogue reaches tens of thousands of katas.
 
+Deviations (implementation):
+
+- `filterSQL` also requires `r.visibility = 'signed_in'` besides `k.latest_version_id IS NOT NULL`,
+  the same rule `katas.Service.Summaries` applies. Without it a kata could be ranked by full text
+  and then dropped because it has no summary, leaving a shorter result list than `limit` allows.
+- The exclusion and the recheck are written `k.id NOT IN ?` / `k.id IN ?` instead of `= ANY(?)`:
+  gorm expands a slice bound to `?` into a list, so `ANY(?)` would not parse. An empty exclusion
+  list adds no condition, because gorm would render `NOT IN (NULL)`, which matches nothing.
+- The query is bound once, as `to_tsquery('english', ?) query` in the `FROM` clause, and reused by
+  `@@` and `ts_rank`. `recheck` and `byFilters` return empty without querying when `NoMatch` is set,
+  as `fullText` does.
+
 Rejected: **`websearch_to_tsquery`** (AND semantics, above). Rejected: **trigram similarity**
 (`pg_trgm`): good for typos in short strings, poor for ranking documents, and an extension to
 install. Rejected: **BM25 in Qdrant** (sparse vectors, so Qdrant does both halves and its own
@@ -593,6 +605,11 @@ helps multi-replica setups, where the 30-second tick is good enough. Rejected: *
 `SELECT … FOR UPDATE SKIP LOCKED` on `katas`**: a row lock held during an HTTP call to the model would
 block `Sync`'s `UPDATE katas` and so the push path; the lease touches only `kata_embeddings`.
 
+Deviations (implementation): the start check is its own method `start(ctx)`, called first by
+`run`, so it can be tested without the loop. `ensured` is an `atomic.Bool`, not a plain `bool`:
+`Reindex` resets it from a request goroutine while the worker goroutine reads it, which the race
+detector reports as a data race. The indexer has no constructor; `search.New` builds it.
+
 ### 7. "For me": exclude passed katas, through one function from L3
 
 `forMe=true` needs the ids of the katas the requester has passed. *Passed* is L3's concept (which
@@ -716,6 +733,15 @@ for the top `limit` ids in one query → answer in fused order. `// ponytail:` f
 run one after the other; full text takes milliseconds, so running them concurrently would save almost
 nothing.
 
+Deviations (implementation):
+
+- `searchKatas` and `reindex` are unexported methods on `*search.Service` (identity's style), not on a
+  separate `Handlers` struct as in L2: the exported `Search` and `Reindex` don't clash with them.
+- The recheck of semantic hits runs inside the 3-second semantic budget, so a recheck failure marks
+  `semantic` `unavailable` like any other semantic error, instead of failing the request with 500.
+- With an unknown `owner` handle (`NoMatch`) Qdrant is not queried at all; nothing can match, and
+  `semantic` still reports `used`.
+
 ### 13. Development stack
 
 ```yaml
@@ -787,6 +813,10 @@ Rejected: **Qdrant and Ollama under a compose profile** (started only on demand)
 part of what this stack is for, and a developer should see the real thing by default. Someone short on
 disk or CPU can `dev up` with a subset of services; the api copes.
 
+Deviation (implementation): the pinned tags, checked by pulling them, are `qdrant/qdrant:v1.20.2`
+and `ollama/ollama:0.40.18` (the newest stable tags on Docker Hub), not the placeholders above. The
+host ports default in compose (`${DEV_QDRANT_PORT:-8283}`, `${DEV_OLLAMA_PORT:-8284}`) like the others.
+
 ### 14. Testing
 
 - **`fusion_test.go`** (pure): the worked example's lists produce the table's order, scores (to 6
@@ -831,6 +861,12 @@ disk or CPU can `dev up` with a subset of services; the api copes.
   prefixes kept verbatim; nothing set → `Enabled()` false.
 - **`katas` hook**: `Sync` calls registered `OnVersionsAdded` functions once when it inserted versions
   and not at all on an idempotent second run.
+
+Deviation (implementation, tests): the worked-example test in `handlers_test.go` asserts the order
+Postgres actually produces with the fixtures' READMEs (`pythonistas`, `generators`, then
+`rust-threads` and `go-worker-pool` tied and broken by id, `asyncio` last via semantic only), not the
+illustrative `ts_rank` order of the table above. The narrowed step (language and minutes) matches the
+table exactly.
 
 ## Risks / Trade-offs
 

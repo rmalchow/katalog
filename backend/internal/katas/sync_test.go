@@ -1,6 +1,12 @@
 package katas
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+
+	"github.com/google/uuid"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -181,4 +187,51 @@ func TestSyncStoresManifestAndInstructions(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("manifest round trip:\n got %+v\nwant %+v", got, want)
 	}
+}
+
+func TestOnVersionsAddedAndSummaries(t *testing.T) {
+	s, f := newTestService(t)
+	_, r := newKata(t, s)
+	var got []uuid.UUID
+	s.OnVersionsAdded(func(_ context.Context, id uuid.UUID) { got = append(got, id) })
+
+	sums, err := s.Summaries(t.Context(), []uuid.UUID{r.ID, uuid.New()})
+	if err != nil || len(sums) != 0 {
+		t.Fatalf("draft/unknown: %v %v", sums, err)
+	}
+	f.tag("refs/tags/v1.0.0", kataDir(t, nil))
+	for range 2 { // the second run is idempotent: no new call
+		if err := s.Sync(t.Context(), r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(got) != 1 || got[0] != r.ID {
+		t.Fatalf("hook calls %v", got)
+	}
+
+	sums, err = s.Summaries(t.Context(), []uuid.UUID{r.ID, uuid.New()})
+	if err != nil || len(sums) != 1 {
+		t.Fatalf("summaries %v %v", sums, err)
+	}
+	rec := httptest.NewRecorder()
+	(&Handlers{S: s}).List(rec, httptest.NewRequest(http.MethodGet, "/api/v1/katas", nil))
+	var list struct {
+		Katas []json.RawMessage `json:"katas"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list.Katas) != 1 {
+		t.Fatalf("list %s %v", rec.Body, err)
+	}
+	want, _ := json.Marshal(sums[r.ID])
+	if !jsonEqual(t, list.Katas[0], want) {
+		t.Errorf("list %s != summary %s", list.Katas[0], want)
+	}
+}
+
+func jsonEqual(t *testing.T, a, b []byte) bool {
+	t.Helper()
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		t.Fatal("bad json")
+	}
+	return reflect.DeepEqual(x, y)
 }

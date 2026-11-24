@@ -1,11 +1,14 @@
 package katas
 
 import (
+	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/manifest"
+	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
 )
 
 // The JSON views of design.md Decisions 9 and 10: camelCase, lists never null.
@@ -127,4 +130,58 @@ func newVersionView(v *KataVersion) VersionView {
 		out.Instructions.Teacher = &t.Content
 	}
 	return out
+}
+
+// listRow is one catalogue row; Manifest is nil for a draft.
+type listRow struct {
+	ID                  uuid.UUID
+	Name, Owner         string
+	Visibility          repos.Visibility
+	Major, Minor, Patch *int
+	CommitSHA           *string
+	PublishedAt         *time.Time
+	Manifest            []byte
+}
+
+// summarySelect is the catalogue query up to its WHERE; the first argument is the platform owner handle.
+const summarySelect = `SELECT k.id, r.name, COALESCE(u.handle, ?) AS owner, r.visibility,
+			v.major, v.minor, v.patch, v.commit_sha, v.created_at AS published_at, v.manifest
+		FROM katas k JOIN repositories r ON r.id = k.id
+		LEFT JOIN users u ON u.id = r.owner_id
+		LEFT JOIN kata_versions v ON v.id = k.latest_version_id
+		WHERE `
+
+func (row listRow) summary() (Summary, error) {
+	s := Summary{ID: row.ID, Owner: row.Owner, Name: row.Name, Draft: row.Visibility == repos.VisibilityPrivate}
+	if row.Manifest != nil {
+		var m manifest.Manifest
+		if err := json.Unmarshal(row.Manifest, &m); err != nil {
+			return s, err
+		}
+		s.Meta = newMeta(&m)
+		s.LatestVersion = &LatestRef{Semver{*row.Major, *row.Minor, *row.Patch}.String(), *row.CommitSHA, *row.PublishedAt}
+	}
+	return s, nil
+}
+
+// Summaries loads the published katas among ids (drafts and unknown ids are omitted) in one query.
+func (s *Service) Summaries(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]Summary, error) {
+	out := map[uuid.UUID]Summary{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []listRow
+	err := s.DB.WithContext(ctx).Raw(summarySelect+"r.kind = 'kata' AND r.visibility = 'signed_in' AND k.id IN ?",
+		repos.PlatformOwner, ids).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		sum, err := row.summary()
+		if err != nil {
+			return nil, err
+		}
+		out[row.ID] = sum
+	}
+	return out, nil
 }

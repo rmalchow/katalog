@@ -43,7 +43,7 @@ prepare() {
 		fi
 	done
 	mkdir -p "$KATALOG_DEV_CACHE/go" "$KATALOG_DEV_CACHE/go-build" \
-		"$dev/data/traefik" "$dev/data/git" \
+		"$dev/data/traefik" "$dev/data/git" "$dev/data/qdrant" "$dev/data/ollama" \
 		"$dev/data/ui/node_modules" "$dev/data/ui/angular-cache" "$dev/data/ui/angular-cache-admin" \
 		"$dev/data/ui/npm-cache"
 	if [ -d "$root/frontend" ]; then
@@ -117,6 +117,8 @@ status)
 	else
 		echo "ui        off   (no frontend/ yet; admin-ui too)"
 	fi
+	echo "qdrant    http://127.0.0.1:$(setting DEV_QDRANT_PORT 8283)/dashboard"
+	echo "ollama    http://127.0.0.1:$(setting DEV_OLLAMA_PORT 8284)   (/v1/embeddings)"
 	echo "dex       https://dex.$domain   (OIDC test users: admin@example.com, alice@example.com / password)"
 	echo "mailpit   http://127.0.0.1:$(setting DEV_MAILPIT_PORT 8290)   (every email the stack sends)"
 	echo "traefik   http://127.0.0.1:8295/dashboard/"

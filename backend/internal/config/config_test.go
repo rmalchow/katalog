@@ -18,7 +18,9 @@ func env(t *testing.T, kv ...string) {
 		"KATALOG_SMTP_FROM", "KATALOG_OIDC_PROVIDERS", "KATALOG_OIDC_DEX_ISSUER", "KATALOG_OIDC_DEX_CLIENT_ID",
 		"KATALOG_OIDC_DEX_CLIENT_SECRET", "KATALOG_OIDC_DEX_NAME", "KATALOG_OIDC_DEX_PROVISIONING",
 		"KATALOG_OIDC_GOOGLE_ISSUER", "KATALOG_OIDC_GOOGLE_CLIENT_ID", "KATALOG_OIDC_GOOGLE_CLIENT_SECRET",
-		"KATALOG_GIT_INTERNAL_URL", "KATALOG_INTERNAL_SECRET", "KATALOG_API_INTERNAL_URL", "KATALOG_GIT_REPO_ROOT", "KATALOG_GIT_MAX_PUSH_MB"} {
+		"KATALOG_GIT_INTERNAL_URL", "KATALOG_INTERNAL_SECRET", "KATALOG_API_INTERNAL_URL", "KATALOG_GIT_REPO_ROOT", "KATALOG_GIT_MAX_PUSH_MB",
+		"KATALOG_EMBEDDINGS_URL", "KATALOG_EMBEDDINGS_MODEL", "KATALOG_EMBEDDINGS_API_KEY", "KATALOG_EMBEDDINGS_QUERY_PREFIX",
+		"KATALOG_EMBEDDINGS_DOCUMENT_PREFIX", "KATALOG_QDRANT_URL", "KATALOG_QDRANT_API_KEY"} {
 		t.Setenv(k, "")
 	}
 	for i := 0; i < len(kv); i += 2 {
@@ -237,4 +239,31 @@ func TestGitInternalPair(t *testing.T) {
 	if err != nil || c.GitInternalURL != "" || c.InternalSecret != "" {
 		t.Errorf("neither: %+v %v", c, err)
 	}
+}
+
+func TestSearch(t *testing.T) {
+	c, err := load(t)
+	if err != nil || c.Search.Enabled() || c.Search != (Search{}) {
+		t.Errorf("nothing set: %+v %v", c.Search, err)
+	}
+	c, err = load(t,
+		"KATALOG_EMBEDDINGS_URL", "http://ollama:11434/v1/", "KATALOG_EMBEDDINGS_MODEL", "nomic-embed-text",
+		"KATALOG_EMBEDDINGS_API_KEY", "k1", "KATALOG_EMBEDDINGS_QUERY_PREFIX", "search_query: ",
+		"KATALOG_EMBEDDINGS_DOCUMENT_PREFIX", "search_document: ",
+		"KATALOG_QDRANT_URL", "http://qdrant:6333/", "KATALOG_QDRANT_API_KEY", "k2")
+	want := Search{"http://ollama:11434/v1", "nomic-embed-text", "k1", "search_query: ", "search_document: ", "http://qdrant:6333", "k2"}
+	if err != nil || c.Search != want || !c.Search.Enabled() {
+		t.Errorf("all set: %+v %v", c.Search, err)
+	}
+}
+
+func TestSearchErrors(t *testing.T) {
+	_, err := load(t, "KATALOG_EMBEDDINGS_URL", "http://e/v1", "KATALOG_QDRANT_URL", "http://q")
+	wantErr(t, err, "KATALOG_EMBEDDINGS_MODEL")
+	_, err = load(t, "KATALOG_EMBEDDINGS_URL", "http://e/v1", "KATALOG_EMBEDDINGS_MODEL", "m")
+	wantErr(t, err, "KATALOG_QDRANT_URL")
+	_, err = load(t, "KATALOG_QDRANT_URL", "http://q")
+	wantErr(t, err, "KATALOG_QDRANT_URL", "KATALOG_EMBEDDINGS_URL")
+	_, err = load(t, "KATALOG_EMBEDDINGS_URL", "ftp://e", "KATALOG_EMBEDDINGS_MODEL", "m", "KATALOG_QDRANT_URL", "http://q")
+	wantErr(t, err, "KATALOG_EMBEDDINGS_URL")
 }

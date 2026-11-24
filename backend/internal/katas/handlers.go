@@ -1,11 +1,9 @@
 package katas
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -182,17 +180,6 @@ func (h *Handlers) SyncHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// listRow is one catalogue row; Manifest is nil for a draft.
-type listRow struct {
-	ID                  uuid.UUID
-	Name, Owner         string
-	Visibility          repos.Visibility
-	Major, Minor, Patch *int
-	CommitSHA           *string
-	PublishedAt         *time.Time
-	Manifest            []byte
-}
-
 // List: GET /api/v1/katas. Published katas plus the drafts the caller may write.
 func (h *Handlers) List(w http.ResponseWriter, r *http.Request) {
 	u, _ := identity.UserFrom(r.Context())
@@ -248,27 +235,17 @@ func (h *Handlers) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var rows []listRow
-	err := h.S.DB.WithContext(r.Context()).Raw(`SELECT k.id, r.name, COALESCE(u.handle, ?) AS owner, r.visibility,
-			v.major, v.minor, v.patch, v.commit_sha, v.created_at AS published_at, v.manifest
-		FROM katas k JOIN repositories r ON r.id = k.id
-		LEFT JOIN users u ON u.id = r.owner_id
-		LEFT JOIN kata_versions v ON v.id = k.latest_version_id
-		WHERE `+where+` ORDER BY k.id DESC LIMIT ?`, append(append([]any{repos.PlatformOwner}, args...), limit)...).Scan(&rows).Error
+	err := h.S.DB.WithContext(r.Context()).Raw(summarySelect+where+` ORDER BY k.id DESC LIMIT ?`, append(append([]any{repos.PlatformOwner}, args...), limit)...).Scan(&rows).Error
 	if err != nil {
 		httpx.Internal(w, err)
 		return
 	}
 	out := []Summary{}
 	for _, row := range rows {
-		s := Summary{ID: row.ID, Owner: row.Owner, Name: row.Name, Draft: row.Visibility == repos.VisibilityPrivate}
-		if row.Manifest != nil {
-			var m manifest.Manifest
-			if err := json.Unmarshal(row.Manifest, &m); err != nil {
-				httpx.Internal(w, err)
-				return
-			}
-			s.Meta = newMeta(&m)
-			s.LatestVersion = &LatestRef{Semver{*row.Major, *row.Minor, *row.Patch}.String(), *row.CommitSHA, *row.PublishedAt}
+		s, err := row.summary()
+		if err != nil {
+			httpx.Internal(w, err)
+			return
 		}
 		out = append(out, s)
 	}

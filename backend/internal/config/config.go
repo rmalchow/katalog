@@ -71,7 +71,19 @@ type API struct {
 	// Git hosting is on only when both are set.
 	GitInternalURL string // no trailing slash
 	InternalSecret string
+
+	Search Search
 }
+
+// Search configures semantic search; full text search needs none of it.
+type Search struct {
+	EmbeddingsURL, EmbeddingsModel, EmbeddingsAPIKey string
+	QueryPrefix, DocumentPrefix                      string // verbatim, trailing spaces kept
+	QdrantURL, QdrantAPIKey                          string
+}
+
+// Enabled reports whether semantic search is on.
+func (s Search) Enabled() bool { return s.EmbeddingsURL != "" }
 
 type MCP struct {
 	Common
@@ -328,6 +340,26 @@ func LoadAPI() (API, error) {
 	c.InternalSecret = l.secret("KATALOG_INTERNAL_SECRET")
 	if (os.Getenv("KATALOG_GIT_INTERNAL_URL") == "") != (os.Getenv("KATALOG_INTERNAL_SECRET") == "") {
 		l.fail("KATALOG_GIT_INTERNAL_URL and KATALOG_INTERNAL_SECRET must be set together")
+	}
+
+	se := &c.Search
+	se.EmbeddingsURL = strings.TrimRight(l.httpURL("KATALOG_EMBEDDINGS_URL"), "/")
+	se.EmbeddingsModel = os.Getenv("KATALOG_EMBEDDINGS_MODEL")
+	se.EmbeddingsAPIKey = os.Getenv("KATALOG_EMBEDDINGS_API_KEY")
+	se.QueryPrefix = os.Getenv("KATALOG_EMBEDDINGS_QUERY_PREFIX")
+	se.DocumentPrefix = os.Getenv("KATALOG_EMBEDDINGS_DOCUMENT_PREFIX")
+	se.QdrantURL = strings.TrimRight(l.httpURL("KATALOG_QDRANT_URL"), "/")
+	se.QdrantAPIKey = os.Getenv("KATALOG_QDRANT_API_KEY")
+	embOn, qdOn := os.Getenv("KATALOG_EMBEDDINGS_URL") != "", os.Getenv("KATALOG_QDRANT_URL") != ""
+	switch {
+	case embOn && se.EmbeddingsModel == "":
+		l.fail("KATALOG_EMBEDDINGS_MODEL is required when KATALOG_EMBEDDINGS_URL is set")
+	}
+	switch {
+	case embOn && !qdOn:
+		l.fail("KATALOG_QDRANT_URL is required when KATALOG_EMBEDDINGS_URL is set")
+	case qdOn && !embOn:
+		l.fail("KATALOG_QDRANT_URL is set but KATALOG_EMBEDDINGS_URL is not")
 	}
 	return c, l.err()
 }

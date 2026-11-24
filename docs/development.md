@@ -25,6 +25,9 @@ append any setting new in `.env.example` to your `.env`.
 | `git` | 8282 | `backend/cmd/git`, hot-reloaded by air; smart-HTTP git server, repositories in `development/data/git/`; reaches data only through the api |
 | `ui` | 4400 | `ng serve www` (public app) of `frontend/`; joins automatically once `frontend/package.json` exists |
 | `admin-ui` | 4401 | `ng serve admin` (admin app) of the same workspace; shares `node_modules`, waits for `ui`'s install |
+| `qdrant` | 8283 | vector database for semantic search, data in `development/data/qdrant/`; dashboard at `/dashboard` |
+| `ollama` | 8284 | embedding model server (`/v1/embeddings`), models in `development/data/ollama/` |
+| `ollama-pull` | none | one-shot: downloads `nomic-embed-text`, then exits 0 |
 | `postgres` | 5452 | development database (named volume) |
 | `postgres-test` | 5453 | tmpfs, no fsync; started by `dev test` only (`tools` profile) |
 | `mailpit` | 8290 (UI), 8292 (SMTP) | catches all mail |
@@ -219,13 +222,47 @@ The example kata is `examples/katas/go-worker-pool/`; the manifest tests load it
 written by hand next to `rules.go`, and the sync test in `schema_test.go` fails when the two
 disagree, so change both together.
 
+## Search
+
+`GET /api/v1/search/katas` combines keyword search (PostgreSQL) with semantic search. The semantic
+half needs two more services, which only the api talks to:
+
+- `qdrant` stores the vectors (`development/data/qdrant/`).
+- `ollama` serves the embedding model `nomic-embed-text` (768 dimensions, OpenAI-compatible
+  `/v1/embeddings`; models in `development/data/ollama/`).
+- `ollama-pull` is a one-shot service that downloads the model on the first `up` (about 274 MB, once)
+  and exits. Until it finishes, embedding calls fail with "model not found" and the api's indexing
+  worker backs off and retries.
+
+Both data directories are created by `dev` as you, so nothing in the working tree is root-owned.
+
+Watch indexing:
+
+```sh
+development/dev logs api -f
+development/dev psql -c 'select * from kata_embeddings'
+# Qdrant dashboard: http://127.0.0.1:8283/dashboard
+```
+
+Try it (after `development/dev seed`):
+
+```sh
+curl 'https://www.katalog.acmealias.org/api/v1/search/katas?q=worker%20pool'
+```
+
+To run without semantic search, comment out `KATALOG_EMBEDDINGS_URL` and `KATALOG_QDRANT_URL` in the
+api's environment in `development/docker-compose.yml`; search then uses keywords only. The api never
+waits for qdrant or ollama, so it also starts with them stopped.
+
+Reindexing everything: admin call `POST /api/v1/admin/search/reindex` (admin only, no body).
+
 ## Images
 
 - Own images: `harbor.rand0m.me/public/`.
 - Traefik: `harbor.rand0m.me/public/traefik:v3.6`.
 - Dex: `ghcr.io/dexidp/dex:v2.46.0`.
 - Upstream bases (`golang:1.26-alpine`, `postgres:17-alpine`, `node:24-bookworm-slim`,
-  `axllent/mailpit:v1.27`) come from Docker Hub; harbor.rand0m.me has no Docker Hub proxy yet.
+  `axllent/mailpit:v1.27`, `qdrant/qdrant:v1.20.2`, `ollama/ollama:0.40.18`) come from Docker Hub; harbor.rand0m.me has no Docker Hub proxy yet.
 
 ## Open
 
