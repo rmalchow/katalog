@@ -17,7 +17,8 @@ func env(t *testing.T, kv ...string) {
 		"KATALOG_SMTP_HOST", "KATALOG_SMTP_PORT", "KATALOG_SMTP_TLS", "KATALOG_SMTP_USERNAME", "KATALOG_SMTP_PASSWORD",
 		"KATALOG_SMTP_FROM", "KATALOG_OIDC_PROVIDERS", "KATALOG_OIDC_DEX_ISSUER", "KATALOG_OIDC_DEX_CLIENT_ID",
 		"KATALOG_OIDC_DEX_CLIENT_SECRET", "KATALOG_OIDC_DEX_NAME", "KATALOG_OIDC_DEX_PROVISIONING",
-		"KATALOG_OIDC_GOOGLE_ISSUER", "KATALOG_OIDC_GOOGLE_CLIENT_ID", "KATALOG_OIDC_GOOGLE_CLIENT_SECRET"} {
+		"KATALOG_OIDC_GOOGLE_ISSUER", "KATALOG_OIDC_GOOGLE_CLIENT_ID", "KATALOG_OIDC_GOOGLE_CLIENT_SECRET",
+		"KATALOG_GIT_INTERNAL_URL", "KATALOG_INTERNAL_SECRET", "KATALOG_API_INTERNAL_URL", "KATALOG_GIT_REPO_ROOT", "KATALOG_GIT_MAX_PUSH_MB"} {
 		t.Setenv(k, "")
 	}
 	for i := 0; i < len(kv); i += 2 {
@@ -197,4 +198,43 @@ func TestOAuthTTL(t *testing.T) {
 	}
 	_, err = load(t, "KATALOG_OAUTH_REFRESH_TOKEN_TTL", "30m")
 	wantErr(t, err, "KATALOG_OAUTH_REFRESH_TOKEN_TTL")
+}
+
+const sec = "0123456789abcdef0123456789abcdef" // 32 characters
+
+func loadGit(t *testing.T, kv ...string) (Git, error) {
+	env(t, kv...)
+	return LoadGit()
+}
+
+func TestLoadGit(t *testing.T) {
+	c, err := loadGit(t, "KATALOG_API_INTERNAL_URL", "http://api:8080/", "KATALOG_INTERNAL_SECRET", sec)
+	if err != nil || c.ListenAddr != ":8082" || c.RepoRoot != "/var/lib/katalog/git" ||
+		c.APIInternalURL != "http://api:8080" || c.InternalSecret != sec || c.MaxPushBytes != 100<<20 {
+		t.Errorf("defaults: %+v %v", c, err)
+	}
+	_, err = loadGit(t)
+	wantErr(t, err, "KATALOG_API_INTERNAL_URL", "KATALOG_INTERNAL_SECRET")
+	_, err = loadGit(t, "KATALOG_API_INTERNAL_URL", "http://api:8080", "KATALOG_INTERNAL_SECRET", sec[:31])
+	wantErr(t, err, "KATALOG_INTERNAL_SECRET")
+	good := []string{"KATALOG_API_INTERNAL_URL", "http://api:8080", "KATALOG_INTERNAL_SECRET", sec}
+	_, err = loadGit(t, append(good, "KATALOG_GIT_REPO_ROOT", "repos")...)
+	wantErr(t, err, "KATALOG_GIT_REPO_ROOT")
+	_, err = loadGit(t, append(good, "KATALOG_GIT_MAX_PUSH_MB", "0")...)
+	wantErr(t, err, "KATALOG_GIT_MAX_PUSH_MB")
+}
+
+func TestGitInternalPair(t *testing.T) {
+	_, err := load(t, "KATALOG_GIT_INTERNAL_URL", "http://git:8082")
+	wantErr(t, err, "KATALOG_GIT_INTERNAL_URL", "KATALOG_INTERNAL_SECRET")
+	_, err = load(t, "KATALOG_INTERNAL_SECRET", sec)
+	wantErr(t, err, "must be set together")
+	c, err := load(t, "KATALOG_GIT_INTERNAL_URL", "http://git:8082/", "KATALOG_INTERNAL_SECRET", sec)
+	if err != nil || c.GitInternalURL != "http://git:8082" || c.InternalSecret != sec {
+		t.Errorf("both: %+v %v", c, err)
+	}
+	c, err = load(t)
+	if err != nil || c.GitInternalURL != "" || c.InternalSecret != "" {
+		t.Errorf("neither: %+v %v", c, err)
+	}
 }

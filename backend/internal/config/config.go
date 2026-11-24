@@ -9,6 +9,7 @@ import (
 	"net/mail"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -66,10 +67,22 @@ type API struct {
 	BootstrapAdmins                           []string // lowercased addresses
 	SMTP                                      SMTP
 	OIDC                                      []OIDCProvider
+
+	// Git hosting is on only when both are set.
+	GitInternalURL string // no trailing slash
+	InternalSecret string
 }
 
 type MCP struct {
 	Common
+}
+
+type Git struct {
+	Common
+	RepoRoot       string
+	APIInternalURL string // no trailing slash
+	InternalSecret string
+	MaxPushBytes   int64
 }
 
 type loader struct{ errs []error }
@@ -161,6 +174,16 @@ func (l *loader) integer(key string, def, min, max int) int {
 		return def
 	}
 	return n
+}
+
+// secret returns the value of key, which must be at least 32 characters when set.
+func (l *loader) secret(key string) string {
+	v := os.Getenv(key)
+	if v != "" && len(v) < 32 {
+		l.fail("%s must be at least 32 characters", key)
+		return ""
+	}
+	return v
 }
 
 // list splits a comma separated value, trimming blanks and dropping empty items.
@@ -300,11 +323,38 @@ func LoadAPI() (API, error) {
 	}
 
 	c.OIDC = l.oidc()
+
+	c.GitInternalURL = strings.TrimRight(l.httpURL("KATALOG_GIT_INTERNAL_URL"), "/")
+	c.InternalSecret = l.secret("KATALOG_INTERNAL_SECRET")
+	if (os.Getenv("KATALOG_GIT_INTERNAL_URL") == "") != (os.Getenv("KATALOG_INTERNAL_SECRET") == "") {
+		l.fail("KATALOG_GIT_INTERNAL_URL and KATALOG_INTERNAL_SECRET must be set together")
+	}
 	return c, l.err()
 }
 
 func LoadMCP() (MCP, error) {
 	var l loader
 	c := MCP{Common: l.common(":8081")}
+	return c, l.err()
+}
+
+func LoadGit() (Git, error) {
+	var l loader
+	c := Git{
+		Common:         l.common(":8082"),
+		RepoRoot:       l.str("KATALOG_GIT_REPO_ROOT", "/var/lib/katalog/git"),
+		APIInternalURL: strings.TrimRight(l.httpURL("KATALOG_API_INTERNAL_URL"), "/"),
+		InternalSecret: l.secret("KATALOG_INTERNAL_SECRET"),
+		MaxPushBytes:   int64(l.integer("KATALOG_GIT_MAX_PUSH_MB", 100, 1, 102400)) << 20,
+	}
+	if !filepath.IsAbs(c.RepoRoot) {
+		l.fail("KATALOG_GIT_REPO_ROOT must be an absolute path, got %q", c.RepoRoot)
+	}
+	if os.Getenv("KATALOG_API_INTERNAL_URL") == "" {
+		l.fail("KATALOG_API_INTERNAL_URL is required")
+	}
+	if os.Getenv("KATALOG_INTERNAL_SECRET") == "" {
+		l.fail("KATALOG_INTERNAL_SECRET is required")
+	}
 	return c, l.err()
 }

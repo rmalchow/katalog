@@ -16,7 +16,7 @@ DEV_UID=$(id -u)
 DEV_GID=$(id -g)
 KATALOG_DEV_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/katalog"
 # Bump the tag when development/go-dev/Dockerfile changes.
-KATALOG_GO_DEV_IMAGE=katalog-go-dev:1.26-air1.67.4
+KATALOG_GO_DEV_IMAGE=katalog-go-dev:1.26-air1.67.4-git1
 export DEV_UID DEV_GID KATALOG_DEV_CACHE KATALOG_GO_DEV_IMAGE
 
 # The ui service joins once frontend/ exists.
@@ -43,7 +43,7 @@ prepare() {
 		fi
 	done
 	mkdir -p "$KATALOG_DEV_CACHE/go" "$KATALOG_DEV_CACHE/go-build" \
-		"$dev/data/traefik" \
+		"$dev/data/traefik" "$dev/data/git" \
 		"$dev/data/ui/node_modules" "$dev/data/ui/angular-cache" "$dev/data/ui/angular-cache-admin" \
 		"$dev/data/ui/npm-cache"
 	if [ -d "$root/frontend" ]; then
@@ -109,6 +109,7 @@ status)
 	echo "mail      https://mail.$domain"
 	echo "api       http://127.0.0.1:$(setting DEV_API_PORT 8280)   (/livez, /readyz)"
 	echo "mcp       http://127.0.0.1:$(setting DEV_MCP_PORT 8281)/mcp"
+	echo "git       http://127.0.0.1:$(setting DEV_GIT_PORT 8282)   (/readyz; clone via https://www.$domain/git/)"
 	if [ -n "$COMPOSE_PROFILES" ]; then
 		echo "ui        http://127.0.0.1:$(setting DEV_UI_PORT 4400)"
 		echo "admin-ui  http://127.0.0.1:$(setting DEV_ADMIN_UI_PORT 4401)"

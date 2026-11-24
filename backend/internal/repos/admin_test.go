@@ -1,0 +1,102 @@
+package repos
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
+)
+
+// adminAPI serves MountAPI's mux as the signed-in user u.
+func adminAPI(s *Service, u *identity.User) http.Handler {
+	mux := http.NewServeMux()
+	MountAPI(mux, s)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mux.ServeHTTP(w, r.WithContext(identity.WithUser(r.Context(), u)))
+	})
+}
+
+func postRepo(h http.Handler, body string) (int, map[string]any) {
+	w := serve(h, http.MethodPost, "/api/v1/admin/repositories", body, "")
+	var out map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	return w.Code, out
+}
+
+func errCode(out map[string]any) string {
+	e, _ := out["error"].(map[string]any)
+	c, _ := e["code"].(string)
+	return c
+}
+
+func TestAdminCreate(t *testing.T) {
+	s := newTestService(t, &fakeGit{})
+	createUser(t, s, "alice")
+	h := adminAPI(s, createUser(t, s, "", asAdmin))
+
+	code, out := postRepo(h, `{"owner":"alice","name":"go-worker-pool","kind":"kata","visibility":"signed_in"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("status %d: %v", code, out)
+	}
+	for k, v := range map[string]string{"owner": "alice", "name": "go-worker-pool", "kind": "kata",
+		"visibility": "signed_in", "cloneUrl": "https://www.katalog.test/git/alice/go-worker-pool.git"} {
+		if out[k] != v {
+			t.Errorf("%s = %v, want %s", k, out[k], v)
+		}
+	}
+	if id, _ := out["id"].(string); id == "" {
+		t.Error("no id")
+	}
+	if ts, _ := out["createdAt"].(string); ts == "" {
+		t.Error("no createdAt")
+	} else if _, err := time.Parse(time.RFC3339Nano, ts); err != nil {
+		t.Errorf("createdAt: %v", err)
+	}
+
+	code, out = postRepo(h, `{"owner":"katalog","name":"claude-code","kind":"agent","visibility":"signed_in"}`)
+	if code != http.StatusCreated || out["cloneUrl"] != "https://www.katalog.test/git/katalog/claude-code.git" {
+		t.Errorf("platform agent: %d %v", code, out)
+	}
+
+	for _, c := range []struct {
+		body   string
+		status int
+		code   string
+	}{
+		{`{"owner":"nobody","name":"x","kind":"kata","visibility":"signed_in"}`, 400, "unknown_owner"},
+		{`{"owner":"alice","name":"x","kind":"agent","visibility":"signed_in"}`, 400, "invalid_repository"},
+		{`{"owner":"alice","name":"Bad","kind":"kata","visibility":"signed_in"}`, 400, "invalid_repository"},
+		{`{"owner":"alice","name":"go-worker-pool","kind":"persona","visibility":"signed_in"}`, 409, "repository_exists"},
+		{`{"owner":"alice","nme":"x"}`, 400, "bad_request"},
+	} {
+		code, out := postRepo(h, c.body)
+		if code != c.status || errCode(out) != c.code {
+			t.Errorf("%s: %d %v, want %d %s", c.body, code, out, c.status, c.code)
+		}
+	}
+}
+
+func TestAdminCreateForbidden(t *testing.T) {
+	s := newTestService(t, &fakeGit{})
+	h := adminAPI(s, createUser(t, s, "alice"))
+	if code, _ := postRepo(h, `{"owner":"alice","name":"x","kind":"kata","visibility":"signed_in"}`); code != http.StatusForbidden {
+		t.Errorf("status %d, want 403", code)
+	}
+}
+
+func TestAdminCreateGitUnavailable(t *testing.T) {
+	for name, s := range map[string]*Service{
+		"disabled": newTestService(t, nil),
+		"git down": newTestService(t, &fakeGit{status: http.StatusBadGateway}),
+	} {
+		createUser(t, s, "alice")
+		h := adminAPI(s, createUser(t, s, "", asAdmin))
+		code, out := postRepo(h, `{"owner":"alice","name":"x","kind":"kata","visibility":"signed_in"}`)
+		if code != http.StatusServiceUnavailable || errCode(out) != "git_unavailable" || !strings.Contains(out["error"].(map[string]any)["message"].(string), "git") {
+			t.Errorf("%s: %d %v", name, code, out)
+		}
+	}
+}

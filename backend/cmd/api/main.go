@@ -17,6 +17,7 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/manifest"
 	"gitlab.rand0m.me/share/katalog/backend/internal/oauth"
 	"gitlab.rand0m.me/share/katalog/backend/internal/profiles"
+	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
 	"gitlab.rand0m.me/share/katalog/backend/internal/server"
 )
 
@@ -77,16 +78,24 @@ func run(cfg config.API) error {
 		RefreshTTL: cfg.OAuthRefreshTokenTTL, Providers: providers})
 	slog.Info("oauth", "oauthIssuer", cfg.PublicURL)
 
+	reposSvc := repos.New(gdb, repos.Config{PublicURL: cfg.PublicURL, GitInternalURL: cfg.GitInternalURL, InternalSecret: cfg.InternalSecret})
+	slog.Info("git hosting", "enabled", reposSvc.Enabled())
+	if !reposSvc.Enabled() {
+		slog.Warn("git hosting disabled: set KATALOG_GIT_INTERNAL_URL and KATALOG_INTERNAL_SECRET to enable it")
+	}
+
 	api := http.NewServeMux()
 	api.Handle("GET /api/v1/instance", instance.Handler(gdb))
 	identity.Mount(api, svc, oidc)
 	profiles.Mount(api, gdb)
 	oauth.MountAPI(api, oauthSrv)
+	repos.MountAPI(api, reposSvc)
 	api.HandleFunc("GET /api/v1/schemas/kata-manifest/v1.json", manifest.ServeSchema)
 	api.HandleFunc("/api/v1/", httpx.NotFound)
 
 	mux := http.NewServeMux()
 	oauth.MountRoot(mux, oauthSrv, func(h http.Handler) http.Handler { return identity.CrossOrigin(identity.Authenticate(svc, h)) })
+	repos.MountInternal(mux, reposSvc)
 	mux.Handle("/api/v1/", identity.CrossOrigin(oauthSrv.Authenticate(identity.Authenticate(svc, api), api)))
 	return server.Run(server.Options{Name: "api", Addr: cfg.ListenAddr, Grace: cfg.ShutdownGrace, Ready: sqlDB.PingContext}, mux)
 }

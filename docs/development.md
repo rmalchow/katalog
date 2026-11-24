@@ -22,6 +22,7 @@ append any setting new in `.env.example` to your `.env`.
 |---|---|---|
 | `api` | 8280 | `backend/cmd/api`, hot-reloaded by air |
 | `mcp` | 8281 | `backend/cmd/mcp`, hot-reloaded by air; gets no DB credentials |
+| `git` | 8282 | `backend/cmd/git`, hot-reloaded by air; smart-HTTP git server, repositories in `development/data/git/`; reaches data only through the api |
 | `ui` | 4400 | `ng serve www` (public app) of `frontend/`; joins automatically once `frontend/package.json` exists |
 | `admin-ui` | 4401 | `ng serve admin` (admin app) of the same workspace; shares `node_modules`, waits for `ui`'s install |
 | `postgres` | 5452 | development database (named volume) |
@@ -66,6 +67,7 @@ because the file provider does not interpolate `${BASE_DOMAIN}` and labels do.
 | `www.$BASE_DOMAIN` | `/api…` | api |
 | `www.$BASE_DOMAIN` | `/oauth/…`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/…` | api (OAuth; `www.` only, the issuer) |
 | `www.$BASE_DOMAIN` | `/mcp…` | mcp |
+| `www.$BASE_DOMAIN` | `/git/…` | git |
 | `www.$BASE_DOMAIN` | everything else | ui |
 | `admin.$BASE_DOMAIN` | `/api…` | api (admin endpoints check the role) |
 | `admin.$BASE_DOMAIN` | everything else | admin-ui |
@@ -135,6 +137,35 @@ Test any token (PAT or OAuth access token):
 ```
 curl -H "Authorization: Bearer <token>" https://www.$BASE_DOMAIN/api/v1/auth/token
 ```
+
+## Git locally
+
+The git service serves repositories over HTTPS at `https://www.$BASE_DOMAIN/git/<handle>/<name>.git`,
+authenticated with a PAT. Pushing needs the `git:write` scope, and only the repository owner (or an
+admin, for `katalog`-owned ones) may push.
+
+1. Log in as the admin (see above) and create a PAT with the `git:write` scope (see the PAT example
+   under "OAuth and tokens locally").
+2. Create a repository as the admin. `owner` is a user handle or `katalog`:
+
+   ```
+   curl -b jar -X POST https://www.$BASE_DOMAIN/api/v1/admin/repositories \
+     -H 'Content-Type: application/json' \
+     -d '{"owner":"<handle>","name":"demo","kind":"kata","visibility":"signed_in"}'
+   ```
+
+3. Clone and push:
+
+   ```
+   git clone https://x:<pat>@www.$BASE_DOMAIN/git/<handle>/demo.git
+   cd demo && git commit --allow-empty -m first && git push
+   ```
+
+A push by anyone else (for example `alice@example.com` through Dex) is refused with 403.
+
+The repositories live in `development/data/git/`. `dev reset` drops the database but not that
+directory, so after a reset delete `development/data/git/` too, or the stale repositories stay on
+disk with no row pointing at them.
 
 ## Kata manifest
 
