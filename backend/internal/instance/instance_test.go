@@ -1,0 +1,77 @@
+package instance
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/config"
+	"gitlab.rand0m.me/share/katalog/backend/internal/db/dbtest"
+)
+
+func TestSeeding(t *testing.T) {
+	gdb := dbtest.New(t)
+	ctx := context.Background()
+	first := config.InstanceSeed{Name: "Dojo", PasswordAuth: true, SelfSignup: true}
+	if err := EnsureSeeded(ctx, gdb, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureSeeded(ctx, gdb, config.InstanceSeed{Name: "Other", PasswordAuth: true}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Get(ctx, gdb)
+	if err != nil || s.Name != "Dojo" || !s.SelfSignup {
+		t.Fatalf("got %+v, %v", s, err)
+	}
+}
+
+func TestConcurrentSeed(t *testing.T) {
+	gdb := dbtest.New(t)
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := EnsureSeeded(context.Background(), gdb, config.InstanceSeed{Name: "A", PasswordAuth: true}); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	var n int64
+	gdb.Model(&Settings{}).Count(&n)
+	if n != 1 {
+		t.Fatalf("rows = %d", n)
+	}
+}
+
+func TestCheckConstraint(t *testing.T) {
+	gdb := dbtest.New(t)
+	err := EnsureSeeded(context.Background(), gdb, config.InstanceSeed{Name: "X", PasswordAuth: false, SelfSignup: true})
+	if err == nil {
+		t.Fatal("want check violation")
+	}
+}
+
+func TestHandler(t *testing.T) {
+	gdb := dbtest.New(t)
+	seed := config.InstanceSeed{Name: "Dojo", PasswordAuth: true, ImprintURL: "https://e.x/i"}
+	if err := EnsureSeeded(context.Background(), gdb, seed); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	Handler(gdb).ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/instance", nil))
+	want := `{"name":"Dojo","passwordAuth":true,"selfSignup":false,"legal":{"imprint":"https://e.x/i","privacy":""}}`
+	if rec.Code != http.StatusOK || trim(rec.Body.String()) != want {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func trim(s string) string {
+	for len(s) > 0 && (s[len(s)-1] == '\n') {
+		s = s[:len(s)-1]
+	}
+	return s
+}

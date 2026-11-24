@@ -1,6 +1,8 @@
 package server
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -14,13 +16,22 @@ func TestOK(t *testing.T) {
 	}
 }
 
-func TestEnv(t *testing.T) {
-	t.Setenv("KATALOG_TEST_X", "")
-	if got := Env("KATALOG_TEST_X", "def"); got != "def" {
-		t.Fatalf("empty: got %q", got)
-	}
-	t.Setenv("KATALOG_TEST_X", "set")
-	if got := Env("KATALOG_TEST_X", "def"); got != "set" {
-		t.Fatalf("set: got %q", got)
+func TestReadyz(t *testing.T) {
+	for name, c := range map[string]struct {
+		ready func(context.Context) error
+		code  int
+	}{
+		"nil":     {nil, 200},
+		"passing": {func(context.Context) error { return nil }, 200},
+		"failing": {func(context.Context) error { return errors.New("down") }, 503},
+	} {
+		rec := httptest.NewRecorder()
+		readyz(c.ready)(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+		if rec.Code != c.code {
+			t.Errorf("%s: got %d", name, rec.Code)
+		}
+		if c.code == 503 && rec.Body.String() != "not ready\n" {
+			t.Errorf("%s: body %q", name, rec.Body.String())
+		}
 	}
 }

@@ -110,6 +110,8 @@ services:
       KATALOG_DATABASE_URL: postgres://${DEV_POSTGRES_USER}:${DEV_POSTGRES_PASSWORD}@postgres:5432/${DEV_POSTGRES_DB}?sslmode=disable
       KATALOG_SMTP_HOST: mailpit
       KATALOG_SMTP_PORT: "1025"
+      KATALOG_PROFILE: ${KATALOG_PROFILE:-saas}
+      KATALOG_INSTANCE_NAME: ${KATALOG_INSTANCE_NAME:-Katalog (dev)}
     ports:
       - "127.0.0.1:${DEV_API_PORT:-8280}:8080"
     # /api on both hosts: the admin app uses the same api (admin endpoints
