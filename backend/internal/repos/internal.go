@@ -68,6 +68,7 @@ type hookRequest struct {
 	RepositoryID uuid.UUID   `json:"repositoryId"`
 	UserID       uuid.UUID   `json:"userId"`
 	Updates      []RefUpdate `json:"updates"`
+	Quarantine   string      `json:"quarantine"` // pre-receive only, optional
 }
 
 // push decodes a hook body into a Push; it has answered the request when ok is false.
@@ -87,7 +88,7 @@ func (s *Service) push(w http.ResponseWriter, r *http.Request) (Push, bool) {
 		fail(w, r, err)
 		return Push{}, false
 	}
-	return Push{Repo: repo, User: u, Updates: req.Updates}, true
+	return Push{Repo: repo, User: u, Updates: req.Updates, Quarantine: req.Quarantine}, true
 }
 
 // PreReceive: POST /internal/v1/git/pre-receive → {"rejections":[…]}, empty when accepted.

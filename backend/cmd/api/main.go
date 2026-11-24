@@ -13,6 +13,7 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/httpx"
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/instance"
+	"gitlab.rand0m.me/share/katalog/backend/internal/katas"
 	"gitlab.rand0m.me/share/katalog/backend/internal/mail"
 	"gitlab.rand0m.me/share/katalog/backend/internal/manifest"
 	"gitlab.rand0m.me/share/katalog/backend/internal/oauth"
@@ -84,12 +85,15 @@ func run(cfg config.API) error {
 		slog.Warn("git hosting disabled: set KATALOG_GIT_INTERNAL_URL and KATALOG_INTERNAL_SECRET to enable it")
 	}
 
+	katasSvc := katas.New(gdb, reposSvc)
+
 	api := http.NewServeMux()
 	api.Handle("GET /api/v1/instance", instance.Handler(gdb))
 	identity.Mount(api, svc, oidc)
 	profiles.Mount(api, gdb)
 	oauth.MountAPI(api, oauthSrv)
 	repos.MountAPI(api, reposSvc)
+	katas.Mount(api, katasSvc)
 	api.HandleFunc("GET /api/v1/schemas/kata-manifest/v1.json", manifest.ServeSchema)
 	api.HandleFunc("/api/v1/", httpx.NotFound)
 

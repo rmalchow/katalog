@@ -31,6 +31,7 @@ type pushBody struct {
 	RepositoryID string   `json:"repositoryId"`
 	UserID       string   `json:"userId"`
 	Updates      []update `json:"updates"`
+	Quarantine   string   `json:"quarantine,omitempty"` // pre-receive only: name of the quarantine directory under objects/
 }
 
 type rejection struct {

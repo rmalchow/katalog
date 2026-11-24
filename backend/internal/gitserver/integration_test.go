@@ -147,7 +147,7 @@ func TestSmartHTTPWithGit(t *testing.T) {
 	if len(pre) != 4 || len(post) != 3 {
 		t.Fatalf("hook calls: %d pre, %d post\npre %+v\npost %+v", len(pre), len(post), pre, post)
 	}
-	firstPush := pushBody{repoID, alice.id.String(), []update{{"refs/heads/main", zero, first}}}
+	firstPush := pushBody{repoID, alice.id.String(), []update{{"refs/heads/main", zero, first}}, ""}
 	for _, b := range []pushBody{pre[0], post[0]} {
 		if b.RepositoryID != firstPush.RepositoryID || b.UserID != firstPush.UserID ||
 			len(b.Updates) != 1 || b.Updates[0] != firstPush.Updates[0] {

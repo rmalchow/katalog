@@ -74,6 +74,7 @@ usage: development/dev <command>
   psql [psql args]      a psql shell on the development database
   test [go test args]   the test suite, as CI runs it (starts its own postgres)
   check                 the structural checks, as CI runs them
+  seed                  publish examples/katas/go-worker-pool as katalog/go-worker-pool v1.0.0
 USAGE
 }
 
@@ -138,6 +139,60 @@ test)
 check)
 	prepare
 	compose --profile tools run --rm --no-deps tools scripts/check.sh
+	;;
+seed)
+	api="http://127.0.0.1:$(setting DEV_API_PORT 8280)"
+	git_url="http://127.0.0.1:$(setting DEV_GIT_PORT 8282)/git/katalog/go-worker-pool.git"
+	token=$(setting DEV_ADMIN_PAT "")
+	if [ -z "$token" ]; then
+		# No token given: make a dev admin and a one-day token for it
+		# directly in the database (no browser session needed).
+		token="katalog_pat_$(head -c32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')"
+		hash=$(printf %s "$token" | sha256sum | cut -d' ' -f1)
+		printf '%s\n' \
+			"INSERT INTO users (id, handle, display_name, role, status, created_at, updated_at)" \
+			"VALUES (gen_random_uuid(), 'katalog-dev', 'Katalog Dev', 'admin', 'active', now(), now())" \
+			"ON CONFLICT (handle) DO UPDATE SET role = 'admin', status = 'active', updated_at = now();" \
+			"DELETE FROM personal_access_tokens WHERE name = 'dev seed'" \
+			"  AND user_id = (SELECT id FROM users WHERE handle = 'katalog-dev');" \
+			"INSERT INTO personal_access_tokens (id, user_id, name, token_hash, scopes, expires_at, created_at, updated_at)" \
+			"SELECT gen_random_uuid(), id, 'dev seed', decode('$hash', 'hex'), ARRAY['katalog', 'git:write']," \
+			"       now() + interval '1 day', now(), now() FROM users WHERE handle = 'katalog-dev';" |
+			"$dev/dev" psql -q -v ON_ERROR_STOP=1 >/dev/null ||
+			{ echo "seed: could not create the dev admin; is the stack up (development/dev status)?" >&2; exit 1; }
+	fi
+	# Credentials go through stdin and the environment, never argv.
+	auth=$(printf 'x:%s' "$token" | base64 | tr -d '\n')
+	GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth"
+	export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+	body=$(mktemp)
+	work=$(mktemp -d)
+	trap 'rm -rf "$body" "$work"' EXIT
+	status=$(printf 'Authorization: Bearer %s\n' "$token" |
+		curl -sS -o "$body" -w '%{http_code}' -H @- -H 'Content-Type: application/json' \
+			-d '{"name":"go-worker-pool","owner":"katalog"}' "$api/api/v1/katas") || exit 1
+	case "$status" in
+	201 | 409) ;;
+	*)
+		echo "seed: creating the kata failed (HTTP $status)" >&2
+		cat "$body" >&2
+		exit 1
+		;;
+	esac
+	if git ls-remote "$git_url" refs/tags/v1.0.0 | grep -q .; then
+		echo "already seeded"
+	else
+		cp -R "$root/examples/katas/go-worker-pool/." "$work/"
+		git -C "$work" init -q -b main
+		git -C "$work" add -A
+		git -C "$work" -c user.name=Katalog -c user.email=noreply@katalog.invalid commit -q -m "go-worker-pool v1.0.0"
+		git -C "$work" tag v1.0.0
+		git -C "$work" push "$git_url" main v1.0.0
+	fi
+	printf 'Authorization: Bearer %s\n' "$token" |
+		curl -sS -H @- "$api/api/v1/katas/katalog/go-worker-pool" >"$body"
+	echo "title    $(sed -n 's/^{[^{]*"title":"\([^"]*\)".*/\1/p' "$body")"
+	echo "version  $(sed -n 's/.*"latestVersion":{"version":"\([^"]*\)".*/\1/p' "$body")"
 	;;
 help | -h | --help)
 	usage

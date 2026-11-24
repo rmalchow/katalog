@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -35,6 +36,9 @@ func RunHook(name string, stdin io.Reader, stderr io.Writer, getenv func(string)
 	if body.RepositoryID == "" || body.UserID == "" || base == "" || secret == "" {
 		return fail()
 	}
+	if q := getenv("GIT_QUARANTINE_PATH"); name == "pre-receive" && q != "" {
+		body.Quarantine = filepath.Base(q)
+	}
 	body.Updates = []update{}
 	sc := bufio.NewScanner(stdin)
 	for sc.Scan() {
@@ -51,7 +55,12 @@ func RunHook(name string, stdin io.Reader, stderr io.Writer, getenv func(string)
 		return fail()
 	}
 	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
+		timeout := 10 * time.Second
+		if name == "pre-receive" {
+			// ponytail: the api validates the pushed tags (tree and blob reads) before answering.
+			timeout = 60 * time.Second
+		}
+		client = &http.Client{Timeout: timeout}
 	}
 	c := apiClient{base, secret, client}
 	ctx := context.Background()

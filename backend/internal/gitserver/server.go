@@ -87,6 +87,9 @@ func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) 
 func (s *Server) Mux() *http.ServeMux {
 	m := http.NewServeMux()
 	m.Handle("PUT /internal/v1/repos/{id}", httpx.InternalOnly(s.o.Secret, http.HandlerFunc(s.createRepo)))
+	m.Handle("GET /internal/v1/repos/{id}/refs", httpx.InternalOnly(s.o.Secret, http.HandlerFunc(s.refs)))
+	m.Handle("GET /internal/v1/repos/{id}/tree", httpx.InternalOnly(s.o.Secret, http.HandlerFunc(s.tree)))
+	m.Handle("GET /internal/v1/repos/{id}/blobs/{object}", httpx.InternalOnly(s.o.Secret, http.HandlerFunc(s.blob)))
 	m.Handle("/git/", s.gitHandler())
 	return m
 }

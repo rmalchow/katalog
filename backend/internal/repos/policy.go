@@ -28,6 +28,9 @@ type Push struct {
 	Repo    *Repository
 	User    *identity.User
 	Updates []RefUpdate
+	// Quarantine is the pre-receive quarantine directory name (tmp_objdir-incoming-…) holding the
+	// pushed objects until the hook accepts them; empty otherwise. Pass it to Tree to read them.
+	Quarantine string
 }
 
 // Rejection: Ref empty means the push as a whole.

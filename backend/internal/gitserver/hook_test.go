@@ -98,3 +98,20 @@ func TestPostReceiveOK(t *testing.T) {
 		t.Fatalf("%d %q %d", code, out, len(got))
 	}
 }
+
+func TestHookQuarantine(t *testing.T) {
+	var got []pushBody
+	srv := fakeAPI(t, 200, `{"rejections":[]}`, &got)
+	m := hookEnv(srv.URL)
+	m["GIT_QUARANTINE_PATH"] = "/x/objects/tmp_objdir-incoming-AbC123"
+	run("pre-receive", srv.URL, m)
+	run("post-receive", srv.URL, m)
+	run("pre-receive", srv.URL, nil)
+	if len(got) != 3 || got[0].Quarantine != "tmp_objdir-incoming-AbC123" || got[1].Quarantine != "" || got[2].Quarantine != "" {
+		t.Fatalf("%+v", got)
+	}
+	b, _ := json.Marshal(got[2])
+	if strings.Contains(string(b), "quarantine") {
+		t.Fatalf("field present: %s", b)
+	}
+}

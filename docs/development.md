@@ -167,6 +167,48 @@ The repositories live in `development/data/git/`. `dev reset` drops the database
 directory, so after a reset delete `development/data/git/` too, or the stale repositories stay on
 disk with no row pointing at them.
 
+## Seeding the example kata
+
+With the stack up:
+
+```
+development/dev seed
+```
+
+This publishes `examples/katas/go-worker-pool/` as the platform kata `katalog/go-worker-pool`, tag
+`v1.0.0`, through the real flow (create via the api, push to the git service). It talks to the api
+and git ports on `127.0.0.1` directly, so there is no certificate to trust. Output on success:
+
+```
+title    <the kata's title>
+version  v1.0.0
+```
+
+A second run prints `already seeded` first. A rejected push prints the hook's `remote: katalog:`
+lines, so seed doubles as a check of the publish rules.
+
+No token is needed: seed creates the dev admin `katalog-dev` (role admin, no password) and a fresh
+one-day token for it (scopes `katalog git:write`) directly in the dev database, replacing its
+earlier `dev seed` token. To use your own admin's token instead, set `DEV_ADMIN_PAT` in
+`development/.env` (never commit that file).
+
+## Publishing a kata locally
+
+With a token `$PAT` that has `katalog` and `git:write` (see "OAuth and tokens locally"):
+
+```
+curl -X POST https://www.$BASE_DOMAIN/api/v1/katas \
+  -H "Authorization: Bearer $PAT" -H 'Content-Type: application/json' \
+  -d '{"name":"my-kata"}'
+git clone https://x:$PAT@www.$BASE_DOMAIN/git/<handle>/my-kata.git
+cd my-kata    # add katalog.yaml, LEARNER.md, ... and commit
+git push origin main
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+The tag push is checked against the kata manifest; a rejection explains why. The kata stays a draft
+until its first version is accepted.
+
 ## Kata manifest
 
 The kata manifest (`katalog.yaml` or `katalog.json`) is decoded and validated by
@@ -189,4 +231,3 @@ disagree, so change both together.
 
 - Mirror the upstream base images into harbor.rand0m.me (or add a proxy-cache project), then switch
   the compose file over.
-- `migrate` and `seed` commands arrive with the first migration and seed data.

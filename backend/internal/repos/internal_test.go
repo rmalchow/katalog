@@ -172,3 +172,26 @@ func TestPostReceive(t *testing.T) {
 		t.Errorf("unknown repo: %d", code)
 	}
 }
+
+func TestPreReceiveQuarantine(t *testing.T) {
+	s := newTestService(t, &fakeGit{})
+	var got []string
+	s.Policy.AddRule(func(_ context.Context, p Push) []Rejection {
+		got = append(got, p.Quarantine)
+		return nil
+	})
+	h := internalMux(s)
+	alice := createUser(t, s, "alice")
+	repo := mustCreate(t, s, alice, "go-worker-pool", KindKata, VisibilitySignedIn)
+	ups := []RefUpdate{{Ref: "refs/tags/v1.0.0", Old: zero, New: oidA}}
+	with := map[string]any{"repositoryId": repo.ID, "userId": alice.ID, "updates": ups, "quarantine": "tmp_objdir-incoming-x"}
+	without := map[string]any{"repositoryId": repo.ID, "userId": alice.ID, "updates": ups}
+	for _, b := range []map[string]any{with, without} {
+		if code, out := call(t, h, "/internal/v1/git/pre-receive", b); code != 200 {
+			t.Fatalf("status %d (%v)", code, out)
+		}
+	}
+	if len(got) != 2 || got[0] != "tmp_objdir-incoming-x" || got[1] != "" {
+		t.Errorf("rule saw quarantine %q", got)
+	}
+}

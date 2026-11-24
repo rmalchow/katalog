@@ -1,0 +1,98 @@
+package katas
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"strings"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/db"
+	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
+	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
+)
+
+// reader is the part of *repos.Service that reads repo contents; tests replace it.
+type reader interface {
+	Refs(ctx context.Context, repoID uuid.UUID, prefix string) ([]repos.Ref, error)
+	Tree(ctx context.Context, repoID uuid.UUID, rev, quarantine string) (fs.FS, string, error)
+}
+
+type Service struct {
+	DB    *gorm.DB
+	Repos *repos.Service
+	git   reader
+	log   *slog.Logger
+}
+
+var (
+	ErrForbidden = errors.New("forbidden")
+	ErrNotFound  = errors.New("kata not found")
+)
+
+// New registers the kata publish rule, version-tag protection and the indexing observer on
+// reposSvc.Policy.
+func New(gdb *gorm.DB, reposSvc *repos.Service) *Service {
+	s := &Service{DB: gdb, Repos: reposSvc, git: reposSvc, log: slog.Default()}
+	reposSvc.Policy.Protect(repos.KindKata, "refs/tags/v[0-9]*")
+	reposSvc.Policy.AddRule(s.publishRule)
+	reposSvc.Policy.OnPushed(s.onPushed)
+	return s
+}
+
+// Create makes a draft kata: a private repo of kind kata plus its katas row. ownerSegment is ""
+// or the actor's handle (the actor's own kata) or "katalog" (a platform kata, admins only).
+// ponytail: two transactions (repo, then katas row); a repo left without its row is healed by a
+// retried Create or by Sync on the first push.
+func (s *Service) Create(ctx context.Context, actor *identity.User, ownerSegment, name string) (*repos.Repository, error) {
+	var owner *identity.User
+	switch {
+	case strings.EqualFold(ownerSegment, repos.PlatformOwner):
+		if actor.Role != identity.RoleAdmin {
+			return nil, ErrForbidden
+		}
+		ownerSegment = repos.PlatformOwner
+	case ownerSegment == "" || strings.EqualFold(ownerSegment, actor.Handle):
+		owner, ownerSegment = actor, actor.Handle
+	default:
+		return nil, ErrForbidden
+	}
+
+	r, err := s.Repos.Create(ctx, owner, name, repos.KindKata, repos.VisibilityPrivate)
+	if errors.Is(err, repos.ErrExists) {
+		// Recovery: a kata repo of this owner without its katas row counts as created now.
+		existing, lerr := s.Repos.Lookup(ctx, ownerSegment, name)
+		if lerr != nil {
+			return nil, lerr
+		}
+		if existing.Kind != repos.KindKata {
+			return nil, repos.ErrExists
+		}
+		created, ierr := s.ensureKata(ctx, existing.ID)
+		if ierr != nil {
+			return nil, ierr
+		}
+		if !created {
+			return nil, repos.ErrExists
+		}
+		return existing, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := s.DB.WithContext(ctx).Create(&Kata{Model: db.Model{ID: r.ID}}).Error; err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// ensureKata inserts the katas row for repo id unless it exists; created reports an insert.
+func (s *Service) ensureKata(ctx context.Context, id uuid.UUID) (created bool, err error) {
+	res := s.DB.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).
+		Create(&Kata{Model: db.Model{ID: id}})
+	return res.RowsAffected > 0, res.Error
+}
