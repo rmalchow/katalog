@@ -181,3 +181,20 @@ func TestSessionTTL(t *testing.T) {
 	_, err := load(t, "KATALOG_SESSION_TTL", "0s")
 	wantErr(t, err, "KATALOG_SESSION_TTL")
 }
+
+func TestOAuthTTL(t *testing.T) {
+	c, err := load(t)
+	if err != nil || c.OAuthAccessTokenTTL != time.Hour || c.OAuthRefreshTokenTTL != 720*time.Hour {
+		t.Errorf("defaults: %v %v %v", c.OAuthAccessTokenTTL, c.OAuthRefreshTokenTTL, err)
+	}
+	c, err = load(t, "KATALOG_OAUTH_ACCESS_TOKEN_TTL", "5m", "KATALOG_OAUTH_REFRESH_TOKEN_TTL", "48h")
+	if err != nil || c.OAuthAccessTokenTTL != 5*time.Minute || c.OAuthRefreshTokenTTL != 48*time.Hour {
+		t.Errorf("explicit: %v %v %v", c.OAuthAccessTokenTTL, c.OAuthRefreshTokenTTL, err)
+	}
+	for _, v := range []string{"30s", "48h"} {
+		_, err = load(t, "KATALOG_OAUTH_ACCESS_TOKEN_TTL", v)
+		wantErr(t, err, "KATALOG_OAUTH_ACCESS_TOKEN_TTL")
+	}
+	_, err = load(t, "KATALOG_OAUTH_REFRESH_TOKEN_TTL", "30m")
+	wantErr(t, err, "KATALOG_OAUTH_REFRESH_TOKEN_TTL")
+}

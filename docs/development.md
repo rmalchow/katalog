@@ -64,6 +64,7 @@ because the file provider does not interpolate `${BASE_DOMAIN}` and labels do.
 | Host | Path | Service |
 |---|---|---|
 | `www.$BASE_DOMAIN` | `/api…` | api |
+| `www.$BASE_DOMAIN` | `/oauth/…`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/…` | api (OAuth; `www.` only, the issuer) |
 | `www.$BASE_DOMAIN` | `/mcp…` | mcp |
 | `www.$BASE_DOMAIN` | everything else | ui |
 | `admin.$BASE_DOMAIN` | `/api…` | api (admin endpoints check the role) |
@@ -107,6 +108,33 @@ and Dex login ends in `idp_unavailable`; password login is unaffected.
 
 Dex has no `${VAR}` expansion of its own: the image entrypoint renders `dex/config.yaml` as a
 gomplate template (`{{ getenv "BASE_DOMAIN" }}`), which is why compose mounts it as `config.yaml.tpl`.
+
+## OAuth and tokens locally
+
+The api is an OAuth authorization server. Its metadata (RFC 8414) is at
+`https://www.$BASE_DOMAIN/.well-known/oauth-authorization-server`; the OAuth paths are routed to
+the api on `www.` only.
+
+Once the MCP server (F4) offers OAuth, a client connects with:
+
+```
+claude mcp add --transport http katalog https://www.$BASE_DOMAIN/mcp
+```
+
+A personal access token (PAT) by hand: log in with `curl -c jar ...` (see above), then create one
+with the session cookie. The token is shown once in the response.
+
+```
+curl -b jar -X POST https://www.$BASE_DOMAIN/api/v1/me/tokens \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"laptop","scopes":["git:write"],"expiresInDays":90}'
+```
+
+Test any token (PAT or OAuth access token):
+
+```
+curl -H "Authorization: Bearer <token>" https://www.$BASE_DOMAIN/api/v1/auth/token
+```
 
 ## Images
 

@@ -142,12 +142,16 @@ services:
     ports:
       - "127.0.0.1:${DEV_API_PORT:-8280}:8080"
     # /api on both hosts: the admin app uses the same api (admin endpoints
-    # check the role). Prefixes are passed through, not stripped.
+    # check the role); OAuth paths on www only (the issuer is www). Prefixes
+    # are passed through, not stripped.
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.katalog-api.rule=(Host(`www.${BASE_DOMAIN}`) || Host(`admin.${BASE_DOMAIN}`)) && PathPrefix(`/api`)"
       - "traefik.http.routers.katalog-api.tls=true"
       - "traefik.http.routers.katalog-api.service=katalog-api"
+      - "traefik.http.routers.katalog-oauth.rule=Host(`www.${BASE_DOMAIN}`) && (PathPrefix(`/oauth/`) || Path(`/.well-known/oauth-authorization-server`) || PathPrefix(`/.well-known/oauth-protected-resource/`))"
+      - "traefik.http.routers.katalog-oauth.tls=true"
+      - "traefik.http.routers.katalog-oauth.service=katalog-api"
       - "traefik.http.services.katalog-api.loadbalancer.server.port=8080"
     healthcheck:
       <<: *go-healthcheck

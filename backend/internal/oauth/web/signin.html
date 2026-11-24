@@ -1,0 +1,21 @@
+{{template "head" "Sign in"}}
+<h1>Sign in to continue to {{.ClientName}}</h1>
+{{if .PasswordAuth}}
+<form id="signin" method="post" action="/api/v1/auth/login"><!-- without JS nothing leaks into the URL; oauth.js submits JSON -->
+  <label for="email">Email</label>
+  <input id="email" name="email" type="email" autocomplete="username" required>
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required>
+  <p id="signin-message" class="error" role="alert" hidden></p>
+  <button type="submit">Sign in</button>
+</form>
+{{end}}
+{{if .Providers}}
+<ul class="providers">
+  {{range .Providers}}<li><a class="button" href="{{.URL}}">Sign in with {{.Name}}</a></li>
+  {{end}}
+</ul>
+{{end}}
+{{if not (or .PasswordAuth .Providers)}}<p>No sign-in method is available on this instance.</p>{{end}}
+{{if .SignupURL}}<p><a href="{{.SignupURL}}">Create an account</a></p>{{end}}
+{{template "foot"}}

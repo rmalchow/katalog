@@ -34,12 +34,17 @@ func Mount(mux *http.ServeMux, s *Service, o *OIDC) {
 	admin("POST /api/v1/admin/users/{id}/reject", s.RejectUser)
 }
 
-// Protect wraps the inner api mux with cross-origin protection (refusals answer the cross_origin
-// envelope) and session authentication.
-func Protect(s *Service, inner http.Handler) http.Handler {
+// CrossOrigin refuses cross-origin browser requests that change state; refusals answer the
+// cross_origin envelope.
+func CrossOrigin(h http.Handler) http.Handler {
 	cop := http.NewCrossOriginProtection()
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		httpx.Error(w, http.StatusForbidden, "cross_origin", "cross-origin request refused")
 	}))
-	return cop.Handler(Authenticate(s, inner))
+	return cop.Handler(h)
+}
+
+// Protect wraps the inner api mux with cross-origin protection and session authentication.
+func Protect(s *Service, inner http.Handler) http.Handler {
+	return CrossOrigin(Authenticate(s, inner))
 }

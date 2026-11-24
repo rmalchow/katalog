@@ -14,6 +14,7 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/instance"
 	"gitlab.rand0m.me/share/katalog/backend/internal/mail"
+	"gitlab.rand0m.me/share/katalog/backend/internal/oauth"
 	"gitlab.rand0m.me/share/katalog/backend/internal/profiles"
 	"gitlab.rand0m.me/share/katalog/backend/internal/server"
 )
@@ -67,13 +68,23 @@ func run(cfg config.API) error {
 	svc := identity.NewService(gdb, sender, identity.Config{PublicURL: cfg.PublicURL, SessionTTL: cfg.SessionTTL, BootstrapAdmins: cfg.BootstrapAdmins})
 	oidc := identity.NewOIDC(svc, cfg.OIDC)
 
+	providers := make([]oauth.Provider, len(cfg.OIDC))
+	for i, p := range cfg.OIDC {
+		providers[i] = oauth.Provider{ID: p.ID, Name: p.Name}
+	}
+	oauthSrv := oauth.New(gdb, oauth.Config{PublicURL: cfg.PublicURL, AccessTTL: cfg.OAuthAccessTokenTTL,
+		RefreshTTL: cfg.OAuthRefreshTokenTTL, Providers: providers})
+	slog.Info("oauth", "oauthIssuer", cfg.PublicURL)
+
 	api := http.NewServeMux()
 	api.Handle("GET /api/v1/instance", instance.Handler(gdb))
 	identity.Mount(api, svc, oidc)
 	profiles.Mount(api, gdb)
+	oauth.MountAPI(api, oauthSrv)
 	api.HandleFunc("/api/v1/", httpx.NotFound)
 
 	mux := http.NewServeMux()
-	mux.Handle("/api/v1/", identity.Protect(svc, api))
+	oauth.MountRoot(mux, oauthSrv, func(h http.Handler) http.Handler { return identity.CrossOrigin(identity.Authenticate(svc, h)) })
+	mux.Handle("/api/v1/", identity.CrossOrigin(oauthSrv.Authenticate(identity.Authenticate(svc, api), api)))
 	return server.Run(server.Options{Name: "api", Addr: cfg.ListenAddr, Grace: cfg.ShutdownGrace, Ready: sqlDB.PingContext}, mux)
 }

@@ -200,3 +200,16 @@ func TestDeleteSessions(t *testing.T) {
 		t.Fatal("nil except left a session")
 	}
 }
+
+func TestWithUser(t *testing.T) {
+	u := &User{Handle: "x"}
+	r := httptest.NewRequest("GET", "/", nil).WithContext(WithUser(t.Context(), u))
+	if got, ok := UserFrom(r.Context()); !ok || got != u {
+		t.Fatalf("UserFrom = %v, %v", got, ok)
+	}
+	w := httptest.NewRecorder()
+	RequireUser(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("RequireUser = %d", w.Code)
+	}
+}

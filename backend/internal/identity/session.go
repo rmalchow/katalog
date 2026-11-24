@@ -110,6 +110,11 @@ func (s *Service) lookup(ctx context.Context, w http.ResponseWriter, token strin
 	return principal{user: &u, sessionID: sess.ID}, nil
 }
 
+// WithUser returns ctx carrying u as the authenticated user, as Authenticate does for a session.
+func WithUser(ctx context.Context, u *User) context.Context {
+	return context.WithValue(ctx, ctxKey{}, principal{user: u})
+}
+
 // UserFrom returns the signed-in user put into ctx by Authenticate.
 func UserFrom(ctx context.Context) (*User, bool) {
 	p, ok := ctx.Value(ctxKey{}).(principal)

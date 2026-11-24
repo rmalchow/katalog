@@ -1,0 +1,19 @@
+{{template "head" "Authorize application"}}
+<h1>{{.ClientName}}</h1>
+{{if .VerifiedHost}}<p>from <strong>{{.VerifiedHost}}</strong></p>{{end}}
+<p>wants to use your {{.InstanceName}} account <strong>{{.Handle}}</strong></p>
+<ul class="scopes">
+  {{range .Scopes}}<li>{{.}}</li>
+  {{end}}
+</ul>
+{{if .ResourceName}}<p>For: {{.ResourceName}}</p>{{end}}
+<p>You will be sent back to {{.RedirectTarget}}</p>
+{{if .Unverified}}<p class="warning">"{{.ClientName}}" is the name the application gave itself; {{.InstanceName}} has not verified it.</p>{{end}}
+<form method="post" action="/oauth/authorize">
+  {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+  {{end}}
+  <button type="submit" name="decision" value="allow">Allow</button>
+  <button type="submit" name="decision" value="deny" class="secondary">Deny</button>
+</form>
+<p class="signout">Not {{.Handle}}? <button type="button" id="signout" class="link">Sign out</button></p>
+{{template "foot"}}

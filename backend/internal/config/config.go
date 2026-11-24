@@ -60,11 +60,12 @@ type API struct {
 	Profile     Profile // kept for the startup log line only
 	Instance    InstanceSeed
 
-	PublicURL       string // no trailing slash
-	SessionTTL      time.Duration
-	BootstrapAdmins []string // lowercased addresses
-	SMTP            SMTP
-	OIDC            []OIDCProvider
+	PublicURL                                 string // no trailing slash
+	SessionTTL                                time.Duration
+	OAuthAccessTokenTTL, OAuthRefreshTokenTTL time.Duration
+	BootstrapAdmins                           []string // lowercased addresses
+	SMTP                                      SMTP
+	OIDC                                      []OIDCProvider
 }
 
 type MCP struct {
@@ -264,6 +265,15 @@ func LoadAPI() (API, error) {
 	if c.SessionTTL <= 0 {
 		l.fail("KATALOG_SESSION_TTL must be positive")
 		c.SessionTTL = 720 * time.Hour
+	}
+	c.OAuthAccessTokenTTL = l.duration("KATALOG_OAUTH_ACCESS_TOKEN_TTL", time.Hour)
+	if c.OAuthAccessTokenTTL < time.Minute || c.OAuthAccessTokenTTL > 24*time.Hour {
+		l.fail("KATALOG_OAUTH_ACCESS_TOKEN_TTL must be between 1m and 24h")
+		c.OAuthAccessTokenTTL = time.Hour
+	}
+	c.OAuthRefreshTokenTTL = l.duration("KATALOG_OAUTH_REFRESH_TOKEN_TTL", 720*time.Hour)
+	if c.OAuthRefreshTokenTTL <= c.OAuthAccessTokenTTL {
+		l.fail("KATALOG_OAUTH_REFRESH_TOKEN_TTL must exceed KATALOG_OAUTH_ACCESS_TOKEN_TTL")
 	}
 	for _, a := range l.list("KATALOG_BOOTSTRAP_ADMINS") {
 		if a = l.address("KATALOG_BOOTSTRAP_ADMINS", a); a != "" {
