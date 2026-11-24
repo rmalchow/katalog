@@ -1,0 +1,295 @@
+## ADDED Requirements
+
+### Requirement: Frontend workspace
+The frontend SHALL be one Angular workspace in `frontend/` holding the applications `www` and `admin` and code shared between them, with strict TypeScript and strict template checking. `development/dev ui-check` SHALL build both applications in the production configuration and run their unit tests, failing when any build or test fails, and `development/dev check` SHALL run it when `frontend/package.json` exists.
+
+#### Scenario: Failing unit test
+- **WHEN** a unit test of `www` fails and `development/dev ui-check` runs
+- **THEN** it exits with a non-zero status
+
+#### Scenario: Template type error
+- **WHEN** a template of either application reads a field its component does not define
+- **THEN** `development/dev ui-check` fails
+
+#### Scenario: Check includes the frontend
+- **WHEN** `frontend/package.json` exists and `development/dev check` runs
+- **THEN** the frontend build and unit tests run after the backend checks
+
+### Requirement: Development serving
+On the development stack, `www` SHALL be served by the Angular dev server with live reload at `https://www.<domain>` through Traefik, and the dev server SHALL accept the Traefik host name without accepting every host.
+
+#### Scenario: Through Traefik
+- **WHEN** the stack is up and a browser opens `https://www.<domain>/katas`
+- **THEN** the catalogue page loads and is not refused as a blocked host
+
+#### Scenario: Foreign host
+- **WHEN** a request reaches the dev server with a `Host` header of another domain
+- **THEN** the dev server refuses it
+
+### Requirement: Same-origin api access
+The applications SHALL call the api only by paths on their own origin and SHALL authenticate only with the session cookie. They SHALL NOT store tokens or credentials in browser storage and SHALL NOT send an `Authorization` header.
+
+#### Scenario: Signed-in request
+- **WHEN** a signed-in user opens the dashboard
+- **THEN** the api requests go to `/api/v1/…` on the page's origin, carry the session cookie, and carry no `Authorization` header
+
+### Requirement: Error presentation
+Every api error SHALL be presented from its envelope: codes the application knows SHALL be shown with the application's sentence for that code, other codes with the envelope's message, and responses that are not an envelope as the service being unreachable. Error messages SHALL be announced to assistive technology.
+
+#### Scenario: Known code
+- **WHEN** sign-up answers 409 with code `handle_taken`
+- **THEN** the handle field shows that the handle is taken
+
+#### Scenario: Unknown code
+- **WHEN** an api call answers with a code the application does not know
+- **THEN** the envelope's message is shown
+
+#### Scenario: Gateway error
+- **WHEN** an api call answers 502 with a body that is not an error envelope
+- **THEN** the page states that the service is not reachable
+
+### Requirement: Signed-in routes
+Pages that require a user SHALL send a signed-out visitor to `/signin` with the requested path as `returnTo`. A session that ends while a page is open SHALL switch the page to its signed-out state without discarding entered form data.
+
+#### Scenario: Dashboard signed out
+- **WHEN** a signed-out visitor opens `/dashboard`
+- **THEN** they are sent to `/signin?returnTo=/dashboard`
+
+#### Scenario: Session expired on an open form
+- **WHEN** a user's session has expired and they submit the workspace form
+- **THEN** the page shows a sign-in prompt and the form keeps its values
+
+### Requirement: Sign-in page
+`/signin` SHALL offer the password form only while password authentication is enabled and one sign-in link per configured OIDC provider, each starting that provider's sign-in with the page's `returnTo`. After a successful sign-in the browser SHALL load `returnTo` when it is a safe destination under the rule the api applies to OIDC sign-in, and `/` otherwise. The page SHALL show the message for an `error` query parameter. A correct password for an unverified email SHALL offer to send a new verification link.
+
+#### Scenario: OIDC link carries returnTo
+- **WHEN** a signed-out visitor opens `/signin?returnTo=/katas/alice/go-worker-pool` on an instance with provider `dex`
+- **THEN** the page links to `/api/v1/auth/oidc/dex/start?returnTo=%2Fkatas%2Falice%2Fgo-worker-pool`
+
+#### Scenario: Return to an OAuth authorization request
+- **WHEN** a user signs in with a password on `/signin?returnTo=/oauth/authorize?client_id=katalog-cli`
+- **THEN** the browser loads `/oauth/authorize?client_id=katalog-cli`
+
+#### Scenario: Open redirect refused
+- **WHEN** a user signs in on `/signin?returnTo=//evil.example/`
+- **THEN** the browser loads `/`
+
+#### Scenario: Password authentication disabled
+- **WHEN** the instance has password authentication disabled
+- **THEN** `/signin` shows no email and password fields
+
+#### Scenario: Pending account
+- **WHEN** the api redirects to `/signin?error=account_pending`
+- **THEN** the page states that the account waits for approval by an admin
+
+#### Scenario: Unverified email
+- **WHEN** sign-in answers 403 with code `email_unverified`
+- **THEN** the page offers to send a new verification link to the entered address
+
+### Requirement: Sign-up page
+`/signup` SHALL offer account creation with handle, email and password only while the instance reports both password authentication and self-signup enabled, SHALL state before submission that the handle is public, and SHALL answer every accepted request with the same confirmation that a verification link was sent.
+
+#### Scenario: Sign-up closed
+- **WHEN** the instance has self-signup disabled and a visitor opens `/signup`
+- **THEN** the page states that sign-up is closed and shows no form
+
+#### Scenario: Accepted
+- **WHEN** sign-up answers 202
+- **THEN** the page tells the visitor to check their inbox for a verification link
+
+### Requirement: Email link pages
+`/verify-email` SHALL consume its `token` on load and report success or an invalid link, offering a new link when invalid. `/reset-password` SHALL request a reset link when opened without `token`, and with `token` SHALL set a new password and then direct the user to sign in.
+
+#### Scenario: Valid verification link
+- **WHEN** a visitor opens `/verify-email?token=<valid token>`
+- **THEN** the page states that the email address is verified and links to sign-in
+
+#### Scenario: Used verification link
+- **WHEN** the verification answers 400 with code `invalid_token`
+- **THEN** the page states that the link is used or expired and offers to send a new one
+
+#### Scenario: Invitation link
+- **WHEN** an invited user opens `/reset-password?token=<invite token>` and sets a password of 10 or more characters
+- **THEN** the password is set and the page directs them to sign in
+
+#### Scenario: Reset request
+- **WHEN** a visitor requests a reset link for any address
+- **THEN** the page gives the same confirmation whether or not an account exists
+
+### Requirement: Public profile page
+`/<handle>` SHALL show the profile the api returns for that handle together with the katas the api lists for that owner. A handle the api does not return, or that is not a valid handle, SHALL show the not-found page. Fixed application paths SHALL take precedence over handles.
+
+#### Scenario: Visible profile
+- **WHEN** a visitor opens `/alice` and the api returns her profile
+- **THEN** the page shows her handle, display name, join date and her listed katas
+
+#### Scenario: Hidden profile
+- **WHEN** the api answers 404 for `/carol`
+- **THEN** the not-found page is shown
+
+#### Scenario: Fixed path
+- **WHEN** a visitor opens `/katas`
+- **THEN** the catalogue is shown, not a profile
+
+### Requirement: Account pages
+Signed-in users SHALL be able to change their handle, display name and profile visibility, including returning to the instance default whose current value is shown; change or set their password; link and unlink OIDC identities; create, list and delete personal access tokens; and list and disconnect connected applications. A created token's value SHALL be shown once with a copy control and SHALL NOT be kept after leaving the page. Unlinking, deleting a token and disconnecting an application SHALL ask for confirmation.
+
+#### Scenario: Visibility back to default
+- **WHEN** a user selects the instance default visibility and saves
+- **THEN** the api receives `profileVisibility` `null`
+
+#### Scenario: Token shown once
+- **WHEN** a user creates a token named `laptop git` with scope `git:write`
+- **THEN** the page shows the `katalog_pat_` value once, and after navigating away and back the list shows the token without its value
+
+#### Scenario: Link a provider
+- **WHEN** a user without a `dex` identity opens `/account/security`
+- **THEN** the page links to `/api/v1/auth/oidc/dex/start?mode=link&returnTo=%2Faccount%2Fsecurity`
+
+#### Scenario: Last sign-in method
+- **WHEN** unlinking answers 409 with code `last_identity`
+- **THEN** the page explains that a password or another provider is needed first
+
+### Requirement: Catalogue and search page
+`/katas` SHALL list katas from the search api, passing the query text and the filters language, tool, topic, difficulty, maximum minutes, owner and, for signed-in users only, `forMe`. The search state SHALL be kept in the page URL so that a URL reproduces the results. The page SHALL say when semantic search is unavailable.
+
+#### Scenario: Linked search
+- **WHEN** a visitor opens `/katas?q=channels&language=go`
+- **THEN** the page requests `/api/v1/search/katas` with `q=channels` and `language=go` and lists the results
+
+#### Scenario: For me hidden when signed out
+- **WHEN** a signed-out visitor opens `/katas`
+- **THEN** no option to exclude passed katas is offered
+
+#### Scenario: Semantic search unavailable
+- **WHEN** the search answers with `semantic` `unavailable`
+- **THEN** the page states that results match words only
+
+### Requirement: Kata page
+`/katas/<owner>/<name>` SHALL show the kata's public metadata, its versions and the objectives' titles and descriptions to everyone. For signed-in users it SHALL also show the selected version's instructions, teacher instructions, objectives' checks, the number of attempts started and passed, the user's own attempts at the kata, and a control that starts an attempt at the selected version and opens it. Signed-out visitors SHALL be offered sign-in in place of the content, and no content SHALL be requested for them. A suggested persona SHALL be shown as a hint, linking to workspace creation with that persona preselected when the persona exists.
+
+#### Scenario: Signed out
+- **WHEN** a signed-out visitor opens `/katas/alice/go-worker-pool`
+- **THEN** the page shows title, licence and objective titles, offers sign-in for the instructions, and makes no request for version content
+
+#### Scenario: Signed in, latest version
+- **WHEN** a signed-in user opens `/katas/alice/go-worker-pool`
+- **THEN** the page shows the latest version's rendered instructions and the checks of each objective
+
+#### Scenario: Older version selected
+- **WHEN** a signed-in user opens `/katas/alice/go-worker-pool?version=v1.0.0`
+- **THEN** the content of `v1.0.0` is shown and starting an attempt sends version `v1.0.0`
+
+#### Scenario: Start attempt
+- **WHEN** a signed-in user starts an attempt and the api answers 201 with id `0193d1`
+- **THEN** the browser shows `/attempts/0193d1`
+
+#### Scenario: Suggested persona
+- **WHEN** the version suggests `socratic-questioner` and the persona `katalog/socratic-questioner` exists
+- **THEN** the page names its title and links to `/workspaces/new?persona=katalog/socratic-questioner`
+
+#### Scenario: Unknown kata
+- **WHEN** the api answers 404 for the kata
+- **THEN** the not-found page is shown
+
+### Requirement: Markdown rendering
+Markdown from katas SHALL be rendered to HTML and inserted only through the framework's HTML sanitisation, which SHALL NOT be bypassed. Rendered links SHALL open without giving the target page access to the opener. Review summaries and comments SHALL be shown as plain text.
+
+#### Scenario: Script in instructions
+- **WHEN** a kata's instructions contain `<img src=x onerror=alert(1)>` and `<script>alert(1)</script>`
+- **THEN** the rendered page has no `onerror` attribute and no `script` element and no script runs
+
+#### Scenario: Script link
+- **WHEN** instructions contain `[click](javascript:alert(1))`
+- **THEN** the rendered link has no `javascript:` target
+
+#### Scenario: Review text
+- **WHEN** a review summary contains `<b>done</b>`
+- **THEN** the text `<b>done</b>` is shown literally
+
+### Requirement: Attempt page
+`/attempts/<id>` SHALL show the attempt's kata and version, learner, status, progress, start and last activity, the objectives with their state, and every submission with its reviews, each review with reviewer, reviewer kind, trust, verdict, per-objective results and summary. The learner SHALL be shown the commands to resume, clone and submit the attempt. A signed-in user who may write the kata and is not the learner SHALL be offered a human review form per submission that requires a result for every objective and a summary and marks every objective met for the verdict `passed`.
+
+#### Scenario: Learner's view
+- **WHEN** `bob` opens his attempt `go-worker-pool-1`
+- **THEN** the page shows `katalog resume go-worker-pool-1` and the attempt's clone URL with copy controls
+
+#### Scenario: Reviews per objective
+- **WHEN** a submission has an AI review with 2 of 3 objectives met
+- **THEN** the page lists the review as self-reported with each objective's result and comment
+
+#### Scenario: Author reviews
+- **WHEN** `alice`, the kata's owner, submits the human review form with verdict `needs_work` on `bob`'s submission
+- **THEN** the api receives a review of kind `human` with one result per objective, and the page shows it after reload
+
+#### Scenario: No form for the learner
+- **WHEN** `bob` opens his own attempt
+- **THEN** no human review form is shown
+
+### Requirement: Workspace pages
+Signed-in users SHALL be able to list their workspaces, create one by choosing a name, a persona from the listed personas and an agent from the listed agent definitions, and open a workspace page that shows its persona, agent, generation state, whether it is outdated, the commands to install the CLI, log in, configure git and clone it, and a control to regenerate it, optionally with another persona or agent. A persona or agent named in the creation page's query SHALL be preselected when listed.
+
+#### Scenario: Create
+- **WHEN** a user creates `my-go-workspace` with persona `katalog/socratic-questioner` and agent `katalog/claude-code`
+- **THEN** the browser shows the new workspace's page with its clone command and next steps
+
+#### Scenario: Install hint
+- **WHEN** the instance reports `cliInstall` `brew install katalog`
+- **THEN** the workspace page's first step shows `brew install katalog`
+
+#### Scenario: Preselected persona
+- **WHEN** a user opens `/workspaces/new?persona=katalog/socratic-questioner`
+- **THEN** that persona is selected
+
+#### Scenario: Regenerate without change
+- **WHEN** regeneration answers with `changed` false
+- **THEN** the page states that the workspace is already up to date
+
+#### Scenario: Outdated
+- **WHEN** a workspace is reported `outdated`
+- **THEN** the list and the workspace page mark it and offer regeneration
+
+### Requirement: Dashboard
+`/dashboard` SHALL show the signed-in user's open attempts with kata, version, status, progress and last activity; completed attempts with kata, version and when passed; the user's katas with the number of attempts started and passed, drafts marked; and the user's workspaces. Each section SHALL load and fail independently and SHALL offer a next action when empty.
+
+#### Scenario: Open attempt listed
+- **WHEN** `bob` has an attempt with status `needs_corrections` and progress 2 of 3
+- **THEN** the dashboard lists it under open attempts with "needs corrections" and "2 of 3", linking to the attempt page
+
+#### Scenario: Author counts
+- **WHEN** `alice` owns `go-worker-pool` with 12 attempts started and 5 passed
+- **THEN** the dashboard shows "12 started" and "5 passed" for it
+
+#### Scenario: Section failure
+- **WHEN** the workspaces request fails and the attempts requests succeed
+- **THEN** the attempts are shown and only the workspaces section shows an error
+
+#### Scenario: No attempts
+- **WHEN** the user has no attempts
+- **THEN** the open attempts section links to `/katas`
+
+### Requirement: Theme and accessibility
+The applications SHALL follow the system colour scheme by default and SHALL offer a choice of system, light or dark that is remembered in the browser when storage is available and applied before the first render. Every interactive element SHALL be reachable and operable by keyboard with a visible focus indicator, every form control SHALL have a label, and after each navigation focus SHALL move to the new page's main heading.
+
+#### Scenario: System dark
+- **WHEN** the system prefers a dark colour scheme and the user made no choice
+- **THEN** the dark theme is shown
+
+#### Scenario: Choice remembered
+- **WHEN** the user chooses light and reloads
+- **THEN** the light theme is shown from the first render
+
+#### Scenario: Storage unavailable
+- **WHEN** browser storage throws on access
+- **THEN** the application renders with the system theme and no error
+
+#### Scenario: Skip link
+- **WHEN** a keyboard user presses Tab on a fresh page
+- **THEN** the first focused element is a link that skips to the main content
+
+### Requirement: Not-found page
+Unknown paths, and katas, attempts, workspaces and profiles the api answers with 404, SHALL show a not-found page linking to the home page and the catalogue.
+
+#### Scenario: Unknown path
+- **WHEN** a visitor opens `/no/such/page`
+- **THEN** the not-found page is shown
