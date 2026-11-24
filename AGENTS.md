@@ -13,6 +13,7 @@ frontend/           Angular app (not created yet)
 development/        local stack: `development/dev` is the entry point
 docs/               development.md (local stack), proposals/ (shaping)
 openspec/           specs and changes
+examples/          example katas; `go-worker-pool` is validated by the manifest tests
 ```
 
 - Go backend, one binary per `backend/cmd/<name>`; the MCP server is its own binary and reaches data

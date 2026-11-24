@@ -136,6 +136,16 @@ Test any token (PAT or OAuth access token):
 curl -H "Authorization: Bearer <token>" https://www.$BASE_DOMAIN/api/v1/auth/token
 ```
 
+## Kata manifest
+
+The kata manifest (`katalog.yaml` or `katalog.json`) is decoded and validated by
+`backend/internal/manifest/`; its JSON Schema is `kata-manifest-v1.schema.json` in that package. The
+api serves it, anonymously, at `https://www.$BASE_DOMAIN/api/v1/schemas/kata-manifest/v1.json`.
+
+The example kata is `examples/katas/go-worker-pool/`; the manifest tests load it. The schema is
+written by hand next to `rules.go`, and the sync test in `schema_test.go` fails when the two
+disagree, so change both together.
+
 ## Images
 
 - Own images: `harbor.rand0m.me/public/`.

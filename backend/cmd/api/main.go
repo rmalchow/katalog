@@ -14,6 +14,7 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/instance"
 	"gitlab.rand0m.me/share/katalog/backend/internal/mail"
+	"gitlab.rand0m.me/share/katalog/backend/internal/manifest"
 	"gitlab.rand0m.me/share/katalog/backend/internal/oauth"
 	"gitlab.rand0m.me/share/katalog/backend/internal/profiles"
 	"gitlab.rand0m.me/share/katalog/backend/internal/server"
@@ -81,6 +82,7 @@ func run(cfg config.API) error {
 	identity.Mount(api, svc, oidc)
 	profiles.Mount(api, gdb)
 	oauth.MountAPI(api, oauthSrv)
+	api.HandleFunc("GET /api/v1/schemas/kata-manifest/v1.json", manifest.ServeSchema)
 	api.HandleFunc("/api/v1/", httpx.NotFound)
 
 	mux := http.NewServeMux()

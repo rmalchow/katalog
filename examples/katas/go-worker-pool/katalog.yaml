@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=https://www.katalog.acmealias.org/api/v1/schemas/kata-manifest/v1.json
+formatVersion: 1
+
+# identity
+title: Worker pool with channels
+summary: Process a batch of jobs with a fixed number of goroutines, keep every result, and stop cleanly when the context is cancelled.
+authors:
+  - name: Alice Example
+    email: alice@example.com
+license: MIT
+
+# classification
+languages: [go]
+topics: [concurrency, channels, goroutines, context]
+difficulty: intermediate
+estimatedMinutes: 60
+prerequisites:
+  - Build and run a small Go program with go run
+  - Start a goroutine and send and receive on a channel
+
+# content
+instructions:
+  learner:
+    file: README.md
+  teacher:
+    file: TEACHER.md
+
+# objectives (an unordered set)
+objectives:
+  - id: bounded-concurrency
+    title: At most N jobs run at the same time
+    description: >-
+      Run starts a fixed number of worker goroutines and feeds them jobs over a
+      channel, instead of starting one goroutine per job.
+    checks:
+      - Run never executes more than workers jobs at the same time, however many jobs it is given.
+      - The number of goroutines Run starts does not grow with the number of jobs.
+  - id: all-results
+    title: Every job produces exactly one result
+    checks:
+      - Run returns one result per job, at the same index as the job in the input slice.
+      - No result is lost or duplicated when jobs finish in a different order than they started.
+  - id: clean-cancellation
+    title: Cancellation stops the pool without leaks
+    description: >-
+      When the context is cancelled or a job fails, Run stops handing out work,
+      waits for the running jobs to return, and returns the first error.
+    checks:
+      - After ctx is cancelled, no new job is started and Run returns ctx.Err() or the first job error.
+      - When Run returns, every goroutine it started has exited.
+      - Shared state is only touched through channels or explicit synchronisation, so the code has no data races.
+
+suggestedPersona: socratic-questioner
