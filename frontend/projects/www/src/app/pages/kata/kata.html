@@ -1,0 +1,135 @@
+@if (notFound()) {
+  <kt-not-found />
+} @else {
+  <article class="stack">
+    <h1>{{ meta()?.title || owner() + '/' + name() }}</h1>
+    <kt-error-alert [error]="error()" />
+
+    @if (kata(); as k) {
+      <p class="muted">
+        by <a [routerLink]="['/', k.owner]">{{ k.owner }}</a>
+        @if (meta()?.license; as l) { · {{ l }} }
+        @for (x of meta()?.languages ?? []; track x) { · {{ x }} }
+        @for (x of meta()?.topics ?? []; track x) { · {{ x }} }
+        @if (meta()?.difficulty; as d) { · {{ d }} }
+        @if (meta()?.estimatedMinutes; as m) { · ~{{ m }} min }
+      </p>
+
+      @if (k.draft) {
+        <p class="alert ok" role="status">Draft: publish a version tag to make it public</p>
+      }
+
+      @if (versions().length) {
+        <p class="cluster">
+          <label>Version
+            <select [value]="selected()" (change)="selectVersion($any($event.target).value)">
+              @for (v of versions(); track v.version) {
+                <option [value]="v.version" [selected]="v.version === selected()">
+                  {{ v.version }}@if (v.version === latest()) { (latest)}
+                </option>
+              }
+            </select>
+          </label>
+          @if (selectedItem(); as v) {
+            <span class="muted">published {{ v.publishedAt.slice(0, 10) }} · <code>{{ v.commit.slice(0, 7) }}</code></span>
+          }
+        </p>
+      }
+
+      @if (meta()?.summary; as s) { <p>{{ s }}</p> }
+      @if (meta()?.prerequisites?.length) {
+        <p>Prerequisites: {{ meta()!.prerequisites!.join(' ') }}</p>
+      }
+      @if (meta()?.authors?.length) {
+        <p>Authors:
+          @for (a of meta()!.authors!; track $index) {
+            {{ a.name }}@if (a.url) { (<a [href]="a.url" rel="noopener noreferrer">{{ a.url }}</a>)}@if (!$last) {, }
+          }
+        </p>
+      }
+
+      @if (signedIn()) {
+        @if (counts(); as c) { <p class="muted">{{ c.started }} attempts started, {{ c.passed }} passed</p> }
+
+        <div class="cluster">
+          @if (!k.draft && latest()) {
+            <button type="button" (click)="start()" [disabled]="starting()">Start attempt at {{ selected() }}</button>
+          }
+          @if (persona(); as p) {
+            <span>Suggested persona:
+              @if (p.title) {
+                {{ p.title }}
+                (<a routerLink="/workspaces/new" [queryParams]="{ persona: p.owner + '/' + p.name }">Create a workspace with it</a>)
+              } @else {
+                <code>{{ p.ref }}</code>
+              }
+            </span>
+          }
+        </div>
+        @if (startError(); as e) { <p class="alert" role="alert">{{ e }}</p> }
+
+        @if (mine().length) {
+          <section class="stack">
+            <h2>Your attempts</h2>
+            <ul class="attempts stack">
+              @for (a of mine(); track a.id) {
+                <li class="cluster">
+                  <a [routerLink]="['/attempts', a.id]">{{ a.name }}</a>
+                  <kt-status-badge [status]="a.status" />
+                  <span class="muted">{{ a.progress.met }} of {{ a.progress.total }} · {{ a.version }}</span>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
+        <section class="stack">
+          <h2>Instructions</h2>
+          <kt-error-alert [error]="contentError()" />
+          @if (content()) {
+            <div class="prose" [innerHTML]="learnerHtml()"></div>
+            @if (teacherHtml(); as t) {
+              <details>
+                <summary>For your AI teacher (teacher instructions)</summary>
+                <div class="prose" [innerHTML]="t"></div>
+              </details>
+            }
+          } @else if (!latest()) {
+            <p class="muted">No version is published yet.</p>
+          }
+        </section>
+      } @else {
+        @if (persona(); as p) { <p>Suggested persona: <code>{{ p.ref }}</code></p> }
+        <p class="card">
+          <a routerLink="/signin" [queryParams]="{ returnTo: returnTo() }">Sign in</a>
+          to read the instructions and checks.
+        </p>
+      }
+
+      @if (objectives().length) {
+        <section class="stack">
+          <h2>Objectives</h2>
+          <ol class="objectives">
+            @for (o of objectives(); track o.id) {
+              <li>
+                <strong>{{ o.title }}</strong>
+                @if (o.description) { <p>{{ o.description }}</p> }
+                @if (o.checks?.length) {
+                  <p class="muted">Checks:</p>
+                  <ul>
+                    @for (c of o.checks; track $index) { <li>{{ c }}</li> }
+                  </ul>
+                }
+              </li>
+            }
+          </ol>
+        </section>
+      }
+
+      <section class="stack">
+        <h2>Clone the kata</h2>
+        <kt-copy-command [command]="clone()" />
+      </section>
+    }
+  </article>
+}

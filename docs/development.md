@@ -55,6 +55,23 @@ The Angular service keeps `node_modules`, the npm cache and the `.angular` cache
 `development/data/ui/`, pre-created as your user by `dev` (otherwise dockerd creates them as root and
 npm can't write). `npm ci` runs only when `package-lock.json` is newer than the last install.
 
+### The frontend
+
+`frontend/` is one Angular workspace with two apps, `www` (public) and `admin`, and shared source in
+`frontend/projects/shared` (imported as `@katalog/shared`). `ui` and `admin-ui` run `ng serve`; saving
+a file rebuilds and the browser reloads.
+
+- **Allowed hosts.** The dev server (Vite) answers "Blocked request" to any `Host` header that is not
+  `localhost` or an IP (DNS-rebinding protection). Through Traefik the host is `www.$BASE_DOMAIN`, so
+  the compose commands pass `--allowed-hosts www.$BASE_DOMAIN` (`ui`) and
+  `--allowed-hosts admin.$BASE_DOMAIN` (`admin-ui`); compose fills `$BASE_DOMAIN` from
+  `development/.env`. A foreign `Host` sent straight to port 4400 is still refused.
+- **Live reload** needs no `--public-host`: Vite's client opens its WebSocket on the page's own host
+  and port (443 through Traefik), falling back to `localhost:4400` only if that fails.
+- **`development/dev ui-check`** runs `frontend/scripts/check.sh` (production builds of both apps,
+  then the unit tests, Vitest on jsdom) in a one-off `ui` container. `dev check` runs it after the
+  backend check; CI will run the same script.
+
 ## Traefik and the certificate
 
 `BASE_DOMAIN` in `development/.env` (default `katalog.acmealias.org`) is the only place the domain

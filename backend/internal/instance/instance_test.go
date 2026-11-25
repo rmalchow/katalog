@@ -70,8 +70,8 @@ func TestHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	Handler(gdb).ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/instance", nil))
-	want := `{"name":"Dojo","passwordAuth":true,"selfSignup":false,"legal":{"imprint":"https://e.x/i","privacy":""}}`
+	Handler(gdb, "curl -fsSL https://e.x/i.sh | sh").ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/instance", nil))
+	want := `{"name":"Dojo","passwordAuth":true,"selfSignup":false,"legal":{"imprint":"https://e.x/i","privacy":""},"cliInstall":"curl -fsSL https://e.x/i.sh | sh"}`
 	if rec.Code != http.StatusOK || trim(rec.Body.String()) != want {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}

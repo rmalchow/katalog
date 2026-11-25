@@ -73,7 +73,8 @@ usage: development/dev <command>
   logs <service> [-f]   a service's logs
   psql [psql args]      a psql shell on the development database
   test [go test args]   the test suite, as CI runs it (starts its own postgres)
-  check                 the structural checks, as CI runs them
+  check                 the structural checks, as CI runs them (backend, then ui-check)
+  ui-check              frontend build and unit tests (frontend/scripts/check.sh)
   seed                  publish examples/katas/go-worker-pool as katalog/go-worker-pool v1.0.0
   cli [args...]         build the katalog CLI into development/data/bin/ and run it
 USAGE
@@ -142,6 +143,13 @@ test)
 check)
 	prepare
 	compose --profile tools run --rm --no-deps tools scripts/check.sh
+	if [ -f "$root/frontend/package.json" ]; then
+		"$dev/dev" ui-check
+	fi
+	;;
+ui-check)
+	prepare
+	compose --profile ui run --rm --no-deps ui sh scripts/check.sh
 	;;
 seed)
 	api="http://127.0.0.1:$(setting DEV_API_PORT 8280)"

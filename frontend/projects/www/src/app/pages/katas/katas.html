@@ -1,0 +1,57 @@
+<section class="stack">
+  <h1>Katas</h1>
+
+  <form class="stack" role="search" [formGroup]="form" (ngSubmit)="submit()">
+    <div class="cluster">
+      <label for="kt-katas-q" class="visually-hidden">Search katas</label>
+      <input id="kt-katas-q" type="search" formControlName="q" maxlength="500"
+             placeholder="e.g. concurrency for someone coming from python" />
+      <button type="submit">Search</button>
+    </div>
+    <div class="cluster">
+      <label>Language <input type="text" formControlName="language" /></label>
+      <label>Tool <input type="text" formControlName="tool" /></label>
+      <label>Topic <input type="text" formControlName="topic" /></label>
+      <label>Difficulty
+        <select formControlName="difficulty">
+          <option value="">any</option>
+          <option value="beginner">beginner</option>
+          <option value="intermediate">intermediate</option>
+          <option value="advanced">advanced</option>
+        </select>
+      </label>
+      <label>At most <input type="number" min="1" max="10000" formControlName="maxMinutes" /> minutes</label>
+      <label>Owner <input type="text" formControlName="owner" /></label>
+      @if (session.me()) {
+        <label><input type="checkbox" formControlName="forMe" /> Only katas I have not passed</label>
+      }
+    </div>
+  </form>
+
+  @if (response()?.semantic === 'unavailable') {
+    <p class="muted" role="status">ⓘ Semantic search is unavailable right now; results match words only.</p>
+  }
+  <kt-error-alert [error]="error()" />
+
+  @if (response(); as res) {
+    <ul class="stack results" [attr.aria-busy]="loading()">
+      @for (r of res.results; track r.kata.id) {
+        <li class="card stack">
+          <div class="cluster">
+            <h2><a [routerLink]="['/katas', r.kata.owner, r.kata.name]">{{ r.kata.title || r.kata.name }}</a></h2>
+            <span class="muted">
+              {{ r.kata.owner }}@if (r.kata.latestVersion; as v) { · {{ v.version }} }
+            </span>
+            @if (r.kata.draft) { <span class="badge muted">draft</span> }
+          </div>
+          @if (r.kata.summary) { <p>{{ r.kata.summary }}</p> }
+          <p class="muted">{{ facts(r.kata) }}</p>
+        </li>
+      } @empty {
+        <li class="muted">No katas match.</li>
+      }
+    </ul>
+  } @else if (loading()) {
+    <p class="muted" aria-live="polite">Loading…</p>
+  }
+</section>

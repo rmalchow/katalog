@@ -1,0 +1,105 @@
+<h1>Dashboard</h1>
+
+<section class="stack" aria-labelledby="open-h">
+  <h2 id="open-h">Open attempts</h2>
+  <kt-error-alert [error]="open().error" />
+  @if (open().data; as list) {
+    @if (list.length) {
+      <ul>
+        @for (a of list; track a.id) {
+          <li class="row">
+            <a [routerLink]="['/attempts', a.id]">{{ a.kata.title }}</a>
+            <span class="muted">v{{ a.version }}</span>
+            <kt-status-badge [status]="a.status" />
+            <span>{{ a.progress.met }} of {{ a.progress.total }}</span>
+            <kt-relative-time [value]="a.lastActivityAt" />
+          </li>
+        }
+      </ul>
+    } @else {
+      <p class="muted">No open attempts. <a routerLink="/katas">Find a kata</a></p>
+    }
+  } @else if (!open().error) {
+    <p class="muted">Loading…</p>
+  }
+</section>
+
+<section class="stack" aria-labelledby="done-h">
+  <h2 id="done-h">Completed attempts</h2>
+  <kt-error-alert [error]="completed().error" />
+  @if (completed().data; as list) {
+    @if (list.length) {
+      <ul>
+        @for (a of list; track a.id) {
+          <li class="row">
+            <a [routerLink]="['/attempts', a.id]">{{ a.kata.title }}</a>
+            <span class="muted">v{{ a.version }}</span>
+            @if (a.passedAt) {
+              <span>passed <kt-relative-time [value]="a.passedAt" /></span>
+            }
+          </li>
+        }
+      </ul>
+    } @else {
+      <p class="muted">Nothing completed yet.</p>
+    }
+  } @else if (!completed().error) {
+    <p class="muted">Loading…</p>
+  }
+</section>
+
+<section class="stack" aria-labelledby="katas-h">
+  <div class="head">
+    <h2 id="katas-h">My katas</h2>
+    <a class="button secondary" routerLink="/katas">Browse katas</a>
+  </div>
+  <kt-error-alert [error]="katas().error" />
+  @if (katas().data; as list) {
+    @if (list.length) {
+      <ul>
+        @for (k of list; track k.id) {
+          <li class="row">
+            <a [routerLink]="['/katas', k.owner, k.name]">{{ k.title || k.name }}</a>
+            @if (k.draft) {
+              <span class="badge muted">draft</span>
+            }
+            @if (k.latestVersion) {
+              <span class="muted">v{{ k.latestVersion.version }}</span>
+            }
+            @if (count(k); as c) {
+              <span>{{ c.started }} started · {{ c.passed }} passed</span>
+            }
+          </li>
+        }
+      </ul>
+    } @else {
+      <p class="muted">You have no katas yet. Create one with <code>katalog kata init</code>.</p>
+    }
+  } @else if (!katas().error) {
+    <p class="muted">Loading…</p>
+  }
+</section>
+
+<section class="stack" aria-labelledby="ws-h">
+  <div class="head">
+    <h2 id="ws-h">My workspaces</h2>
+    <a class="button secondary" routerLink="/workspaces/new">New workspace</a>
+  </div>
+  <kt-error-alert [error]="workspaces().error" />
+  @if (workspaces().data; as list) {
+    @if (list.length) {
+      <ul>
+        @for (w of list; track w.id) {
+          <li class="row">
+            <a [routerLink]="['/workspaces', w.id]">{{ w.name }}</a>
+            <span class="muted">{{ w.persona.title }} · {{ w.agent.title }}</span>
+          </li>
+        }
+      </ul>
+    } @else {
+      <p class="muted">No workspaces. <a routerLink="/workspaces/new">Create a workspace</a></p>
+    }
+  } @else if (!workspaces().error) {
+    <p class="muted">Loading…</p>
+  }
+</section>

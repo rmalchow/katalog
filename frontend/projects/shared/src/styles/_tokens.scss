@@ -1,0 +1,56 @@
+// Design tokens. Contrast (WCAG 2.x, computed with the relative-luminance formula; AA text needs 4.5,
+// UI borders 3):
+//   light  fg/bg 17.3  fg/surface 15.8  muted/bg 6.7  muted/surface 6.1  accent/bg 6.7  accent/surface 6.1
+//          on-accent/accent 6.7  danger/bg 6.5  danger/surface 5.9  ok/bg 6.3  ok/surface 5.7  border/bg 3.7
+//   dark   fg/bg 15.3  fg/surface 13.7  muted/bg 7.8  muted/surface 7.0  accent/bg 8.7  accent/surface 7.8
+//          on-accent/accent 8.7  danger/bg 8.1  danger/surface 7.3  ok/bg 9.9  ok/surface 8.9  border/bg 3.7
+// Dark values apply for the system preference unless data-theme="light", or when data-theme="dark".
+@mixin kt-dark {
+  --kt-bg: #121317;
+  --kt-surface: #1c1e24;
+  --kt-fg: #e8e9ec;
+  --kt-muted: #a3a8b2;
+  --kt-accent: #7ab4ff;
+  --kt-on-accent: #0b1220;
+  --kt-danger: #ff8a80;
+  --kt-ok: #6fd18b;
+  --kt-border: #6b7079;
+}
+
+:root {
+  color-scheme: light dark;
+  --kt-bg: #ffffff;
+  --kt-surface: #f3f4f6;
+  --kt-fg: #1a1a1f;
+  --kt-muted: #575c66;
+  --kt-accent: #0b5cad;
+  --kt-on-accent: #ffffff;
+  --kt-danger: #b3261e;
+  --kt-ok: #1b6e3a;
+  --kt-border: #80858f;
+
+  --kt-space-1: 0.25rem;
+  --kt-space-2: 0.5rem;
+  --kt-space-3: 0.75rem;
+  --kt-space-4: 1rem;
+  --kt-space-5: 1.5rem;
+  --kt-space-6: 2.5rem;
+  --kt-radius: 0.375rem;
+  --kt-font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  --kt-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    @include kt-dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  @include kt-dark;
+}

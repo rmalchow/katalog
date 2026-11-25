@@ -110,7 +110,7 @@ func run(cfg config.API) error {
 	go searchSvc.Run(runCtx)
 
 	api := http.NewServeMux()
-	api.Handle("GET /api/v1/instance", instance.Handler(gdb))
+	api.Handle("GET /api/v1/instance", instance.Handler(gdb, cfg.CLIInstall))
 	identity.Mount(api, svc, oidc)
 	profiles.Mount(api, gdb)
 	oauth.MountAPI(api, oauthSrv)

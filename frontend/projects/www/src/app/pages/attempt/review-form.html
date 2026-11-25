@@ -1,0 +1,38 @@
+<form class="stack" [formGroup]="form" (ngSubmit)="submit()">
+  <fieldset class="stack" formArrayName="objectives">
+    <legend>Objectives</legend>
+    @for (o of objectives(); track o.id; let i = $index) {
+      <div class="cluster" [formGroupName]="i">
+        <label><input type="checkbox" formControlName="met" /> {{ o.title }} <span class="muted">({{ o.id }})</span></label>
+        <label>
+          <span class="visually-hidden">Comment on {{ o.title }}</span>
+          <input type="text" formControlName="comment" placeholder="Comment (optional)" maxlength="2000" />
+        </label>
+      </div>
+    }
+  </fieldset>
+
+  <fieldset class="cluster">
+    <legend>Verdict</legend>
+    <label><input type="radio" formControlName="verdict" value="needs_work" /> needs work</label>
+    <label><input type="radio" formControlName="verdict" value="passed" /> passed</label>
+  </fieldset>
+
+  @let summaryBad = form.controls.summary.invalid && form.controls.summary.touched;
+  <label class="stack">
+    Summary
+    <textarea
+      formControlName="summary"
+      rows="4"
+      required
+      [attr.aria-invalid]="summaryBad"
+      [attr.aria-describedby]="summaryBad ? 'summary-error-' + submissionId() : null"
+    ></textarea>
+  </label>
+  @if (summaryBad) {
+    <p class="field-error" [id]="'summary-error-' + submissionId()">Write a summary.</p>
+  }
+
+  <kt-error-alert [error]="error()" />
+  <p><button type="submit" [disabled]="busy()">Post review</button></p>
+</form>

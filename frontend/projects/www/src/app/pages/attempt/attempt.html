@@ -1,0 +1,95 @@
+@if (notFound()) {
+  <kt-not-found />
+} @else {
+  @let a = attempt();
+  <section class="stack">
+    <h1 tabindex="-1">{{ a ? a.name + ' · ' + a.learner : 'Attempt' }}</h1>
+    <kt-error-alert [error]="error()" />
+
+    @if (a) {
+      <p>
+        <a [routerLink]="['/katas', a.kata.owner, a.kata.name]">{{ a.kata.title }}</a>
+        <span class="muted">({{ a.kata.owner }})</span> at {{ a.version }}
+      </p>
+      <p class="cluster">
+        <span>Status: <kt-status-badge [status]="a.status" /></span>
+        <label class="cluster">
+          Progress
+          <progress [value]="a.progress.met" [max]="a.progress.total || 1"></progress>
+          {{ a.progress.met }} of {{ a.progress.total }}
+        </label>
+      </p>
+      <p class="muted">
+        Started {{ a.startedAt | date: 'yyyy-MM-dd' }} · last activity <kt-relative-time [value]="a.lastActivityAt" />
+      </p>
+
+      @if (isLearner()) {
+        <section class="stack card">
+          <h2>Continue</h2>
+          <kt-copy-command [command]="'katalog resume ' + a.name" />
+          <p>or clone it yourself:</p>
+          <kt-copy-command [command]="'git clone ' + cloneUrl()" />
+          <p>Submit from inside the clone:</p>
+          <kt-copy-command command="katalog submit" />
+        </section>
+      }
+
+      <section class="stack">
+        <h2>Objectives</h2>
+        <ul class="objectives">
+          @for (o of a.objectives; track o.id) {
+            <li>
+              @switch (o.met) {
+                @case (true) { <span aria-hidden="true">✓</span><span class="visually-hidden">Met:</span> }
+                @case (false) { <span aria-hidden="true">✗</span><span class="visually-hidden">Not met:</span> }
+                @default { <span aria-hidden="true">·</span><span class="visually-hidden">Not reviewed yet:</span> }
+              }
+              {{ o.title }}
+            </li>
+          }
+        </ul>
+      </section>
+
+      <section class="stack">
+        <h2>Submissions</h2>
+        @for (s of a.submissions; track s.id) {
+          <article class="stack card">
+            <h3>{{ s.tag }} · <code>{{ s.commit.slice(0, 7) }}</code> · {{ s.submittedAt | date: 'yyyy-MM-dd HH:mm' }}</h3>
+            @for (r of s.reviews; track r.id) {
+              <div class="stack review">
+                <p>
+                  <strong>{{ kindLabels[r.reviewerKind] }}</strong> by {{ r.reviewer }} ·
+                  <span class="badge muted">{{ trustLabels[r.trust] }}</span> ·
+                  <span class="badge" [class.ok]="r.verdict === 'passed'">{{ verdictLabels[r.verdict] }}</span> ·
+                  {{ r.met }} of {{ r.total }}
+                  @if (r.deciding) { <span class="badge">deciding</span> }
+                </p>
+                <ul class="objectives">
+                  @for (o of r.objectives; track o.id) {
+                    <li>
+                      <span aria-hidden="true">{{ o.met ? '✓' : '✗' }}</span>
+                      <span class="visually-hidden">{{ o.met ? 'Met:' : 'Not met:' }}</span>
+                      {{ titles().get(o.id) ?? o.id }}
+                      @if (o.comment) { — <span class="text">{{ o.comment }}</span> }
+                    </li>
+                  }
+                </ul>
+                <p class="text summary">{{ r.summary }}</p>
+              </div>
+            } @empty {
+              <p class="muted">No review yet.</p>
+            }
+            @if (mayReview()) {
+              <details>
+                <summary>Write a human review</summary>
+                <kt-review-form [submissionId]="s.id" [objectives]="a.objectives" (posted)="load()" />
+              </details>
+            }
+          </article>
+        } @empty {
+          <p class="muted">Nothing submitted yet.</p>
+        }
+      </section>
+    }
+  </section>
+}

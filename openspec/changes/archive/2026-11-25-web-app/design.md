@@ -133,10 +133,10 @@ frontend/
       index.ts                 the public surface: export * from each file below
       api.ts                   ApiClient, ApiError, the envelope parser
       session.ts               Session (me signal, load, signOut), authGuard, adminGuard (F6)
-      instance.ts              Instance (the public instance info, loaded once)
+      instance.ts              InstanceInfo (the public instance info, loaded once), provideInstance()
       models.ts                TypeScript interfaces of the JSON shapes used
       markdown.ts              renderMarkdown(md): string (Decision 7)
-      return-to.ts             safeReturnTo(value, instance): string (Decision 6)
+      return-to.ts             safeReturnTo(value): string (Decision 6)
       messages.ts              error code -> sentence (Decision 5)
       theme.ts                 Theme service (Decision 3)
       styles/                  _tokens.scss, _base.scss, _forms.scss, _layout.scss
@@ -155,9 +155,15 @@ frontend/
   publishing a package to npm; for two apps in one repository it adds a build step and a second
   `package.json` with nothing gained.
 - **Shared tests run under `www`'s test target**: `angular.json` sets `www`'s `test.options.include`
-  to `["src/**/*.spec.ts", "../shared/src/**/*.spec.ts"]`. If the unit-test builder refuses a glob
-  outside the project root, the fallback is to register `shared` as a project of type `library` with
-  only a `test` target (no `build`), and `check.sh` runs `ng test shared` too.
+  to `["**/*.spec.ts", "../../shared/src/**/*.spec.ts"]`. The unit-test builder resolves these globs
+  against the project's *source* root (`projects/www/src`), not its root, hence `../../`;
+  `projects/www/tsconfig.spec.json` adds `../shared/src/**/*.spec.ts` to its `include` (that one is
+  relative to the tsconfig file). Verified with Angular 22.3.0: a spec in `projects/shared/src/` runs
+  under `ng test www`. Had the builder refused the glob, the fallback was a `shared` project of type
+  `library` with only a `test` target, and `ng test shared` in `check.sh`.
+- **The path mapping is written `"./projects/shared/src/index.ts"`**, with a leading `./`:
+  TypeScript 6 has no `baseUrl` in the generated `tsconfig.json` and refuses a non-relative target
+  (TS5090).
 - **Rejected: two Angular workspaces** (`frontend/www`, `frontend/admin`). Two lockfiles and two
   `node_modules`, while the compose file already shares one between `ui` and `admin-ui`.
 - **Rejected: one app with an `/admin` area.** The foundation proposal puts the admin interface on its
@@ -615,7 +621,9 @@ Personal access tokens: for git over HTTPS and scripts. Treat them like password
   and says "Regenerated: a new commit is on main. Run git pull in your clone." when `changed`, else
   "Already up to date."
 - `git_unavailable` on create: "The workspace was created but its files could not be generated
-  yet. Press Regenerate in a moment." (api spec: it stays without a generated commit.)
+  yet. Press Regenerate in a moment." (api spec: it stays without a generated commit.) The 503
+  envelope carries no workspace id, so the page cannot navigate to the new workspace; the message
+  links to `/workspaces`, where it is listed and can be opened and regenerated.
 - Step 1 uses `instance.cliInstall` (the platform modification below); step 5 uses the agent's title.
 
 **Dashboard `/dashboard`**:

@@ -61,10 +61,11 @@ type public struct {
 	PasswordAuth bool   `json:"passwordAuth"`
 	SelfSignup   bool   `json:"selfSignup"`
 	Legal        legal  `json:"legal"`
+	CLIInstall   string `json:"cliInstall"`
 }
 
 // Handler serves GET /api/v1/instance, the public part of the settings.
-func Handler(gdb *gorm.DB) http.Handler {
+func Handler(gdb *gorm.DB, cliInstall string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s, err := Get(r.Context(), gdb)
 		if err != nil {
@@ -73,7 +74,8 @@ func Handler(gdb *gorm.DB) http.Handler {
 		}
 		httpx.WriteJSON(w, http.StatusOK, public{
 			Name: s.Name, PasswordAuth: s.PasswordAuth, SelfSignup: s.SelfSignup,
-			Legal: legal{Imprint: s.ImprintURL, Privacy: s.PrivacyURL},
+			Legal:      legal{Imprint: s.ImprintURL, Privacy: s.PrivacyURL},
+			CLIInstall: cliInstall,
 		})
 	})
 }

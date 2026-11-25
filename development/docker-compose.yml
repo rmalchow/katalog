@@ -304,7 +304,7 @@ services:
     # npm ci only when the lockfile is newer than the last install.
     # node_modules/.bin/ng rather than npx: npx as PID 1 logs "npm error
     # signal SIGTERM" on every stop. $$ defers expansion to the container.
-    command: ["sh", "-c", "[ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; exec node_modules/.bin/ng serve www --host 0.0.0.0 --port 4400 $${NG_POLL:+--poll $$NG_POLL}"]
+    command: ["sh", "-c", "[ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; exec node_modules/.bin/ng serve www --host 0.0.0.0 --port 4400 --allowed-hosts www.${BASE_DOMAIN} $${NG_POLL:+--poll $$NG_POLL}"]
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.katalog-ui.rule=Host(`www.${BASE_DOMAIN}`)"
@@ -334,7 +334,7 @@ services:
       - ../frontend:/app
       - ./data/ui/node_modules:/app/node_modules
       - ./data/ui/angular-cache-admin:/app/.angular
-    command: ["sh", "-c", "until [ node_modules/.package-lock.json -nt package-lock.json ]; do sleep 2; done; exec node_modules/.bin/ng serve admin --host 0.0.0.0 --port 4401 $${NG_POLL:+--poll $$NG_POLL}"]
+    command: ["sh", "-c", "until [ node_modules/.package-lock.json -nt package-lock.json ]; do sleep 2; done; exec node_modules/.bin/ng serve admin --host 0.0.0.0 --port 4401 --allowed-hosts admin.${BASE_DOMAIN} $${NG_POLL:+--poll $$NG_POLL}"]
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.katalog-admin-ui.rule=Host(`admin.${BASE_DOMAIN}`)"

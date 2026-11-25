@@ -1,0 +1,11 @@
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--kt-space-3);
+  align-items: baseline;
+  padding: var(--kt-space-2) 0;
+  border-bottom: 1px solid var(--kt-border);
+}
+.row > a:first-child { flex: 1 1 16rem; }
+ul { list-style: none; padding: 0; margin: 0; }
+.head { display: flex; justify-content: space-between; align-items: center; gap: var(--kt-space-3); }
