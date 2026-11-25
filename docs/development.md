@@ -135,11 +135,38 @@ curl -b jar -X POST https://www.$BASE_DOMAIN/api/v1/me/tokens \
   -d '{"name":"laptop","scopes":["git:write"],"expiresInDays":90}'
 ```
 
+`katalog login` uses the built-in OAuth client `katalog-cli` and shows up as a connected
+application ("Katalog CLI") until `katalog logout`.
+
 Test any token (PAT or OAuth access token):
 
 ```
 curl -H "Authorization: Bearer <token>" https://www.$BASE_DOMAIN/api/v1/auth/token
 ```
+
+## The katalog CLI
+
+`development/dev cli <args>` builds the CLI (a static binary, no cgo) into
+`development/data/bin/katalog` and runs it with your arguments: `development/dev cli version`.
+
+Git runs the credential helper as `!katalog git-credential`, so the binary must be on `PATH`:
+
+```
+ln -s "$PWD/development/data/bin/katalog" ~/.local/bin/katalog
+```
+
+Rebuild it with `development/dev cli version` after changing the code. Then log in:
+
+```
+katalog login --instance https://www.$BASE_DOMAIN
+```
+
+Without `development/traefik.env` Traefik serves a self-signed certificate and the CLI will not
+trust it: either create `traefik.env` (see "Traefik and the certificate") or export
+`SSL_CERT_FILE` pointing at that certificate.
+
+Credentials are stored in `~/.config/katalog/credentials.json`. Set `KATALOG_CONFIG_DIR` to another
+directory for a throwaway login that leaves your real one alone.
 
 ## Git locally
 

@@ -1,0 +1,299 @@
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/cgi"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeAPI is an instance for the end-to-end test (design.md Decision 19): the api endpoints the
+// CLI calls, backed by an in-memory attempt table, the OAuth metadata and refresh, and /git/
+// served by the real git http-backend. bob is the only user; the one access token it accepts is
+// f.access (katalog_at_1 until a refresh rotates it).
+type fakeAPI struct {
+	*httptest.Server
+	t    *testing.T
+	git  string // path of the git binary
+	root string // GIT_PROJECT_ROOT: <owner>/<name>.git bare repositories
+	seed string // the kata's work tree every attempt's repository starts from
+
+	mu        sync.Mutex
+	access    string
+	refreshTk string
+	n         int // token counter
+	refreshes int
+	attempts  []*fakeAttempt
+	reviews   []map[string]any // posted review bodies, as received
+}
+
+type fakeAttempt struct {
+	id, name, status string
+	subs             []*fakeSub
+}
+
+type fakeSub struct {
+	id, commit string
+	at         time.Time
+	reviews    []map[string]any
+}
+
+var fullCommitRE = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// newFakeAPI needs git and a git identity in the environment (gitCtx sets both).
+func newFakeAPI(t *testing.T) *fakeAPI {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not installed")
+	}
+	f := &fakeAPI{t: t, git: git, root: t.TempDir(), seed: t.TempDir(), access: "katalog_at_1", refreshTk: "katalog_rt_1", n: 1}
+	if err := os.WriteFile(filepath.Join(f.seed, "README.md"), []byte("# Worker pool\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "."}, {"commit", "-q", "-m", "kata v1.0.0"}} {
+		if _, err := f.run(f.seed, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /.well-known/oauth-authorization-server", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 200, map[string]any{"issuer": f.URL, "authorization_endpoint": f.URL + "/oauth/authorize",
+			"token_endpoint": f.URL + "/oauth/token", "revocation_endpoint": f.URL + "/oauth/revoke"})
+	})
+	mux.HandleFunc("POST /oauth/token", f.token)
+	mux.HandleFunc("GET /api/v1/me", f.authed(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 200, map[string]any{"id": "0193b000-0000-7000-8000-0000000000b0", "handle": "bob", "displayName": "Bob Example",
+			"email": "bob@example.org", "emailVerified": true, "role": "user"})
+	}))
+	mux.HandleFunc("GET /api/v1/auth/token", f.authed(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 200, map[string]any{"kind": "oauth", "user": map[string]string{"id": "0193b000-0000-7000-8000-0000000000b0", "handle": "bob"},
+			"scopes": []string{"katalog", "git:write"}, "resource": f.URL + "/api", "clientId": "katalog-cli", "expiresAt": time.Now().Add(time.Hour).UTC()})
+	}))
+	mux.HandleFunc("GET /api/v1/search/katas", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 200, map[string]any{"semantic": "off", "results": []any{map[string]any{"kata": map[string]any{
+			"owner": "katalog", "name": "go-worker-pool", "title": "Worker pool with channels", "difficulty": "intermediate",
+			"estimatedMinutes": 45, "latestVersion": map[string]string{"version": "v1.0.0"}}}}})
+	})
+	mux.HandleFunc("POST /api/v1/katas", f.authed(f.createKata))
+	mux.HandleFunc("POST /api/v1/attempts", f.authed(f.startAttempt))
+	mux.HandleFunc("GET /api/v1/attempts", f.authed(func(w http.ResponseWriter, _ *http.Request) {
+		list := []any{}
+		for _, a := range f.attempts {
+			list = append(list, f.view(a, false))
+		}
+		writeJSON(w, 200, map[string]any{"attempts": list})
+	}))
+	mux.HandleFunc("GET /api/v1/attempts/{id}", f.authed(func(w http.ResponseWriter, r *http.Request) {
+		if a := f.attempt(w, r.PathValue("id")); a != nil {
+			writeJSON(w, 200, f.view(a, true))
+		}
+	}))
+	mux.HandleFunc("POST /api/v1/attempts/{id}/submissions", f.authed(f.submit))
+	mux.HandleFunc("POST /api/v1/submissions/{id}/reviews", f.authed(f.review))
+	mux.HandleFunc("/git/", f.gitHTTP)
+	f.Server = httptest.NewServer(mux)
+	t.Cleanup(f.Close)
+	return f
+}
+
+// run is git in dir; its combined output comes back in the error.
+func (f *fakeAPI) run(dir string, args ...string) (string, error) {
+	cmd := exec.Command(f.git, args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("git %v: %v: %s", args, err, out)
+	}
+	return string(out), nil
+}
+
+func (f *fakeAPI) repo(owner, name string) string { return filepath.Join(f.root, owner, name+".git") }
+
+func fakeErr(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]any{"error": map[string]string{"code": code, "message": msg}})
+}
+
+// authed runs h under f.mu when the bearer is the current access token.
+func (f *fakeAPI) authed(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if r.Header.Get("Authorization") != "Bearer "+f.access {
+			fakeErr(w, 401, "unauthorized", "bearer token required")
+			return
+		}
+		h(w, r)
+	}
+}
+
+// token implements the refresh grant only, rotating both tokens.
+func (f *fakeAPI) token(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r.ParseForm()
+	if r.PostForm.Get("grant_type") != "refresh_token" || r.PostForm.Get("client_id") != "katalog-cli" || r.PostForm.Get("refresh_token") != f.refreshTk {
+		writeJSON(w, 400, map[string]string{"error": "invalid_grant"})
+		return
+	}
+	f.refreshes++
+	f.n++
+	f.access, f.refreshTk = fmt.Sprintf("katalog_at_%d", f.n), fmt.Sprintf("katalog_rt_%d", f.n)
+	writeJSON(w, 200, map[string]any{"access_token": f.access, "token_type": "Bearer", "expires_in": 3600,
+		"refresh_token": f.refreshTk, "scope": "katalog git:write"})
+}
+
+// gitHTTP is the smart HTTP endpoint: Basic password = current access token, then git http-backend.
+func (f *fakeAPI) gitHTTP(w http.ResponseWriter, r *http.Request) {
+	_, pw, ok := r.BasicAuth()
+	f.mu.Lock()
+	ok = ok && pw == f.access
+	f.mu.Unlock()
+	if !ok {
+		w.Header().Set("WWW-Authenticate", `Basic realm="katalog"`)
+		http.Error(w, "authentication required", http.StatusUnauthorized)
+		return
+	}
+	r.TransferEncoding = nil // net/http/cgi refuses chunked bodies (as in gitserver/smarthttp.go)
+	(&cgi.Handler{Path: f.git, Root: "/git", Args: []string{"http-backend"},
+		Env: []string{"GIT_PROJECT_ROOT=" + f.root, "GIT_HTTP_EXPORT_ALL=1", "REMOTE_USER=bob"}}).ServeHTTP(w, r)
+}
+
+func (f *fakeAPI) createKata(w http.ResponseWriter, r *http.Request) {
+	var b struct{ Name, Owner string }
+	if json.NewDecoder(r.Body).Decode(&b) != nil || b.Name == "" {
+		fakeErr(w, 400, "invalid_request", "name required")
+		return
+	}
+	if b.Owner == "" {
+		b.Owner = "bob"
+	}
+	if _, err := f.run("", "init", "-q", "--bare", "-b", "main", f.repo(b.Owner, b.Name)); err != nil {
+		fakeErr(w, 500, "internal", err.Error())
+		return
+	}
+	writeJSON(w, 201, map[string]any{"owner": b.Owner, "name": b.Name, "draft": true, "cloneUrl": f.URL + "/git/" + b.Owner + "/" + b.Name + ".git"})
+}
+
+// startAttempt creates go-worker-pool-<n> for bob from the seeded kata commit.
+func (f *fakeAPI) startAttempt(w http.ResponseWriter, r *http.Request) {
+	var b struct{ Kata, Version string }
+	if json.NewDecoder(r.Body).Decode(&b) != nil || b.Kata != "katalog/go-worker-pool" {
+		fakeErr(w, 404, "not_found", "no such kata")
+		return
+	}
+	n := len(f.attempts) + 1
+	a := &fakeAttempt{id: fmt.Sprintf("0193d1aa-0000-7000-8000-%012d", n), name: fmt.Sprintf("go-worker-pool-%d", n), status: "in_progress"}
+	if _, err := f.run("", "clone", "-q", "--bare", f.seed, f.repo("bob", a.name)); err != nil {
+		fakeErr(w, 500, "internal", err.Error())
+		return
+	}
+	f.attempts = append(f.attempts, a)
+	writeJSON(w, 201, f.view(a, true))
+}
+
+func (f *fakeAPI) attempt(w http.ResponseWriter, id string) *fakeAttempt {
+	for _, a := range f.attempts {
+		if a.id == id {
+			return a
+		}
+	}
+	fakeErr(w, 404, "not_found", "no such attempt")
+	return nil
+}
+
+func (f *fakeAPI) view(a *fakeAttempt, detail bool) map[string]any {
+	v := map[string]any{"id": a.id, "learner": "bob", "name": a.name, "branch": "main", "version": "v1.0.0",
+		"kata":     map[string]any{"owner": "katalog", "name": "go-worker-pool", "title": "Worker pool with channels"},
+		"cloneUrl": f.URL + "/git/bob/" + a.name + ".git", "status": a.status, "progress": map[string]int{"met": 0, "total": 2},
+		"startedAt": time.Now().UTC(), "lastActivityAt": time.Now().UTC(), "passedAt": nil, "submissionCount": len(a.subs)}
+	if !detail {
+		return v
+	}
+	v["objectives"] = []any{
+		map[string]any{"id": "bounded-concurrency", "title": "At most N jobs run at the same time", "met": nil},
+		map[string]any{"id": "clean-cancellation", "title": "Cancellation stops the pool without leaks", "met": nil}}
+	subs := []any{}
+	for i, s := range a.subs {
+		subs = append(subs, map[string]any{"id": s.id, "number": i + 1, "tag": fmt.Sprintf("submission/%d", i+1),
+			"commit": s.commit, "submittedAt": s.at, "reviews": append([]map[string]any{}, s.reviews...)})
+	}
+	v["submissions"] = subs
+	return v
+}
+
+// submit checks the commit like L3: full id, known, on main; then tags it submission/<n>.
+func (f *fakeAPI) submit(w http.ResponseWriter, r *http.Request) {
+	a := f.attempt(w, r.PathValue("id"))
+	if a == nil {
+		return
+	}
+	var b struct{ Commit string }
+	if json.NewDecoder(r.Body).Decode(&b) != nil || !fullCommitRE.MatchString(b.Commit) {
+		fakeErr(w, 422, "invalid_commit", "commit must be a full object id")
+		return
+	}
+	repo := f.repo("bob", a.name)
+	if _, err := f.run(repo, "cat-file", "-e", b.Commit+"^{commit}"); err != nil {
+		fakeErr(w, 422, "unknown_commit", "unknown commit")
+		return
+	}
+	if _, err := f.run(repo, "merge-base", "--is-ancestor", b.Commit, "refs/heads/main"); err != nil {
+		fakeErr(w, 422, "commit_not_on_branch", "the commit is not on main")
+		return
+	}
+	n := len(a.subs) + 1
+	if _, err := f.run(repo, "update-ref", fmt.Sprintf("refs/tags/submission/%d", n), b.Commit); err != nil {
+		fakeErr(w, 500, "internal", err.Error())
+		return
+	}
+	s := &fakeSub{id: fmt.Sprintf("0193d4aa-0000-7000-8000-%012d", len(f.attempts)*100+n), commit: b.Commit, at: time.Now().UTC()}
+	a.subs, a.status = append(a.subs, s), "submitted"
+	writeJSON(w, 201, map[string]any{"id": s.id, "number": n, "tag": fmt.Sprintf("submission/%d", n), "commit": s.commit, "submittedAt": s.at})
+}
+
+// review records the body and answers a deciding self-reported review.
+func (f *fakeAPI) review(w http.ResponseWriter, r *http.Request) {
+	var b map[string]any
+	if json.NewDecoder(r.Body).Decode(&b) != nil {
+		fakeErr(w, 400, "invalid_review", "not JSON")
+		return
+	}
+	for _, a := range f.attempts {
+		for _, s := range a.subs {
+			if s.id != r.PathValue("id") {
+				continue
+			}
+			f.reviews = append(f.reviews, b)
+			objs, _ := b["objectives"].([]any)
+			met := 0
+			for _, o := range objs {
+				if m, _ := o.(map[string]any); m["met"] == true {
+					met++
+				}
+			}
+			rv := map[string]any{"id": fmt.Sprintf("0193d5aa-0000-7000-8000-%012d", len(f.reviews)), "submissionId": s.id,
+				"reviewerKind": b["reviewerKind"], "reviewer": "bob", "trust": "self_reported", "verdict": b["verdict"],
+				"met": met, "total": len(objs), "objectives": objs, "summary": b["summary"], "createdAt": time.Now().UTC(), "deciding": true}
+			s.reviews = append(s.reviews, rv)
+			a.status = map[bool]string{true: "passed", false: "needs_corrections"}[b["verdict"] == "passed"]
+			writeJSON(w, 201, rv)
+			return
+		}
+	}
+	fakeErr(w, 404, "not_found", "no such submission")
+}
+
+// state reads f under the lock (the race detector sees no ordering through the HTTP socket).
+func (f *fakeAPI) state(fn func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fn()
+}

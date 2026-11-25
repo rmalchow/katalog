@@ -1,0 +1,25 @@
+{{if .SchemaURL}}# yaml-language-server: $schema={{.SchemaURL}}
+{{end}}formatVersion: 1
+
+title: {{yaml .Title}}
+summary: One sentence that tells a learner what they will practise.
+authors:
+  - name: {{yaml .Author}}
+{{if .License}}license: {{yaml .License}}
+{{else}}# Choose a licence (an SPDX identifier, e.g. MIT or CC-BY-SA-4.0); a kata cannot be published without one.
+# license: MIT
+{{end}}
+languages: [{{yaml .Language}}]
+topics: [channels]
+difficulty: beginner
+estimatedMinutes: 30
+
+instructions:
+  learner:
+    file: README.md
+
+objectives:
+  - id: first-objective
+    title: What the learner can do when this objective is met
+    checks:
+      - One statement a reviewer can judge as true or false about the learner's code.

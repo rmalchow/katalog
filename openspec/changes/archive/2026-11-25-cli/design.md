@@ -460,6 +460,18 @@ CLI-side error codes (api codes pass through unchanged):
 | `git_missing` | `git` not on `PATH` | 1 |
 | `invalid_manifest` | `kata validate` found errors | 1 |
 | `exists` | the clone target or a scaffold file already exists | 1 |
+| `bad_workspace` | `.katalog/workspace.json` is unreadable, has another `formatVersion` or no `instanceUrl` | 1 |
+| `locked` | `credentials.json.lock` could not be taken within 10 seconds (Decision 9) | 1 |
+| `invalid_token` | `login --with-token` read something that is not a `katalog_pat_` token | 1 |
+| `not_found` | an attempt or submission reference matches nothing | 1 |
+| `no_submission` | `review post` on an attempt without submissions | 1 |
+| `not_a_repository` | `kata create --here` outside a git repository | 1 |
+| `interrupted` | Ctrl-C cancelled the command | 130 |
+
+Added during implementation: the codes from `bad_workspace` down were not named in the first draft;
+each covers a case the draft described only by its exit code. `interrupted` keeps Decision 6's "exits
+130": the first Ctrl-C cancels the command's context (so a pending login stops its listener), and
+`Main` maps the cancellation to 130.
 
 Rejected: **`--output json|yaml|table`**: one machine format is enough; YAML adds a dependency path
 and nothing for agents. Rejected: **JSON Lines / streaming** for lists: lists are small (no paging
@@ -541,8 +553,9 @@ The flow is the worked example's steps 1–7. Details that matter:
   may resolve to `::1` first.
 - **Callback checks**: `state` must equal ours, otherwise the request is answered 400 and
   **ignored** (the CLI keeps waiting: a stray request from another local process must not abort a
-  login it cannot complete). With our `state`: `iss` must equal the issuer when present (the AS
-  always sends it) or the login fails; an `error` parameter fails the login with its
+  login it cannot complete). With our `state`: `iss` must equal the issuer when present, and must
+  be present when the metadata says `authorization_response_iss_parameter_supported: true` (the
+  Katalog AS does), or the login fails; an `error` parameter fails the login with its
   `error_description` (`access_denied` → "the login was denied in the browser"); otherwise the code
   is exchanged.
 - **Callback page**: tiny inline HTML, `Content-Type: text/html; charset=utf-8`,

@@ -1,0 +1,742 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/manifest"
+)
+
+func init() {
+	commands["search"] = command{run: runSearch, usage: "[words...]\tsearch the kata catalogue"}
+	commands["attempts"] = command{run: runAttempts, usage: "\tlist your attempts (open ones by default)"}
+	commands["start"] = command{run: runStart, usage: "<owner>/<kata>[@<version>]\tstart an attempt and clone it"}
+	commands["resume"] = command{run: runResume, usage: "<attempt>\tclone or update one of your attempts and show its status"}
+	commands["submit"] = command{run: runSubmit, usage: "\tpush the attempt's branch and submit HEAD (run inside the attempt folder)"}
+	commands["status"] = command{run: runStatus, usage: "\tshow the attempt's objectives, submissions and local state"}
+}
+
+// The L3 attempt fields the CLI reads (backend/internal/attempts/views.go); --json output passes
+// the api's object through instead.
+type attemptItem struct {
+	ID      string `json:"id"`
+	Learner string `json:"learner"`
+	Kata    struct {
+		Owner string `json:"owner"`
+		Name  string `json:"name"`
+		Title string `json:"title"`
+	} `json:"kata"`
+	Version  string `json:"version"`
+	Name     string `json:"name"`
+	Branch   string `json:"branch"`
+	CloneURL string `json:"cloneUrl"`
+	Status   string `json:"status"`
+	Progress struct {
+		Met   int `json:"met"`
+		Total int `json:"total"`
+	} `json:"progress"`
+	LastActivityAt time.Time `json:"lastActivityAt"`
+}
+
+type attemptDetail struct {
+	attemptItem
+	Objectives []struct {
+		ID    string `json:"id"`
+		Title string `json:"title"`
+		Met   *bool  `json:"met"` // nil before any review
+	} `json:"objectives"`
+	Submissions []submissionView `json:"submissions"`
+}
+
+type submissionView struct {
+	ID          string       `json:"id"`
+	Number      int          `json:"number"`
+	Tag         string       `json:"tag"`
+	Commit      string       `json:"commit"`
+	SubmittedAt time.Time    `json:"submittedAt"`
+	Reviews     []reviewView `json:"reviews"`
+}
+
+type reviewView struct {
+	ReviewerKind string            `json:"reviewerKind"`
+	Trust        string            `json:"trust"`
+	Verdict      string            `json:"verdict"`
+	Met          int               `json:"met"`
+	Total        int               `json:"total"`
+	Objectives   []reviewObjective `json:"objectives"`
+	Deciding     bool              `json:"deciding"`
+}
+
+func (a attemptItem) kataRef() string { return a.Kata.Owner + "/" + a.Kata.Name }
+
+// withFields adds the CLI's local facts next to the api object's fields (design.md Decision 3).
+func withFields(raw json.RawMessage, extra map[string]any) (map[string]any, error) {
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, unreachableErr("unexpected answer: %s", err)
+	}
+	for k, v := range extra {
+		m[k] = v
+	}
+	return m, nil
+}
+
+// ---- search ----
+
+func runSearch(c *ctx, args []string) error {
+	fs := newFlags(c, "search")
+	params := map[string]*string{}
+	for _, f := range []struct{ flag, param, help string }{
+		{"language", "language", "only katas in this programming `language`"},
+		{"tool", "tool", "only katas for this `tool`"},
+		{"topic", "topic", "only katas on this `topic`"},
+		{"difficulty", "difficulty", "beginner, intermediate or advanced"},
+		{"max-minutes", "maxMinutes", "only katas estimated at most this many `minutes`"},
+		{"owner", "owner", "only katas of this `owner`"},
+		{"limit", "limit", "at most this many `results` (default 20)"},
+	} {
+		params[f.param] = fs.String(f.flag, "", f.help)
+	}
+	forMe := fs.Bool("for-me", false, "leave out katas you already passed (needs login)")
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
+	}
+	s, err := c.session(*forMe)
+	if err != nil {
+		return err
+	}
+	q := url.Values{}
+	if len(pos) > 0 {
+		q.Set("q", strings.Join(pos, " "))
+	}
+	for k, v := range params { // the api validates the values
+		if *v != "" {
+			q.Set(k, *v)
+		}
+	}
+	if *forMe {
+		q.Set("forMe", "true")
+	}
+	var raw json.RawMessage
+	if err := s.do(c.Ctx, http.MethodGet, "/api/v1/search/katas", q, nil, &raw); err != nil {
+		return err
+	}
+	if c.json {
+		return c.printJSON(raw)
+	}
+	var res struct {
+		Results []struct {
+			Kata struct {
+				Owner, Name, Title, Difficulty string
+				EstimatedMinutes               int
+				LatestVersion                  *struct{ Version string }
+			}
+		}
+		Semantic string
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return unreachableErr("unexpected search answer: %s", err)
+	}
+	if len(res.Results) == 0 {
+		fmt.Fprintln(c.Stdout, "no katas found")
+		return nil
+	}
+	rows := make([][]string, 0, len(res.Results))
+	for _, r := range res.Results {
+		k := r.Kata
+		version, minutes := "-", "-"
+		if k.LatestVersion != nil {
+			version = k.LatestVersion.Version
+		}
+		if k.EstimatedMinutes > 0 {
+			minutes = fmt.Sprintf("%d min", k.EstimatedMinutes)
+		}
+		rows = append(rows, []string{k.Owner + "/" + k.Name, version, orDash(k.Difficulty), minutes, k.Title})
+	}
+	c.table([]string{"KATA", "VERSION", "DIFFICULTY", "TIME", "TITLE"}, rows)
+	fmt.Fprintf(c.Stdout, "%s (semantic search: %s)\n", plural(len(rows), "kata"), res.Semantic)
+	return nil
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return fmt.Sprintf("%d %ss", n, word)
+}
+
+// ---- attempts ----
+
+func runAttempts(c *ctx, args []string) error {
+	fs := newFlags(c, "attempts")
+	all := fs.Bool("all", false, "list open and completed attempts")
+	completed := fs.Bool("completed", false, "list passed attempts only")
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) > 0 {
+		return usageErr("attempts takes no arguments")
+	}
+	if *all && *completed {
+		return usageErr("--all and --completed exclude each other")
+	}
+	state, empty := "open", "no open attempts"
+	switch {
+	case *all:
+		state, empty = "", "no attempts"
+	case *completed:
+		state, empty = "completed", "no completed attempts"
+	}
+	s, err := c.session(true)
+	if err != nil {
+		return err
+	}
+	raw, items, err := listAttempts(s, state)
+	if err != nil {
+		return err
+	}
+	if c.json {
+		return c.printJSON(raw)
+	}
+	if len(items) == 0 {
+		fmt.Fprintln(c.Stdout, empty)
+		return nil
+	}
+	root, ws, err := findWorkspace(c.Dir)
+	if err != nil {
+		return err
+	}
+	marked := false
+	rows := make([][]string, 0, len(items))
+	for _, a := range items {
+		row := []string{a.Name, a.kataRef(), a.Version, a.Status,
+			fmt.Sprintf("%d/%d", a.Progress.Met, a.Progress.Total), fmtTime(a.LastActivityAt)}
+		if ws != nil {
+			if fi, err := os.Stat(filepath.Join(root, "attempts", a.Name)); err == nil && fi.IsDir() {
+				row, marked = append(row, "*"), true
+			}
+		}
+		rows = append(rows, row)
+	}
+	c.table([]string{"NAME", "KATA", "VERSION", "STATUS", "PROGRESS", "LAST ACTIVITY"}, rows)
+	if marked {
+		fmt.Fprintln(c.Stdout, "* cloned in this workspace (attempts/<name>/)")
+	}
+	return nil
+}
+
+// listAttempts is GET /api/v1/attempts; state "" lists all.
+func listAttempts(s *session, state string) (json.RawMessage, []attemptItem, error) {
+	var q url.Values
+	if state != "" {
+		q = url.Values{"state": {state}}
+	}
+	var raw json.RawMessage
+	if err := s.do(s.c.Ctx, http.MethodGet, "/api/v1/attempts", q, nil, &raw); err != nil {
+		return nil, nil, err
+	}
+	var res struct {
+		Attempts []attemptItem `json:"attempts"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return nil, nil, unreachableErr("unexpected attempts answer: %s", err)
+	}
+	return raw, res.Attempts, nil
+}
+
+// findAttempt is the caller's attempt by repository name or id.
+func (c *ctx) findAttempt(s *session, ref string) (attemptItem, error) {
+	_, items, err := listAttempts(s, "")
+	if err != nil {
+		return attemptItem{}, err
+	}
+	for _, a := range items {
+		if a.Name == ref || strings.EqualFold(a.ID, ref) {
+			return a, nil
+		}
+	}
+	return attemptItem{}, failErr("not_found", "you have no attempt %q", ref).withHint("katalog attempts --all lists them")
+}
+
+func errNotInAttempt() *Error {
+	return failErr("not_in_attempt", "run this inside an attempt folder (attempts/<name>/) or pass --attempt <name>")
+}
+
+// quietGit is c.git with git's stderr discarded, for probes whose failure is an answer.
+func (c *ctx) quietGit(dir string, args ...string) (string, error) {
+	q := *c
+	q.Stderr = io.Discard
+	return q.git(dir, args...)
+}
+
+func isGitMissing(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Code == "git_missing"
+}
+
+// originRepo reads the repository containing dir: its top level and the <owner>/<name> its origin
+// names on instance (empty when dir is not in a repository or origin is elsewhere).
+func (c *ctx) originRepo(instance, dir string) (top, owner, name string, err error) {
+	out, err := c.quietGit(dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		if isGitMissing(err) {
+			return "", "", "", err
+		}
+		return "", "", "", nil
+	}
+	top = strings.TrimSpace(out)
+	if out, err = c.quietGit(top, "remote", "get-url", "origin"); err != nil {
+		return top, "", "", nil
+	}
+	owner, name, _ = parseOrigin(instance, strings.TrimSpace(out))
+	return top, owner, name, nil
+}
+
+// attemptHere recognises the attempt whose clone contains the working directory (design.md
+// Decision 12) and returns it with the clone's top level.
+func (c *ctx) attemptHere(s *session) (attemptItem, string, error) {
+	top, owner, name, err := c.originRepo(s.instance, c.Dir)
+	if err != nil {
+		return attemptItem{}, "", err
+	}
+	if owner == "" {
+		return attemptItem{}, "", errNotInAttempt()
+	}
+	if owner != s.entry.Handle {
+		return attemptItem{}, "", failErr("not_in_attempt", "this is %s's attempt; only the learner can submit", owner)
+	}
+	_, items, err := listAttempts(s, "")
+	if err != nil {
+		return attemptItem{}, "", err
+	}
+	for _, a := range items {
+		if a.Learner == owner && a.Name == name {
+			return a, top, nil
+		}
+	}
+	return attemptItem{}, "", errNotInAttempt()
+}
+
+// attemptArg is the attempt named by --attempt (with its local clone, "" if none) or the one
+// the working directory is in.
+func (c *ctx) attemptArg(s *session, ref string) (attemptItem, string, error) {
+	if ref == "" {
+		return c.attemptHere(s)
+	}
+	a, err := c.findAttempt(s, ref)
+	if err != nil {
+		return a, "", err
+	}
+	for _, dir := range []string{c.Dir, c.cloneTarget(a.Name)} {
+		if top, owner, name, err := c.originRepo(s.instance, dir); err == nil && owner == a.Learner && name == a.Name {
+			return a, top, nil
+		}
+	}
+	return a, "", nil
+}
+
+// cloneTarget is where start and resume clone: <workspace>/attempts/<name>, else ./<name>.
+func (c *ctx) cloneTarget(name string) string {
+	if root, ws, err := findWorkspace(c.Dir); err == nil && ws != nil {
+		return filepath.Join(root, "attempts", name)
+	}
+	return filepath.Join(c.Dir, name)
+}
+
+func exists(p string) bool {
+	_, err := os.Lstat(p)
+	return err == nil
+}
+
+// relPath is p relative to the working directory when that is shorter to read.
+func (c *ctx) relPath(p string) string {
+	if r, err := filepath.Rel(c.Dir, p); err == nil && !strings.HasPrefix(r, "..") {
+		return r
+	}
+	return p
+}
+
+// ---- start ----
+
+func runStart(c *ctx, args []string) error {
+	fs := newFlags(c, "start")
+	noClone := fs.Bool("no-clone", false, "start the attempt without cloning it (katalog resume clones it later)")
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return usageErr("start takes one kata reference: <owner>/<kata>[@<version>]")
+	}
+	owner, name, version, err := parseKataRef(pos[0])
+	if err != nil {
+		return err
+	}
+	s, err := c.session(true)
+	if err != nil {
+		return err
+	}
+	body := map[string]string{"kata": owner + "/" + name}
+	if version != "" {
+		body["version"] = version
+	}
+	var raw json.RawMessage
+	if err := s.do(c.Ctx, http.MethodPost, "/api/v1/attempts", nil, body, &raw); err != nil {
+		return err
+	}
+	var a attemptDetail
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return unreachableErr("unexpected attempt answer: %s", err)
+	}
+	if !c.json {
+		fmt.Fprintf(c.Stdout, "Started attempt %s at %s %s.\n", a.Name, a.kataRef(), a.Version)
+	}
+	var path any // null with --no-clone
+	target := ""
+	if !*noClone {
+		target = c.cloneTarget(a.Name)
+		if exists(target) {
+			return failErr("exists", "%s already exists, so the attempt was started but not cloned", target).
+				withHint("move it away, then run: katalog resume %s", a.Name)
+		}
+		if err := c.cloneAttempt(s, a.attemptItem, target); err != nil {
+			var e *Error
+			if errors.As(err, &e) && e.Hint == "" {
+				e.withHint("the attempt exists; katalog resume %s clones it again", a.Name)
+			}
+			return err
+		}
+		path = target
+	}
+	if c.json {
+		out, err := withFields(raw, map[string]any{"path": path})
+		if err != nil {
+			return err
+		}
+		return c.printJSON(out)
+	}
+	fmt.Fprintf(c.Stdout, "\n%s: %s\n", a.Kata.Title, plural(len(a.Objectives), "objective"))
+	w := 0
+	for _, o := range a.Objectives {
+		w = max(w, len(o.ID))
+	}
+	for _, o := range a.Objectives {
+		fmt.Fprintf(c.Stdout, "  %-*s  %s\n", w, o.ID, o.Title)
+	}
+	if target == "" {
+		fmt.Fprintf(c.Stdout, "\nNext: katalog resume %s clones it.\n", a.Name)
+		return nil
+	}
+	rel := c.relPath(target)
+	if m, err := manifest.Load(os.DirFS(target)); err == nil {
+		if f := m.Instructions.Learner.File; f != "" {
+			fmt.Fprintf(c.Stdout, "Learner instructions: %s\n", filepath.Join(rel, f))
+		} else {
+			fmt.Fprintf(c.Stdout, "Learner instructions: inline in %s\n", m.File)
+		}
+	}
+	fmt.Fprintf(c.Stdout, "\nNext: cd %s\n", rel)
+	return nil
+}
+
+// cloneAttempt clones a into target (parents created) with a fresh token for git's helper child.
+func (c *ctx) cloneAttempt(s *session, a attemptItem, target string) error {
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return failErr("mkdir", "%s", err)
+	}
+	if _, err := s.fresh(c.Ctx, false); err != nil {
+		return err
+	}
+	return c.cloneRepo(originOf(s.instance), a.CloneURL, target)
+}
+
+// ---- resume ----
+
+func runResume(c *ctx, args []string) error {
+	fs := newFlags(c, "resume")
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return usageErr("resume takes one attempt: its name or id (see katalog attempts)")
+	}
+	s, err := c.session(true)
+	if err != nil {
+		return err
+	}
+	a, err := c.findAttempt(s, pos[0])
+	if err != nil {
+		return err
+	}
+	target := c.cloneTarget(a.Name)
+	if exists(target) {
+		top, owner, name, err := c.originRepo(s.instance, target)
+		if err != nil {
+			return err
+		}
+		if owner != a.Learner || name != a.Name || !sameDir(top, target) {
+			return failErr("exists", "%s exists and is not a clone of %s", target, a.Name).withHint("move it away and run katalog resume %s again", a.Name)
+		}
+		if _, err := s.fresh(c.Ctx, false); err != nil {
+			return err
+		}
+		if err := c.configureHelper(target, originOf(s.instance)); err != nil {
+			return err
+		}
+		if err := c.gitStream(target, "pull", "--ff-only"); err != nil {
+			return err
+		}
+	} else if err := c.cloneAttempt(s, a, target); err != nil {
+		return err
+	}
+	return c.showStatus(s, a, target, true)
+}
+
+func sameDir(a, b string) bool {
+	ra, err1 := filepath.EvalSymlinks(a)
+	rb, err2 := filepath.EvalSymlinks(b)
+	return err1 == nil && err2 == nil && ra == rb
+}
+
+// ---- submit ----
+
+func runSubmit(c *ctx, args []string) error {
+	fs := newFlags(c, "submit")
+	commit := fs.String("commit", "HEAD", "the `rev` to submit; it must be on the attempt's branch")
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) > 0 {
+		return usageErr("submit takes no arguments (use --commit <rev>)")
+	}
+	s, err := c.session(true)
+	if err != nil {
+		return err
+	}
+	a, dir, err := c.attemptHere(s)
+	if err != nil {
+		return err
+	}
+	out, err := c.quietGit(dir, "symbolic-ref", "--short", "-q", "HEAD")
+	if isGitMissing(err) {
+		return err
+	}
+	if branch := strings.TrimSpace(out); branch != a.Branch {
+		where := "on " + branch
+		if branch == "" {
+			where = "on a detached HEAD"
+		}
+		return failErr("wrong_branch", "submissions must be on the attempt's branch %s; you are %s (git switch %s)", a.Branch, where, a.Branch)
+	}
+	if out, err := c.git(dir, "status", "--porcelain"); err != nil {
+		return err
+	} else if strings.TrimSpace(out) != "" {
+		c.warn("uncommitted changes are not part of this submission")
+	}
+	if _, err := s.fresh(c.Ctx, false); err != nil {
+		return err
+	}
+	fmt.Fprintf(c.Stderr, "Pushing %s to origin...\n", a.Branch)
+	if err := c.gitStream(dir, "push", "origin", a.Branch); err != nil {
+		var e *Error
+		if errors.As(err, &e) {
+			e.withHint("if the remote has commits you do not have: git pull --rebase, then katalog submit again")
+		}
+		return err
+	}
+	out, err = c.git(dir, "rev-parse", "--verify", *commit+"^{commit}")
+	if err != nil {
+		return err
+	}
+	full := strings.TrimSpace(out)
+	var raw json.RawMessage
+	if err := s.do(c.Ctx, http.MethodPost, "/api/v1/attempts/"+url.PathEscape(a.ID)+"/submissions", nil, map[string]string{"commit": full}, &raw); err != nil {
+		var e *Error
+		if errors.As(err, &e) {
+			switch e.Code {
+			case "already_submitted":
+				e.withHint("this commit is already a submission; commit your corrections first")
+			case "unknown_commit":
+				e.withHint("the commit is not on the server; is it on %s and pushed?", a.Branch)
+			case "commit_not_on_branch":
+				e.withHint("the commit is not on %s", a.Branch)
+			}
+		}
+		return err
+	}
+	if c.json {
+		out, err := withFields(raw, map[string]any{"attempt": map[string]string{"id": a.ID, "name": a.Name}, "pushed": true})
+		if err != nil {
+			return err
+		}
+		return c.printJSON(out)
+	}
+	var sub submissionView
+	if err := json.Unmarshal(raw, &sub); err != nil {
+		return unreachableErr("unexpected submission answer: %s", err)
+	}
+	fmt.Fprintf(c.Stdout, "Submitted %s as %s of %s (%s %s).\n", short(full), sub.Tag, a.Name, a.kataRef(), a.Version)
+	fmt.Fprintln(c.Stdout, "Next: review it against the kata's checks (katalog review post), or wait for a review.")
+	return nil
+}
+
+func short(commit string) string {
+	if len(commit) > 7 {
+		return commit[:7]
+	}
+	return commit
+}
+
+// ---- status ----
+
+func runStatus(c *ctx, args []string) error {
+	fs := newFlags(c, "status")
+	ref := fs.String("attempt", "", "the attempt's `name or id` (default: the attempt folder you are in)")
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) > 0 {
+		return usageErr("status takes no arguments (use --attempt <name>)")
+	}
+	s, err := c.session(true)
+	if err != nil {
+		return err
+	}
+	a, dir, err := c.attemptArg(s, *ref)
+	if err != nil {
+		return err
+	}
+	return c.showStatus(s, a, dir, false)
+}
+
+// showStatus prints the attempt's detail and the clone at dir ("" = not cloned here). For resume
+// (withPath) the JSON is the attempt plus "path"; for status {"attempt","local"}.
+func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) error {
+	var raw json.RawMessage
+	if err := s.do(c.Ctx, http.MethodGet, "/api/v1/attempts/"+url.PathEscape(a.ID), nil, nil, &raw); err != nil {
+		return err
+	}
+	var d attemptDetail
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return unreachableErr("unexpected attempt answer: %s", err)
+	}
+	var ls *localState
+	if dir != "" {
+		l, err := c.localState(dir)
+		if err != nil {
+			return err
+		}
+		ls = &l
+	}
+	if c.json {
+		if withPath {
+			out, err := withFields(raw, map[string]any{"path": dir})
+			if err != nil {
+				return err
+			}
+			return c.printJSON(out)
+		}
+		var local any // null when not cloned here
+		if ls != nil {
+			local = map[string]any{"path": dir, "branch": ls.branch, "ahead": ls.ahead, "behind": ls.behind, "dirty": ls.dirty}
+		}
+		return c.printJSON(map[string]any{"attempt": raw, "local": local})
+	}
+
+	w := c.Stdout
+	fmt.Fprintf(w, "%s: %s %s, %s, %d of %d objectives\n", d.Name, d.kataRef(), d.Version, d.Status, d.Progress.Met, d.Progress.Total)
+	// Comments come from the review that decides the objectives: the deciding review of the
+	// highest-numbered submission that has one (as the api derives "met").
+	comments := map[string]string{}
+	for _, sub := range d.Submissions {
+		if r := decidingReview(sub); r != nil {
+			clear(comments)
+			for _, o := range r.Objectives {
+				comments[o.ID] = o.Comment
+			}
+		}
+	}
+	idw := 0
+	for _, o := range d.Objectives {
+		idw = max(idw, len(o.ID))
+	}
+	for _, o := range d.Objectives {
+		mark := "[-]"
+		if o.Met != nil {
+			mark = map[bool]string{true: "[x]", false: "[ ]"}[*o.Met]
+		}
+		fmt.Fprintf(w, "  %s %-*s  %s\n", mark, idw, o.ID, o.Title)
+		if o.Met != nil && !*o.Met && comments[o.ID] != "" {
+			fmt.Fprintf(w, "      %s\n", comments[o.ID])
+		}
+	}
+	rows := make([][]string, 0, len(d.Submissions))
+	for _, sub := range d.Submissions {
+		review := "not reviewed yet"
+		if r := decidingReview(sub); r != nil {
+			review = r.ReviewerKind + " " + r.Verdict + " (deciding)"
+		}
+		rows = append(rows, []string{sub.Tag, short(sub.Commit), fmtTime(sub.SubmittedAt), review})
+	}
+	if len(rows) > 0 {
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		for _, r := range rows {
+			fmt.Fprintln(tw, strings.Join(r, "\t"))
+		}
+		tw.Flush()
+	}
+	fmt.Fprintf(w, "local: %s\n", localText(ls))
+	return nil
+}
+
+func decidingReview(s submissionView) *reviewView {
+	for i := range s.Reviews {
+		if s.Reviews[i].Deciding {
+			return &s.Reviews[i]
+		}
+	}
+	return nil
+}
+
+func localText(ls *localState) string {
+	if ls == nil {
+		return "not cloned here"
+	}
+	var dist string
+	switch {
+	case ls.ahead == 0 && ls.behind == 0:
+		dist = "up to date with origin"
+	case ls.behind == 0:
+		dist = fmt.Sprintf("%d ahead of origin", ls.ahead)
+	case ls.ahead == 0:
+		dist = fmt.Sprintf("%d behind origin", ls.behind)
+	default:
+		dist = fmt.Sprintf("%d ahead, %d behind origin", ls.ahead, ls.behind)
+	}
+	tree := "clean"
+	if ls.dirty > 0 {
+		tree = plural(ls.dirty, "file") + " changed"
+	}
+	return fmt.Sprintf("branch %s, %s, %s", ls.branch, dist, tree)
+}

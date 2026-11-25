@@ -75,6 +75,7 @@ usage: development/dev <command>
   test [go test args]   the test suite, as CI runs it (starts its own postgres)
   check                 the structural checks, as CI runs them
   seed                  publish examples/katas/go-worker-pool as katalog/go-worker-pool v1.0.0
+  cli [args...]         build the katalog CLI into development/data/bin/ and run it
 USAGE
 }
 
@@ -195,6 +196,12 @@ seed)
 		curl -sS -H @- "$api/api/v1/katas/katalog/go-worker-pool" >"$body"
 	echo "title    $(sed -n 's/^{[^{]*"title":"\([^"]*\)".*/\1/p' "$body")"
 	echo "version  $(sed -n 's/.*"latestVersion":{"version":"\([^"]*\)".*/\1/p' "$body")"
+	;;
+cli)
+	prepare
+	mkdir -p "$dev/data/bin"
+	compose --profile tools run --rm --no-deps -e CGO_ENABLED=0 tools go build -o /app/development/data/bin/katalog ./cmd/katalog
+	exec "$dev/data/bin/katalog" "$@"
 	;;
 help | -h | --help)
 	usage
