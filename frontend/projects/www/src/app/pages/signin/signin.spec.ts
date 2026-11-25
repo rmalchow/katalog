@@ -7,7 +7,8 @@ import { PageLocation } from './location';
 import { SigninPage } from './signin';
 
 const inst = (o: Partial<Instance> = {}): Instance => ({
-  name: 'Katalog (dev)', passwordAuth: true, selfSignup: true, legal: { imprint: '', privacy: '' }, cliInstall: '', ...o,
+  name: 'Katalog (dev)', passwordAuth: true, selfSignup: true, legal: { imprint: '', privacy: '' }, cliInstall: '',
+  urls: { public: 'https://www.katalog.acmealias.org', admin: null }, ...o,
 });
 
 async function setup(input: Record<string, string>, instance: Instance) {
@@ -57,5 +58,14 @@ describe('SigninPage', () => {
     http.expectOne('/api/v1/auth/login').flush(null, { status: 204, statusText: 'No Content' });
     await fixture.whenStable();
     expect(location.assign).toHaveBeenCalledWith('/');
+  });
+
+  it('returns to the admin app when its URL is the instance admin URL', async () => {
+    const admin = 'https://admin.katalog.acmealias.org';
+    const returnTo = admin + '/approvals';
+    const { fixture, location } = await setup({ returnTo }, inst({ urls: { public: 'https://www.katalog.acmealias.org', admin } }));
+    TestBed.inject(Session).me.set({ handle: 'ops' } as never);
+    await fixture.whenStable();
+    expect(location.assign).toHaveBeenCalledWith(returnTo);
   });
 });

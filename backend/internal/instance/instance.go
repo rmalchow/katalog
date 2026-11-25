@@ -56,16 +56,26 @@ type legal struct {
 	Privacy string `json:"privacy"`
 }
 
+type urls struct {
+	Public string  `json:"public"`
+	Admin  *string `json:"admin"` // null when the admin app is not configured
+}
+
 type public struct {
 	Name         string `json:"name"`
 	PasswordAuth bool   `json:"passwordAuth"`
 	SelfSignup   bool   `json:"selfSignup"`
 	Legal        legal  `json:"legal"`
 	CLIInstall   string `json:"cliInstall"`
+	URLs         urls   `json:"urls"`
 }
 
 // Handler serves GET /api/v1/instance, the public part of the settings.
-func Handler(gdb *gorm.DB, cliInstall string) http.Handler {
+func Handler(gdb *gorm.DB, cliInstall, publicURL, adminURL string) http.Handler {
+	u := urls{Public: publicURL}
+	if adminURL != "" {
+		u.Admin = &adminURL
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s, err := Get(r.Context(), gdb)
 		if err != nil {
@@ -75,7 +85,7 @@ func Handler(gdb *gorm.DB, cliInstall string) http.Handler {
 		httpx.WriteJSON(w, http.StatusOK, public{
 			Name: s.Name, PasswordAuth: s.PasswordAuth, SelfSignup: s.SelfSignup,
 			Legal:      legal{Imprint: s.ImprintURL, Privacy: s.PrivacyURL},
-			CLIInstall: cliInstall,
+			CLIInstall: cliInstall, URLs: u,
 		})
 	})
 }

@@ -52,7 +52,7 @@ The api SHALL apply pending migrations at startup, before it listens, serialised
 - **THEN** the api does not apply them
 
 ### Requirement: Instance settings
-The system SHALL keep runtime-changeable instance settings in a single database record, create that record from configuration when it does not exist, and otherwise leave it unchanged at startup. It SHALL expose the public part without authentication, together with the CLI install hint from configuration. Self-signup SHALL NOT be enabled while password authentication is disabled. Secrets SHALL NOT be stored as instance settings.
+The system SHALL keep runtime-changeable instance settings in a single database record, create that record from configuration when it does not exist, and otherwise leave it unchanged at startup. It SHALL expose the public part without authentication, together with the CLI install hint from configuration and the public URL and admin URL, the latter null when not configured. Admins SHALL be able to read all instance settings and change the instance name, password authentication, self-signup, the legal links and the default profile visibility, with changes taking effect for subsequent requests. Self-signup SHALL NOT be enabled while password authentication is disabled, and a change that would produce that state SHALL be rejected with status 400 and code `invalid_settings`. A change that disables password authentication while no active admin has an OIDC identity SHALL be rejected with status 409 and code `last_sign_in_method`. Secrets SHALL NOT be stored as instance settings.
 
 #### Scenario: First start seeds settings
 - **WHEN** the api starts with `KATALOG_INSTANCE_NAME=Dojo` and no instance settings exist
@@ -72,11 +72,39 @@ The system SHALL keep runtime-changeable instance settings in a single database 
 
 #### Scenario: Public instance information
 - **WHEN** an anonymous client requests `GET /api/v1/instance`
-- **THEN** it receives status 200 with the instance name, whether password authentication and self-signup are enabled, the legal links and `cliInstall`
+- **THEN** it receives status 200 with the instance name, whether password authentication and self-signup are enabled, the legal links, `cliInstall` and `urls` with `public` and `admin`
 
 #### Scenario: CLI install hint
 - **WHEN** the api runs with `KATALOG_CLI_INSTALL=brew install katalog`
 - **THEN** `GET /api/v1/instance` has `cliInstall` `brew install katalog`
+
+#### Scenario: No admin URL
+- **WHEN** `KATALOG_ADMIN_URL` is not configured
+- **THEN** `GET /api/v1/instance` has `urls.admin` `null` and `urls.public` equal to the public URL
+
+#### Scenario: Admin reads settings
+- **WHEN** an admin requests `GET /api/v1/admin/instance`
+- **THEN** the response contains the name, password authentication, self-signup, legal links and default profile visibility
+
+#### Scenario: Admin renames the instance
+- **WHEN** an admin patches `/api/v1/admin/instance` with `{"name":"Dojo"}`
+- **THEN** the response has name `Dojo` and a following anonymous `GET /api/v1/instance` has name `Dojo`
+
+#### Scenario: Self-signup enabled without password authentication
+- **WHEN** password authentication is disabled and an admin patches `{"selfSignup":true}`
+- **THEN** the request is rejected with status 400 and code `invalid_settings` and nothing changes
+
+#### Scenario: Admins would be locked out
+- **WHEN** no active admin has an OIDC identity and an admin patches `{"passwordAuth":false,"selfSignup":false}`
+- **THEN** the request is rejected with status 409 and code `last_sign_in_method`
+
+#### Scenario: Password authentication turned off safely
+- **WHEN** an active admin has an OIDC identity and an admin patches `{"passwordAuth":false,"selfSignup":false}`
+- **THEN** the response has status 200 and password sign-in is refused with code `password_auth_disabled` afterwards
+
+#### Scenario: Invalid legal link
+- **WHEN** an admin patches `{"legal":{"imprint":"ftp://example.org"}}`
+- **THEN** the request is rejected with status 400 and code `bad_request`
 
 ### Requirement: API conventions
 The HTTP API SHALL be served under the prefix `/api/v1` with JSON bodies and `camelCase` field names. It SHALL reject a request body that contains unknown fields, more than one JSON value, or more than 1 MiB. Every error response SHALL be a JSON envelope `{"error": {"code", "message"}}` where `code` is a stable machine-readable string.

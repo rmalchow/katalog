@@ -187,10 +187,47 @@ func TestSafeReturnTo(t *testing.T) {
 	for in, want := range map[string]string{
 		"/settings?x=1": "/settings?x=1", "": "/", "settings": "/", "https://evil.example/": "/",
 		"//evil.example/": "/", `/\evil.example`: "/", "/a\x00b": "/",
+		"https://admin.katalog.acmealias.org/": "/", // no admin URL configured: nothing absolute
 	} {
-		if got := safeReturnTo(in); got != want {
-			t.Errorf("safeReturnTo(%q) = %q, want %q", in, got, want)
+		if got := safeReturnTo(in, ""); got != want {
+			t.Errorf("safeReturnTo(%q, \"\") = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// TestSafeReturnToAdmin is design.md Decision 2's table. Its TypeScript twin is in
+// frontend/projects/shared/src/return-to.spec.ts: change both together.
+func TestSafeReturnToAdmin(t *testing.T) {
+	const admin = "https://admin.katalog.acmealias.org"
+	for _, tc := range []struct{ in, want string }{
+		{"/katas", "/katas"},
+		{admin + "/users?status=pending", admin + "/users?status=pending"},
+		{admin, admin},
+		{"https://admin.katalog.acmealias.org.evil.example/", "/"},
+		{"http://admin.katalog.acmealias.org/", "/"},
+		{"https://ops@admin.katalog.acmealias.org/", "/"},
+		{"https://www.katalog.acmealias.org/katas", "/"},
+		{"//admin.katalog.acmealias.org/", "/"},
+	} {
+		if got := safeReturnTo(tc.in, admin); got != tc.want {
+			t.Errorf("safeReturnTo(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestOIDCReturnToAdmin(t *testing.T) {
+	e := newOIDCEnv(t, "off")
+	e.s.Cfg.CookieDomain = "katalog.test"
+	e.s.Cfg.AdminURL = "https://admin.katalog.acmealias.org"
+	u := createUser(t, e.s, "known@example.com")
+	e.oidcLink(t, u, "sub-1")
+	if _, flow, _ := e.oidcStart(t, "", nil); flow == nil || flow.Domain != "" {
+		t.Fatalf("flow cookie must stay host-only: %+v", flow)
+	}
+	w := e.oidcLogin(t, "returnTo="+url.QueryEscape(e.s.Cfg.AdminURL+"/approvals"), map[string]any{"sub": "sub-1"}, nil)
+	oidcExpect(t, w, "https://admin.katalog.acmealias.org/approvals", true)
+	if c := responseCookie(w, sessionCookie); c.Domain != "katalog.test" {
+		t.Fatalf("session cookie domain %q", c.Domain)
 	}
 }
 

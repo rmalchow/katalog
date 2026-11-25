@@ -75,7 +75,8 @@ func run(cfg config.API) error {
 		sender = mail.NewLog()
 		slog.Warn("KATALOG_SMTP_HOST not set: emails are written to the log")
 	}
-	svc := identity.NewService(gdb, sender, identity.Config{PublicURL: cfg.PublicURL, SessionTTL: cfg.SessionTTL, BootstrapAdmins: cfg.BootstrapAdmins})
+	svc := identity.NewService(gdb, sender, identity.Config{PublicURL: cfg.PublicURL, SessionTTL: cfg.SessionTTL, BootstrapAdmins: cfg.BootstrapAdmins,
+		CookieDomain: cfg.CookieDomain, AdminURL: cfg.AdminURL})
 	oidc := identity.NewOIDC(svc, cfg.OIDC)
 
 	providers := make([]oauth.Provider, len(cfg.OIDC))
@@ -85,6 +86,7 @@ func run(cfg config.API) error {
 	oauthSrv := oauth.New(gdb, oauth.Config{PublicURL: cfg.PublicURL, AccessTTL: cfg.OAuthAccessTokenTTL,
 		RefreshTTL: cfg.OAuthRefreshTokenTTL, Providers: providers})
 	slog.Info("oauth", "oauthIssuer", cfg.PublicURL)
+	slog.Info("admin app", "adminURL", cfg.AdminURL, "cookieDomain", cfg.CookieDomain)
 
 	reposSvc := repos.New(gdb, repos.Config{PublicURL: cfg.PublicURL, GitInternalURL: cfg.GitInternalURL, InternalSecret: cfg.InternalSecret})
 	slog.Info("git hosting", "enabled", reposSvc.Enabled())
@@ -110,7 +112,7 @@ func run(cfg config.API) error {
 	go searchSvc.Run(runCtx)
 
 	api := http.NewServeMux()
-	api.Handle("GET /api/v1/instance", instance.Handler(gdb, cfg.CLIInstall))
+	api.Handle("GET /api/v1/instance", instance.Handler(gdb, cfg.CLIInstall, cfg.PublicURL, cfg.AdminURL))
 	identity.Mount(api, svc, oidc)
 	profiles.Mount(api, gdb)
 	oauth.MountAPI(api, oauthSrv)

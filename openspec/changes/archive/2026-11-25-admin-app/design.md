@@ -443,6 +443,33 @@ listed.
   fields sent; `last_sign_in_method` message); `user.spec.ts` (`last_admin` message; reject asks
   for confirmation); `personas.spec.ts` (unindexed repository flagged).
 
+### 8. Settled during implementation
+
+- **Configuration page route.** The guard needs somewhere to send a signed-out visitor when
+  `urls.admin` is `null`, so the page lives at `/not-configured` (outside the guard, like
+  `/forbidden`). All other pages, including the not-found page, sit under one parent route with
+  `canActivateChild: [adminGuard]`.
+- **Lock-out rule fires on the transition.** `409 last_sign_in_method` is answered when a PATCH turns
+  password sign-in from on to off while no active admin has an OIDC identity, matching the platform
+  spec's wording ("a change that disables password authentication"). It is not re-checked on
+  unrelated edits (renaming an instance whose password sign-in is already off), which would
+  otherwise fail for no reason the admin can act on.
+- **Admin host compared case-insensitively.** Both the Go and the TypeScript `safeReturnTo` compare
+  scheme and host without regard to case (browsers lowercase hosts). A port not in the configured
+  admin URL (`https://admin…:443/`) is refused. The TypeScript side is a prefix test on the admin
+  origin followed by end, `/` or `?`, not `new URL()`: the browser parser accepts forms such as
+  `https:admin…` that Go refuses, and the two must agree.
+- **Stale cookie next to a live one is left alone.** When a request carries a stale host-only
+  `katalog_session` and a live domain one, `Authenticate` uses the live one and does not send a
+  deletion: a `Set-Cookie` deleting the name could also hit the live cookie. The stale one expires
+  on its own (see the Risks list).
+- **Agent next-step note.** Agent repositories carry `agent.yaml` and a `templates/` folder (see
+  `backend/internal/workspaces/defaults/agents/`), so the agents page says "add agent.yaml and
+  templates/".
+- **Admin error texts are page-local.** `last_admin`, `last_sign_in_method`, `semantic_search_off`
+  and `search_unavailable` are worded in the pages that handle them, not in the shared
+  `messages.ts`, which stays the public app's vocabulary.
+
 ## Risks / Trade-offs
 
 - [Domain cookie reaches every sibling host] → Opt-in, validated, documented (Decision 1); dev

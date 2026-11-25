@@ -2,3 +2,7 @@
 @use '../../shared/src/styles/base';
 @use '../../shared/src/styles/forms';
 @use '../../shared/src/styles/layout';
+
+// Admin tables are denser than the public site's.
+table.dense th, table.dense td { padding: var(--kt-space-1) var(--kt-space-2); font-size: 0.875rem; }
+table.dense .code { margin: 0; }

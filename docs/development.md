@@ -123,6 +123,25 @@ Bootstrap admin: `KATALOG_BOOTSTRAP_ADMINS` defaults to `admin@example.com`, so 
 the first sign-in with that address (by password or Dex) becomes admin. Override it in
 `development/.env`.
 
+Admin app: `https://admin.$BASE_DOMAIN`. It has no sign-in page of its own: signed out, it sends
+the browser to `https://www.$BASE_DOMAIN/signin?returnTo=<admin URL>`, and after a password or Dex
+sign-in the browser comes back to the admin page it asked for. This works because compose sets two
+api variables:
+
+- `KATALOG_COOKIE_DOMAIN=$BASE_DOMAIN`: the session cookie carries `Domain=$BASE_DOMAIN`, so the
+  browser sends it to `www.` and `admin.` alike. It also reaches every other subdomain (`mail.`,
+  `dex.`, here local). In production set it only when every sibling host is trusted; otherwise leave
+  it unset (the admin app then shows a configuration page instead of signing in).
+- `KATALOG_ADMIN_URL=https://admin.$BASE_DOMAIN`: the one absolute origin accepted as `returnTo`
+  after sign-in; it needs the cookie domain to cover its host.
+
+A user without the admin role sees "not an admin" and no admin request is made. The admin api it
+uses: `GET /api/v1/admin/users?q=&status=&after=&limit=`, `GET /api/v1/admin/users/{id}`,
+`GET /api/v1/admin/oidc-providers`, `GET`/`PATCH /api/v1/admin/instance`,
+`GET /api/v1/admin/repositories?kind=&owner=&q=&after=&limit=`, plus the older user actions,
+`POST /api/v1/admin/repositories` and `POST /api/v1/admin/search/reindex`. All are session-only
+(bearer tokens get `session_required`).
+
 OIDC needs the real certificate: the api reaches Dex through Traefik under the same
 `https://dex.$BASE_DOMAIN` URL as the browser (Traefik has that name as a network alias) and
 verifies its TLS certificate. Without `development/traefik.env` Traefik serves a self-signed one,

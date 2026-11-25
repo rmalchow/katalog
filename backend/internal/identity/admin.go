@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -59,9 +60,20 @@ func (s *Service) adminItems(r *http.Request, users []User) ([]adminItem, error)
 	return items, nil
 }
 
-// ListUsers: GET /api/v1/admin/users?status=&after=&limit=.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// ListUsers: GET /api/v1/admin/users?q=&status=&after=&limit=.
 func (s *Service) ListUsers(w http.ResponseWriter, r *http.Request) {
 	q := s.DB.WithContext(r.Context()).Order("id")
+	if term := r.URL.Query().Get("q"); term != "" {
+		if utf8.RuneCountInString(term) > 100 {
+			httpx.Error(w, http.StatusBadRequest, "bad_request", "q must be at most 100 characters")
+			return
+		}
+		// ponytail: unindexed ILIKE scan over users; fine to tens of thousands. Upgrade: pg_trgm GIN index on the three columns.
+		pat := "%" + likeEscaper.Replace(term) + "%"
+		q = q.Where(`handle ILIKE ? ESCAPE '\' OR email ILIKE ? ESCAPE '\' OR display_name ILIKE ? ESCAPE '\'`, pat, pat, pat)
+	}
 	if st := r.URL.Query().Get("status"); st != "" {
 		if Status(st) != StatusPending && Status(st) != StatusActive && Status(st) != StatusDisabled {
 			httpx.Error(w, http.StatusBadRequest, "bad_request", "status must be pending, active or disabled")
@@ -97,6 +109,30 @@ func (s *Service) ListUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"users": items})
+}
+
+// GetUser: GET /api/v1/admin/users/{id}.
+func (s *Service) GetUser(w http.ResponseWriter, r *http.Request) {
+	id, ok := adminTarget(w, r)
+	if !ok {
+		return
+	}
+	var u User
+	err := s.DB.WithContext(r.Context()).First(&u, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		httpx.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		httpx.Internal(w, err)
+		return
+	}
+	items, err := s.adminItems(r, []User{u})
+	if err != nil {
+		httpx.Internal(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, items[0])
 }
 
 // InviteUser: POST /api/v1/admin/users.

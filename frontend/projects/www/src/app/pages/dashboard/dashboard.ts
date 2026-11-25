@@ -1,7 +1,14 @@
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiClient, Session, type Attempt, type KataAttempts, type KataSummary, type Workspace } from '@katalog/shared';
-import { ErrorAlert } from '../../ui/error-alert';
+import {
+  ApiClient,
+  ErrorAlert,
+  Session,
+  type Attempt,
+  type KataAttempts,
+  type KataSummary,
+  type Workspace,
+} from '@katalog/shared';
 import { RelativeTime } from '../../ui/relative-time';
 import { StatusBadge } from '../../ui/status-badge';
 

@@ -1,10 +1,7 @@
 import { DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ApiClient, type Token } from '@katalog/shared';
-import { ConfirmDialog } from '../../../ui/confirm-dialog';
-import { CopyCommand } from '../../../ui/copy-command';
-import { ErrorAlert } from '../../../ui/error-alert';
+import { ApiClient, ConfirmDialog, CopyCommand, ErrorAlert, type Token } from '@katalog/shared';
 
 @Component({
   selector: 'kt-account-tokens-page',

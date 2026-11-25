@@ -40,3 +40,29 @@ func TestRoutesFullStack(t *testing.T) {
 		t.Fatalf("me anonymous: %d", w.Code)
 	}
 }
+
+// Sibling hosts share the session cookie under a cookie domain, so a same-site (not same-origin)
+// request must still be refused: each app calls /api on its own origin.
+func TestRoutesAdminCrossOrigin(t *testing.T) {
+	s, _ := newTestService(t)
+	inner := http.NewServeMux()
+	Mount(inner, s, NewOIDC(s, nil))
+	h := Protect(s, inner)
+	admin := signedInClient(t, s, createUser(t, s, "admin@example.com", withRole(RoleAdmin)))
+	pending := createUser(t, s, "p@example.com", withStatus(StatusPending))
+
+	approve := func(site string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/api/v1/admin/users/"+pending.ID.String()+"/approve", nil)
+		r.Header.Set("Sec-Fetch-Site", site)
+		r.AddCookie(admin)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w := approve("same-site"); w.Code != 403 || !strings.Contains(w.Body.String(), `"cross_origin"`) {
+		t.Fatalf("same-site: %d %s", w.Code, w.Body)
+	}
+	if w := approve("same-origin"); w.Code != http.StatusNoContent {
+		t.Fatalf("same-origin: %d %s", w.Code, w.Body)
+	}
+}

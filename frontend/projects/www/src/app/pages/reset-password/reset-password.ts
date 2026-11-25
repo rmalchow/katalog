@@ -1,8 +1,7 @@
 import { Component, inject, input, signal } from '@angular/core';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ApiClient, ApiError } from '@katalog/shared';
-import { ErrorAlert } from '../../ui/error-alert';
+import { ApiClient, ApiError, ErrorAlert } from '@katalog/shared';
 
 const same = (g: AbstractControl): ValidationErrors | null =>
   g.get('password')?.value === g.get('confirm')?.value ? null : { mismatch: true };

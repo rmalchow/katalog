@@ -14,6 +14,10 @@ export class Header {
   private readonly info = inject(InstanceInfo);
 
   protected readonly name = computed(() => this.info.instance()?.name ?? 'Katalog');
+  /** The admin app, for admins only, when the instance has one. */
+  protected readonly adminUrl = computed(() =>
+    this.session.me()?.role === 'admin' ? (this.info.instance()?.urls?.admin ?? null) : null,
+  );
   protected readonly signupOpen = computed(() => !!(this.info.instance()?.passwordAuth && this.info.instance()?.selfSignup));
 
   protected setTheme(value: string): void {

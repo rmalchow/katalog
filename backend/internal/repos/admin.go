@@ -3,6 +3,8 @@ package repos
 import (
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -56,4 +58,68 @@ func (s *Service) AdminCreate(w http.ResponseWriter, r *http.Request) {
 		CloneURL   string     `json:"cloneUrl"`
 		CreatedAt  time.Time  `json:"createdAt"`
 	}{repo.ID, req.Owner, repo.Name, repo.Kind, repo.Visibility, s.CloneURL(req.Owner, repo.Name), repo.CreatedAt})
+}
+
+type adminRepo struct {
+	ID         uuid.UUID  `json:"id"`
+	Owner      string     `json:"owner"`
+	Name       string     `json:"name"`
+	Kind       Kind       `json:"kind"`
+	Visibility Visibility `json:"visibility"`
+	CloneURL   string     `json:"cloneUrl"`
+	CreatedAt  time.Time  `json:"createdAt"`
+}
+
+// AdminList: GET /api/v1/admin/repositories?kind=&owner=&q=&after=&limit=. Workspaces are never listed.
+func (s *Service) AdminList(w http.ResponseWriter, r *http.Request) {
+	bad := func(msg string) { httpx.Error(w, http.StatusBadRequest, "bad_request", msg) }
+	qs := r.URL.Query()
+	q := s.DB.WithContext(r.Context()).Table("repositories").
+		Select("repositories.id, coalesce(users.handle, ?) AS owner, repositories.name, repositories.kind, repositories.visibility, repositories.created_at", PlatformOwner).
+		Joins("LEFT JOIN users ON users.id = repositories.owner_id").
+		Where("repositories.kind <> ?", KindWorkspace).Order("repositories.id")
+	if k := qs.Get("kind"); k != "" {
+		switch Kind(k) {
+		case KindKata, KindAttempt, KindPersona, KindAgent:
+			q = q.Where("repositories.kind = ?", k)
+		default:
+			bad("kind must be one of kata, attempt, persona, agent")
+			return
+		}
+	}
+	if o := qs.Get("owner"); o == PlatformOwner {
+		q = q.Where("repositories.owner_id IS NULL")
+	} else if o != "" {
+		q = q.Where("users.handle = ?", strings.ToLower(o))
+	}
+	if n := qs.Get("q"); n != "" {
+		esc := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(n))
+		q = q.Where(`repositories.name LIKE ?`, "%"+esc+"%")
+	}
+	if a := qs.Get("after"); a != "" {
+		id, err := uuid.Parse(a)
+		if err != nil {
+			bad("after must be a repository id")
+			return
+		}
+		q = q.Where("repositories.id > ?", id)
+	}
+	limit := 50
+	if l := qs.Get("limit"); l != "" {
+		n, err := strconv.Atoi(l)
+		if err != nil || n < 1 || n > 100 {
+			bad("limit must be 1 to 100")
+			return
+		}
+		limit = n
+	}
+	items := []adminRepo{}
+	if err := q.Limit(limit).Scan(&items).Error; err != nil {
+		httpx.Internal(w, err)
+		return
+	}
+	for i := range items {
+		items[i].CloneURL = s.CloneURL(items[i].Owner, items[i].Name)
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"repositories": items})
 }

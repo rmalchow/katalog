@@ -1,9 +1,8 @@
 import { DatePipe } from '@angular/common';
 import { Component, effect, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiClient, ApiError, type KataSummary, type Profile } from '@katalog/shared';
+import { ApiClient, ApiError, ErrorAlert, type KataSummary, type Profile } from '@katalog/shared';
 import { PageTitle } from '../../title-strategy';
-import { ErrorAlert } from '../../ui/error-alert';
 import { NotFoundPage } from '../not-found/not-found';
 import { HANDLE_PATTERN } from '../account/profile/profile';
 

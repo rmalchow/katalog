@@ -1,8 +1,14 @@
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { ApiClient, Session, type KataSummary, type QueryParams, type SearchResponse } from '@katalog/shared';
-import { ErrorAlert } from '../../ui/error-alert';
+import {
+  ApiClient,
+  ErrorAlert,
+  Session,
+  type KataSummary,
+  type QueryParams,
+  type SearchResponse,
+} from '@katalog/shared';
 
 /** Search parameters kept in the URL (design.md Decision 8), in form order. */
 const textKeys = ['q', 'language', 'tool', 'topic', 'difficulty', 'maxMinutes', 'owner'] as const;

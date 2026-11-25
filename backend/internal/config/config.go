@@ -72,6 +72,14 @@ type API struct {
 	GitInternalURL string // no trailing slash
 	InternalSecret string
 
+	// CookieDomain, when set, makes the session cookie a domain cookie shared by the public and admin
+	// hosts (lowercased, no leading dot). A domain cookie goes to every subdomain: set it only when
+	// every sibling host is trusted, otherwise leave it unset and the admin app cannot sign in
+	// across hosts.
+	CookieDomain string
+	// AdminURL is the admin app's origin, no trailing slash; it needs CookieDomain.
+	AdminURL string
+
 	Search Search
 
 	// CLIInstall is the CLI install hint rendered into workspace AGENTS.md; one line, at most 500 characters.
@@ -271,6 +279,45 @@ func (l *loader) common(defAddr string) Common {
 	return c
 }
 
+// adminHosts validates KATALOG_COOKIE_DOMAIN and KATALOG_ADMIN_URL against the public URL.
+func (l *loader) adminHosts(publicURL string) (domain, admin string) {
+	covers := func(host string) bool { return host == domain || strings.HasSuffix(host, "."+domain) }
+	pu, _ := url.Parse(publicURL)
+	if v := os.Getenv("KATALOG_COOKIE_DOMAIN"); v != "" {
+		d := strings.ToLower(strings.TrimPrefix(v, "."))
+		switch {
+		case !strings.Contains(d, ".") || strings.ContainsAny(d, ":/@?# ") || strings.HasPrefix(d, ".") || strings.HasSuffix(d, "."):
+			l.fail("KATALOG_COOKIE_DOMAIN must be a bare domain with a dot, like example.org, got %q", v)
+		default:
+			domain = d
+			if !covers(pu.Hostname()) {
+				l.fail("KATALOG_COOKIE_DOMAIN %q must equal the host of KATALOG_PUBLIC_URL or be a parent of it", v)
+				domain = ""
+			}
+		}
+	}
+	v := os.Getenv("KATALOG_ADMIN_URL")
+	if v == "" {
+		return domain, ""
+	}
+	u, err := url.Parse(v)
+	switch {
+	case err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil:
+		l.fail("KATALOG_ADMIN_URL must be an absolute http(s) URL, got %q", v)
+	case (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || strings.Contains(v, "?") || strings.Contains(v, "#"):
+		l.fail("KATALOG_ADMIN_URL must have no path, query or fragment, got %q", v)
+	case u.Scheme != pu.Scheme:
+		l.fail("KATALOG_ADMIN_URL must use the same scheme as KATALOG_PUBLIC_URL (%s), got %q", pu.Scheme, v)
+	case os.Getenv("KATALOG_COOKIE_DOMAIN") == "":
+		l.fail("KATALOG_COOKIE_DOMAIN is required when KATALOG_ADMIN_URL is set")
+	case domain != "" && !covers(strings.ToLower(u.Hostname())):
+		l.fail("KATALOG_ADMIN_URL host must be within KATALOG_COOKIE_DOMAIN %q, got %q", domain, v)
+	default:
+		admin = strings.TrimRight(v, "/")
+	}
+	return domain, admin
+}
+
 func LoadAPI() (API, error) {
 	var l loader
 	c := API{
@@ -346,6 +393,8 @@ func LoadAPI() (API, error) {
 	if (os.Getenv("KATALOG_GIT_INTERNAL_URL") == "") != (os.Getenv("KATALOG_INTERNAL_SECRET") == "") {
 		l.fail("KATALOG_GIT_INTERNAL_URL and KATALOG_INTERNAL_SECRET must be set together")
 	}
+
+	c.CookieDomain, c.AdminURL = l.adminHosts(c.PublicURL)
 
 	se := &c.Search
 	se.EmbeddingsURL = strings.TrimRight(l.httpURL("KATALOG_EMBEDDINGS_URL"), "/")

@@ -7,8 +7,9 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 )
 
-// MountAPI registers the admin route on the inner api mux.
+// MountAPI registers the admin routes on the inner api mux.
 func MountAPI(api *http.ServeMux, s *Service) {
+	api.Handle("GET /api/v1/admin/repositories", identity.RequireAdmin(http.HandlerFunc(s.AdminList)))
 	api.Handle("POST /api/v1/admin/repositories", identity.RequireAdmin(http.HandlerFunc(s.AdminCreate)))
 }
 

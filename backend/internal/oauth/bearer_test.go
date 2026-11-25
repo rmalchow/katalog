@@ -174,7 +174,7 @@ func TestBearerScopeAndSessionOnly(t *testing.T) {
 
 	for _, rq := range [][2]string{
 		{"GET", "/api/v1/me/tokens"}, {"POST", "/api/v1/me/tokens"}, {"GET", "/api/v1/me/applications"},
-		{"GET", "/api/v1/admin/users"}, {"POST", "/api/v1/me/password"}, {"DELETE", "/api/v1/me/identities/x"},
+		{"GET", "/api/v1/admin/users"}, {"GET", "/api/v1/admin/instance"}, {"POST", "/api/v1/me/password"}, {"DELETE", "/api/v1/me/identities/x"},
 		{"GET", "/api/v1/me/./tokens"},
 	} {
 		bearerWant(t, bearerDo(h, rq[0], rq[1], "Bearer "+access, `{}`), 403, "session_required")

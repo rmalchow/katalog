@@ -3,9 +3,11 @@ import { Router, RouterLink } from '@angular/router';
 import {
   ApiClient,
   ApiError,
-  Session,
+  CopyCommand,
+  ErrorAlert,
   messageFor,
   renderMarkdown,
+  Session,
   type Attempt,
   type AttemptDetail,
   type Kata,
@@ -15,8 +17,6 @@ import {
   type PersonaDetail,
 } from '@katalog/shared';
 import { PageTitle } from '../../title-strategy';
-import { CopyCommand } from '../../ui/copy-command';
-import { ErrorAlert } from '../../ui/error-alert';
 import { StatusBadge } from '../../ui/status-badge';
 import { NotFoundPage } from '../not-found/not-found';
 

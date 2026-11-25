@@ -1,8 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ApiClient, InstanceInfo, Session, type Me, type Provider } from '@katalog/shared';
-import { ConfirmDialog } from '../../../ui/confirm-dialog';
-import { ErrorAlert } from '../../../ui/error-alert';
+import { ApiClient, ConfirmDialog, ErrorAlert, InstanceInfo, Session, type Me, type Provider } from '@katalog/shared';
 
 @Component({
   selector: 'kt-account-security-page',

@@ -9,3 +9,6 @@ export * from './return-to';
 export * from './session';
 export * from './markdown';
 export * from './theme';
+export * from './ui/confirm-dialog';
+export * from './ui/copy-command';
+export * from './ui/error-alert';

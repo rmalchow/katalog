@@ -1,8 +1,6 @@
 import { Component, effect, inject, input, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
-import { Agent, ApiClient, ApiError, InstanceInfo, Persona, Workspace } from '@katalog/shared';
-import { CopyCommand } from '../../ui/copy-command';
-import { ErrorAlert } from '../../ui/error-alert';
+import { Agent, ApiClient, ApiError, CopyCommand, ErrorAlert, InstanceInfo, Persona, Workspace } from '@katalog/shared';
 import { RelativeTime } from '../../ui/relative-time';
 import { NotFoundPage } from '../not-found/not-found';
 

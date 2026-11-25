@@ -29,6 +29,10 @@ func Mount(mux *http.ServeMux, s *Service, o *OIDC) {
 
 	admin("GET /api/v1/admin/users", s.ListUsers)
 	admin("POST /api/v1/admin/users", s.InviteUser)
+	admin("GET /api/v1/admin/users/{id}", s.GetUser)
+	admin("GET /api/v1/admin/oidc-providers", o.AdminProviders)
+	admin("GET /api/v1/admin/instance", s.GetInstance)
+	admin("PATCH /api/v1/admin/instance", s.PatchInstance)
 	admin("PATCH /api/v1/admin/users/{id}", s.PatchUser)
 	admin("POST /api/v1/admin/users/{id}/approve", s.ApproveUser)
 	admin("POST /api/v1/admin/users/{id}/reject", s.RejectUser)

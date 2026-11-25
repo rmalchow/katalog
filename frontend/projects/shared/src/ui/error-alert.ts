@@ -1,5 +1,5 @@
 import { Component, computed, input } from '@angular/core';
-import { messageFor } from '@katalog/shared';
+import { messageFor } from '../messages';
 
 /** The sentence for an error (ApiError, code string, anything); renders nothing for null/undefined. */
 @Component({

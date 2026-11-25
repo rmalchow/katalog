@@ -20,7 +20,7 @@ func env(t *testing.T, kv ...string) {
 		"KATALOG_OIDC_GOOGLE_ISSUER", "KATALOG_OIDC_GOOGLE_CLIENT_ID", "KATALOG_OIDC_GOOGLE_CLIENT_SECRET",
 		"KATALOG_GIT_INTERNAL_URL", "KATALOG_INTERNAL_SECRET", "KATALOG_API_INTERNAL_URL", "KATALOG_GIT_REPO_ROOT", "KATALOG_GIT_MAX_PUSH_MB",
 		"KATALOG_EMBEDDINGS_URL", "KATALOG_EMBEDDINGS_MODEL", "KATALOG_EMBEDDINGS_API_KEY", "KATALOG_EMBEDDINGS_QUERY_PREFIX",
-		"KATALOG_EMBEDDINGS_DOCUMENT_PREFIX", "KATALOG_QDRANT_URL", "KATALOG_QDRANT_API_KEY", "KATALOG_CLI_INSTALL"} {
+		"KATALOG_EMBEDDINGS_DOCUMENT_PREFIX", "KATALOG_QDRANT_URL", "KATALOG_QDRANT_API_KEY", "KATALOG_CLI_INSTALL", "KATALOG_COOKIE_DOMAIN", "KATALOG_ADMIN_URL"} {
 		t.Setenv(k, "")
 	}
 	for i := 0; i < len(kv); i += 2 {
@@ -304,5 +304,41 @@ func TestCLIInstall(t *testing.T) {
 	env(t, "KATALOG_DATABASE_URL", "postgres://x", "KATALOG_CLI_INSTALL", strings.Repeat("x", 500))
 	if _, err = LoadAPI(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCookieDomainAndAdminURL(t *testing.T) {
+	const pub = "https://www.katalog.acmealias.org"
+	const adm = "https://admin.katalog.acmealias.org"
+	base := []string{"KATALOG_DATABASE_URL", "postgres://x", "KATALOG_PUBLIC_URL", pub}
+	ok := []struct{ domain, admin, wantDomain, wantAdmin string }{
+		{"", "", "", ""},
+		{"katalog.acmealias.org", "", "katalog.acmealias.org", ""},
+		{".Katalog.acmealias.org", adm + "/", "katalog.acmealias.org", adm},
+		{"www.katalog.acmealias.org", "", "www.katalog.acmealias.org", ""},
+	}
+	for _, c := range ok {
+		env(t, append(base, "KATALOG_COOKIE_DOMAIN", c.domain, "KATALOG_ADMIN_URL", c.admin)...)
+		got, err := LoadAPI()
+		if err != nil || got.CookieDomain != c.wantDomain || got.AdminURL != c.wantAdmin {
+			t.Errorf("%q %q: got %q %q err %v", c.domain, c.admin, got.CookieDomain, got.AdminURL, err)
+		}
+	}
+	bad := []struct{ domain, admin, name string }{
+		{"example.org", "", "KATALOG_COOKIE_DOMAIN"},
+		{"localhost", "", "KATALOG_COOKIE_DOMAIN"},
+		{"org", "", "KATALOG_COOKIE_DOMAIN"},
+		{"https://x.org", "", "KATALOG_COOKIE_DOMAIN"},
+		{"x.org:443", "", "KATALOG_COOKIE_DOMAIN"},
+		{"", adm, "KATALOG_COOKIE_DOMAIN"},
+		{"katalog.acmealias.org", "https://admin.example.org", "KATALOG_ADMIN_URL"},
+		{"katalog.acmealias.org", adm + "/x", "KATALOG_ADMIN_URL"},
+		{"katalog.acmealias.org", adm + "?a=1", "KATALOG_ADMIN_URL"},
+		{"katalog.acmealias.org", "http://admin.katalog.acmealias.org", "KATALOG_ADMIN_URL"},
+	}
+	for _, c := range bad {
+		env(t, append(base, "KATALOG_COOKIE_DOMAIN", c.domain, "KATALOG_ADMIN_URL", c.admin)...)
+		_, err := LoadAPI()
+		wantErr(t, err, c.name)
 	}
 }

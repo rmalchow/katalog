@@ -1,8 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ApiClient, ApiError, InstanceInfo, messageFor } from '@katalog/shared';
-import { ErrorAlert } from '../../ui/error-alert';
+import { ApiClient, ApiError, ErrorAlert, InstanceInfo, messageFor } from '@katalog/shared';
 
 @Component({
   selector: 'kt-signup-page',

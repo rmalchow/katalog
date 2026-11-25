@@ -45,6 +45,7 @@ describe('workspace pages', () => {
     const http = setup();
     TestBed.inject(InstanceInfo).instance.set({
       name: 'K', passwordAuth: true, selfSignup: true, legal: { imprint: '', privacy: '' }, cliInstall: 'brew install katalog',
+      urls: { public: 'https://www.katalog.acmealias.org', admin: null },
     });
     const f = TestBed.createComponent(WorkspacePage);
     f.componentRef.setInput('id', 'w1');

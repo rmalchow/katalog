@@ -1,8 +1,7 @@
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ApiClient, ApiError, InstanceInfo, Session, safeReturnTo, type Provider } from '@katalog/shared';
-import { ErrorAlert } from '../../ui/error-alert';
+import { ApiClient, ApiError, ErrorAlert, InstanceInfo, safeReturnTo, Session, type Provider } from '@katalog/shared';
 import { PageLocation } from './location';
 
 @Component({
@@ -60,6 +59,7 @@ export class SigninPage {
     password: ['', Validators.required],
   });
   protected readonly name = computed(() => this.info.instance()?.name ?? '');
+  private readonly adminUrl = computed(() => this.info.instance()?.urls?.admin ?? null);
   protected readonly passwordAuth = computed(() => this.info.instance()?.passwordAuth === true);
   protected readonly selfSignup = computed(() => this.info.instance()?.selfSignup === true);
   protected readonly providers = signal<Provider[]>([]);
@@ -70,7 +70,7 @@ export class SigninPage {
   constructor() {
     this.info.providers().then((p) => this.providers.set(p), () => undefined); // no providers on failure
     effect(() => {
-      if (this.session.me() && !this.error()) this.location.assign(safeReturnTo(this.returnTo()));
+      if (this.session.me() && !this.error()) this.location.assign(safeReturnTo(this.returnTo(), this.adminUrl()));
     });
   }
 
@@ -85,7 +85,7 @@ export class SigninPage {
     this.resent.set(false);
     try {
       await this.api.post('/api/v1/auth/login', this.form.getRawValue());
-      this.location.assign(safeReturnTo(this.returnTo()));
+      this.location.assign(safeReturnTo(this.returnTo(), this.adminUrl()));
     } catch (e) {
       this.failure.set(e instanceof ApiError ? e : new ApiError(0, 'unavailable', ''));
     } finally {

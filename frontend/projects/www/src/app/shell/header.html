@@ -5,6 +5,9 @@
     @if (session.me()) {
       <a routerLink="/dashboard" routerLinkActive="active" ariaCurrentWhenActive="page">Dashboard</a>
       <a routerLink="/workspaces" routerLinkActive="active" ariaCurrentWhenActive="page">Workspaces</a>
+      @if (adminUrl(); as url) {
+        <a [href]="url">Admin</a>
+      }
     }
   </nav>
   <div class="cluster">

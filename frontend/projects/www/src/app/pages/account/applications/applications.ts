@@ -1,8 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
-import { ApiClient, type Application } from '@katalog/shared';
-import { ConfirmDialog } from '../../../ui/confirm-dialog';
-import { ErrorAlert } from '../../../ui/error-alert';
+import { ApiClient, ConfirmDialog, ErrorAlert, type Application } from '@katalog/shared';
 
 @Component({
   selector: 'kt-account-applications-page',

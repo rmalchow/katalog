@@ -109,15 +109,34 @@ type oidcFlow struct {
 	Mode     string `json:"mode"`
 }
 
-// safeReturnTo keeps local paths and replaces anything else (open redirects) by "/".
-func safeReturnTo(s string) string {
-	if !strings.HasPrefix(s, "/") || strings.HasPrefix(s, "//") || strings.HasPrefix(s, `/\`) {
+// safeReturnTo keeps local paths and, when adminURL is set, absolute URLs on exactly the admin
+// origin (scheme and host with port, no userinfo); anything else (open redirects) becomes "/".
+// The web app mirrors this rule in frontend/projects/shared/src/return-to.ts.
+func safeReturnTo(s, adminURL string) string {
+	if strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//") && !strings.HasPrefix(s, `/\`) {
+		if u, err := url.Parse(s); err == nil && u.Scheme == "" && u.Host == "" {
+			return s
+		}
 		return "/"
 	}
-	if u, err := url.Parse(s); err != nil || u.Scheme != "" || u.Host != "" {
+	if adminURL == "" {
+		return "/"
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.User != nil || u.Opaque != "" || !strings.EqualFold(u.Scheme+"://"+u.Host, adminURL) {
 		return "/"
 	}
 	return s
+}
+
+// returnURL is where the browser goes after sign-in: a local path on the public site, or an
+// admin-origin URL as it is.
+func (s *Service) returnURL(returnTo string) string {
+	rt := safeReturnTo(returnTo, s.Cfg.AdminURL)
+	if strings.HasPrefix(rt, "/") {
+		return s.Cfg.PublicURL + rt
+	}
+	return rt
 }
 
 func (o *OIDC) fail(w http.ResponseWriter, r *http.Request, code string) {
@@ -155,7 +174,7 @@ func (o *OIDC) Start(w http.ResponseWriter, r *http.Request) {
 	state, _ := newToken()
 	nonce, _ := newToken()
 	f := oidcFlow{State: state, Nonce: nonce, Verifier: oauth2.GenerateVerifier(),
-		ReturnTo: safeReturnTo(q.Get("returnTo")), Mode: mode}
+		ReturnTo: safeReturnTo(q.Get("returnTo"), o.s.Cfg.AdminURL), Mode: mode}
 	b, _ := json.Marshal(f)
 	o.setFlowCookie(w, base64.RawURLEncoding.EncodeToString(b), 600)
 	http.Redirect(w, r, oc.AuthCodeURL(state, oauth2.S256ChallengeOption(f.Verifier), oidc.Nonce(nonce)), http.StatusFound)
@@ -221,7 +240,7 @@ func (o *OIDC) Callback(w http.ResponseWriter, r *http.Request) {
 	case code != "":
 		o.fail(w, r, code)
 	default:
-		http.Redirect(w, r, o.s.Cfg.PublicURL+safeReturnTo(f.ReturnTo), http.StatusFound)
+		http.Redirect(w, r, o.s.returnURL(f.ReturnTo), http.StatusFound)
 	}
 }
 

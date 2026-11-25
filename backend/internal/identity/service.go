@@ -21,6 +21,8 @@ type Config struct {
 	PublicURL       string // no trailing slash
 	SessionTTL      time.Duration
 	BootstrapAdmins []string // lowercased addresses
+	CookieDomain    string   // optional, no leading dot: the session cookie then reaches every subdomain
+	AdminURL        string   // optional, no trailing slash: the second origin sign-in may return to
 }
 
 // Service holds what every identity handler needs.

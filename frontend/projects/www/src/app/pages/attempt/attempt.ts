@@ -1,10 +1,18 @@
 import { DatePipe } from '@angular/common';
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiClient, ApiError, Session, type AttemptDetail, type ReviewerKind, type Trust, type Verdict } from '@katalog/shared';
+import {
+  ApiClient,
+  ApiError,
+  CopyCommand,
+  ErrorAlert,
+  Session,
+  type AttemptDetail,
+  type ReviewerKind,
+  type Trust,
+  type Verdict,
+} from '@katalog/shared';
 import { PageTitle } from '../../title-strategy';
-import { CopyCommand } from '../../ui/copy-command';
-import { ErrorAlert } from '../../ui/error-alert';
 import { RelativeTime } from '../../ui/relative-time';
 import { StatusBadge } from '../../ui/status-badge';
 import { NotFoundPage } from '../not-found/not-found';

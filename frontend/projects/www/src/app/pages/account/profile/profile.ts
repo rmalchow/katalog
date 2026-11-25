@@ -1,7 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ApiClient, Session, type Me, type Visibility } from '@katalog/shared';
-import { ErrorAlert } from '../../../ui/error-alert';
+import { ApiClient, ErrorAlert, Session, type Me, type Visibility } from '@katalog/shared';
 
 // Same rule as backend/internal/identity/handle.go (2-39 chars, hyphen-separated [a-z0-9]).
 export const HANDLE_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;

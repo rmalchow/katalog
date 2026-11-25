@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -70,10 +71,22 @@ func TestHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	Handler(gdb, "curl -fsSL https://e.x/i.sh | sh").ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/instance", nil))
-	want := `{"name":"Dojo","passwordAuth":true,"selfSignup":false,"legal":{"imprint":"https://e.x/i","privacy":""},"cliInstall":"curl -fsSL https://e.x/i.sh | sh"}`
+	Handler(gdb, "curl -fsSL https://e.x/i.sh | sh", "https://www.e.x", "https://admin.e.x").ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/instance", nil))
+	want := `{"name":"Dojo","passwordAuth":true,"selfSignup":false,"legal":{"imprint":"https://e.x/i","privacy":""},"cliInstall":"curl -fsSL https://e.x/i.sh | sh","urls":{"public":"https://www.e.x","admin":"https://admin.e.x"}}`
 	if rec.Code != http.StatusOK || trim(rec.Body.String()) != want {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestHandlerNoAdmin(t *testing.T) {
+	gdb := dbtest.New(t)
+	if err := EnsureSeeded(context.Background(), gdb, config.InstanceSeed{Name: "D", PasswordAuth: true, ProfileVisibility: "public"}); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	Handler(gdb, "", "https://www.e.x", "").ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/instance", nil))
+	if want := `"urls":{"public":"https://www.e.x","admin":null}}`; !strings.Contains(rec.Body.String(), want) {
+		t.Fatal(rec.Body.String())
 	}
 }
 

@@ -1,8 +1,7 @@
 import { Component, inject, input, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { Agent, ApiClient, ApiError, Persona, Workspace } from '@katalog/shared';
-import { ErrorAlert } from '../../ui/error-alert';
+import { Agent, ApiClient, ApiError, ErrorAlert, Persona, Workspace } from '@katalog/shared';
 
 const ref = (p: Persona) => `${p.owner}/${p.name}`;
 

@@ -9,6 +9,8 @@ export interface Instance {
   selfSignup: boolean;
   legal: { imprint: string; privacy: string };
   cliInstall: string;
+  /** admin is null when the api has no KATALOG_ADMIN_URL. */
+  urls: { public: string; admin: string | null };
 }
 
 /** Item of GET /api/v1/auth/providers → {providers: Provider[]}. */
@@ -255,4 +257,53 @@ export interface Workspace {
   outdated: boolean;
   createdAt: string;
   changed?: boolean;
+}
+
+export type UserStatus = 'pending' | 'active' | 'disabled';
+
+/** Item of GET /api/v1/admin/users → {users}, and GET /api/v1/admin/users/{id} (identity/admin.go adminItem). */
+export interface AdminUser {
+  id: string;
+  handle: string;
+  email: string | null;
+  emailVerified: boolean;
+  displayName: string;
+  role: Role;
+  status: UserStatus;
+  /** Provider ids of the linked OIDC identities. */
+  providers: string[];
+  hasPassword: boolean;
+  createdAt: string;
+}
+
+/** GET/PATCH /api/v1/admin/instance (identity/admin_instance.go). */
+export interface AdminInstance {
+  name: string;
+  passwordAuth: boolean;
+  selfSignup: boolean;
+  legal: { imprint: string; privacy: string };
+  profileVisibility: Visibility;
+}
+
+/** Item of GET /api/v1/admin/oidc-providers → {providers} (identity/admin_oidc.go). */
+export interface OidcProviderInfo {
+  id: string;
+  name: string;
+  issuer: string;
+  clientId: string;
+  provisioning: 'off' | 'on' | 'approval';
+  redirectUri: string;
+}
+
+export type RepositoryKind = 'kata' | 'attempt' | 'persona' | 'agent';
+
+/** Item of GET /api/v1/admin/repositories → {repositories}; POST answers one (repos/admin.go). */
+export interface Repository {
+  id: string;
+  owner: string;
+  name: string;
+  kind: RepositoryKind;
+  visibility: Visibility;
+  cloneUrl: string;
+  createdAt: string;
 }

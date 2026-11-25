@@ -1,7 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiClient, Workspace } from '@katalog/shared';
-import { ErrorAlert } from '../../ui/error-alert';
+import { ApiClient, ErrorAlert, Workspace } from '@katalog/shared';
 import { RelativeTime } from '../../ui/relative-time';
 
 @Component({

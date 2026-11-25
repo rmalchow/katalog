@@ -6,13 +6,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func adminMux(s *Service) http.Handler {
 	m := http.NewServeMux()
 	for pat, f := range map[string]http.HandlerFunc{
 		"GET /admin/users":               s.ListUsers,
+		"GET /admin/users/{id}":          s.GetUser,
 		"POST /admin/users":              s.InviteUser,
 		"PATCH /admin/users/{id}":        s.PatchUser,
 		"POST /admin/users/{id}/approve": s.ApproveUser,
@@ -198,4 +202,52 @@ func TestAdminPatch(t *testing.T) {
 	c2 := signedInClient(t, s, u)
 	meWantCode(t, serve(h, "PATCH", path, `{"role":"user"}`, c2), 409, "last_admin")
 	meWantCode(t, serve(h, "PATCH", path, `{"status":"disabled"}`, c2), 409, "last_admin")
+}
+
+func TestAdminSearch(t *testing.T) {
+	s, h, _, c := adminSetup(t)
+	mk := func(email, handle, name string, mods ...func(*User)) {
+		createUser(t, s, email, append(mods, func(u *User) { u.Handle, u.DisplayName = handle, name })...)
+	}
+	mk("zed@example.com", "zed", "Alice Wonder")
+	mk("bob@example.com", "bobby", "Bob")
+	mk("carol@acme.org", "carol", "Carol")
+	mk("pct@example.com", "pct", "100% done", withStatus(StatusPending))
+	mk("u@example.com", "unders", "under_score")
+	mk("v@example.com", "underx", "underXscore")
+	names := func(q string) []string {
+		var out []string
+		for _, u := range adminUsers(t, serve(h, "GET", "/admin/users?"+q, "", c)) {
+			out = append(out, u["handle"].(string))
+		}
+		return out
+	}
+	for q, want := range map[string]string{
+		"q=wonder": "zed", "q=BOBBY": "bobby", "q=acme.org": "carol", "q=%25+done": "pct", "q=100%25": "pct",
+		"q=under_score": "unders", "q=%25": "pct",
+	} {
+		if got := names(q); len(got) != 1 || got[0] != want {
+			t.Errorf("%s: %v, want [%s]", q, got, want)
+		}
+	}
+	if got := names("q=example.com&status=pending"); len(got) != 1 || got[0] != "pct" {
+		t.Errorf("q+status: %v", got)
+	}
+	meWantCode(t, serve(h, "GET", "/admin/users?q="+strings.Repeat("a", 101), "", c), 400, "bad_request")
+	if got := names("q=" + strings.Repeat("a", 100)); len(got) != 0 {
+		t.Errorf("100 chars: %v", got)
+	}
+}
+
+func TestAdminGetUser(t *testing.T) {
+	s, h, a, c := adminSetup(t)
+	w := serve(h, "GET", "/admin/users/"+a.ID.String(), "", c)
+	var it map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &it); err != nil || w.Code != 200 || it["id"] != a.ID.String() || it["role"] != "admin" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	meWantCode(t, serve(h, "GET", "/admin/users/"+uuid.NewString(), "", c), 404, "not_found")
+	meWantCode(t, serve(h, "GET", "/admin/users/nope", "", c), 404, "not_found")
+	u := createUser(t, s, "u@example.com")
+	meWantCode(t, serve(h, "GET", "/admin/users/"+a.ID.String(), "", signedInClient(t, s, u)), 403, "forbidden")
 }

@@ -51,6 +51,65 @@ func TestSignInSetsCookie(t *testing.T) {
 	}
 }
 
+// sessionCookies returns every Set-Cookie of the session cookie in a response.
+func sessionCookies(w *httptest.ResponseRecorder) []*http.Cookie {
+	var out []*http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == sessionCookie {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func TestCookieDomain(t *testing.T) {
+	s, _ := newTestService(t)
+	u := createUser(t, s, "a@example.com")
+	logout := Authenticate(s, http.HandlerFunc(s.Logout))
+	for _, domain := range []string{"", "katalog.test"} {
+		s.Cfg.CookieDomain = domain
+		w, err := signInRecorded(t, s, u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		live := responseCookie(w, sessionCookie)
+		if live.Domain != domain {
+			t.Fatalf("domain %q: sign-in cookie domain %q", domain, live.Domain)
+		}
+
+		// Sign-out deletes the domain cookie and a host-only leftover; without a domain only the one.
+		got := sessionCookies(serve(logout, "POST", "/", "", live))
+		want := []string{""}
+		if domain != "" {
+			want = []string{domain, ""}
+		}
+		if len(got) != len(want) {
+			t.Fatalf("domain %q: sign-out sent %d cookies, want %d", domain, len(got), len(want))
+		}
+		for i, c := range got {
+			if c.MaxAge != -1 || c.Domain != want[i] {
+				t.Errorf("domain %q: deletion %d %+v", domain, i, c)
+			}
+		}
+	}
+}
+
+func TestStaleAndLiveCookies(t *testing.T) {
+	s, _ := newTestService(t)
+	s.Cfg.CookieDomain = "katalog.test"
+	u := createUser(t, s, "a@example.com")
+	live := signedInClient(t, s, u).Value
+	for _, order := range [][]string{{"stale", live}, {live, "stale"}} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Header.Set("Cookie", sessionCookie+"="+order[0]+"; "+sessionCookie+"="+order[1])
+		w := httptest.NewRecorder()
+		whoami(s).ServeHTTP(w, r)
+		if w.Body.String() != u.Handle || len(sessionCookies(w)) != 0 {
+			t.Errorf("order %v: got %d %q, cookies %v", order, w.Code, w.Body, sessionCookies(w))
+		}
+	}
+}
+
 func TestAnonymousSessions(t *testing.T) {
 	s, _ := newTestService(t)
 

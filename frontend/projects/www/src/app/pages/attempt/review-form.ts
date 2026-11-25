@@ -1,8 +1,7 @@
 import { Component, inject, input, output, signal, type OnInit } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ApiClient, type Verdict } from '@katalog/shared';
-import { ErrorAlert } from '../../ui/error-alert';
+import { ApiClient, ErrorAlert, type Verdict } from '@katalog/shared';
 
 /**
  * Human review of one submission (design.md Decision 8): one row per objective, a verdict and a

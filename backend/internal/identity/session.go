@@ -47,16 +47,24 @@ func (s *Service) createSession(ctx context.Context, userID uuid.UUID) (string, 
 
 func (s *Service) setSessionCookie(w http.ResponseWriter, token string) {
 	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: token, Path: "/", MaxAge: int(s.Cfg.SessionTTL.Seconds()),
+		Name: sessionCookie, Value: token, Path: "/", MaxAge: int(s.Cfg.SessionTTL.Seconds()), Domain: s.Cfg.CookieDomain,
 		HttpOnly: true, Secure: s.secureCookies(), SameSite: http.SameSiteLaxMode,
 	})
 }
 
+// clearSessionCookie deletes the cookie; with a cookie domain it also deletes a host-only cookie
+// left from before the domain was configured.
 func (s *Service) clearSessionCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Path: "/", MaxAge: -1,
-		HttpOnly: true, Secure: s.secureCookies(), SameSite: http.SameSiteLaxMode,
-	})
+	domains := []string{""}
+	if s.Cfg.CookieDomain != "" {
+		domains = []string{s.Cfg.CookieDomain, ""}
+	}
+	for _, d := range domains {
+		http.SetCookie(w, &http.Cookie{
+			Name: sessionCookie, Path: "/", MaxAge: -1, Domain: d,
+			HttpOnly: true, Secure: s.secureCookies(), SameSite: http.SameSiteLaxMode,
+		})
+	}
 }
 
 type ctxKey struct{}
@@ -67,23 +75,26 @@ type principal struct {
 }
 
 // Authenticate puts the user of a live session of an active user into the request context.
-// Without one the request continues anonymously, and a stale cookie is cleared.
+// A browser may send several session cookies (a host-only and a domain one, in no reliable order):
+// the first that names a live session wins. Without one the request continues anonymously, and
+// stale cookies are cleared.
 func Authenticate(s *Service, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie(sessionCookie)
-		if err != nil {
-			next.ServeHTTP(w, r)
+		cookies := r.CookiesNamed(sessionCookie)
+		for _, c := range cookies {
+			p, err := s.lookup(r.Context(), w, c.Value)
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
+			if err != nil {
+				httpx.Internal(w, err)
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, p)))
 			return
 		}
-		p, err := s.lookup(r.Context(), w, c.Value)
-		switch {
-		case errors.Is(err, gorm.ErrRecordNotFound):
+		if len(cookies) > 0 {
 			s.clearSessionCookie(w)
-		case err != nil:
-			httpx.Internal(w, err)
-			return
-		default:
-			r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, p))
 		}
 		next.ServeHTTP(w, r)
 	})

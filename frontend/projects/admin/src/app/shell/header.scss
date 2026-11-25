@@ -1,0 +1,23 @@
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--kt-space-3);
+  padding: var(--kt-space-3) var(--kt-space-4);
+  border-bottom: 1px solid var(--kt-border);
+}
+nav { flex-basis: 100%; }
+.brand { font-weight: 700; color: var(--kt-fg); text-decoration: none; }
+.active { font-weight: 600; }
+.theme select { width: auto; }
+.badge {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 var(--kt-space-1);
+  border-radius: 999px;
+  background: var(--kt-accent);
+  color: var(--kt-on-accent);
+  font-size: 0.75rem;
+  text-align: center;
+}

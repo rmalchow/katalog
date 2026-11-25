@@ -152,6 +152,12 @@ services:
       KATALOG_EMBEDDINGS_DOCUMENT_PREFIX: "search_document: "
       KATALOG_QDRANT_URL: http://qdrant:6333
       KATALOG_CLI_INSTALL: ${KATALOG_CLI_INSTALL:-}
+      # One session for www and admin: the session cookie is a domain cookie
+      # and the admin URL is a safe return destination after sign-in. The
+      # cookie reaches every sibling host; here that is only Mailpit and Dex,
+      # both local. In production set these only if every sibling is trusted.
+      KATALOG_COOKIE_DOMAIN: ${BASE_DOMAIN}
+      KATALOG_ADMIN_URL: https://admin.${BASE_DOMAIN}
     ports:
       - "127.0.0.1:${DEV_API_PORT:-8280}:8080"
     # /api on both hosts: the admin app uses the same api (admin endpoints

@@ -100,3 +100,68 @@ func TestAdminCreateGitUnavailable(t *testing.T) {
 		}
 	}
 }
+
+func listRepos(h http.Handler, query string) (int, []map[string]any, map[string]any) {
+	w := serve(h, http.MethodGet, "/api/v1/admin/repositories"+query, "", "")
+	var out struct {
+		Repositories []map[string]any `json:"repositories"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	var raw map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &raw)
+	return w.Code, out.Repositories, raw
+}
+
+func TestAdminList(t *testing.T) {
+	s := newTestService(t, &fakeGit{})
+	alice := createUser(t, s, "alice")
+	mustCreate(t, s, alice, "alice-kata", KindKata, VisibilitySignedIn)
+	mustCreate(t, s, alice, "alice-ws", KindWorkspace, VisibilityPrivate)
+	mustCreate(t, s, nil, "reviewer", KindPersona, VisibilitySignedIn)
+	mustCreate(t, s, nil, "claude-code", KindAgent, VisibilitySignedIn)
+	h := adminAPI(s, createUser(t, s, "", asAdmin))
+
+	names := func(query string) string {
+		code, items, raw := listRepos(h, query)
+		if code != 200 {
+			t.Fatalf("%s: %d %v", query, code, raw)
+		}
+		var n []string
+		for _, i := range items {
+			n = append(n, i["owner"].(string)+"/"+i["name"].(string))
+		}
+		return strings.Join(n, ",")
+	}
+	if got := names("?kind=persona&owner=katalog"); got != "katalog/reviewer" {
+		t.Errorf("personas: %s", got)
+	}
+	if got := names("?owner=alice"); got != "alice/alice-kata" {
+		t.Errorf("alice (workspace must be hidden): %s", got)
+	}
+	if got := names("?owner=nobody"); got != "" {
+		t.Errorf("unknown owner: %s", got)
+	}
+	if got := names("?q=claude&kind=agent"); got != "katalog/claude-code" {
+		t.Errorf("q: %s", got)
+	}
+	if got := names(""); strings.Contains(got, "alice-ws") || strings.Count(got, "/") != 3 {
+		t.Errorf("all: %s", got)
+	}
+	_, items, _ := listRepos(h, "?kind=persona")
+	if items[0]["cloneUrl"] != "https://www.katalog.test/git/katalog/reviewer.git" {
+		t.Errorf("cloneUrl: %v", items[0])
+	}
+	_, first, _ := listRepos(h, "?limit=1")
+	_, rest, _ := listRepos(h, "?limit=100&after="+first[0]["id"].(string))
+	if len(first) != 1 || len(rest) != 2 {
+		t.Errorf("paging: %d then %d", len(first), len(rest))
+	}
+	for _, q := range []string{"?kind=workspace", "?kind=bogus", "?limit=0", "?limit=101", "?after=x"} {
+		if code, _, raw := listRepos(h, q); code != 400 || errCode(raw) != "bad_request" {
+			t.Errorf("%s: %d %v", q, code, raw)
+		}
+	}
+	if w := serve(adminAPI(s, createUser(t, s, "bob")), http.MethodGet, "/api/v1/admin/repositories", "", ""); w.Code != 403 {
+		t.Errorf("non-admin: %d", w.Code)
+	}
+}
