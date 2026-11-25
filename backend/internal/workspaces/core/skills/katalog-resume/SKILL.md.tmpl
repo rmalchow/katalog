@@ -1,0 +1,17 @@
+---
+name: katalog-resume
+description: Use when the learner wants to continue a Katalog attempt, possibly one started in another workspace or on another computer. Brings the attempt into attempts/ and picks up from its latest reviews.
+---
+
+# Resume an attempt
+
+1. `katalog attempts` lists the learner's open attempts (`--all` includes passed ones). If more than
+   one fits, ask which.
+2. From the workspace root: `katalog resume <attempt>` (the name, e.g. `go-worker-pool-1`). It clones
+   the attempt into `attempts/<attempt>/`, or brings an existing clone up to date. Without a shell,
+   use the `katalog` MCP server's `list_my_attempts` tool and clone the attempt's `cloneUrl` into
+   `attempts/<attempt>/` with git (or `git pull` there).
+3. `cd attempts/<attempt>` and run `katalog status` (MCP: `get_attempt`): which objectives are met,
+   the latest submissions and the comments of their reviews.
+4. Read `katalog.yaml` again for the objectives' checks, then agree with the learner on what to work
+   on next, starting from the unmet objectives.

@@ -2,9 +2,9 @@ package manifest
 
 import "regexp"
 
-// rule holds the limits of one path, keyed in rules by the path with list indices replaced by
-// "[]". Every limit here appears with the identical value in kata-manifest-v1.schema.json; the
-// schema sync test compares the two.
+// rule holds the limits of one path, keyed in a rules table by the path with list indices replaced
+// by "[]". Every limit in kataRules appears with the identical value in
+// kata-manifest-v1.schema.json; the schema sync test compares the two.
 type rule struct {
 	Required           bool
 	MinLen, MaxLen     int    // strings, in code points; 0 = no limit
@@ -39,7 +39,7 @@ const (
 
 var formatVersion1 = 1
 
-var rules = map[string]rule{
+var kataRules = map[string]rule{
 	"$schema":          {Pattern: singleLine, PatternHint: hintSingleLine},
 	"formatVersion":    {Required: true, Const: &formatVersion1},
 	"title":            {Required: true, MinLen: 1, MaxLen: 80, Pattern: singleLine, PatternHint: hintSingleLine},
@@ -76,12 +76,37 @@ var rules = map[string]rule{
 	"suggestedPersona":         {MaxLen: 80, Pattern: persona, PatternHint: hintPersona},
 }
 
-// patterns holds every rule pattern, compiled once.
+// personaRules is the rules table of persona.yaml.
+var personaRules = map[string]rule{
+	"$schema":           {Pattern: singleLine, PatternHint: hintSingleLine},
+	"formatVersion":     {Required: true, Const: &formatVersion1},
+	"title":             {Required: true, MinLen: 1, MaxLen: 80, Pattern: singleLine, PatternHint: hintSingleLine},
+	"summary":           {Required: true, MinLen: 1, MaxLen: 280, Pattern: singleLine, PatternHint: hintSingleLine},
+	"instructions":      {Required: true},
+	"instructions.file": {MaxLen: 255, Pattern: filePath, PatternHint: hintFilePath},
+	"instructions.text": {MinLen: 1, MaxLen: 65536, Pattern: text, PatternHint: hintText},
+}
+
+// agentRules is the rules table of agent.yaml.
+var agentRules = map[string]rule{
+	"$schema":          {Pattern: singleLine, PatternHint: hintSingleLine},
+	"formatVersion":    {Required: true, Const: &formatVersion1},
+	"title":            {Required: true, MinLen: 1, MaxLen: 80, Pattern: singleLine, PatternHint: hintSingleLine},
+	"summary":          {Required: true, MinLen: 1, MaxLen: 280, Pattern: singleLine, PatternHint: hintSingleLine},
+	"skillsDir":        {MaxLen: 100, Pattern: filePath, PatternHint: hintFilePath},
+	"files":            {Required: true, MinItems: 1, MaxItems: 50},
+	"files[].path":     {Required: true, MaxLen: 255, Pattern: filePath, PatternHint: hintFilePath},
+	"files[].template": {Required: true, MaxLen: 255, Pattern: filePath, PatternHint: hintFilePath},
+}
+
+// patterns holds every rule pattern of the three tables, compiled once.
 var patterns = func() map[string]*regexp.Regexp {
 	m := map[string]*regexp.Regexp{}
-	for _, r := range rules {
-		if r.Pattern != "" && m[r.Pattern] == nil {
-			m[r.Pattern] = regexp.MustCompile(r.Pattern)
+	for _, table := range []map[string]rule{kataRules, personaRules, agentRules} {
+		for _, r := range table {
+			if r.Pattern != "" && m[r.Pattern] == nil {
+				m[r.Pattern] = regexp.MustCompile(r.Pattern)
+			}
 		}
 	}
 	return m

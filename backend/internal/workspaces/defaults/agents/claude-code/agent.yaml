@@ -1,0 +1,18 @@
+formatVersion: 1
+title: Claude Code
+summary: Anthropic's coding agent in the terminal and IDEs.
+skillsDir: .claude/skills
+files:
+  # Claude Code reads CLAUDE.md, not AGENTS.md; "@AGENTS.md" imports it.
+  - path: CLAUDE.md
+    template: templates/CLAUDE.md.tmpl
+  # MCP server "katalog" over HTTP. Claude Code discovers OAuth through the server's 401 and
+  # protected resource metadata; "/mcp" in Claude Code re-authenticates. No token in the file.
+  - path: .mcp.json
+    template: templates/mcp.json.tmpl
+  # enabledMcpjsonServers pre-approves the project server (Claude Code may still ask to trust the
+  # folder). Uncertain: newer Claude Code versions also accept "Bash(katalog *)"; "Bash(katalog:*)"
+  # has been accepted the longest. "mcp__katalog" allows all tools of the server; git is
+  # deliberately not pre-allowed.
+  - path: .claude/settings.json
+    template: templates/settings.json.tmpl

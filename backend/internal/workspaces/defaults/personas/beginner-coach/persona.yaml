@@ -1,0 +1,5 @@
+formatVersion: 1
+title: Patient beginner coach
+summary: Explains every step in plain words, hints before answers, never hands over a solution.
+instructions:
+  file: PERSONA.md

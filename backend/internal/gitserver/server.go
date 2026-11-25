@@ -33,6 +33,9 @@ type Server struct {
 	git      string // path of the git executable
 	hooksDir string
 	http     *http.Client
+
+	// ponytail: exists for tests only (the commit race test moves the ref here); nil in production.
+	beforeUpdateRef func()
 }
 
 func New(o Options) (*Server, error) {
@@ -89,6 +92,7 @@ func (s *Server) Mux() *http.ServeMux {
 	m.Handle("PUT /internal/v1/repos/{id}", httpx.InternalOnly(s.o.Secret, http.HandlerFunc(s.createRepo)))
 	m.Handle("POST /internal/v1/repos/{id}/refs", httpx.InternalOnly(s.o.Secret, http.HandlerFunc(s.createRefHandler)))
 	m.Handle("POST /internal/v1/repos/{id}/fetch", httpx.InternalOnly(s.o.Secret, http.HandlerFunc(s.fetchHandler)))
+	m.Handle("POST /internal/v1/repos/{id}/commits", httpx.InternalOnly(s.o.Secret, http.HandlerFunc(s.commit)))
 	m.Handle("GET /internal/v1/repos/{id}/refs", httpx.InternalOnly(s.o.Secret, http.HandlerFunc(s.refs)))
 	m.Handle("GET /internal/v1/repos/{id}/tree", httpx.InternalOnly(s.o.Secret, http.HandlerFunc(s.tree)))
 	m.Handle("GET /internal/v1/repos/{id}/blobs/{object}", httpx.InternalOnly(s.o.Secret, http.HandlerFunc(s.blob)))

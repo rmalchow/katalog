@@ -20,7 +20,7 @@ func env(t *testing.T, kv ...string) {
 		"KATALOG_OIDC_GOOGLE_ISSUER", "KATALOG_OIDC_GOOGLE_CLIENT_ID", "KATALOG_OIDC_GOOGLE_CLIENT_SECRET",
 		"KATALOG_GIT_INTERNAL_URL", "KATALOG_INTERNAL_SECRET", "KATALOG_API_INTERNAL_URL", "KATALOG_GIT_REPO_ROOT", "KATALOG_GIT_MAX_PUSH_MB",
 		"KATALOG_EMBEDDINGS_URL", "KATALOG_EMBEDDINGS_MODEL", "KATALOG_EMBEDDINGS_API_KEY", "KATALOG_EMBEDDINGS_QUERY_PREFIX",
-		"KATALOG_EMBEDDINGS_DOCUMENT_PREFIX", "KATALOG_QDRANT_URL", "KATALOG_QDRANT_API_KEY"} {
+		"KATALOG_EMBEDDINGS_DOCUMENT_PREFIX", "KATALOG_QDRANT_URL", "KATALOG_QDRANT_API_KEY", "KATALOG_CLI_INSTALL"} {
 		t.Setenv(k, "")
 	}
 	for i := 0; i < len(kv); i += 2 {
@@ -266,4 +266,25 @@ func TestSearchErrors(t *testing.T) {
 	wantErr(t, err, "KATALOG_QDRANT_URL", "KATALOG_EMBEDDINGS_URL")
 	_, err = load(t, "KATALOG_EMBEDDINGS_URL", "ftp://e", "KATALOG_EMBEDDINGS_MODEL", "m", "KATALOG_QDRANT_URL", "http://q")
 	wantErr(t, err, "KATALOG_EMBEDDINGS_URL")
+}
+
+func TestCLIInstall(t *testing.T) {
+	env(t, "KATALOG_DATABASE_URL", "postgres://x")
+	c, err := LoadAPI()
+	if err != nil || c.CLIInstall != "go install gitlab.rand0m.me/share/katalog/backend/cmd/katalog@latest" {
+		t.Fatalf("default: %q, %v", c.CLIInstall, err)
+	}
+	env(t, "KATALOG_DATABASE_URL", "postgres://x", "KATALOG_CLI_INSTALL", "brew install katalog")
+	if c, err = LoadAPI(); err != nil || c.CLIInstall != "brew install katalog" {
+		t.Fatalf("custom: %q, %v", c.CLIInstall, err)
+	}
+	for _, v := range []string{"a\nb", "a\rb", strings.Repeat("x", 501)} {
+		env(t, "KATALOG_DATABASE_URL", "postgres://x", "KATALOG_CLI_INSTALL", v)
+		_, err = LoadAPI()
+		wantErr(t, err, "KATALOG_CLI_INSTALL")
+	}
+	env(t, "KATALOG_DATABASE_URL", "postgres://x", "KATALOG_CLI_INSTALL", strings.Repeat("x", 500))
+	if _, err = LoadAPI(); err != nil {
+		t.Fatal(err)
+	}
 }

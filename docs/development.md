@@ -170,6 +170,45 @@ The repositories live in `development/data/git/`. `dev reset` drops the database
 directory, so after a reset delete `development/data/git/` too, or the stale repositories stay on
 disk with no row pointing at them.
 
+## Workspaces locally
+
+A workspace is a private repository (kind `workspace`) generated from a persona and an agent
+definition. The defaults are the platform repositories `katalog/beginner-coach`,
+`katalog/senior-reviewer`, `katalog/socratic-questioner` (personas) and `katalog/claude-code`,
+`katalog/codex`, `katalog/opencode` (agents). The api seeds them in the background once it starts
+(git hosting must be enabled): `dev logs api` shows `seeded platform default` per repository it
+committed to and `platform defaults seeded` once a pass succeeded; failures show as `seeding platform
+defaults failed, retrying` (retried every 30 s), and `shipped default invalid, skipped` for a broken
+shipped file.
+
+1. Take a PAT with the `katalog` scope for the API and `git:read` for the clone (or `git:write`,
+   which implies it; see "OAuth and tokens locally"), as `$PAT`. List the defaults with
+   `GET /api/v1/personas` and `GET /api/v1/agents`.
+2. Create the workspace:
+
+   ```
+   curl -X POST https://www.$BASE_DOMAIN/api/v1/workspaces \
+     -H "Authorization: Bearer $PAT" -H 'Content-Type: application/json' \
+     -d '{"name":"my-workspace","persona":"beginner-coach","agent":"claude-code"}'
+   ```
+
+   The response carries `cloneUrl`.
+3. Clone it with the PAT as the password and open it in Claude Code:
+
+   ```
+   git clone https://x:$PAT@www.$BASE_DOMAIN/git/<handle>/my-workspace.git
+   cd my-workspace && claude
+   ```
+
+To change a default persona, clone it as the dev admin (PAT with `git:write`), edit, and push:
+
+```
+git clone https://x:$PAT@www.$BASE_DOMAIN/git/katalog/beginner-coach.git
+```
+
+From then on shipped updates to that repository are no longer applied (the api logs `shipped update
+for katalog/beginner-coach not applied: repository changed since the last seed`); your version stays.
+
 ## Seeding the example kata
 
 With the stack up:

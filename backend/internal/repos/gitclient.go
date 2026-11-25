@@ -145,36 +145,79 @@ func (c *gitClient) blob(ctx context.Context, id uuid.UUID, object, quarantine s
 // fetchTimeout bounds a fork's fetch, which copies a commit and its history between repositories.
 const fetchTimeout = 60 * time.Second
 
-// post sends body as JSON to a write endpoint with its own timeout and returns the status and the
-// error envelope's code. Transport errors and 5xx wrap ErrGitUnavailable.
-func (c *gitClient) post(ctx context.Context, path string, timeout time.Duration, body any) (int, string, error) {
+// postRaw sends body as JSON to a write endpoint with its own timeout and returns the status and
+// the (capped) response body. Transport errors and 5xx wrap ErrGitUnavailable.
+func (c *gitClient) postRaw(ctx context.Context, path string, timeout time.Duration, body any) (int, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	data, err := json.Marshal(body)
 	if err != nil {
-		return 0, "", err
+		return 0, nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(data))
 	if err != nil {
-		return 0, "", err
+		return 0, nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.secret)
 	req.Header.Set("Content-Type", "application/json")
+	// ponytail: a copy of the shared client without its 10 s Timeout; the context carries this call's.
 	client := *c.http
-	client.Timeout = 0 // the context carries this call's timeout
+	client.Timeout = 0
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, "", fmt.Errorf("%w: POST %s: %v", ErrGitUnavailable, path, err)
+		return 0, nil, fmt.Errorf("%w: POST %s: %v", ErrGitUnavailable, path, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 500 {
-		return 0, "", fmt.Errorf("%w: POST %s: status %d", ErrGitUnavailable, path, resp.StatusCode)
+		return 0, nil, fmt.Errorf("%w: POST %s: status %d", ErrGitUnavailable, path, resp.StatusCode)
 	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	if err != nil {
+		return 0, nil, fmt.Errorf("%w: POST %s: %v", ErrGitUnavailable, path, err)
+	}
+	return resp.StatusCode, raw, nil
+}
+
+// errorEnvelope decodes {"error":{"code","message"}}; success bodies decode to zero values.
+func errorEnvelope(raw []byte) (code, message string) {
 	var env struct {
-		Error struct{ Code string } `json:"error"`
+		Error struct{ Code, Message string } `json:"error"`
 	}
-	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&env) // success bodies carry no code
-	return resp.StatusCode, env.Error.Code, nil
+	_ = json.Unmarshal(raw, &env)
+	return env.Error.Code, env.Error.Message
+}
+
+// post is postRaw reduced to the error envelope's code.
+func (c *gitClient) post(ctx context.Context, path string, timeout time.Duration, body any) (int, string, error) {
+	status, raw, err := c.postRaw(ctx, path, timeout, body)
+	if err != nil {
+		return 0, "", err
+	}
+	code, _ := errorEnvelope(raw)
+	return status, code, nil
+}
+
+// commitTimeout bounds a commit: the git binary's own deadline is 60 s, plus transport.
+const commitTimeout = 70 * time.Second
+
+// commit has the git binary write files and deletions onto ref as one commit.
+func (c *gitClient) commit(ctx context.Context, id uuid.UUID, body commitRequest) (CommitResult, error) {
+	status, raw, err := c.postRaw(ctx, repoPath(id, "/commits"), commitTimeout, body)
+	if err != nil {
+		return CommitResult{}, err
+	}
+	switch status {
+	case http.StatusOK, http.StatusCreated:
+		var out CommitResult
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return CommitResult{}, fmt.Errorf("%w: commit: %v", ErrGitUnavailable, err)
+		}
+		return out, nil
+	case http.StatusConflict:
+		return CommitResult{}, ErrRefMoved
+	}
+	code, msg := errorEnvelope(raw)
+	return CommitResult{}, fmt.Errorf("git commit in %s: status %d %s: %s", id, status, code, msg)
 }
 
 // fetch has the git binary copy object (and its history) from source into id and point ref at it.

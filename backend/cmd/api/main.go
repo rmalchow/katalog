@@ -26,6 +26,7 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
 	"gitlab.rand0m.me/share/katalog/backend/internal/search"
 	"gitlab.rand0m.me/share/katalog/backend/internal/server"
+	"gitlab.rand0m.me/share/katalog/backend/internal/workspaces"
 )
 
 func main() {
@@ -94,6 +95,9 @@ func run(cfg config.API) error {
 	katasSvc := katas.New(gdb, reposSvc)
 	attemptsSvc := attempts.New(gdb, reposSvc)
 
+	wsSvc := workspaces.New(gdb, reposSvc, workspaces.Config{PublicURL: cfg.PublicURL, CLIInstall: cfg.CLIInstall})
+	wsSvc.Register(reposSvc.Policy)
+
 	searchSvc := search.New(gdb, cfg.Search, katasSvc, attemptsSvc)
 	katasSvc.OnVersionsAdded(func(context.Context, uuid.UUID) { searchSvc.Poke() })
 	if cfg.Search.Enabled() {
@@ -114,6 +118,7 @@ func run(cfg config.API) error {
 	katas.Mount(api, katasSvc)
 	attempts.Mount(api, attemptsSvc)
 	search.Mount(api, searchSvc)
+	workspaces.Mount(api, wsSvc)
 	api.HandleFunc("GET /api/v1/schemas/kata-manifest/v1.json", manifest.ServeSchema)
 	api.HandleFunc("/api/v1/", httpx.NotFound)
 
@@ -121,5 +126,10 @@ func run(cfg config.API) error {
 	oauth.MountRoot(mux, oauthSrv, func(h http.Handler) http.Handler { return identity.CrossOrigin(identity.Authenticate(svc, h)) })
 	repos.MountInternal(mux, reposSvc)
 	mux.Handle("/api/v1/", identity.CrossOrigin(oauthSrv.Authenticate(identity.Authenticate(svc, api), api)))
+	seedCtx, cancelSeed := context.WithCancel(ctx)
+	defer cancelSeed()
+	if reposSvc.Enabled() {
+		go wsSvc.Seed(seedCtx)
+	}
 	return server.Run(server.Options{Name: "api", Addr: cfg.ListenAddr, Grace: cfg.ShutdownGrace, Ready: sqlDB.PingContext}, mux)
 }

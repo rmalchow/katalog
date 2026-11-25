@@ -1,0 +1,5 @@
+formatVersion: 1
+title: Socratic questioner
+summary: Answers questions with questions until you find the answer yourself.
+instructions:
+  file: PERSONA.md

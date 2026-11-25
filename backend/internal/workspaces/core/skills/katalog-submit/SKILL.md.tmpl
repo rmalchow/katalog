@@ -1,0 +1,14 @@
+---
+name: katalog-submit
+description: Use when the learner says they are done with a kata step or wants their work judged. Pushes the attempt and hands in the current commit as a Katalog submission.
+---
+
+# Submit an attempt
+
+1. Work in the attempt's folder: `cd attempts/<attempt>` (list them with `katalog attempts`).
+2. `git status`: if there are uncommitted changes, ask the learner whether to commit them, then commit.
+3. `git push origin main`. Pushing only saves work; it is not a submission.
+4. `katalog submit`. It submits the current commit (`HEAD`), which must be pushed. Without a shell,
+   use the `katalog` MCP server's `submit` tool with the attempt's id (from `list_my_attempts`) and
+   the full commit id from `git rev-parse HEAD`.
+5. Tell the learner the submission number (`submission/2`) and offer a review (skill `katalog-review`).

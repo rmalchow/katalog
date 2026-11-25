@@ -54,8 +54,12 @@ before this one and are assumed implemented:
   metadata document and log in with the browser. So an MCP config needs nothing but the URL.
 - **Not yet existing**: the CLI (L6: `katalog login`, `whoami`, `search`, `start`, `attempts`,
   `resume`, `submit`, `review post`) and the MCP tools (F4). The core templates of this change
-  describe them by the names the kata-library split fixed; L6 and F4 update the core templates if
-  their final names differ (a workspace picks that up through `outdated` and regeneration).
+  describe them by the names the drafts `openspec/changes/cli/` and `openspec/changes/mcp-server/`
+  fix (commands above plus `status`; tools `search_katas`, `get_kata`, `start_attempt`,
+  `list_my_attempts`, `get_attempt`, `submit`, `post_review`, `whoami`; the review skill uses
+  `katalog review post --file -` with a heredoc, cli Decision 14); L6 and F4 update the core
+  templates if their final names differ (a workspace picks that up through `outdated` and
+  regeneration).
 - **Migrations**: `00001`–`00008` exist or are claimed. This change takes **`00009_workspaces.sql`**;
   if L3 or L4 took different numbers, take the next free one.
 
@@ -546,7 +550,7 @@ MCP alternative in one line each):
 | `katalog-start` | Use when the learner picked a kata and wants to begin | `katalog start <owner>/<kata>` (clones into `attempts/<name>/`); read the attempt's `katalog.yaml` and learner instructions; summarise the objectives in your persona's style; agree on the first step |
 | `katalog-submit` | Use when the learner says they are done or wants feedback on their work | in `attempts/<name>/`: ensure work is committed (`git status`), push `main`; `katalog submit` (submits `HEAD`, must be pushed); report the submission number; offer a review |
 | `katalog-review` | Use to review the learner's latest submission against the kata's checks and post an AI review | find the submission (`katalog attempts`); check out its commit; for every objective in the attempt's `katalog.yaml` judge every check against the code, strictly (unsure = not met), with a one-line reason per unmet check; verdict `passed` only if every objective is met; post with `katalog review post`; tell the learner what to fix without writing the fix for them |
-| `katalog-resume` | Use when the learner wants to continue an attempt, possibly started elsewhere | `katalog attempts` (open ones); `katalog resume <attempt>` clones into `attempts/<name>/` (or `git pull` if already there); read the latest reviews and pick up from them |
+| `katalog-resume` | Use when the learner wants to continue an attempt, possibly started elsewhere | `katalog attempts` (open ones); `katalog resume <attempt>` clones into `attempts/<name>/` (or brings an existing clone up to date itself, `git pull --ff-only`); read the latest reviews and pick up from them |
 
 Sample rendered `katalog-submit/SKILL.md`:
 
@@ -562,7 +566,8 @@ description: Use when the learner says they are done with a kata step or wants t
 2. `git status`: if there are uncommitted changes, ask the learner whether to commit them, then commit.
 3. `git push origin main`. Pushing only saves work; it is not a submission.
 4. `katalog submit`. It submits the current commit (`HEAD`), which must be pushed. Without a shell,
-   use the `katalog` MCP server's submit tool with the full commit id from `git rev-parse HEAD`.
+   use the `katalog` MCP server's `submit` tool with the attempt's id (from `list_my_attempts`) and
+   the full commit id from `git rev-parse HEAD`.
 5. Tell the learner the submission number (`submission/2`) and offer a review (skill `katalog-review`).
 ```
 
@@ -594,7 +599,8 @@ headings or fence the text.
 
 ### 7. Generated commits: `POST /internal/v1/repos/{id}/commits` on the git binary
 
-Request (behind `httpx.InternalOnly`, body limit 24 MiB):
+Request (behind `httpx.InternalOnly`, body limit 24 MiB; decoded with its own `http.MaxBytesReader`
+and unknown fields refused, because `httpx.ReadJSON` caps bodies at 1 MiB):
 
 ```json
 {"ref":"refs/heads/main",
@@ -628,15 +634,18 @@ afterwards):
    2. `git read-tree <parent>` or `git read-tree --empty`.
    3. `git update-index --index-info` with stdin lines `<mode> <blob>\t<path>` for files and
       `0 0000000000000000000000000000000000000000\t<path>` for deletes (removal of a missing path is a
-      no-op). A file whose path is a directory in the parent tree, or below a file of the parent tree,
-      first gets that conflicting entry removed (the api never asks for this; the test covers it so the
-      operation cannot fail half-way on a learner's odd layout).
+      no-op). Deletes are written before files. A file whose path is a directory in the parent tree,
+      or below a file of the parent tree, replaces that conflicting entry: `--index-info` implies
+      `update-index --replace`, so no separate removal pass is needed (the api never asks for this;
+      the test covers it, with `git fsck --strict` on the result, so the operation cannot fail
+      half-way on a learner's odd layout).
    4. `git write-tree` → `tree`. If `parent` exists and `tree` equals `git rev-parse <parent>^{tree}`
       → answer 200 `{"ref","commit":"<parent>","parent":"<parent's parent or null>","created":false}`.
    5. `git commit-tree <tree> [-p <parent>] -F -` with the message on stdin → `commit`.
    6. `git update-ref --stdin` with `update <ref> <commit> <parent>` or `create <ref> <commit>`.
       Failure because the ref moved (a learner's push between 1 and 6) → next loop iteration, so the
-      push is kept and the files are laid over it.
+      push is kept and the files are laid over it. A failure while the ref still points at `parent`
+      is a real git error → 500, not a retry.
 3. After 3 failed iterations: 409 `ref_moved`.
 
 Answer 201 `{"ref":"refs/heads/main","commit":"a11ce5e2…","parent":"5c0ffee1…","created":true}`

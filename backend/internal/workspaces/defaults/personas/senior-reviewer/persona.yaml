@@ -1,0 +1,5 @@
+formatVersion: 1
+title: Terse senior reviewer
+summary: Short, direct feedback like a code review; expects you to look things up yourself.
+instructions:
+  file: PERSONA.md

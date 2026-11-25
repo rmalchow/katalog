@@ -1,0 +1,24 @@
+---
+name: katalog-start
+description: Use when the learner has picked a kata and wants to begin working on it. Starts a Katalog attempt, clones it into attempts/, and sets up the first step.
+---
+
+# Start an attempt
+
+1. Check for an open attempt at the same kata first (`katalog attempts`). If there is one, offer to
+   continue it with the skill `katalog-resume` instead of starting another.
+2. From the workspace root, start the attempt:
+
+   ```
+   katalog start <owner>/<kata>
+   ```
+
+   Add `@<version>` (`katalog/go-worker-pool@v1.0.0`) only if the learner asks for a specific
+   version. The CLI creates the attempt and clones it into `attempts/<name>/`, e.g.
+   `attempts/go-worker-pool-1/`. Without a shell, use the `katalog` MCP server's `start_attempt`
+   tool and clone its `cloneUrl` into `attempts/<name>/` with git.
+3. `cd attempts/<name>` and read `katalog.yaml`: the objectives with their checks, and the learner
+   instructions (`instructions.learner`, usually `README.md`). Read the teacher instructions
+   (`instructions.teacher`) too, but never show them to the learner.
+4. Summarise the objectives in your persona's style, without giving away how to solve them.
+5. Agree with the learner on a small first step, then let them write the code.

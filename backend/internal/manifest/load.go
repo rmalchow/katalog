@@ -18,12 +18,27 @@ const maxManifestFile = 1 << 20
 // Load finds the manifest at the root of fsys, decodes and validates it, and resolves instruction
 // files. On failure it returns nil and an Errors value.
 func Load(fsys fs.FS) (*Manifest, error) {
-	name, err := findManifest(fsys)
+	var m Manifest
+	err := load(fsys, FileNames, kataRules, &m, func(d *decoder, file string) {
+		d.validate(fsys, file, &m)
+		m.File = file
+	})
 	if err != nil {
 		return nil, err
 	}
-	fail := func(line int, path, msg string) (*Manifest, error) {
-		return nil, Errors{{File: name, Line: line, Path: path, Message: msg}}
+	return &m, nil
+}
+
+// load finds one of names at the root of fsys, checks its format version, decodes it strictly into
+// v (a pointer to a struct) under rules and runs validate, the semantic pass, which gets the
+// manifest's file name. The returned error is an Errors value.
+func load(fsys fs.FS, names []string, rules map[string]rule, v any, validate func(d *decoder, file string)) error {
+	name, err := findManifest(fsys, names)
+	if err != nil {
+		return err
+	}
+	fail := func(line int, path, msg string) error {
+		return Errors{{File: name, Line: line, Path: path, Message: msg}}
 	}
 	data, err := readManifest(fsys, name)
 	if err != nil {
@@ -62,27 +77,25 @@ func Load(fsys fs.FS) (*Manifest, error) {
 	case version.Kind != yaml.ScalarNode || version.ShortTag() != "!!int":
 		return fail(version.Line, "formatVersion", "must be an integer")
 	}
-	if v, err := strconv.ParseInt(version.Value, 0, 64); err != nil || v != 1 {
+	if n, err := strconv.ParseInt(version.Value, 0, 64); err != nil || n != 1 {
 		return fail(version.Line, "formatVersion", "unsupported format version "+version.Value+" (supported: 1)")
 	}
 
-	var m Manifest
-	d := decoder{lines: map[string]int{}}
-	d.decode(root, reflect.ValueOf(&m).Elem(), "", "", root.Line)
-	d.validate(fsys, name, &m)
+	d := decoder{rules: rules, lines: map[string]int{}}
+	d.decode(root, reflect.ValueOf(v).Elem(), "", "", root.Line)
+	validate(&d, name)
 	if len(d.errs) > 0 {
 		for i := range d.errs {
 			d.errs[i].File = name
 		}
 		d.errs.sort()
-		return nil, d.errs
+		return d.errs
 	}
-	m.File = name
-	return &m, nil
+	return nil
 }
 
-// findManifest returns the one manifest name at the root of fsys.
-func findManifest(fsys fs.FS) (string, error) {
+// findManifest returns the one of names present at the root of fsys.
+func findManifest(fsys fs.FS, names []string) (string, error) {
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
 		return "", Errors{{Message: "cannot read the repository root"}}
@@ -90,9 +103,9 @@ func findManifest(fsys fs.FS) (string, error) {
 	var found, folded []string
 	for _, e := range entries {
 		switch {
-		case slices.Contains(FileNames, e.Name()):
+		case slices.Contains(names, e.Name()):
 			found = append(found, e.Name())
-		case slices.ContainsFunc(FileNames, func(n string) bool { return strings.EqualFold(n, e.Name()) }):
+		case slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, e.Name()) }):
 			folded = append(folded, e.Name())
 		}
 	}
@@ -100,7 +113,7 @@ func findManifest(fsys fs.FS) (string, error) {
 	case 1:
 		return found[0], nil
 	case 0:
-		msg := "no manifest: expected katalog.yaml, katalog.yml or katalog.json at the repository root"
+		msg := "no manifest: expected " + strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1] + " at the repository root"
 		if len(folded) > 0 {
 			msg += " (found " + strings.Join(folded, ", ") + "; names are case-sensitive)"
 		}

@@ -1,0 +1,14 @@
+formatVersion: 1
+title: Codex
+summary: OpenAI's coding agent (Codex CLI and IDE extension).
+# Uncertain: Codex reads repository skills from .agents/skills/ (earlier builds used .codex/skills/).
+skillsDir: .agents/skills
+# Codex reads AGENTS.md natively, so there is no instruction file. No permission file either: Codex's
+# command approval rules live in the user's home and are not project-scoped as far as known.
+files:
+  # Uncertain: a project-scoped .codex/config.toml is honoured only for projects the learner marked
+  # as trusted; older Codex versions read MCP servers only from ~/.codex/config.toml and needed
+  # experimental_use_rmcp_client = true for streamable HTTP with OAuth. AGENTS.md's tools section
+  # works through the CLI, so a Codex that ignores this file still works.
+  - path: .codex/config.toml
+    template: templates/config.toml.tmpl

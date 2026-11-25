@@ -17,18 +17,7 @@ const maxInstructionFile = 256 << 10
 // runs on the decoded manifest and skips values the walk already reported, so a value gets one
 // error, not two.
 func (d *decoder) validate(fsys fs.FS, manifestFile string, m *Manifest) {
-	walkErrs := d.errs
-	bad := func(path string) bool {
-		for _, e := range walkErrs {
-			if e.Path == path || strings.HasPrefix(e.Path, path+".") || strings.HasPrefix(e.Path, path+"[") {
-				return true
-			}
-		}
-		return false
-	}
-	add := func(path, format string, args ...any) {
-		d.add(d.lineOf(path), path, format, args...)
-	}
+	bad, add := d.reported(), d.addAt
 
 	if !bad("license") {
 		checkLicense(m, add)
@@ -66,19 +55,44 @@ func (d *decoder) validate(fsys fs.FS, manifestFile string, m *Manifest) {
 		instructions["instructions.teacher"] = m.Instructions.Teacher
 	}
 	for path, in := range instructions {
-		switch {
-		case bad(path):
-		case (in.File == "") == (in.Text == ""):
-			add(path, "must have exactly one of file or text")
-		case in.Text != "":
-			in.Content = in.Text
-		default:
-			content, msg := readInstructionFile(fsys, manifestFile, in.File)
-			if msg != "" {
-				add(path+".file", "%s", msg)
-			}
-			in.Content = content
+		if !bad(path) {
+			d.resolveInstruction(fsys, manifestFile, path, in)
 		}
+	}
+}
+
+// reported returns a func telling whether the walk so far reported path or anything below it. The
+// semantic passes skip such values, so a value gets one error, not two.
+func (d *decoder) reported() func(path string) bool {
+	walkErrs := d.errs
+	return func(path string) bool {
+		for _, e := range walkErrs {
+			if e.Path == path || strings.HasPrefix(e.Path, path+".") || strings.HasPrefix(e.Path, path+"[") {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// addAt records an error at path, on the line of path or its nearest recorded parent.
+func (d *decoder) addAt(path, format string, args ...any) {
+	d.add(d.lineOf(path), path, format, args...)
+}
+
+// resolveInstruction checks that in at path has exactly one of file and text and sets its Content.
+func (d *decoder) resolveInstruction(fsys fs.FS, manifestFile, path string, in *Instruction) {
+	switch {
+	case (in.File == "") == (in.Text == ""):
+		d.addAt(path, "must have exactly one of file or text")
+	case in.Text != "":
+		in.Content = in.Text
+	default:
+		content, msg := readInstructionFile(fsys, manifestFile, in.File)
+		if msg != "" {
+			d.addAt(path+".file", "%s", msg)
+		}
+		in.Content = content
 	}
 }
 

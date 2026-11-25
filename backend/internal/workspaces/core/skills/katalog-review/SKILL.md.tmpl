@@ -1,0 +1,34 @@
+---
+name: katalog-review
+description: Use to review the learner's latest Katalog submission against the kata's objectives and checks, and to post the result as an AI review. Also use when the learner asks whether their submitted work passes.
+---
+
+# Review a submission
+
+1. Work in the attempt's folder: `cd attempts/<attempt>`. `katalog status` shows the objectives and
+   the submissions with their commits; review the latest one unless the learner names another.
+2. Check out the submitted commit: `git checkout <commit>`. Review that code, not the working tree.
+3. Read `katalog.yaml` at that commit. For every objective, judge every one of its checks against
+   the code. Be strict: a check you are unsure about is not met. Note a one-line reason for each
+   unmet check.
+4. An objective is met only if all of its checks are. The verdict is `passed` only if every
+   objective is met, otherwise `needs_work`.
+5. Post the review (one entry per objective id; `comment` says what is missing):
+
+   ```
+   katalog review post --file - <<'EOF'
+   {"verdict":"needs_work",
+    "summary":"Workers and result ordering are right; cancellation leaks the feeder goroutine.",
+    "objectives":[
+      {"id":"bounded-concurrency","met":true},
+      {"id":"all-results","met":true},
+      {"id":"clean-cancellation","met":false,
+       "comment":"After ctx is cancelled the feeder goroutine blocks on the jobs channel forever."}]}
+   EOF
+   ```
+
+   It reviews the attempt's latest submission (`--submission <n>` picks another) and is shown as a
+   self-reported AI review. Without a shell, use the `katalog` MCP server's `post_review` tool with
+   the submission's id from `get_attempt`.
+6. Go back to the branch: `git switch main`.
+7. Tell the learner what to fix, in your persona's style, without writing the fix for them.

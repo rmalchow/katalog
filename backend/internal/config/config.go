@@ -73,6 +73,9 @@ type API struct {
 	InternalSecret string
 
 	Search Search
+
+	// CLIInstall is the CLI install hint rendered into workspace AGENTS.md; one line, at most 500 characters.
+	CLIInstall string
 }
 
 // Search configures semantic search; full text search needs none of it.
@@ -360,6 +363,11 @@ func LoadAPI() (API, error) {
 		l.fail("KATALOG_QDRANT_URL is required when KATALOG_EMBEDDINGS_URL is set")
 	case qdOn && !embOn:
 		l.fail("KATALOG_QDRANT_URL is set but KATALOG_EMBEDDINGS_URL is not")
+	}
+
+	c.CLIInstall = l.str("KATALOG_CLI_INSTALL", "go install gitlab.rand0m.me/share/katalog/backend/cmd/katalog@latest")
+	if strings.ContainsAny(c.CLIInstall, "\r\n") || len(c.CLIInstall) > 500 {
+		l.fail("KATALOG_CLI_INSTALL must be a single line of at most 500 characters")
 	}
 	return c, l.err()
 }

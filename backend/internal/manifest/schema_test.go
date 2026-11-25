@@ -62,7 +62,7 @@ func TestSchemaInSync(t *testing.T) {
 				t.Errorf("%s: pattern does not compile in Go: %v", key, err)
 			}
 		}
-		if want, got := expectedKeywords(t, rules[key]), pick(node, compared); !reflect.DeepEqual(want, got) {
+		if want, got := expectedKeywords(t, kataRules[key]), pick(node, compared); !reflect.DeepEqual(want, got) {
 			t.Errorf("%s: schema has %v, rules table has %v", key, got, want)
 		}
 
@@ -96,7 +96,7 @@ func TestSchemaInSync(t *testing.T) {
 					child = key + "." + name
 				}
 				fields = append(fields, name)
-				if rules[child].Required {
+				if kataRules[child].Required {
 					required = append(required, name)
 				}
 				if p, ok := props[name].(map[string]any); ok {
@@ -122,7 +122,7 @@ func TestSchemaInSync(t *testing.T) {
 	}
 	walk("", root, reflect.TypeFor[Manifest](), false)
 
-	for key := range rules {
+	for key := range kataRules {
 		if !seen[key] {
 			t.Errorf("rules table key %q names no path in the schema and the Go type", key)
 		}

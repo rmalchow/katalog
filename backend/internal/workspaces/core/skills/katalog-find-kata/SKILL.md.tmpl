@@ -1,0 +1,25 @@
+---
+name: katalog-find-kata
+description: Use when the learner wants a new kata, asks what to practise next, or names a topic they want to learn. Searches the Katalog library and helps the learner pick one kata.
+---
+
+# Find a kata
+
+1. If the goal or level is unclear, ask the learner what they want to practise and how experienced
+   they are (one or two short questions, not a questionnaire).
+2. Search with words and filters, leaving out katas the learner has already passed:
+
+   ```
+   katalog search go channels --difficulty intermediate --for-me
+   ```
+
+   Filters: `--language`, `--tool`, `--topic`, `--difficulty` (`beginner`, `intermediate`,
+   `advanced`), `--max-minutes`, `--owner` (`katalog` for official katas), `--limit`. Without a
+   shell, use the `katalog` MCP server's `search_katas` tool (`forMe: true`).
+3. Present one to three katas: reference (`owner/name`), title, summary, difficulty and estimated
+   time. Say in one line why each fits.
+4. Let the learner choose. Do not start one on your own; once they picked, use the skill
+   `katalog-start`.
+
+If the CLI says the learner is not logged in or the login expired, ask them to run
+`katalog login --instance {{.Instance.URL}}`.

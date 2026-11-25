@@ -1,0 +1,13 @@
+formatVersion: 1
+title: opencode
+summary: Open-source coding agent for the terminal.
+# Uncertain: whether opencode scans .agents/skills/ or only .opencode/skills/ and .claude/skills/;
+# if not, set skillsDir: .opencode/skills by a push.
+skillsDir: .agents/skills
+# opencode reads AGENTS.md natively, so there is no instruction file.
+files:
+  # opencode detects OAuth for remote servers and offers "opencode mcp auth katalog".
+  # Uncertain: the bash permission pattern syntax (glob on the command line); a wrong pattern only
+  # means a prompt.
+  - path: opencode.json
+    template: templates/opencode.json.tmpl
