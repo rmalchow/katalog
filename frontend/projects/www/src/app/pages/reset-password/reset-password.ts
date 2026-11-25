@@ -1,44 +1,42 @@
 import { Component, inject, input, signal } from '@angular/core';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ApiClient, ApiError, ErrorAlert } from '@katalog/shared';
+import { Action, ApiClient, ApiError, ErrorAlert, Field, Section } from '@katalog/shared';
 
 const same = (g: AbstractControl): ValidationErrors | null =>
   g.get('password')?.value === g.get('confirm')?.value ? null : { mismatch: true };
 
 @Component({
   selector: 'kt-reset-password-page',
-  imports: [ReactiveFormsModule, RouterLink, ErrorAlert],
+  imports: [ReactiveFormsModule, RouterLink, Action, ErrorAlert, Field, Section],
   template: `
-    <div class="prose stack">
-      <h1>Set your password</h1>
+    <kt-section heading="Set your password">
       @if (!token()) {
         @if (sent()) {
           <p role="status">If an account exists for this address, we sent a link.</p>
         } @else {
-          <form [formGroup]="requestForm" (ngSubmit)="request()" class="stack">
-            <label>Email <input type="email" formControlName="email" autocomplete="email" required /></label>
-            <div><button type="submit">Send reset link</button></div>
+          <form [formGroup]="requestForm" (ngSubmit)="request()" class="kit-form">
+            <kt-field label="Email" required><input type="email" formControlName="email" autocomplete="email" required /></kt-field>
+            <button ktAction tone="primary" type="submit">Send reset link</button>
           </form>
         }
       } @else if (done()) {
         <p role="status">Password set. Sign in with it.</p>
-        <p><a class="button" routerLink="/signin">Sign in</a></p>
+        <a ktAction tone="primary" routerLink="/signin">Sign in</a>
       } @else {
-        <form [formGroup]="setForm" (ngSubmit)="confirm()" class="stack">
-          <label>New password
+        <form [formGroup]="setForm" (ngSubmit)="confirm()" class="kit-form">
+          <kt-field label="New password" required>
             <input type="password" formControlName="password" autocomplete="new-password" required minlength="10" />
-          </label>
-          <label>Repeat new password
+          </kt-field>
+          <kt-field label="Repeat new password" [error]="setForm.touched && setForm.hasError('mismatch') ? 'The passwords differ.' : null" required>
             <input type="password" formControlName="confirm" autocomplete="new-password" required />
-          </label>
-          @if (setForm.touched && setForm.hasError('mismatch')) { <p class="field-error">The passwords differ.</p> }
+          </kt-field>
           <kt-error-alert [error]="error()" />
           @if (error()) { <p><a routerLink="/reset-password">Request a new link</a></p> }
-          <div><button type="submit" [disabled]="busy()">Set password</button></div>
+          <button ktAction tone="primary" type="submit" [busy]="busy()">Set password</button>
         </form>
       }
-    </div>
+    </kt-section>
   `,
 })
 export class ResetPasswordPage {

@@ -1,64 +1,51 @@
-import { Component, effect, inject, input, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { ApiClient, ApiError, ErrorAlert, type AdminUser } from '@katalog/shared';
+import {
+  ApiClient, ApiError, Action, ErrorAlert, FilterBar, InstanceInfo, List, More, Page, Row, SearchInput, Status, Time, USER_STATUS,
+  type AdminUser, type ListState,
+} from '@katalog/shared';
 
 const PAGE = 50;
 
 @Component({
   selector: 'kt-users-page',
-  imports: [RouterLink, DatePipe, ErrorAlert],
+  imports: [RouterLink, Action, ErrorAlert, FilterBar, List, More, Page, Row, SearchInput, Status, Time],
   template: `
-    <div class="stack">
-      <div class="cluster">
-        <h1>Users</h1>
-        <a routerLink="/users/new" class="button">Invite user</a>
-      </div>
-      <div class="cluster">
-        <label>Search
-          <input type="search" [value]="q() ?? ''" (input)="typed($any($event.target).value)" />
-        </label>
-        <label>Status
-          <select [value]="status() ?? ''" (change)="navigate({ status: $any($event.target).value })">
-            <option value="">all</option>
-            <option value="active">active</option>
-            <option value="pending">pending</option>
-            <option value="disabled">disabled</option>
+    <kt-page heading="Users">
+      <a actions ktAction tone="primary" icon="add" routerLink="/users/new" [disabledReason]="inviteDisabled()">Invite user</a>
+      <kt-error-alert [error]="moreError()" />
+      <kt-list label="Users" style="--cols: 10rem 1fr 1fr 5rem 10rem 7rem" [state]="state()" [error]="error()" [busy]="busy()"
+               [count]="users().length" emptyText="No users match." [filtered]="filtered()" (retry)="load(false)" (clear)="clear()">
+        <kt-filter-bar band [active]="filtered()" (clear)="clear()">
+          <kt-search-input label="Search users" [(value)]="text" (committed)="navigate({ q: $event })" />
+          <select aria-label="Status" [value]="status() ?? ''" (change)="navigate({ status: $any($event.target).value })">
+            <option value="">All statuses</option>
+            <option value="active">Active</option>
+            <option value="pending">Pending approval</option>
+            <option value="disabled">Disabled</option>
           </select>
-        </label>
-      </div>
-      <kt-error-alert [error]="error()" />
-      @if (loaded() && users().length === 0) {
-        <p class="muted">No users match.</p>
-      } @else {
-        <table>
-          <thead>
-            <tr><th>Handle</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Sign-in</th><th>Joined</th></tr>
-          </thead>
-          <tbody>
-            @for (u of users(); track u.id) {
-              <tr>
-                <td><a [routerLink]="['/users', u.id]">{{ u.handle }}</a></td>
-                <td>{{ u.displayName || '—' }}</td>
-                <td>{{ u.email ?? '—' }}@if (u.email && u.emailVerified) { ✓ }</td>
-                <td>{{ u.role }}</td>
-                <td>{{ u.status }}</td>
-                <td>{{ methods(u) }}</td>
-                <td>{{ u.createdAt | date: 'yyyy-MM-dd' }}</td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      }
-      @if (more()) {
-        <p><button type="button" class="secondary" [disabled]="busy()" (click)="load(true)">Load more</button></p>
-      }
-    </div>
+        </kt-filter-bar>
+        <div head><span>Handle</span><span>Name</span><span>Email</span><span>Role</span><span>Status</span><span>Joined</span></div>
+        @for (u of users(); track u.id) {
+          <li ktRow class="cols" [link]="['/users', u.id]">
+            <span>&#64;{{ u.handle }}</span>
+            <span>{{ u.displayName || '—' }}</span>
+            <span>{{ u.email ?? '—' }}</span>
+            <span>{{ u.role }}</span>
+            <kt-status [value]="u.status" [map]="userStatus" />
+            <kt-time [value]="u.createdAt" mode="date" />
+          </li>
+        }
+        <kt-more foot [shown]="users().length" [hasMore]="more()" [busy]="busy()" (more)="load(true)" />
+      </kt-list>
+    </kt-page>
   `,
 })
 export class UsersPage {
   private readonly api = inject(ApiClient);
   private readonly router = inject(Router);
+  private readonly info = inject(InstanceInfo);
+  protected readonly userStatus = USER_STATUS;
 
   readonly q = input<string>();
   readonly status = input<string>();
@@ -67,11 +54,16 @@ export class UsersPage {
   protected readonly more = signal(false);
   protected readonly busy = signal(false);
   protected readonly loaded = signal(false);
-  protected readonly error = signal<ApiError | null>(null);
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  protected readonly error = signal<ApiError | null>(null); // a fresh query; hides the rows
+  protected readonly moreError = signal<ApiError | null>(null); // "Load more"; rows stay
+  protected readonly text = signal('');
+  protected readonly filtered = computed(() => !!this.q() || !!this.status());
+  protected readonly inviteDisabled = computed(() => (this.info.instance()?.passwordAuth === false ? 'Invitations need password sign-in' : undefined));
+  protected readonly state = computed<ListState>(() => (this.error() ? 'error' : this.loaded() ? 'ready' : 'loading'));
   private seq = 0;
 
   constructor() {
+    effect(() => this.text.set(this.q() ?? ''));
     effect(() => {
       this.q();
       this.status();
@@ -79,13 +71,9 @@ export class UsersPage {
     });
   }
 
-  protected methods(u: AdminUser): string {
-    return [...(u.hasPassword ? ['password'] : []), ...u.providers].join(', ') || '—';
-  }
-
-  protected typed(value: string): void {
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.navigate({ q: value }), 300);
+  protected clear(): void {
+    this.text.set('');
+    this.navigate({ q: '', status: '' });
   }
 
   protected navigate(params: { q?: string; status?: string }): void {
@@ -103,6 +91,7 @@ export class UsersPage {
     if (append) params['after'] = this.users().at(-1)!.id;
     this.busy.set(true);
     this.error.set(null);
+    this.moreError.set(null);
     try {
       const r = await this.api.get<{ users: AdminUser[] }>('/api/v1/admin/users', params);
       if (seq !== this.seq) return; // a newer query superseded this one
@@ -110,7 +99,7 @@ export class UsersPage {
       this.more.set(r.users.length === PAGE);
       this.loaded.set(true);
     } catch (e) {
-      if (seq === this.seq) this.error.set(e instanceof ApiError ? e : new ApiError(0, 'unavailable', ''));
+      if (seq === this.seq) (append ? this.moreError : this.error).set(e instanceof ApiError ? e : new ApiError(0, 'unavailable', ''));
     } finally {
       if (seq === this.seq) this.busy.set(false);
     }

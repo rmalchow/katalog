@@ -1,31 +1,56 @@
-import { DatePipe } from '@angular/common';
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
+  ATTEMPT_STATUS,
+  Action,
   ApiClient,
   ApiError,
+  Badge,
   CopyCommand,
   ErrorAlert,
+  Icon,
+  Identifier,
+  List,
+  NotFound,
+  Page,
+  Progress,
+  Props,
+  Row,
+  Section,
   Session,
+  Status,
+  Time,
+  formatDate,
+  formatRelative,
   type AttemptDetail,
+  type BadgeTone,
+  type Prop,
   type ReviewerKind,
   type Trust,
   type Verdict,
 } from '@katalog/shared';
 import { PageTitle } from '../../title-strategy';
-import { RelativeTime } from '../../ui/relative-time';
-import { StatusBadge } from '../../ui/status-badge';
-import { NotFoundPage } from '../not-found/not-found';
 import { ReviewForm } from './review-form';
 
-const trustLabels: Record<Trust, string> = { self_reported: 'self-reported', reviewer: 'reviewer', trusted: 'trusted' };
+const trust: Record<Trust, { label: string; tone: BadgeTone }> = {
+  self_reported: { label: 'Self-reported', tone: 'neutral' },
+  reviewer: { label: 'Reviewer', tone: 'info' },
+  trusted: { label: 'Trusted', tone: 'ok' },
+};
 const kindLabels: Record<ReviewerKind, string> = { ai: 'AI review', human: 'Human review', server_ai: 'Server AI review' };
-const verdictLabels: Record<Verdict, string> = { passed: 'passed', needs_work: 'needs work' };
+const verdict: Record<Verdict, { label: string; tone: BadgeTone }> = {
+  passed: { label: 'Passed', tone: 'ok' },
+  needs_work: { label: 'Needs work', tone: 'bad' },
+};
 
-/** `/attempts/:id`, design.md Decision 8. */
+/** `/attempts/:id`: design.md Decision 14. */
 @Component({
   selector: 'kt-attempt-page',
-  imports: [DatePipe, RouterLink, CopyCommand, ErrorAlert, RelativeTime, StatusBadge, NotFoundPage, ReviewForm],
+  imports: [
+    RouterLink, Action, Badge, CopyCommand, ErrorAlert, Icon, Identifier, List, NotFound, Page, Progress, Props, Row, Section,
+    Status, Time, ReviewForm,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './attempt.html',
   styleUrl: './attempt.scss',
 })
@@ -39,9 +64,10 @@ export class AttemptPage {
   protected readonly attempt = signal<AttemptDetail | null>(null);
   protected readonly error = signal<unknown>(null);
   protected readonly notFound = signal(false);
-  protected readonly trustLabels = trustLabels;
+  protected readonly ATTEMPT_STATUS = ATTEMPT_STATUS;
+  protected readonly trust = trust;
   protected readonly kindLabels = kindLabels;
-  protected readonly verdictLabels = verdictLabels;
+  protected readonly verdict = verdict;
 
   protected readonly isLearner = computed(() => this.attempt()?.learner === this.session.me()?.handle);
   /** A guess at "may write the kata" (repos.CanWrite); the api decides and answers `forbidden`. */
@@ -55,9 +81,23 @@ export class AttemptPage {
     const a = this.attempt();
     return a ? a.cloneUrl || `${location.origin}/git/${a.learner}/${a.name}.git` : '';
   });
-  protected readonly titles = computed(
-    () => new Map((this.attempt()?.objectives ?? []).map((o) => [o.id, o.title])),
-  );
+  protected readonly titles = computed(() => new Map((this.attempt()?.objectives ?? []).map((o) => [o.id, o.title])));
+  protected readonly lede = computed(() => {
+    const a = this.attempt();
+    return a ? `Attempt by @${a.learner} · started ${formatRelative(new Date(a.startedAt), new Date())}` : '';
+  });
+  protected readonly props = computed<Prop[]>(() => {
+    const a = this.attempt();
+    if (!a) return [];
+    return [
+      { label: 'Kata', value: `${a.kata.owner}/${a.kata.name}`, mono: true },
+      { label: 'Version', value: a.version, mono: true },
+      { label: 'Progress', value: `${a.progress.met} of ${a.progress.total} objectives met` },
+      { label: 'Submissions', value: a.submissionCount },
+      { label: 'Started', value: formatDate(new Date(a.startedAt), true) },
+      { label: 'Last activity', value: formatRelative(new Date(a.lastActivityAt), new Date()) },
+    ];
+  });
 
   constructor() {
     effect(() => void this.load(this.id()));

@@ -1,43 +1,169 @@
-// Design tokens. Contrast (WCAG 2.x, computed with the relative-luminance formula; AA text needs 4.5,
-// UI borders 3):
-//   light  fg/bg 17.3  fg/surface 15.8  muted/bg 6.7  muted/surface 6.1  accent/bg 6.7  accent/surface 6.1
-//          on-accent/accent 6.7  danger/bg 6.5  danger/surface 5.9  ok/bg 6.3  ok/surface 5.7  border/bg 3.7
-//   dark   fg/bg 15.3  fg/surface 13.7  muted/bg 7.8  muted/surface 7.0  accent/bg 8.7  accent/surface 7.8
-//          on-accent/accent 8.7  danger/bg 8.1  danger/surface 7.3  ok/bg 9.9  ok/surface 8.9  border/bg 3.7
+// Design tokens (openspec/changes/ui-kit/design.md "Visual language"). Components read only the
+// semantic tokens (--color-*, --tone-*, sizes); palette tokens are for this file alone.
+//
+// Contrast (WCAG 2.x relative luminance; AA text 4.5, UI boundaries 3):
+//   light  text/surface 17.5  text/bg 16.3  muted/surface 6.9  muted/bg 6.4  muted/sunken 6.7
+//          inverse/primary 6.7  link/surface 6.7  link/bg 6.2  danger/surface 5.6  inverse/danger 5.6
+//          ok 4.7  warn 5.1  bad 5.0  info 5.9  neutral 5.9 (each tone on its -bg)
+//          tooltip 14.1  nav-text/nav 12.6  nav-muted/nav 6.9
+//          border-strong/surface 3.3  border-strong/bg 3.1  border/surface 1.3 (a divider, never a control's only edge)
+//   dark   text/surface 14.3  text/bg 15.5  muted/surface 6.9  muted/bg 7.4  muted/sunken 6.4
+//          inverse/primary 8.8  link/surface 8.1  link/bg 8.8  danger/surface 6.0  inverse/danger 6.5
+//          ok 6.5  warn 6.4  bad 5.3  info 7.3  neutral 6.9
+//          tooltip 14.3  nav-text/nav 12.6  nav-muted/nav 6.9
+//          border-strong/surface 3.3  border/surface 1.4
+//   The strong border is the edge of inputs and neutral buttons, so it keeps 3:1 (WCAG 1.4.11):
+//   gray-450 light, #626c79 dark. amber-600 is #985a00 so warn text keeps 4.5:1 on amber-50.
+//
 // Dark values apply for the system preference unless data-theme="light", or when data-theme="dark".
-@mixin kt-dark {
-  --kt-bg: #121317;
-  --kt-surface: #1c1e24;
-  --kt-fg: #e8e9ec;
-  --kt-muted: #a3a8b2;
-  --kt-accent: #7ab4ff;
-  --kt-on-accent: #0b1220;
-  --kt-danger: #ff8a80;
-  --kt-ok: #6fd18b;
-  --kt-border: #6b7079;
+
+@mixin dark {
+  --color-bg: #0e1116;
+  --color-surface: #161a20;
+  --color-surface-sunken: #1b2027;
+  --color-surface-hover: #232932;
+  --color-band-bg: #232932;
+  --color-border: #2c333d;
+  --color-border-strong: #626c79;
+  --color-text: #e6e9ee;
+  --color-text-muted: #9aa3b0;
+  --color-text-inverse: #0e1116;
+  --color-primary: #7ab4ff;
+  --color-primary-hover: #9cc7ff;
+  --color-primary-subtle: #16243a;
+  --color-primary-selected: #1d3556;
+  --color-link: #7ab4ff;
+  --color-danger: #f07070;
+  --color-danger-hover: #f59a9a;
+  --color-danger-subtle: #3a1c1c;
+  --tone-ok: #5cc47a;
+  --tone-ok-bg: #15301f;
+  --tone-warn: #e0a040;
+  --tone-warn-bg: #33270f;
+  --tone-bad: #f07070;
+  --tone-bad-bg: #3a1c1c;
+  --tone-info: #7ab4ff;
+  --tone-info-bg: #16243a;
+  --tone-neutral: #aab2bf;
+  --tone-neutral-bg: #232932;
+  --color-tooltip-bg: #e6e9ee;
+  --color-tooltip-text: #161a20;
+  --color-skeleton: #232932;
+  --color-topbar-bg: #161a20;
+  --color-on-solid: #0e1116;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-2: 0 4px 16px rgb(0 0 0 / 0.5);
+  --shadow-section: 0 1px 2px rgb(0 0 0 / 0.3);
 }
 
 :root {
   color-scheme: light dark;
-  --kt-bg: #ffffff;
-  --kt-surface: #f3f4f6;
-  --kt-fg: #1a1a1f;
-  --kt-muted: #575c66;
-  --kt-accent: #0b5cad;
-  --kt-on-accent: #ffffff;
-  --kt-danger: #b3261e;
-  --kt-ok: #1b6e3a;
-  --kt-border: #80858f;
 
-  --kt-space-1: 0.25rem;
-  --kt-space-2: 0.5rem;
-  --kt-space-3: 0.75rem;
-  --kt-space-4: 1rem;
-  --kt-space-5: 1.5rem;
-  --kt-space-6: 2.5rem;
-  --kt-radius: 0.375rem;
-  --kt-font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
-  --kt-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  // Palette
+  --white: #ffffff;
+  --gray-25: #fbfcfd;
+  --gray-50: #f6f7f9;
+  --gray-100: #eceef2;
+  --gray-200: #dde1e7;
+  --gray-300: #c6ccd5;
+  --gray-400: #9aa3b0;
+  --gray-450: #868f9c;
+  --gray-500: #6c7684;
+  --gray-600: #525b68;
+  --gray-700: #3b434e;
+  --gray-800: #262c34;
+  --gray-900: #161a20;
+  --blue-50: #eaf2fb;
+  --blue-100: #d3e4f7;
+  --blue-600: #0b5cad;
+  --blue-700: #094a8c;
+  --green-50: #ecf7ef;
+  --green-600: #1e7d3a;
+  --green-700: #17652f;
+  --amber-50: #fdf6e7;
+  --amber-600: #985a00;
+  --red-50: #fdeeee;
+  --red-600: #c22f2f;
+  --red-700: #9e2424;
+  --ink-900: #15191f;
+
+  // Semantic (light)
+  --color-bg: var(--gray-50);
+  --color-surface: var(--white);
+  --color-surface-sunken: var(--gray-25);
+  --color-surface-hover: var(--gray-100);
+  --color-band-bg: var(--gray-100);
+  --color-border: var(--gray-200);
+  --color-border-strong: var(--gray-450);
+  --color-text: var(--gray-900);
+  --color-text-muted: var(--gray-600);
+  --color-text-inverse: var(--white);
+  --color-primary: var(--blue-600);
+  --color-primary-hover: var(--blue-700);
+  --color-primary-subtle: var(--blue-50);
+  --color-primary-selected: var(--blue-100);
+  --color-link: var(--blue-600);
+  --color-danger: var(--red-600);
+  --color-danger-hover: var(--red-700);
+  --color-danger-subtle: var(--red-50);
+  --tone-ok: var(--green-600);
+  --tone-ok-bg: var(--green-50);
+  --tone-warn: var(--amber-600);
+  --tone-warn-bg: var(--amber-50);
+  --tone-bad: var(--red-600);
+  --tone-bad-bg: var(--red-50);
+  --tone-info: var(--blue-600);
+  --tone-info-bg: var(--blue-50);
+  --tone-neutral: var(--gray-600);
+  --tone-neutral-bg: var(--gray-100);
+  --color-tooltip-bg: var(--gray-800);
+  --color-tooltip-text: var(--white);
+  --color-skeleton: var(--gray-100);
+  --color-topbar-bg: var(--white);
+  --color-on-solid: var(--white);
+  // The side nav is dark in both themes.
+  --color-nav-bg: var(--ink-900);
+  --color-nav-text: #d5dae1;
+  --color-nav-muted: var(--gray-400);
+  --color-nav-active-bg: rgb(255 255 255 / 12%);
+  // Code colours (.prose pre, kt-copy-command); only the monochrome block is built now.
+  --color-code-keyword: var(--blue-700);
+  --color-code-string: var(--green-700);
+  --color-code-number: var(--amber-600);
+  --color-code-comment: var(--gray-500);
+
+  // Type: condensed reads smaller, so the scale is one step up (body 15px).
+  --font-sans: 'Roboto Condensed Variable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-mono-features: 'liga' 0, 'calt' 0; // ligatures off: code must show the characters typed
+  --font-size-xs: 0.8125rem;
+  --font-size-s: 0.875rem;
+  --font-size-m: 0.9375rem;
+  --font-size-l: 1.0625rem;
+  --font-size-xl: 1.3125rem;
+  --font-size-2xl: 1.625rem;
+
+  // Spacing, sizes, radii, shadows, motion
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --radius-s: 3px;
+  --radius-m: 6px;
+  --radius-pill: 999px;
+  --shadow-1: 0 1px 2px rgb(22 26 32 / 0.08);
+  --shadow-2: 0 4px 16px rgb(22 26 32 / 0.16);
+  --shadow-section: 0 1px 2px rgb(22 26 32 / 0.04), 0 1px 3px rgb(22 26 32 / 0.06);
+  --control-height: 2rem;
+  --row-min-height: 2.75rem;
+  --topbar-height: 3.25rem;
+  --sidenav-width: 15rem;
+  --content-max-width: 80rem;
+  --public-max-width: 72rem;
+  --section-padding: 1rem;
+  --transition-fast: 120ms ease-out;
 }
 
 :root[data-theme='light'] {
@@ -46,11 +172,11 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    @include kt-dark;
+    @include dark;
   }
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  @include kt-dark;
+  @include dark;
 }

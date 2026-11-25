@@ -1,25 +1,23 @@
 import { Component } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { RouterOutlet } from '@angular/router';
+import { Page, Subnav } from '@katalog/shared';
 
-/** Parent of /account/*: the sub-navigation; each child page renders its own <h1>. */
+/** Parent of /account/*: the one h1 and the sub-navigation; the child pages render sections under it. */
 @Component({
   selector: 'kt-account-page',
-  imports: [RouterLink, RouterLinkActive, RouterOutlet],
+  imports: [RouterOutlet, Page, Subnav],
   template: `
-    <nav class="cluster" aria-label="Account">
-      @for (l of links; track l.path) {
-        <a [routerLink]="l.path" routerLinkActive="active" ariaCurrentWhenActive="page">{{ l.label }}</a>
-      }
-    </nav>
-    <router-outlet />
+    <kt-page heading="Account">
+      <kt-subnav label="Account" [links]="links" />
+      <router-outlet />
+    </kt-page>
   `,
-  styles: `nav { margin-bottom: var(--kt-space-4); } .active { font-weight: 600; }`,
 })
 export class AccountPage {
   protected readonly links = [
-    { path: 'profile', label: 'Profile' },
-    { path: 'security', label: 'Security' },
-    { path: 'tokens', label: 'Tokens' },
-    { path: 'applications', label: 'Applications' },
+    { link: 'profile', label: 'Profile' },
+    { link: 'security', label: 'Security' },
+    { link: 'tokens', label: 'Tokens' },
+    { link: 'applications', label: 'Applications' },
   ];
 }

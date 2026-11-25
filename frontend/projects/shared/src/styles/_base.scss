@@ -6,36 +6,116 @@
 
 body {
   margin: 0;
-  background: var(--kt-bg);
-  color: var(--kt-fg);
-  font: 1rem/1.55 var(--kt-font);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-m);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-h1, h2, h3 { line-height: 1.25; margin: 0 0 var(--kt-space-3); }
-p, ul, ol { margin: 0 0 var(--kt-space-4); }
-.prose { max-width: 72ch; }
-.muted { color: var(--kt-muted); }
-a { color: var(--kt-accent); }
+h1, h2, h3, h4 { line-height: 1.25; font-weight: 600; margin: 0 0 var(--space-3); }
+h1 { font-size: var(--font-size-2xl); }
+h2 { font-size: var(--font-size-xl); }
+h3 { font-size: var(--font-size-l); }
+p, ul, ol { margin: 0 0 var(--space-4); }
 img, svg { max-width: 100%; }
+code, kbd, samp, pre, .kit-mono {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  font-feature-settings: var(--font-mono-features);
+}
+code { font-size: 0.9em; }
 
+.muted { color: var(--color-text-muted); }
+.kit-num { font-variant-numeric: tabular-nums; }
+
+// Links: text links keep an outline (a box-shadow on a wrapped inline element draws badly).
+a { color: var(--color-link); text-underline-offset: 0.15em; }
+a:hover { color: var(--color-primary-hover); }
+
+// Focus ring. Controls (buttons, inputs) replace the outline with the ring in _forms.scss.
 :focus-visible {
-  outline: 2px solid var(--kt-accent);
+  outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
-// Headings are focused programmatically after navigation; no ring needed for that.
-h1:focus { outline: none; }
+// Headings and <main> are focused programmatically after navigation; no ring needed for that.
+h1:focus, main:focus { outline: none; }
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 
 .skip-link {
   position: absolute;
-  left: var(--kt-space-2);
+  left: var(--space-2);
   top: -4rem;
-  z-index: 100;
-  padding: var(--kt-space-2) var(--kt-space-3);
-  background: var(--kt-accent);
-  color: var(--kt-on-accent);
-  border-radius: var(--kt-radius);
-  &:focus { top: var(--kt-space-2); }
+  z-index: 1000;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
+  border-radius: var(--radius-m);
+  font-weight: 500;
+  &:focus { top: var(--space-2); color: var(--color-text-inverse); }
 }
+
+// Reading text: rendered Markdown (kata instructions).
+.prose {
+  max-width: 68ch;
+  font-size: var(--font-size-l);
+  line-height: 1.65;
+  letter-spacing: 0.01em;
+  h1, h2, h3, h4 { margin: 1.5em 0 0.5em; }
+  h1 { font-size: var(--font-size-2xl); }
+  h2 { font-size: var(--font-size-xl); }
+  h3, h4 { font-size: var(--font-size-l); }
+  > :first-child { margin-top: 0; }
+  p, ul, ol, pre, table, blockquote { margin: 0 0 1em; }
+  li + li { margin-top: 0.25em; }
+  code {
+    padding: 0.1em 0.3em;
+    background: var(--color-surface-sunken);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-s);
+  }
+  pre {
+    padding: var(--space-3) var(--space-4);
+    overflow-x: auto;
+    font-size: var(--font-size-m);
+    line-height: 1.5;
+    background: var(--color-surface-sunken);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-m);
+    code { padding: 0; background: none; border: 0; font-size: inherit; }
+  }
+  table { border-collapse: collapse; }
+  th, td { padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--color-border); text-align: left; }
+  blockquote { margin-inline: 0; padding-left: var(--space-4); border-left: 3px solid var(--color-border-strong); color: var(--color-text-muted); }
+}
+
+// Motion: the only three animations.
+@keyframes kit-reveal {
+  from { visibility: hidden; }
+  to { visibility: visible; }
+}
+@keyframes kit-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+@keyframes kit-spin {
+  to { transform: rotate(360deg); }
+}
+// Delayed reveal: invisible for the first 300 ms, so fast loads show nothing.
+.kit-reveal { animation: kit-reveal 0s linear 300ms both; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -44,4 +124,18 @@ h1:focus { outline: none; }
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+// [ktTooltip] panel (rendered by the CDK overlay into document.body, so it is styled globally).
+.kt-tooltip-pane { pointer-events: none; }
+.kt-tooltip {
+  max-width: 18rem;
+  padding: 2px var(--space-2);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  color: var(--color-tooltip-text);
+  background: var(--color-tooltip-bg);
+  border-radius: var(--radius-s);
+  box-shadow: var(--shadow-1);
+  overflow-wrap: anywhere;
 }

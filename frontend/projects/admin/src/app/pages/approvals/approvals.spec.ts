@@ -28,4 +28,25 @@ describe('ApprovalsPage', () => {
     expect(el.textContent).not.toContain('carol');
     expect(el.textContent).toContain('dave');
   });
+
+  it('keeps the rows and shows the error inline when an approval fails', async () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
+    const fixture = TestBed.createComponent(ApprovalsPage);
+    const http = TestBed.inject(HttpTestingController);
+    await fixture.whenStable();
+    http.expectOne('/api/v1/admin/users?status=pending&limit=100').flush({ users: [u('1', 'carol')] });
+    await new Promise((r) => setTimeout(r));
+    await fixture.whenStable();
+    const el: HTMLElement = fixture.nativeElement;
+    [...el.querySelectorAll('button')].find((b) => b.textContent === 'Approve')!.click();
+    http
+      .expectOne({ method: 'POST', url: '/api/v1/admin/users/1/approve' })
+      .flush({ error: { code: 'internal', message: 'm' } }, { status: 500, statusText: 'Error' });
+    await new Promise((r) => setTimeout(r));
+    http.expectOne('/api/v1/admin/users?status=pending&limit=100').flush({ users: [u('1', 'carol')] });
+    await new Promise((r) => setTimeout(r));
+    await fixture.whenStable();
+    expect(el.querySelector('[role=alert]')).toBeTruthy();
+    expect(el.textContent).toContain('carol');
+  });
 });

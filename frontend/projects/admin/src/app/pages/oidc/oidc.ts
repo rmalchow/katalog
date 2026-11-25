@@ -1,5 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
-import { ApiClient, CopyCommand, ErrorAlert, type OidcProviderInfo } from '@katalog/shared';
+import { ApiClient, Badge, CopyCommand, ErrorAlert, Page, Props, Section, type OidcProviderInfo } from '@katalog/shared';
 
 const provisioning: Record<OidcProviderInfo['provisioning'], string> = {
   off: 'only existing users can sign in',
@@ -9,32 +9,23 @@ const provisioning: Record<OidcProviderInfo['provisioning'], string> = {
 
 @Component({
   selector: 'kt-oidc-page',
-  imports: [CopyCommand, ErrorAlert],
+  imports: [CopyCommand, ErrorAlert, Page, Section, Badge, Props],
   template: `
-    <h1>OIDC providers</h1>
-    <p>Providers are configured with <code>KATALOG_OIDC_*</code> environment variables; changes need an api restart.</p>
-    <kt-error-alert [error]="error()" />
-    @if (providers(); as list) {
-      @if (list.length) {
-        <table>
-          <thead><tr><th>Name</th><th>Id</th><th>Issuer</th><th>Client id</th><th>Provisioning</th><th>Redirect URI</th></tr></thead>
-          <tbody>
-            @for (p of list; track p.id) {
-              <tr>
-                <td>{{ p.name }}</td>
-                <td>{{ p.id }}</td>
-                <td>{{ p.issuer }}</td>
-                <td>{{ p.clientId }}</td>
-                <td><code>{{ p.provisioning }}</code>: {{ explain(p) }}</td>
-                <td><kt-copy-command [command]="p.redirectUri" /></td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      } @else {
-        <p>No providers configured.</p>
+    <kt-page heading="OIDC providers" lede="Providers are configured through the environment (KATALOG_OIDC_*); changes need an api restart.">
+      <kt-error-alert [error]="error()" />
+      @if (providers(); as list) {
+        @for (p of list; track p.id) {
+          <kt-section [heading]="p.name">
+            <div actions><kt-badge tone="info">{{ p.provisioning }}</kt-badge></div>
+            <p class="muted">{{ p.issuer }}</p>
+            <kt-props [items]="[{ label: 'Id', value: p.id, mono: true }, { label: 'Client id', value: p.clientId, mono: true }, { label: 'Provisioning', value: p.provisioning + ': ' + explain(p) }]" />
+            <kt-copy-command [command]="p.redirectUri" />
+          </kt-section>
+        } @empty {
+          <kt-section heading="No providers" empty><p>No providers configured.</p></kt-section>
+        }
       }
-    }
+    </kt-page>
   `,
 })
 export class OidcPage {

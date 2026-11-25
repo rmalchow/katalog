@@ -41,7 +41,7 @@ describe('account and profile pages', () => {
     const f = TestBed.createComponent(AccountSecurityPage);
     await f.whenStable();
     f.detectChanges();
-    const a = (f.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>('a.button')!;
+    const a = (f.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>('a[href*="mode=link"]')!;
     expect(a.getAttribute('href')).toBe('/api/v1/auth/oidc/dex/start?mode=link&returnTo=%2Faccount%2Fsecurity');
     http.verify();
   });
@@ -73,6 +73,21 @@ describe('account and profile pages', () => {
     expect((f2.nativeElement as HTMLElement).textContent).toContain('laptop git');
   });
 
+  it('sends nothing for Unlink until the inline confirmation is clicked', async () => {
+    const http = setup();
+    TestBed.inject(Session).me.set({ ...me, identities: [{ id: 'i1', provider: 'dex', email: 'a@example.com' } as Me['identities'][number]] });
+    const f = TestBed.createComponent(AccountSecurityPage);
+    await f.whenStable();
+    f.detectChanges();
+    const el: HTMLElement = f.nativeElement;
+    el.querySelector<HTMLButtonElement>('kt-confirm button')!.click();
+    f.detectChanges();
+    http.expectNone('/api/v1/me/identities/i1');
+    await new Promise((r) => setTimeout(r, 450));
+    el.querySelector<HTMLButtonElement>('kt-confirm button')!.click();
+    http.expectOne('/api/v1/me/identities/i1').flush(null);
+  });
+
   it('makes no request for an invalid handle', async () => {
     const http = setup();
     const f = TestBed.createComponent(ProfilePage);
@@ -80,6 +95,6 @@ describe('account and profile pages', () => {
     await f.whenStable();
     f.detectChanges();
     http.verify();
-    expect((f.nativeElement as HTMLElement).querySelector('h1')!.textContent).toContain('Nothing here');
+    expect((f.nativeElement as HTMLElement).querySelector('h1')!.textContent).toContain('Page not found');
   });
 });

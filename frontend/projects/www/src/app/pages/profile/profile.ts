@@ -1,7 +1,5 @@
-import { DatePipe } from '@angular/common';
 import { Component, effect, inject, input, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { ApiClient, ApiError, ErrorAlert, type KataSummary, type Profile } from '@katalog/shared';
+import { ApiClient, ApiError, Avatar, Badge, ErrorAlert, List, Page, Row, Section, Time, type KataSummary, type Profile } from '@katalog/shared';
 import { PageTitle } from '../../title-strategy';
 import { NotFoundPage } from '../not-found/not-found';
 import { HANDLE_PATTERN } from '../account/profile/profile';
@@ -9,30 +7,31 @@ import { HANDLE_PATTERN } from '../account/profile/profile';
 /** /:handle. The api answers 404 for unknown and for not-visible handles alike. */
 @Component({
   selector: 'kt-profile-page',
-  imports: [RouterLink, DatePipe, ErrorAlert, NotFoundPage],
+  imports: [Avatar, Badge, ErrorAlert, List, Page, Row, Section, Time, NotFoundPage],
   template: `
     @if (notFound()) {
-      <kt-not-found />
+      <kt-not-found-page />
     } @else {
-      <h1>{{ profile()?.displayName ?? handle() }} <small class="muted">&#64;{{ handle() }}</small></h1>
-      <kt-error-alert [error]="error()" />
-      @if (profile(); as p) {
-        <p class="muted">Joined {{ p.createdAt | date: 'MMMM y' }}</p>
-        <h2>Katas</h2>
-        @if (katas().length) {
-          <ul class="stack">
-            @for (k of katas(); track k.id) {
-              <li>
-                <a [routerLink]="['/katas', k.owner, k.name]">{{ k.title ?? k.name }}</a>
-                @if (k.draft) { <span class="badge muted">draft</span> }
-                <span class="muted">{{ tags(k) }}</span>
-              </li>
-            }
-          </ul>
-        } @else {
-          <p class="muted">No katas yet.</p>
+      <kt-page [heading]="'@' + handle()" [lede]="profile()?.displayName">
+        <kt-avatar media size="l" [handle]="handle()" />
+        @if (profile(); as p) {
+          <span meta>Joined <kt-time [value]="p.createdAt" mode="date" /></span>
         }
-      }
+        <kt-error-alert [error]="error()" />
+        @if (profile()) {
+          <kt-section heading="Katas">
+            <kt-list label="Katas" state="ready" [count]="katas().length" emptyText="No katas yet.">
+              @for (k of katas(); track k.id) {
+                <li ktRow [link]="['/katas', k.owner, k.name]">
+                  {{ k.title ?? k.name }}
+                  @if (k.draft) { <kt-badge>draft</kt-badge> }
+                  <span secondary>{{ tags(k) }}</span>
+                </li>
+              }
+            </kt-list>
+          </kt-section>
+        }
+      </kt-page>
     }
   `,
 })

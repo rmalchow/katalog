@@ -41,10 +41,13 @@ describe('UserPage', () => {
     expect(el.textContent).toContain('only active admin');
   });
 
-  it('sends nothing on reject before the confirmation', async () => {
-    const { http, el } = await render(user({ status: 'pending' }));
-    HTMLDialogElement.prototype.showModal ??= function () {};
+  it('sends nothing on reject until the second click', async () => {
+    const { fixture, http, el } = await render(user({ status: 'pending' }));
     button(el, 'Reject').click();
+    await tick(fixture);
     http.expectNone(() => true);
+    await new Promise((r) => setTimeout(r, 450));
+    button(el, 'Reject and delete account').click();
+    http.expectOne({ method: 'POST', url: '/api/v1/admin/users/u1/reject' }).flush(null, { status: 204, statusText: 'No Content' });
   });
 });

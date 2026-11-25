@@ -1,135 +1,136 @@
 @if (notFound()) {
-  <kt-not-found />
+  <kt-not-found><a ktAction icon="kata" routerLink="/katas">Browse katas</a></kt-not-found>
 } @else {
-  <article class="stack">
-    <h1>{{ meta()?.title || owner() + '/' + name() }}</h1>
-    <kt-error-alert [error]="error()" />
+  <kt-page [heading]="meta()?.title || owner() + '/' + name()" [lede]="meta()?.summary"
+           [ledePlaceholder]="kata() ? 'No summary' : ''" [crumbs]="crumbs()">
+    @if (kata()?.draft) { <kt-badge badges tone="warn">Draft</kt-badge> }
+
+    @if (meta(); as m) {
+      <div meta class="meta">
+        @for (x of m.languages ?? []; track x) { <kt-badge>{{ x }}</kt-badge> }
+        @for (x of m.topics ?? []; track x) { <kt-badge icon="tag">{{ x }}</kt-badge> }
+        @if (m.difficulty; as d) { <kt-badge>{{ d }}</kt-badge> }
+        @if (m.estimatedMinutes; as min) { <kt-badge icon="clock"><span class="kit-num">~{{ min }} min</span></kt-badge> }
+        @if (m.license; as l) { <kt-badge>{{ l }}</kt-badge> }
+      </div>
+    }
 
     @if (kata(); as k) {
-      <p class="muted">
-        by <a [routerLink]="['/', k.owner]">{{ k.owner }}</a>
-        @if (meta()?.license; as l) { · {{ l }} }
-        @for (x of meta()?.languages ?? []; track x) { · {{ x }} }
-        @for (x of meta()?.topics ?? []; track x) { · {{ x }} }
-        @if (meta()?.difficulty; as d) { · {{ d }} }
-        @if (meta()?.estimatedMinutes; as m) { · ~{{ m }} min }
-      </p>
+      <div actions class="kit-inline">
+        @if (versions().length) {
+          <select aria-label="Version" [value]="selected()" (change)="selectVersion($any($event.target).value)">
+            @for (v of versions(); track v.version) {
+              <option [value]="v.version" [selected]="v.version === selected()">
+                {{ v.version }}@if (v.version === latest()) { (latest)}
+              </option>
+            }
+          </select>
+        }
+        @if (signedIn() && !k.draft && latest()) {
+          <button ktAction tone="primary" icon="attempt" type="button" [busy]="starting()" (click)="start()">Start attempt</button>
+        }
+      </div>
+    }
 
-      @if (k.draft) {
-        <p class="alert ok" role="status">Draft: publish a version tag to make it public</p>
-      }
+    @if (error()) {
+      <kt-state kind="error" [error]="error()" (retry)="reload()" />
+    } @else if (!kata()) {
+      <kt-state kind="loading" />
+    }
 
-      @if (versions().length) {
-        <p class="cluster">
-          <label>Version
-            <select [value]="selected()" (change)="selectVersion($any($event.target).value)">
-              @for (v of versions(); track v.version) {
-                <option [value]="v.version" [selected]="v.version === selected()">
-                  {{ v.version }}@if (v.version === latest()) { (latest)}
-                </option>
-              }
-            </select>
-          </label>
-          @if (selectedItem(); as v) {
-            <span class="muted">published {{ v.publishedAt.slice(0, 10) }} · <code>{{ v.commit.slice(0, 7) }}</code></span>
-          }
-        </p>
-      }
-
-      @if (meta()?.summary; as s) { <p>{{ s }}</p> }
-      @if (meta()?.prerequisites?.length) {
-        <p>Prerequisites: {{ meta()!.prerequisites!.join(' ') }}</p>
-      }
-      @if (meta()?.authors?.length) {
-        <p>Authors:
-          @for (a of meta()!.authors!; track $index) {
-            {{ a.name }}@if (a.url) { (<a [href]="a.url" rel="noopener noreferrer">{{ a.url }}</a>)}@if (!$last) {, }
-          }
-        </p>
-      }
+    @if (kata(); as k) {
+      <kt-error-alert [error]="startError()" />
 
       @if (signedIn()) {
-        @if (counts(); as c) { <p class="muted">{{ c.started }} attempts started, {{ c.passed }} passed</p> }
-
-        <div class="cluster">
-          @if (!k.draft && latest()) {
-            <button type="button" (click)="start()" [disabled]="starting()">Start attempt at {{ selected() }}</button>
-          }
-          @if (persona(); as p) {
-            <span>Suggested persona:
-              @if (p.title) {
-                {{ p.title }}
-                (<a routerLink="/workspaces/new" [queryParams]="{ persona: p.owner + '/' + p.name }">Create a workspace with it</a>)
-              } @else {
-                <code>{{ p.ref }}</code>
-              }
-            </span>
-          }
-        </div>
-        @if (startError(); as e) { <p class="alert" role="alert">{{ e }}</p> }
-
         @if (mine().length) {
-          <section class="stack">
-            <h2>Your attempts</h2>
-            <ul class="attempts stack">
+          <kt-section heading="Your attempts" icon="attempt">
+            <kt-list label="Your attempts" [count]="mine().length">
               @for (a of mine(); track a.id) {
-                <li class="cluster">
-                  <a [routerLink]="['/attempts', a.id]">{{ a.name }}</a>
-                  <kt-status-badge [status]="a.status" />
-                  <span class="muted">{{ a.progress.met }} of {{ a.progress.total }} · {{ a.version }}</span>
+                <li ktRow [link]="['/attempts', a.id]">
+                  {{ a.name }}
+                  <span secondary>{{ a.version }} · <span class="kit-num">{{ a.progress.met }} of {{ a.progress.total }}</span> objectives met</span>
+                  <kt-status end [value]="a.status" [map]="ATTEMPT_STATUS" />
+                  <kt-time end [value]="a.lastActivityAt" />
                 </li>
               }
-            </ul>
-          </section>
+            </kt-list>
+          </kt-section>
         }
 
-        <section class="stack">
-          <h2>Instructions</h2>
+        <kt-section heading="Instructions" icon="book">
           <kt-error-alert [error]="contentError()" />
           @if (content()) {
             <div class="prose" [innerHTML]="learnerHtml()"></div>
-            @if (teacherHtml(); as t) {
-              <details>
-                <summary>For your AI teacher (teacher instructions)</summary>
-                <div class="prose" [innerHTML]="t"></div>
-              </details>
-            }
           } @else if (!latest()) {
             <p class="muted">No version is published yet.</p>
+          } @else if (!contentError()) {
+            <kt-state kind="loading" />
           }
-        </section>
+        </kt-section>
+
+        @if (teacherHtml(); as t) {
+          <kt-section heading="Teacher instructions" icon="agent">
+            <details>
+              <summary>For your AI teacher</summary>
+              <div class="prose" [innerHTML]="t"></div>
+            </details>
+          </kt-section>
+        }
       } @else {
-        @if (persona(); as p) { <p>Suggested persona: <code>{{ p.ref }}</code></p> }
-        <p class="card">
-          <a routerLink="/signin" [queryParams]="{ returnTo: returnTo() }">Sign in</a>
-          to read the instructions and checks.
-        </p>
+        <kt-section heading="Sign in to read the instructions" icon="lock">
+          <p class="muted">The instructions and the checks of each objective are shown to signed-in users.</p>
+          <p><a ktAction tone="primary" routerLink="/signin" [queryParams]="{ returnTo: returnTo() }">Sign in</a></p>
+        </kt-section>
       }
 
       @if (objectives().length) {
-        <section class="stack">
-          <h2>Objectives</h2>
-          <ol class="objectives">
+        <kt-section heading="Objectives" icon="ok">
+          <kt-list label="Objectives" [count]="objectives().length">
             @for (o of objectives(); track o.id) {
-              <li>
-                <strong>{{ o.title }}</strong>
-                @if (o.description) { <p>{{ o.description }}</p> }
-                @if (o.checks?.length) {
-                  <p class="muted">Checks:</p>
-                  <ul>
-                    @for (c of o.checks; track $index) { <li>{{ c }}</li> }
-                  </ul>
+              <li ktRow>
+                {{ o.title }}
+                @if (o.description) { <div secondary class="wrap">{{ o.description }}</div> }
+                @for (c of o.checks ?? []; track $index) {
+                  <div secondary class="wrap check"><kt-icon name="check" aria-hidden="true" /> {{ c }}</div>
                 }
               </li>
             }
-          </ol>
-        </section>
+          </kt-list>
+        </kt-section>
       }
 
-      <section class="stack">
-        <h2>Clone the kata</h2>
+      @if (counts(); as c) {
+        <kt-section heading="Attempts" icon="users">
+          <kt-props [items]="[{ label: 'Started', value: c.started }, { label: 'Passed', value: c.passed }]" />
+        </kt-section>
+      }
+
+      <kt-section heading="About" icon="info">
+        <kt-props [items]="about()" />
+        @if (meta()?.authors?.length) {
+          <p class="authors">Authors:
+            @for (a of meta()!.authors!; track $index) {
+              @if (a.url) { <a [href]="a.url" rel="noopener noreferrer">{{ a.name }}</a> } @else { {{ a.name }} }@if (!$last) {, }
+            }
+          </p>
+        }
+      </kt-section>
+
+      @if (persona(); as p) {
+        <kt-section heading="Suggested persona" icon="persona">
+          @if (p.title) {
+            <p>{{ p.title }} ·
+              <a routerLink="/workspaces/new" [queryParams]="{ persona: p.owner + '/' + p.name }">Create a workspace with it</a>
+            </p>
+          } @else {
+            <p><code class="kit-mono">{{ p.ref }}</code></p>
+          }
+        </kt-section>
+      }
+
+      <kt-section heading="Clone" icon="branch">
         <kt-copy-command [command]="clone()" />
-      </section>
+      </kt-section>
     }
-  </article>
+  </kt-page>
 }

@@ -1,60 +1,180 @@
-label { display: block; font-weight: 600; margin-bottom: var(--kt-space-1); }
+// Native form controls and form layout (design.md Decision 9). Element rules sit in :where() so they
+// have zero specificity: any kit component's own styles win without fighting them.
 
-input, select, textarea {
+// A label wrapping its control (switches, plain checkboxes); kt-field renders its own label.
+:where(label) { display: block; font-size: var(--font-size-s); font-weight: 500; color: var(--color-text-muted); margin-bottom: var(--space-1); }
+:where(label:has(> input[type='checkbox'], > input[type='radio'])) { font-size: var(--font-size-m); color: var(--color-text); }
+
+:where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']), select, textarea) {
   display: block;
   width: 100%;
-  max-width: 32rem;
-  padding: var(--kt-space-2) var(--kt-space-3);
+  box-sizing: border-box;
+  height: var(--control-height);
+  margin: 0;
+  padding: 0 var(--space-3);
   font: inherit;
-  color: var(--kt-fg);
-  background: var(--kt-bg);
-  border: 1px solid var(--kt-border);
-  border-radius: var(--kt-radius);
+  font-size: var(--font-size-m);
+  font-weight: 400;
+  line-height: calc(var(--control-height) - 2px);
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-m);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
-input[type='checkbox'], input[type='radio'] { display: inline-block; width: auto; }
-textarea { min-height: 6rem; }
-[aria-invalid='true'] { border-color: var(--kt-danger); }
-.field-error { color: var(--kt-danger); margin: var(--kt-space-1) 0 0; }
+:where(label > input, label > select, label > textarea) { margin-top: var(--space-1); }
+:where(textarea, select[multiple], select[size]:not([size='1'])) { height: auto; min-height: var(--control-height); line-height: 1.45; }
+:where(textarea) { min-height: calc(3lh + 2 * var(--space-2)); padding: var(--space-2) var(--space-3); resize: vertical; }
+// Single-line select: our own chevron, drawn with two token-coloured gradients (follows the theme).
+:where(select:not([multiple], [size]:not([size='1']))) {
+  appearance: none;
+  padding-right: var(--space-6);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--color-text-muted) 50%),
+    linear-gradient(135deg, var(--color-text-muted) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+:where(input, select, textarea)::placeholder { color: var(--color-text-muted); opacity: 1; }
+:where(input:not([type='checkbox'], [type='radio']), select, textarea):focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 30%, transparent);
+}
+:where(input, select, textarea):disabled { background-color: var(--color-surface-sunken); color: var(--color-text-muted); cursor: not-allowed; }
+:where(input:autofill, input:-webkit-autofill) {
+  box-shadow: inset 0 0 0 100vmax var(--color-surface);
+  -webkit-text-fill-color: var(--color-text);
+}
+:where(input:autofill:focus, input:-webkit-autofill:focus) {
+  box-shadow: inset 0 0 0 100vmax var(--color-surface), 0 0 0 3px color-mix(in srgb, var(--color-primary) 30%, transparent);
+}
+:where(input[type='checkbox'], input[type='radio']) {
+  width: 1rem;
+  height: 1rem;
+  margin: 0 var(--space-2) 0 0;
+  vertical-align: -0.15em;
+  accent-color: var(--color-primary);
+}
+:where([aria-invalid='true']) { border-color: var(--color-danger); }
 
-button, .button {
-  display: inline-block;
-  padding: var(--kt-space-2) var(--kt-space-4);
+fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+legend { padding: 0; margin-bottom: var(--space-2); font-size: var(--font-size-s); font-weight: 500; color: var(--color-text-muted); }
+
+// Native buttons look like a neutral kit action.
+:where(button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
   font: inherit;
-  font-weight: 600;
+  font-size: var(--font-size-m);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
-  color: var(--kt-on-accent);
-  background: var(--kt-accent);
-  border: 1px solid var(--kt-accent);
-  border-radius: var(--kt-radius);
-  &.secondary { color: var(--kt-accent); background: transparent; }
-  &.danger { color: var(--kt-bg); background: var(--kt-danger); border-color: var(--kt-danger); }
-  &:disabled, &[aria-disabled='true'] { opacity: 0.6; cursor: not-allowed; }
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-m);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+:where(button:hover) { background: var(--color-surface-hover); color: var(--color-text); }
+:where(button:focus-visible) {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 30%, transparent);
+}
+:where(button:disabled, button[aria-disabled='true']) { opacity: 0.55; cursor: not-allowed; }
+
+// Form layout
+// .kit-inline: a control next to a button (version select + Start, input + Add). Add .end when the
+// controls carry labels above them, so the row aligns on the controls' bottom edge.
+.kit-inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.kit-inline.end { align-items: end; }
+.kit-inline > :where(input) { width: auto; flex: 1 1 12rem; }
+.kit-inline > :where(select) { width: auto; max-width: 100%; }
+.kit-inline > :where(kt-field) { flex: 1 1 12rem; max-width: 24rem; }
+.kit-form { display: flex; flex-direction: column; gap: 1.25rem; }
+.kit-grid {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 1.25rem 1rem;
+  > * { grid-column: span 6; }
+  > .wide, > [wide] { grid-column: span 12; }
+}
+@container (max-width: 40rem) {
+  .kit-grid > * { grid-column: span 12; }
+}
+.kit-form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+
+// .kit-switch on <input type="checkbox" role="switch">: a track with a sliding knob.
+input[type='checkbox'].kit-switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 2.25rem;
+  height: 1.25rem;
+  margin: 0 var(--space-2) 0 0;
+  vertical-align: middle;
+  background: var(--color-border-strong);
+  border: 0;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+  &::before {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 1rem;
+    height: 1rem;
+    background: var(--color-surface);
+    border-radius: 50%;
+    box-shadow: var(--shadow-1);
+    transition: transform var(--transition-fast);
+  }
+  &:checked { background: var(--color-primary); }
+  &:checked::before { transform: translateX(1rem); }
+  &:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 30%, transparent); }
+  &:disabled { opacity: 0.55; cursor: not-allowed; }
 }
 
-table { border-collapse: collapse; width: 100%; }
-th, td { text-align: left; padding: var(--kt-space-2) var(--kt-space-3); border-bottom: 1px solid var(--kt-border); }
-th { color: var(--kt-muted); font-weight: 600; }
-
-dialog {
-  max-width: min(36rem, 92vw);
-  padding: var(--kt-space-5);
-  color: var(--kt-fg);
-  background: var(--kt-bg);
-  border: 1px solid var(--kt-border);
-  border-radius: var(--kt-radius);
-  &::backdrop { background: rgb(0 0 0 / 0.5); }
+// .kit-choices on a <fieldset> of radios: each option a bordered row (title + muted description).
+.kit-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  > label {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-3);
+    font-size: var(--font-size-m);
+    font-weight: 500;
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-m);
+    cursor: pointer;
+    input { margin: 0.15em 0 0; flex: none; }
+    small, .muted { display: block; font-size: var(--font-size-s); font-weight: 400; color: var(--color-text-muted); }
+    &:hover { background: var(--color-surface-hover); }
+    &:has(input:checked) { background: var(--color-primary-selected); border-color: var(--color-primary); }
+    &:has(input:focus-visible) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 30%, transparent); }
+  }
 }
 
+// Disclosure (<details>), used by the kata and attempt pages.
 details {
-  border: 1px solid var(--kt-border);
-  border-radius: var(--kt-radius);
-  padding: var(--kt-space-2) var(--kt-space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-m);
+  padding: var(--space-2) var(--space-3);
   summary { cursor: pointer; font-weight: 600; }
-}
-
-progress, .progress {
-  width: 100%;
-  height: 0.75rem;
-  accent-color: var(--kt-accent);
 }

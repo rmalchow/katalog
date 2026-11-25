@@ -1,48 +1,45 @@
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ApiClient, ApiError, ErrorAlert, InstanceInfo, safeReturnTo, Session, type Provider } from '@katalog/shared';
+import { Action, ApiClient, ApiError, ErrorAlert, Field, InstanceInfo, Section, safeReturnTo, Session, type Provider } from '@katalog/shared';
 import { PageLocation } from './location';
 
 @Component({
   selector: 'kt-signin-page',
-  imports: [ReactiveFormsModule, RouterLink, ErrorAlert],
+  imports: [ReactiveFormsModule, RouterLink, Action, ErrorAlert, Field, Section],
   template: `
-    <div class="prose stack">
-      <h1>Sign in{{ name() ? ' to ' + name() : '' }}</h1>
-      <kt-error-alert [error]="error()" />
-      @if (failure(); as f) {
-        <kt-error-alert [error]="f" />
-        @if (f.code === 'email_unverified') {
-          @if (resent()) {
-            <p role="status">If the address belongs to an account, a new link is on its way.</p>
-          } @else {
-            <button type="button" class="secondary" (click)="resend()">Send a new link</button>
+    <kt-section [heading]="'Sign in' + (name() ? ' to ' + name() : '')">
+      <div class="kit-form">
+        <kt-error-alert [error]="error()" />
+        @if (failure(); as f) {
+          <kt-error-alert [error]="f" />
+          @if (f.code === 'email_unverified') {
+            @if (resent()) {
+              <p role="status">If the address belongs to an account, a new link is on its way.</p>
+            } @else {
+              <button ktAction type="button" (click)="resend()">Send a new link</button>
+            }
           }
         }
-      }
-      @if (passwordAuth()) {
-        <form [formGroup]="form" (ngSubmit)="submit()" class="stack">
-          <label>Email <input type="email" formControlName="email" autocomplete="username" required /></label>
-          <label>Password <input type="password" formControlName="password" autocomplete="current-password" required /></label>
-          <div class="cluster">
-            <button type="submit" [disabled]="busy()">Sign in</button>
+        @if (passwordAuth()) {
+          <form [formGroup]="form" (ngSubmit)="submit()" class="kit-form">
+            <kt-field label="Email" required><input type="email" formControlName="email" autocomplete="username" required /></kt-field>
+            <kt-field label="Password" required><input type="password" formControlName="password" autocomplete="current-password" required /></kt-field>
+            <button ktAction tone="primary" type="submit" [busy]="busy()">Sign in</button>
             <a routerLink="/reset-password">Forgot your password?</a>
-          </div>
-        </form>
-      }
-      @if (providers().length) {
-        @if (passwordAuth()) { <p class="muted">or</p> }
-        <div class="stack">
+          </form>
+        }
+        @if (providers().length) {
+          @if (passwordAuth()) { <p class="muted">or</p> }
           @for (p of providers(); track p.id) {
-            <a class="button secondary" [href]="startUrl(p)">Sign in with {{ p.name }}</a>
+            <a ktAction icon="key" [href]="startUrl(p)">Sign in with {{ p.name }}</a>
           }
-        </div>
-      }
-      @if (selfSignup()) {
-        <p>No account? <a routerLink="/signup">Sign up</a></p>
-      }
-    </div>
+        }
+        @if (selfSignup()) {
+          <p>No account? <a routerLink="/signup">Sign up</a></p>
+        }
+      </div>
+    </kt-section>
   `,
 })
 export class SigninPage {

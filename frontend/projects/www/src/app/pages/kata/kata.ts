@@ -1,13 +1,26 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import {
+  Action,
   ApiClient,
   ApiError,
+  ATTEMPT_STATUS,
+  Badge,
   CopyCommand,
+  type Crumb,
   ErrorAlert,
-  messageFor,
-  renderMarkdown,
+  Icon,
+  List,
+  NotFound,
+  Page,
+  type Prop,
+  Props,
+  Row,
+  Section,
   Session,
+  State,
+  Status,
+  Time,
   type Attempt,
   type AttemptDetail,
   type Kata,
@@ -16,9 +29,8 @@ import {
   type KataVersionItem,
   type PersonaDetail,
 } from '@katalog/shared';
+import { renderMarkdown } from '@katalog/shared/markdown';
 import { PageTitle } from '../../title-strategy';
-import { StatusBadge } from '../../ui/status-badge';
-import { NotFoundPage } from '../not-found/not-found';
 
 /** The suggested persona: `ref` as written in the manifest, `title` once the lookup found it. */
 interface PersonaHint {
@@ -31,9 +43,14 @@ interface PersonaHint {
 /** `/katas/:owner/:name[?version=]`, design.md Decision 8. */
 @Component({
   selector: 'kt-kata-page',
-  imports: [RouterLink, CopyCommand, ErrorAlert, StatusBadge, NotFoundPage],
+  imports: [RouterLink, Action, Badge, CopyCommand, ErrorAlert, Icon, List, NotFound, Page, Props, Row, Section, State, Status, Time],
   templateUrl: './kata.html',
-  styles: '.objectives li { margin-block-end: var(--kt-space-3); } .attempts { list-style: none; padding: 0; }',
+  styles: `
+    .meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+    .wrap { white-space: normal; }
+    .check { display: flex; align-items: baseline; gap: var(--space-1); }
+    p { margin: 0; }
+  `,
 })
 export class KataPage {
   private readonly api = inject(ApiClient);
@@ -57,7 +74,8 @@ export class KataPage {
   protected readonly persona = signal<PersonaHint | null>(null);
 
   protected readonly starting = signal(false);
-  protected readonly startError = signal<string | null>(null);
+  protected readonly startError = signal<unknown>(null);
+  protected readonly ATTEMPT_STATUS = ATTEMPT_STATUS;
 
   protected readonly signedIn = computed(() => !!this.session.me());
   protected readonly latest = computed(() => this.kata()?.latestVersion?.version ?? null);
@@ -73,6 +91,19 @@ export class KataPage {
   protected readonly teacherHtml = computed(() => {
     const t = this.content()?.instructions.teacher;
     return t ? renderMarkdown(t) : null;
+  });
+  protected readonly crumbs = computed<Crumb[]>(() => [
+    { label: 'Katas', link: '/katas' },
+    { label: this.owner(), link: ['/', this.owner()] },
+    { label: this.name() },
+  ]);
+  protected readonly about = computed<Prop[]>(() => {
+    const v = this.selectedItem();
+    return [
+      { label: 'Published', value: v?.publishedAt.slice(0, 10) },
+      { label: 'Commit', value: v?.commit.slice(0, 7), mono: true },
+      { label: 'Prerequisites', value: this.meta()?.prerequisites?.join(' ') },
+    ];
   });
   protected readonly clone = computed(() => {
     const k = this.kata();
@@ -104,6 +135,10 @@ export class KataPage {
       const signedIn = this.signedIn();
       untracked(() => void this.loadPersona(ref, signedIn));
     });
+  }
+
+  protected reload(): void {
+    void this.loadKata(this.owner(), this.name());
   }
 
   private path(): string[] {
@@ -189,11 +224,7 @@ export class KataPage {
       const a = await this.api.post<AttemptDetail>('/api/v1/attempts', body);
       await this.router.navigate(['/attempts', a.id]);
     } catch (e) {
-      this.startError.set(
-        e instanceof ApiError && e.code === 'git_unavailable'
-          ? 'Git hosting is not reachable right now; nothing was created.'
-          : messageFor(e),
-      );
+      this.startError.set(e);
     } finally {
       this.starting.set(false);
     }

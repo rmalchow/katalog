@@ -1,0 +1,41 @@
+<a class="skip-link" href="#main" (click)="skip($event)">Skip to content</a>
+<header class="top">
+  @if (hasNav()) {
+    <button #toggle type="button" class="toggle" aria-label="Navigation" aria-controls="kt-sidenav"
+            [attr.aria-expanded]="open()" (click)="open.set(!open())">
+      <kt-icon [name]="open() ? 'close' : 'menu'" />
+    </button>
+  }
+  <a class="brand" [routerLink]="brandLink()">
+    <span class="mark"><kt-icon name="kata" /></span>
+    <span class="name">{{ brand() }}</span>
+  </a>
+  @if (brandSub()) { <span class="sub">{{ brandSub() }}</span> }
+  <span class="spacer"></span>
+  <div class="extras"><ng-content select="[topbar]" /></div>
+  @if (session.me(); as me) {
+    <!-- Deferred: the CDK menu is ~10 kB that the first paint does not need (initial budget). -->
+    @defer (on idle) {
+      <kt-user-menu [handle]="me.handle" [items]="userMenu()" />
+    } @placeholder {
+      <span class="user-placeholder">{{ '@' + me.handle }}</span>
+    }
+  }
+  <kt-theme-button />
+  @if (loading()) { <div class="progress kit-reveal" role="progressbar" aria-label="Loading page"></div> }
+</header>
+@if (hasNav()) {
+  <nav id="kt-sidenav" aria-label="Main">
+    <kt-side-nav [sections]="nav()" (picked)="open.set(false)" />
+  </nav>
+}
+<div class="body">
+  <main id="main" tabindex="-1"><ng-content /></main>
+  @if (legal(); as legal) {
+    <footer>
+      @if (legal.imprint) { <a [href]="legal.imprint">Imprint</a> }
+      @if (legal.privacy) { <a [href]="legal.privacy">Privacy</a> }
+    </footer>
+  }
+</div>
+<kt-toast-region />

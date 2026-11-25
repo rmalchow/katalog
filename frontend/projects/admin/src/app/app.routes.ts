@@ -8,11 +8,13 @@ export const routes: Routes = [
   {
     path: 'forbidden',
     title: 'Not an admin',
+    data: { layout: 'auth' },
     loadComponent: () => import('./pages/forbidden/forbidden').then((m) => m.ForbiddenPage),
   },
   {
     path: 'not-configured',
     title: 'Admin app not configured',
+    data: { layout: 'auth' },
     loadComponent: () => import('./pages/not-configured/not-configured').then((m) => m.NotConfiguredPage),
   },
   {

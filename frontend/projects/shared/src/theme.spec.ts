@@ -27,6 +27,22 @@ describe('Theme', () => {
     expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
   });
 
+  it('cycles system, light, dark and back, with labels', () => {
+    const t = TestBed.inject(Theme);
+    expect(t.label()).toBe('System');
+    expect(t.following()).toBe('light');
+    t.next();
+    expect(t.choice()).toBe('light');
+    expect(t.label()).toBe('Light');
+    t.next();
+    expect(t.choice()).toBe('dark');
+    expect(localStorage.getItem('katalog.theme')).toBe('dark');
+    expect(t.label('dark')).toBe('Dark');
+    t.next();
+    expect(t.choice()).toBe('system');
+    expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
+  });
+
   it('works when storage throws', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('denied'); });
@@ -38,5 +54,8 @@ describe('Theme', () => {
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
     t.set('system');
     expect(t.choice()).toBe('system');
+    t.next();
+    expect(t.choice()).toBe('light');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
   });
 });

@@ -72,6 +72,38 @@ a file rebuilds and the browser reloads.
   then the unit tests, Vitest on jsdom) in a one-off `ui` container. `dev check` runs it after the
   backend check; CI will run the same script.
 
+#### The ui kit
+
+Both apps render through one kit in `frontend/projects/shared/src/kit`, exported from the
+`@katalog/shared` barrel. An app supplies only its navigation (`<app>/src/app/shell/nav.ts`), its
+routes (`app.routes.ts`, `data.layout` for sign-in style pages) and its pages; anything rendered the
+same way in both apps (lists, dates, statuses, notices, the 404 body, the shell) belongs in the kit.
+
+- `kit/shell/`: `kt-shell` (top bar, side navigation and drawer, user menu, theme button, footer,
+  toasts), `kt-menu`, `Toasts`, `routeLayout()`.
+- `kit/core/`: page head (`kt-page`), `kt-section`, `kt-card`, `ktAction` buttons, `kt-confirm`,
+  `kt-state`, `kt-notice`, `kt-badge`/`kt-status`, `kt-time`, `kt-props`, `kt-not-found`, …
+- `kit/data/`: `kt-list` with `li[ktRow]`, `kt-filter-bar`, `ktToggle` (independent on/off filter),
+  `kt-segmented` (one choice of several), `kt-more`, `kt-field`, `kt-dialog`, `kt-danger-zone`,
+  `kt-subnav`.
+- Markdown is imported as `@katalog/shared/markdown`, never from the barrel: `marked` is large.
+  `frontend/projects/shared/package.json` declares `"sideEffects": false` so that the build drops
+  every kit component a bundle does not use; keep shared modules free of top-level side effects.
+- Global styles are the three partials in `shared/src/styles` (`_tokens`, `_base`, `_forms`); both
+  apps' `src/styles.scss` are just their `@use` lines. Use semantic tokens (`--color-*`, `--tone-*`,
+  `--space-*`, `--radius-*`, `--shadow-*`); literal colours live only in `_tokens.scss`.
+- **`/_kit`** on the www app (https://www.katalog.acmealias.org/_kit, not linked anywhere) shows every
+  kit component and state with static data; add a demo there when you add a component.
+- **Adding an icon.** Icons are [lucide](https://lucide.dev) icons behind our own names. Import the
+  lucide icon by name in `kit/icons.ts` and add an entry to `ICONS` (`'my-name': LucideName`); the
+  type `IconName` and `/_kit`'s icon grid pick it up. Use it as `<kt-icon name="my-name" />` (or the
+  `icon` input of `ktAction`, `kt-section`, …). Only named imports, so unused icons stay out of the
+  bundle.
+- **Fonts.** Roboto Condensed (all text) and JetBrains Mono (code, ids) come from the
+  `@fontsource-variable/*` packages, listed under `styles` in `angular.json`, so they are bundled,
+  not loaded from a CDN. Mono text has ligatures off (`--font-mono-features`): code shows exactly the
+  characters typed.
+
 ## Traefik and the certificate
 
 `BASE_DOMAIN` in `development/.env` (default `katalog.acmealias.org`) is the only place the domain

@@ -27,7 +27,7 @@ describe('DefinitionsPage', () => {
       });
     await settle(fixture);
     const text = (fixture.nativeElement as HTMLElement).textContent!;
-    expect(text.match(/not indexed yet/g)).toHaveLength(1);
+    expect(text.match(/Not indexed yet/g)).toHaveLength(1);
     expect(text).toContain('git clone https://x/git/katalog/strict-mentor.git');
   });
 

@@ -47,7 +47,9 @@ describe('KatasPage', () => {
     req.flush(response('used'));
     await settle(fixture);
     expect(el.textContent).toContain('Worker pool with channels');
-    expect(el.textContent).toContain('go · concurrency · beginner · 45 min · MIT');
+    expect(el.textContent).toContain('alice · v1.2.0 · go · concurrency · beginner · MIT');
+    expect(el.textContent).toContain('45 min');
+    expect(el.querySelector('a[href="/katas/alice/go-worker-pool"]')).not.toBeNull();
     expect(el.textContent).not.toContain('words only');
   });
 
@@ -55,7 +57,8 @@ describe('KatasPage', () => {
     const out = await open({}, null);
     out.http.expectOne((r) => r.url === '/api/v1/search/katas').flush(response('used'));
     await settle(out.fixture);
-    expect(out.el.querySelector('input[type=checkbox]')).toBeNull();
+    expect(out.el.querySelector('button[aria-pressed]')).toBeNull();
+    expect(out.el.textContent).not.toContain('Not passed yet');
     TestBed.resetTestingModule();
 
     const signedIn = await open({ forMe: 'true' }, { handle: 'bob' } as Me);
@@ -63,7 +66,7 @@ describe('KatasPage', () => {
     expect(req.request.params.get('forMe')).toBe('true');
     req.flush(response('used'));
     await settle(signedIn.fixture);
-    expect(signedIn.el.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(true);
+    expect(signedIn.el.querySelector('button[aria-pressed]')?.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('says so when semantic search is unavailable', async () => {

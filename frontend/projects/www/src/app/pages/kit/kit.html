@@ -1,0 +1,201 @@
+<kt-page heading="Kit" lede="Every kit component and state, with static data.">
+  <kt-subnav label="Kit sections" [links]="subnav" />
+
+  <kt-section heading="Tokens" icon="settings">
+    <div class="demo-grid">
+      @for (c of colors; track c) {
+        <div class="demo-item"><span class="demo-swatch" [style.background]="'var(' + c + ')'"></span><code>{{ c }}</code></div>
+      }
+    </div>
+  </kt-section>
+
+  <kt-section heading="Type scale" icon="book">
+    @for (s of sizes; track s) {
+      <div [style.font-size]="'var(--font-size-' + s + ')'">{{ s }}: The quick brown fox 0123456789</div>
+    }
+    <p class="kit-mono">Mono: const a = b != c ? d : e;</p>
+    <p class="muted">Muted text</p>
+  </kt-section>
+
+  <kt-section heading="Icons" icon="star">
+    <div class="demo-grid">
+      @for (n of icons; track n) {
+        <span class="demo-icon" data-testid="icon"><kt-icon [name]="n" /> {{ n }}</span>
+      }
+    </div>
+  </kt-section>
+
+  <kt-section heading="Buttons" icon="app">
+    @for (tone of ['neutral', 'primary', 'danger']; track tone) {
+      <div class="demo-row">
+        <button ktAction type="button" [tone]="$any(tone)">{{ tone }} button</button>
+        <button ktAction type="button" kind="text" [tone]="$any(tone)">{{ tone }} text</button>
+        <button ktAction type="button" kind="icon" [tone]="$any(tone)" icon="edit" aria-label="Edit {{ tone }}"></button>
+        <button ktAction type="button" [tone]="$any(tone)" icon="add">With icon</button>
+        <button ktAction type="button" [tone]="$any(tone)" [busy]="true">Busy</button>
+        <button ktAction type="button" [tone]="$any(tone)" disabledReason="Not allowed here">Disabled</button>
+        <button ktAction type="button" [tone]="$any(tone)" class="demo-focus">Focus look</button>
+      </div>
+    }
+  </kt-section>
+
+  <kt-section heading="Confirm" icon="delete">
+    <div class="demo-row">
+      <kt-confirm label="Delete" confirmLabel="Yes, delete" icon="delete" (confirmed)="toasts.info('Confirmed')" />
+      <kt-confirm label="Remove" kind="text" (confirmed)="toasts.info('Removed')" />
+      <kt-confirm label="Busy" [busy]="true" />
+    </div>
+  </kt-section>
+
+  <kt-section heading="Badges and statuses" icon="tag">
+    <div class="demo-row">
+      @for (t of ['neutral', 'info', 'ok', 'warn', 'bad']; track t) { <kt-badge [tone]="$any(t)">{{ t }}</kt-badge> }
+      <kt-badge tone="ok" icon="ok">With icon</kt-badge>
+    </div>
+    <div class="demo-row">
+      @for (s of attemptStatuses; track s) { <kt-status [value]="s" [map]="attemptMap" /> }
+    </div>
+    <div class="demo-row">
+      @for (s of userStatuses; track s) { <kt-status [value]="s" [map]="userMap" /> }
+    </div>
+  </kt-section>
+
+  <kt-section heading="Inline controls" icon="edit">
+    <div class="kit-inline">
+      <select aria-label="Version"><option>v1.2.0 (latest)</option><option>v1.1.0</option></select>
+      <button ktAction tone="primary" icon="attempt" type="button">Start attempt</button>
+    </div>
+    <div class="kit-inline">
+      <input aria-label="Token name" placeholder="Token name" />
+      <button ktAction type="button" icon="add">Add</button>
+    </div>
+    <div class="kit-inline end">
+      <kt-field label="Role"><select><option>user</option><option>admin</option></select></kt-field>
+      <button ktAction tone="primary" type="button">Save role</button>
+    </div>
+    <div class="kit-inline end">
+      <kt-field label="Name" hint="Lowercase letters and hyphens."><input /></kt-field>
+      <button ktAction tone="primary" type="button">Create</button>
+    </div>
+  </kt-section>
+
+  <kt-section heading="Notices" icon="info">
+    <kt-notice icon="info">Info: semantic search is unavailable right now.</kt-notice>
+    <kt-notice tone="ok" icon="ok">Ok: 12 katas queued.</kt-notice>
+    <kt-notice tone="warn" icon="alert">Warn: newer templates are available.</kt-notice>
+    <kt-notice tone="bad" icon="alert">Bad: the service is not reachable.</kt-notice>
+    <kt-notice>No icon.</kt-notice>
+  </kt-section>
+
+  <kt-section heading="States" icon="loader">
+    <kt-state kind="loading" />
+    <kt-state kind="empty" message="Nothing here yet." />
+    <kt-state kind="error" [error]="err" />
+  </kt-section>
+
+  <kt-section heading="Sections" icon="menu">
+    <kt-section heading="Neutral" headingLevel="3"><p>Body</p><button actions ktAction type="button" icon="add">Action</button></kt-section>
+    <kt-section heading="Empty" headingLevel="3" [empty]="true">Nothing to show.</kt-section>
+    <kt-section heading="Danger" headingLevel="3" tone="danger" icon="alert"><p>Careful.</p></kt-section>
+  </kt-section>
+
+  <kt-section heading="Cards, props, progress" icon="dashboard">
+    <div class="kit-cards">
+      <kt-card heading="Card one" icon="kata"><p>Content.</p><button actions ktAction type="button" kind="text">Open</button></kt-card>
+      <kt-card heading="Card two" icon="book"><p>More content.</p></kt-card>
+      <kt-card heading="Card three"><p>No icon.</p></kt-card>
+    </div>
+    <kt-props [items]="props" />
+    <kt-progress [value]="2" [max]="3" label="Steps" />
+  </kt-section>
+
+  <kt-section heading="Identifier, copy, time, avatar" icon="terminal">
+    <div class="demo-row">
+      <kt-identifier value="3f9c0a1e-77b2-4c1d" label="id" [copy]="true" />
+      <kt-copy-command command="katalog start go-worker-pool" />
+    </div>
+    <div class="demo-row">
+      <kt-time [value]="past" /> <kt-time [value]="past" mode="date" /> <kt-time [value]="past" mode="datetime" />
+      <kt-avatar handle="ada" size="s" /> <kt-avatar handle="grace" size="l" />
+    </div>
+  </kt-section>
+
+  <kt-section heading="Lists" icon="menu">
+    <kt-list label="Rows" state="ready" [count]="rows.length">
+      @for (r of rows; track r.name) {
+        <li ktRow link="/_kit" [queryParams]="{ k: r.name }">
+          <kt-avatar media [handle]="r.name" size="s" />
+          {{ r.name }}
+          <span secondary>{{ r.lang }}</span>
+          <kt-status end [value]="r.status" [map]="attemptMap" />
+        </li>
+      }
+    </kt-list>
+    <kt-list label="Columns" state="ready" [count]="rows.length" style="--cols: 1fr 8rem 12rem">
+      <div head><span>Kata</span><span>Language</span><span>Status</span></div>
+      @for (r of rows; track r.name) {
+        <li ktRow class="cols"><span>{{ r.name }}</span><span>{{ r.lang }}</span><kt-status [value]="r.status" [map]="attemptMap" /></li>
+      }
+      <kt-more foot [shown]="rows.length" [hasMore]="true" (more)="toasts.info('More')" />
+    </kt-list>
+    <kt-list label="Filtered" state="ready" [count]="rows.length">
+      <kt-filter-bar band [active]="!!q() || notPassed()" (clear)="q.set(''); notPassed.set(false)">
+        <kt-search-input label="Search katas" placeholder="Search" [(value)]="q" />
+        <select aria-label="Language"><option>Any language</option><option>Go</option><option>Rust</option></select>
+        <button ktToggle type="button" [(pressed)]="notPassed">Not passed yet</button>
+        <kt-segmented label="Show" [options]="segments" [(value)]="segment" />
+      </kt-filter-bar>
+      @for (r of rows; track r.name) { <li ktRow>{{ r.name }}</li> }
+    </kt-list>
+    <kt-list label="Filtered empty" state="ready" [count]="0" [filtered]="true"></kt-list>
+    <kt-list label="Empty" state="ready" [count]="0" emptyText="No katas yet."></kt-list>
+    <kt-list label="Busy" state="ready" [busy]="true" [count]="1"><li ktRow>Refreshing</li></kt-list>
+    <kt-list label="Loading" state="loading"></kt-list>
+    <kt-list label="Error" state="error" [error]="err"></kt-list>
+  </kt-section>
+
+  <kt-section heading="Form" icon="edit">
+    <form class="kit-form" (submit)="$event.preventDefault()">
+      <div class="kit-grid">
+        <kt-field label="Name" hint="Shown to others" [required]="true"><input type="text" /></kt-field>
+        <kt-field label="Email" error="Enter a valid address"><input type="email" value="nope" /></kt-field>
+        <kt-field label="Language"><select><option>Go</option><option>Rust</option></select></kt-field>
+        <kt-field label="Notes" [wide]="true"><textarea rows="3"></textarea></kt-field>
+      </div>
+      <label><input type="checkbox" class="kit-switch" checked /> Notify me</label>
+      <fieldset class="kit-choices"><legend>Level</legend>
+        <label><input type="radio" name="lvl" checked /> Beginner</label>
+        <label><input type="radio" name="lvl" /> Advanced</label>
+      </fieldset>
+      <div class="kit-form-actions">
+        <button ktAction type="submit" tone="primary">Save</button>
+        <button ktAction type="button">Cancel</button>
+      </div>
+    </form>
+  </kt-section>
+
+  <kt-section heading="Menu, dialog, tooltip, toasts" icon="more">
+    <div class="demo-row">
+      <kt-menu [items]="menuItems" label="Actions" />
+      <button ktAction type="button" (click)="dialogOpen.set(true)">Open dialog</button>
+      <button ktTooltip="A tooltip" type="button" class="muted">Hover me</button>
+      <button ktAction type="button" (click)="toasts.success('Saved')">Success</button>
+      <button ktAction type="button" (click)="toasts.info('Heads up')">Info</button>
+      <button ktAction type="button" (click)="toasts.error('Failed')">Error</button>
+    </div>
+    <kt-dialog [(open)]="dialogOpen" heading="Dialog">
+      <p>Dialog body.</p>
+      <button actions ktAction type="button" tone="primary" (click)="dialogOpen.set(false)">Close</button>
+    </kt-dialog>
+  </kt-section>
+
+  <kt-danger-zone name="kit" entity="kit">
+    <kt-danger-op heading="Reset the kit" text="Does nothing, really.">
+      <button ktAction type="button" tone="danger" (click)="toasts.error('Nothing happened')">Reset</button>
+    </kt-danger-op>
+  </kt-danger-zone>
+
+  <kt-section heading="Prose" icon="book">
+    <div class="prose" [innerHTML]="html"></div>
+  </kt-section>
+</kt-page>

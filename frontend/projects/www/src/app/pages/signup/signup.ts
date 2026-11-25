@@ -1,35 +1,32 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ApiClient, ApiError, ErrorAlert, InstanceInfo, messageFor } from '@katalog/shared';
+import { Action, ApiClient, ApiError, ErrorAlert, Field, InstanceInfo, Section, messageFor } from '@katalog/shared';
 
 @Component({
   selector: 'kt-signup-page',
-  imports: [ReactiveFormsModule, RouterLink, ErrorAlert],
+  imports: [ReactiveFormsModule, RouterLink, Action, ErrorAlert, Field, Section],
   template: `
-    <div class="prose stack">
-      <h1>Sign up</h1>
+    <kt-section heading="Sign up">
       @if (!open()) {
         <p>Sign-up is closed on this instance. <a routerLink="/signin">Sign in</a></p>
       } @else if (done()) {
         <p role="status">Check your inbox: we sent a link to verify your email address.</p>
       } @else {
-        <form [formGroup]="form" (ngSubmit)="submit()" class="stack">
-          <label>Handle
-            <input formControlName="handle" autocomplete="username" required [attr.aria-invalid]="handleError() ? true : null" />
-          </label>
-          @if (handleError(); as m) { <p class="field-error">{{ m }}</p> }
-          <label>Email <input type="email" formControlName="email" autocomplete="email" required /></label>
-          <label>Password
-            <input type="password" formControlName="password" autocomplete="new-password" required minlength="10" [attr.aria-invalid]="passwordError() ? true : null" />
-          </label>
-          @if (passwordError(); as m) { <p class="field-error">{{ m }}</p> }
+        <form [formGroup]="form" (ngSubmit)="submit()" class="kit-form">
+          <kt-field label="Handle" [error]="handleError()" required>
+            <input formControlName="handle" autocomplete="username" required />
+          </kt-field>
+          <kt-field label="Email" required><input type="email" formControlName="email" autocomplete="email" required /></kt-field>
+          <kt-field label="Password" [error]="passwordError()" required>
+            <input type="password" formControlName="password" autocomplete="new-password" required minlength="10" />
+          </kt-field>
           <kt-error-alert [error]="general()" />
           <p class="muted">Your handle is public. Who can see your profile can be changed in your account.</p>
-          <div><button type="submit" [disabled]="busy()">Sign up</button></div>
+          <button ktAction tone="primary" type="submit" [busy]="busy()">Sign up</button>
         </form>
       }
-    </div>
+    </kt-section>
   `,
 })
 export class SignupPage {

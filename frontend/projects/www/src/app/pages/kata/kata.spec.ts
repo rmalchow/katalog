@@ -75,7 +75,9 @@ describe('KataPage', () => {
     await settle(fixture);
     expect(el.querySelector('.prose strong')?.textContent).toBe('channels');
     expect(el.textContent).toContain('no more than N goroutines run jobs at once');
-    expect(el.textContent).toContain('12 attempts started, 5 passed');
+    const counts = [...el.querySelectorAll('kt-props dd')].map((d) => d.textContent?.trim());
+    expect(counts.slice(0, 2)).toEqual(['12', '5']);
+    expect(el.textContent).toContain('Started');
     expect(el.textContent).toContain('Socratic questioner');
     const link = el.querySelector<HTMLAnchorElement>('a[href^="/workspaces/new"]');
     expect(link?.getAttribute('href')).toBe('/workspaces/new?persona=katalog%2Fsocratic-questioner');
@@ -90,7 +92,8 @@ describe('KataPage', () => {
     await settle(fixture);
 
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
-    el.querySelector<HTMLButtonElement>('button')!.click();
+    expect(el.querySelector<HTMLSelectElement>('select[aria-label=Version]')?.value).toBe('v1.0.0');
+    [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Start attempt'))!.click();
     const req = http.expectOne((r) => r.method === 'POST' && r.url === '/api/v1/attempts');
     expect(req.request.body).toEqual({ kata: 'alice/go-worker-pool', version: 'v1.0.0' });
     req.flush({ id: '0193d1' }, { status: 201, statusText: 'Created' });
@@ -110,6 +113,8 @@ describe('KataPage', () => {
     http.expectOne('/api/v1/katas/alice/nope').flush(notFound, { status: 404, statusText: 'Not Found' });
     http.expectOne('/api/v1/katas/alice/nope/versions').flush(notFound, { status: 404, statusText: 'Not Found' });
     await settle(fixture);
-    expect((fixture.nativeElement as HTMLElement).querySelector('h1')?.textContent).toBe('Nothing here.');
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('h1')?.textContent).toBe('Page not found');
+    expect(el.querySelector('a[href="/katas"]')?.textContent).toContain('Browse katas');
   });
 });

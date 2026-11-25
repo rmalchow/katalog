@@ -1,10 +1,19 @@
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import {
   ApiClient,
-  ErrorAlert,
+  Badge,
+  FilterBar,
+  Icon,
+  List,
+  type ListState,
+  Notice,
+  Page,
+  Row,
+  SearchInput,
   Session,
+  Toggle,
   type KataSummary,
   type QueryParams,
   type SearchResponse,
@@ -16,9 +25,12 @@ const textKeys = ['q', 'language', 'tool', 'topic', 'difficulty', 'maxMinutes', 
 /** `/katas`: the URL query is the search state; the form only navigates. */
 @Component({
   selector: 'kt-katas-page',
-  imports: [ReactiveFormsModule, RouterLink, ErrorAlert],
+  imports: [ReactiveFormsModule, Badge, FilterBar, Icon, List, Notice, Page, Row, SearchInput, Toggle],
   templateUrl: './katas.html',
-  styles: '.results { list-style: none; padding: 0; } h2 { font-size: 1.15rem; margin: 0; }',
+  styles: `
+    input.compact { width: 8rem; }
+    .semantic-off { margin-top: var(--space-2); }
+  `,
 })
 export class KatasPage {
   private readonly api = inject(ApiClient);
@@ -60,6 +72,17 @@ export class KatasPage {
     return p;
   });
 
+  protected readonly state = computed<ListState>(() =>
+    this.response() ? 'ready' : this.error() ? 'error' : 'loading');
+  /** Any search parameter in the URL: the filter bar offers "Clear". */
+  protected readonly active = computed(() => Object.keys(this.params()).length > 0);
+  /** The fixed choices, plus the URL's value when it is another one. */
+  protected readonly minuteOptions = computed(() => {
+    const m = this.params()['maxMinutes'];
+    const opts = ['15', '30', '60', '120'];
+    return m && !opts.includes(String(m)) ? [...opts, String(m)].sort((a, b) => +a - +b) : opts;
+  });
+
   private seq = 0;
 
   constructor() {
@@ -94,10 +117,18 @@ export class KatasPage {
     }
   }
 
-  /** "go · concurrency · beginner · 45 min · MIT"; a kata without a published version has none. */
+  /** "go · concurrency · beginner · MIT" (minutes stand at the row's end); none without a version. */
   protected facts(k: KataSummary): string {
-    const parts = [...(k.languages ?? []), ...(k.topics ?? []), k.difficulty, k.estimatedMinutes && `${k.estimatedMinutes} min`, k.license];
+    const parts = [...(k.languages ?? []), ...(k.topics ?? []), k.difficulty, k.license];
     return parts.filter(Boolean).join(' · ');
+  }
+
+  protected retry(): void {
+    void this.search(this.params());
+  }
+
+  protected clear(): void {
+    void this.router.navigate(['/katas']);
   }
 
   protected submit(): void {

@@ -30,6 +30,10 @@
               }
             ],
             "styles": [
+              "@angular/cdk/overlay-prebuilt.css",
+              "@fontsource-variable/roboto-condensed/wght.css",
+              "@fontsource-variable/roboto-condensed/wght-italic.css",
+              "@fontsource-variable/jetbrains-mono/wght.css",
               "projects/www/src/styles.scss"
             ]
           },
@@ -43,7 +47,7 @@
                 },
                 {
                   "type": "anyComponentStyle",
-                  "maximumWarning": "4kB",
+                  "maximumWarning": "6kB",
                   "maximumError": "8kB"
                 }
               ],
@@ -104,6 +108,10 @@
               }
             ],
             "styles": [
+              "@angular/cdk/overlay-prebuilt.css",
+              "@fontsource-variable/roboto-condensed/wght.css",
+              "@fontsource-variable/roboto-condensed/wght-italic.css",
+              "@fontsource-variable/jetbrains-mono/wght.css",
               "projects/admin/src/styles.scss"
             ]
           },
@@ -117,7 +125,7 @@
                 },
                 {
                   "type": "anyComponentStyle",
-                  "maximumWarning": "4kB",
+                  "maximumWarning": "6kB",
                   "maximumError": "8kB"
                 }
               ],

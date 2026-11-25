@@ -1,57 +1,59 @@
-import { DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ApiClient, ConfirmDialog, CopyCommand, ErrorAlert, type Token } from '@katalog/shared';
+import { Action, ApiClient, Badge, Confirm, Dialog, ErrorAlert, Field, Identifier, List, Row, Section, Time, type Token } from '@katalog/shared';
 
 @Component({
   selector: 'kt-account-tokens-page',
-  imports: [ReactiveFormsModule, DatePipe, ErrorAlert, ConfirmDialog, CopyCommand],
+  imports: [ReactiveFormsModule, ErrorAlert, Section, List, Row, Badge, Time, Confirm, Dialog, Field, Action, Identifier],
   template: `
-    <h1>Tokens</h1>
-    <p>Personal access tokens: for git over HTTPS and scripts. Treat them like passwords.</p>
-    <form [formGroup]="form" (ngSubmit)="create()" class="stack">
-      <label>Name <input formControlName="name" maxlength="100" /></label>
-      <fieldset>
-        <legend>Scopes</legend>
-        @for (s of scopes; track s.id) {
-          <label><input type="checkbox" [formControlName]="s.id" /> <code>{{ s.name }}</code> <span class="muted">{{ s.help }}</span></label>
-        }
-      </fieldset>
-      <label>Expires in (days) <input type="number" formControlName="days" min="1" max="366" /></label>
-      <kt-error-alert [error]="error()" />
-      <p><button [disabled]="form.invalid || busy()">Create token</button></p>
-    </form>
-
     @if (created(); as t) {
-      <div class="card stack" role="status">
-        <p>Copy your new token now. It is shown only once.</p>
-        <kt-copy-command [command]="t" />
-      </div>
+      <kt-section heading="Your new token" icon="key">
+        <p role="status"><kt-badge tone="ok" icon="ok">Created</kt-badge> Copy your new token now. It is shown only once.</p>
+        <div><kt-identifier [value]="t" label="token" copy /></div>
+      </kt-section>
     }
 
-    @if (tokens().length) {
-      <table>
-        <thead><tr><th>Name</th><th>Scopes</th><th>Created</th><th>Expires</th><th>Last used</th><th></th></tr></thead>
-        <tbody>
-          @for (t of tokens(); track t.id) {
-            <tr>
-              <td>{{ t.name }}</td>
-              <td>{{ t.scopes.join(', ') }}</td>
-              <td>{{ t.createdAt | date: 'yyyy-MM-dd' }}</td>
-              <td>{{ t.expiresAt | date: 'yyyy-MM-dd' }}</td>
-              <td>{{ t.lastUsedAt ? (t.lastUsedAt | date: 'yyyy-MM-dd') : 'never' }}</td>
-              <td><button type="button" class="danger" (click)="pending.set(t.id); dlg.open()">Delete</button></td>
-            </tr>
+    <kt-section heading="Tokens" icon="key">
+      <button actions ktAction tone="primary" icon="add" type="button" (click)="created.set(null); open.set(true)">New token</button>
+      <p class="muted">Personal access tokens: for git over HTTPS and scripts. Treat them like passwords.</p>
+      <kt-error-alert [error]="listError()" />
+      <kt-list label="Tokens" [state]="loaded() ? 'ready' : 'loading'" [count]="tokens().length" emptyText="No tokens yet.">
+        @for (t of tokens(); track t.id) {
+          <li ktRow>
+            {{ t.name }}
+            <span secondary>
+              created <kt-time [value]="t.createdAt" mode="date" />
+              · last used @if (t.lastUsedAt) { <kt-time [value]="t.lastUsedAt" /> } @else { never }
+              · expires <kt-time [value]="t.expiresAt" mode="date" />
+            </span>
+            <span end>
+              @for (s of t.scopes; track s) { <kt-badge>{{ s }}</kt-badge> }
+              <kt-confirm label="Delete" [confirmLabel]="'Delete token ' + t.name" (confirmed)="remove(t.id)" />
+            </span>
+          </li>
+        }
+      </kt-list>
+    </kt-section>
+
+    <kt-dialog [(open)]="open" heading="New token">
+      <form id="token-form" [formGroup]="form" (ngSubmit)="create()" class="kit-form" novalidate>
+        <kt-field label="Name" required><input formControlName="name" maxlength="100" autocomplete="off" /></kt-field>
+        <fieldset>
+          <legend>Scopes</legend>
+          @for (s of scopes; track s.id) {
+            <label><input type="checkbox" [formControlName]="s.id" /> <code>{{ s.name }}</code> <span class="muted">{{ s.help }}</span></label>
           }
-        </tbody>
-      </table>
-    } @else if (loaded()) {
-      <p class="muted">No tokens yet.</p>
-    }
-    <kt-confirm-dialog #dlg heading="Delete token?" confirmLabel="Delete" danger (confirmed)="remove()">
-      <p>Anything using it stops working.</p>
-    </kt-confirm-dialog>
+        </fieldset>
+        <kt-field label="Expires in (days)"><input type="number" formControlName="days" min="1" max="366" /></kt-field>
+        <kt-error-alert [error]="error()" />
+      </form>
+      <div actions>
+        <button ktAction type="button" (click)="open.set(false)">Cancel</button>
+        <button ktAction tone="primary" type="submit" form="token-form" [busy]="busy()" [disabledReason]="form.invalid ? 'Enter a name and a valid expiry' : null">Create token</button>
+      </div>
+    </kt-dialog>
   `,
+  styles: `:host { display: contents; }`,
 })
 export class AccountTokensPage {
   private readonly api = inject(ApiClient);
@@ -64,7 +66,8 @@ export class AccountTokensPage {
   protected readonly loaded = signal(false);
   /** The once-only value: lives in this signal only. */
   protected readonly created = signal<string | null>(null);
-  protected readonly pending = signal<string | null>(null);
+  protected readonly open = signal(false);
+  protected readonly listError = signal<unknown>(null);
   protected readonly error = signal<unknown>(null);
   protected readonly busy = signal(false);
   protected readonly form = new FormGroup({
@@ -83,7 +86,7 @@ export class AccountTokensPage {
     try {
       this.tokens.set((await this.api.get<{ tokens: Token[] }>('/api/v1/me/tokens')).tokens);
     } catch (e) {
-      this.error.set(e);
+      this.listError.set(e);
     } finally {
       this.loaded.set(true);
     }
@@ -101,6 +104,7 @@ export class AccountTokensPage {
     try {
       const t = await this.api.post<Token>('/api/v1/me/tokens', { name: v.name.trim(), scopes, expiresInDays: v.days });
       this.created.set(t.token ?? null);
+      this.open.set(false);
       this.form.controls.name.reset();
       await this.load();
     } catch (e) {
@@ -110,14 +114,12 @@ export class AccountTokensPage {
     }
   }
 
-  protected async remove(): Promise<void> {
-    const id = this.pending();
-    if (!id) return;
+  protected async remove(id: string): Promise<void> {
     try {
       await this.api.delete(`/api/v1/me/tokens/${id}`);
       this.tokens.update((l) => l.filter((t) => t.id !== id));
     } catch (e) {
-      this.error.set(e);
+      this.listError.set(e);
     }
   }
 }

@@ -1,0 +1,94 @@
+import { Dialog as CdkDialog, type DialogRef } from '@angular/cdk/dialog';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  OnDestroy,
+  TemplateRef,
+  ViewContainerRef,
+  effect,
+  inject,
+  input,
+  model,
+  untracked,
+  viewChild,
+} from '@angular/core';
+
+let nextId = 0;
+
+/**
+ * <kt-dialog [(open)]="creating" heading="New token">body<div actions>…</div></kt-dialog>: the kit's
+ * only modal (CDK Dialog). Focus goes to the first field and back to the opener; Escape and the
+ * backdrop close it and set `open` to false.
+ */
+@Component({
+  selector: 'kt-dialog',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <ng-template #tpl>
+      <div class="panel">
+        <h2 [id]="id">{{ heading() }}</h2>
+        <div class="body"><ng-content /></div>
+        <div class="actions"><ng-content select="[actions]" /></div>
+      </div>
+    </ng-template>
+  `,
+  styles: `
+    :host { display: none; }
+    .panel {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+      max-height: calc(100vh - 2rem);
+      overflow: auto;
+      padding: var(--space-5);
+      color: var(--color-text);
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-m);
+      box-shadow: var(--shadow-2);
+    }
+    h2 { margin: 0; font-size: var(--font-size-l); }
+    .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+    .actions:empty { display: none; }
+  `,
+})
+export class Dialog implements OnDestroy {
+  readonly open = model(false);
+  readonly heading = input.required<string>();
+
+  protected readonly id = `kt-dialog-${nextId++}`;
+  private readonly tpl = viewChild.required<TemplateRef<unknown>>('tpl');
+  private readonly dialog = inject(CdkDialog);
+  private readonly vcr = inject(ViewContainerRef);
+  private ref: DialogRef | undefined;
+
+  constructor() {
+    effect(() => {
+      const open = this.open();
+      const tpl = this.tpl();
+      untracked(() => (open ? this.show(tpl) : this.ref?.close()));
+    });
+  }
+
+  private show(tpl: TemplateRef<unknown>): void {
+    if (this.ref) return;
+    const ref = this.dialog.open(tpl, {
+      viewContainerRef: this.vcr,
+      ariaLabelledBy: this.id,
+      // ponytail: a selector instead of 'first-tabbable' (which needs layout, absent in unit tests);
+      // document order means a field in the body wins over the action buttons.
+      autoFocus: 'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [href]',
+      restoreFocus: true,
+      width: 'min(32rem, calc(100vw - 2rem))',
+    });
+    this.ref = ref;
+    ref.closed.subscribe(() => {
+      if (this.ref === ref) this.ref = undefined;
+      this.open.set(false);
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.ref?.close();
+  }
+}

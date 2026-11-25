@@ -1,7 +1,7 @@
-import { Component, inject, input, output, signal, type OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, output, signal, type OnInit } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ApiClient, ErrorAlert, type Verdict } from '@katalog/shared';
+import { Action, ApiClient, ErrorAlert, Field, type Verdict } from '@katalog/shared';
 
 /**
  * Human review of one submission (design.md Decision 8): one row per objective, a verdict and a
@@ -9,8 +9,15 @@ import { ApiClient, ErrorAlert, type Verdict } from '@katalog/shared';
  */
 @Component({
   selector: 'kt-review-form',
-  imports: [ReactiveFormsModule, ErrorAlert],
+  imports: [ReactiveFormsModule, Action, ErrorAlert, Field],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './review-form.html',
+  styles: `
+    .objectives { display: flex; flex-direction: column; gap: var(--space-3); }
+    .objective { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2) var(--space-4); align-items: end; }
+    .check { display: flex; gap: var(--space-2); align-items: baseline; }
+    @media (max-width: 40rem) { .objective { grid-template-columns: minmax(0, 1fr); } }
+  `,
 })
 export class ReviewForm implements OnInit {
   readonly submissionId = input.required<string>();

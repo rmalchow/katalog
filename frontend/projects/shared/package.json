@@ -1,0 +1,5 @@
+{
+  "name": "@katalog/shared",
+  "private": true,
+  "sideEffects": false
+}

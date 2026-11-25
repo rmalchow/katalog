@@ -15,7 +15,8 @@
     "target": "ES2022",
     "module": "preserve",
     "paths": {
-      "@katalog/shared": ["./projects/shared/src/index.ts"]
+      "@katalog/shared": ["./projects/shared/src/index.ts"],
+      "@katalog/shared/markdown": ["./projects/shared/src/markdown.ts"]
     }
   },
   "angularCompilerOptions": {

@@ -1,56 +1,45 @@
-import { DatePipe } from '@angular/common';
 import { Component, effect, inject, input, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { ApiClient, CopyCommand, ErrorAlert, type Repository } from '@katalog/shared';
+import { ApiClient, Badge, FilterBar, List, More, Page, Row, SearchInput, Time, VISIBILITY_LABEL, type Repository } from '@katalog/shared';
 
 const PAGE = 50;
 
 /** Read-only repository list; filters live in the URL query (?kind=&owner=&q=). */
 @Component({
   selector: 'kt-repositories-page',
-  imports: [DatePipe, CopyCommand, ErrorAlert],
+  imports: [Page, List, Row, Badge, Time, FilterBar, SearchInput, More],
   template: `
-    <h1>Repositories</h1>
-    <form (submit)="apply($event, k.value, o.value, n.value)" class="stack">
-      <label>Kind
-        <select #k [value]="kind() ?? ''">
-          <option value="">all</option>
-          @for (x of kinds; track x) {
-            <option [value]="x" [selected]="x === kind()">{{ x }}</option>
-          }
-        </select>
-      </label>
-      <label>Owner <input #o [value]="owner() ?? ''" /></label>
-      <label>Name <input #n [value]="q() ?? ''" /></label>
-      <button>Filter</button>
-    </form>
-    <p class="muted">Workspaces are private and not listed.</p>
-    <kt-error-alert [error]="error()" />
-    @if (items().length) {
-      <table class="dense">
-        <thead><tr><th>Owner</th><th>Name</th><th>Kind</th><th>Visibility</th><th>Created</th><th>Clone URL</th></tr></thead>
-        <tbody>
-          @for (r of items(); track r.id) {
-            <tr>
-              <td>{{ r.owner }}</td>
-              <td>{{ r.name }}</td>
-              <td>{{ r.kind }}</td>
-              <td>{{ r.visibility }}</td>
-              <td>{{ r.createdAt | date: 'yyyy-MM-dd' }}</td>
-              <td><kt-copy-command [command]="r.cloneUrl" /></td>
-            </tr>
-          }
-        </tbody>
-      </table>
-      @if (more()) {
-        <p><button type="button" class="secondary" (click)="loadMore()">Load more</button></p>
-      }
-    } @else if (loaded()) {
-      <p class="muted">No repositories match.</p>
-    }
+    <kt-page heading="Repositories" lede="Workspaces are private and not listed.">
+      <kt-list label="Repositories" style="--cols: 8rem 1fr 7rem 8rem 7rem"
+               [state]="error() ? 'error' : loaded() ? 'ready' : 'loading'" [error]="error()" [count]="items().length"
+               [filtered]="!!(kind() || owner() || q())" emptyText="No repositories match." (clear)="clear()" (retry)="reload()">
+        <kt-filter-bar band [active]="!!(kind() || owner() || q())" (clear)="clear()">
+          <select aria-label="Kind" [value]="kind() ?? ''" (change)="set('kind', $any($event.target).value)">
+            <option value="">all kinds</option>
+            @for (x of kinds; track x) {
+              <option [value]="x" [selected]="x === kind()">{{ x }}</option>
+            }
+          </select>
+          <input type="text" aria-label="Owner" placeholder="Owner" [value]="owner() ?? ''" (change)="set('owner', $any($event.target).value.trim())" />
+          <kt-search-input label="Search names" placeholder="Name" [value]="q() ?? ''" (committed)="set('q', $event.trim())" />
+        </kt-filter-bar>
+        <div head><span>Owner</span><span>Name</span><span>Kind</span><span>Visibility</span><span>Created</span></div>
+        @for (r of items(); track r.id) {
+          <li ktRow class="cols">
+            <span>{{ r.owner }}</span>
+            <span>{{ r.name }}</span>
+            <span><kt-badge>{{ r.kind }}</kt-badge></span>
+            <span>{{ labels[r.visibility] }}</span>
+            <kt-time [value]="r.createdAt" mode="date" />
+          </li>
+        }
+        <kt-more foot [shown]="items().length" [hasMore]="more()" (more)="loadMore()" />
+      </kt-list>
+    </kt-page>
   `,
 })
 export class RepositoriesPage {
+  protected readonly labels = VISIBILITY_LABEL;
   private readonly api = inject(ApiClient);
   private readonly router = inject(Router);
   readonly kind = input<string>();
@@ -87,10 +76,15 @@ export class RepositoriesPage {
     return this.fetch(this.kind(), this.owner(), this.q(), this.items().at(-1)?.id ?? null);
   }
 
-  protected apply(ev: Event, kind: string, owner: string, q: string): void {
-    ev.preventDefault();
-    void this.router.navigate([], {
-      queryParams: { kind: kind || null, owner: owner.trim() || null, q: q.trim() || null },
-    });
+  protected reload(): Promise<void> {
+    return this.fetch(this.kind(), this.owner(), this.q(), null);
+  }
+
+  protected set(key: 'kind' | 'owner' | 'q', value: string): void {
+    void this.router.navigate([], { queryParams: { [key]: value || null }, queryParamsHandling: 'merge' });
+  }
+
+  protected clear(): void {
+    void this.router.navigate([], { queryParams: { kind: null, owner: null, q: null } });
   }
 }

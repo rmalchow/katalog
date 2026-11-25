@@ -1,0 +1,106 @@
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, type Signal, afterNextRender, computed, inject, input, signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { NavigationCancel, NavigationEnd, NavigationError, NavigationStart, Router, RouterLink } from '@angular/router';
+import { filter, map } from 'rxjs';
+import { InstanceInfo } from '../../instance';
+import { Session } from '../../session';
+import { Icon } from '../icon';
+import type { MenuItem, NavSection } from './nav';
+import { SideNav } from './side-nav';
+import { ThemeButton } from './theme-button';
+import { ToastRegion } from './toasts';
+import { UserMenu } from './user-menu';
+
+export type ShellLayout = 'app' | 'public' | 'auth';
+
+/** `data.layout` of the deepest activated route, read after each navigation; for the apps' roots. */
+export function routeLayout(): Signal<ShellLayout | undefined> {
+  const router = inject(Router);
+  return toSignal(
+    router.events.pipe(
+      filter((e) => e instanceof NavigationEnd),
+      map(() => {
+        let r = router.routerState.snapshot.root;
+        while (r.firstChild) r = r.firstChild;
+        return r.data['layout'] as ShellLayout | undefined;
+      }),
+    ),
+  );
+}
+
+/**
+ * <kt-shell>: everything around a page, shared by both apps (design.md Decision 4): skip link, top
+ * bar (brand, `[topbar]` slot, user menu, theme), side nav (drawer below 52rem), route progress,
+ * main content (default slot), footer with the instance's legal links, toast region.
+ */
+@Component({
+  selector: 'kt-shell',
+  imports: [RouterLink, Icon, SideNav, ThemeButton, ToastRegion, UserMenu],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './shell.html',
+  styleUrl: './shell.scss',
+  host: {
+    '[class]': '"layout-" + layout()',
+    '[class.has-nav]': 'hasNav()',
+    '[class.open]': 'open()',
+    '(document:keydown.escape)': 'escape()',
+  },
+})
+export class Shell {
+  readonly brand = input('Katalog');
+  /** Muted text after the brand (admin: the instance name). */
+  readonly brandSub = input<string | null | undefined>(null);
+  readonly brandLink = input('/');
+  readonly nav = input<NavSection[]>([]);
+  readonly userMenu = input<MenuItem[]>([]);
+  readonly layout = input<ShellLayout>('app');
+
+  protected readonly session = inject(Session);
+  private readonly info = inject(InstanceInfo);
+  private readonly injector = inject(Injector);
+  private readonly toggle = viewChild<ElementRef<HTMLButtonElement>>('toggle');
+
+  protected readonly hasNav = computed(() => this.layout() === 'app' && this.nav().some((s) => s.entries.length > 0));
+  /** The drawer (below 52rem). */
+  protected readonly open = signal(false);
+  /** A navigation is running (the progress bar shows after the delayed reveal). */
+  protected readonly loading = signal(false);
+  protected readonly legal = computed(() => {
+    const l = this.info.instance()?.legal;
+    return l && (l.imprint || l.privacy) ? l : null;
+  });
+
+  constructor() {
+    inject(Router)
+      .events.pipe(takeUntilDestroyed())
+      .subscribe((e) => {
+        if (e instanceof NavigationStart) this.loading.set(true);
+        if (e instanceof NavigationEnd || e instanceof NavigationCancel || e instanceof NavigationError) {
+          this.loading.set(false);
+          this.open.set(false);
+        }
+        // After each navigation (not the first page load) move focus to the new page's <h1>, so
+        // screen readers announce it; the main area when it has none yet.
+        if (e instanceof NavigationEnd && e.id > 1) afterNextRender(() => focusHeading(), { injector: this.injector });
+      });
+  }
+
+  protected escape(): void {
+    if (!this.open()) return;
+    this.open.set(false);
+    this.toggle()?.nativeElement.focus();
+  }
+
+  // The base href turns a plain "#main" link into a navigation to "/#main"; focus instead.
+  protected skip(event: Event): void {
+    event.preventDefault();
+    focusHeading();
+  }
+}
+
+function focusHeading(): void {
+  const target = document.querySelector<HTMLElement>('main h1') ?? document.querySelector<HTMLElement>('main');
+  if (!target) return;
+  if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+  target.focus({ preventScroll: true });
+}

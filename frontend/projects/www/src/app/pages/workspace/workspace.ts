@@ -1,62 +1,68 @@
-import { Component, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
-import { Agent, ApiClient, ApiError, CopyCommand, ErrorAlert, InstanceInfo, Persona, Workspace } from '@katalog/shared';
-import { RelativeTime } from '../../ui/relative-time';
+import { Action, Agent, ApiClient, ApiError, Badge, CopyCommand, ErrorAlert, Field, InstanceInfo, Notice, Page, Persona, Props, Section, Toasts, formatDate, Workspace } from '@katalog/shared';
 import { NotFoundPage } from '../not-found/not-found';
 
 const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
 
 @Component({
   selector: 'kt-workspace-page',
-  imports: [ReactiveFormsModule, CopyCommand, ErrorAlert, RelativeTime, NotFoundPage],
+  imports: [ReactiveFormsModule, CopyCommand, ErrorAlert, NotFoundPage, Page, Section, Props, Badge, Field, Action, Notice],
   template: `
     @if (notFound()) {
-      <kt-not-found />
+      <kt-not-found-page />
     } @else {
-      <h1>{{ ws()?.name ?? 'Workspace' }}</h1>
-      <kt-error-alert [error]="error()" />
-      @if (ws(); as w) {
-        <p>
-          Persona: {{ w.persona.title }} · Agent: {{ w.agent.title }}
-          @if (w.generatedAt) { · generated <kt-relative-time [value]="w.generatedAt" /> }
-          @if (w.generatedCommit) { · <code>{{ w.generatedCommit.slice(0, 7) }}</code> }
-          @else { · <span class="badge muted">not generated yet</span> }
-        </p>
-        @if (w.outdated) {
-          <p class="alert" role="status">Newer templates are available. Regenerate to update this workspace.</p>
+      <kt-page [heading]="ws()?.name ?? 'Workspace'" [crumbs]="[{ label: 'Workspaces', link: '/workspaces' }, { label: ws()?.name ?? 'Workspace' }]">
+        @if (ws()?.outdated) { <kt-badge badges tone="warn">Outdated</kt-badge> }
+        <kt-error-alert [error]="error()" />
+        @if (ws(); as w) {
+          @if (w.outdated) {
+            <kt-notice tone="warn" icon="refresh">Newer templates are available. Regenerate to update this workspace.</kt-notice>
+          }
+          <kt-props [items]="props()" />
+
+          <kt-section heading="Next steps" icon="terminal">
+            <ol class="steps">
+              @if (instance.instance()?.cliInstall; as install) {
+                <li>Install the CLI <kt-copy-command [command]="install" /></li>
+              }
+              <li>Log in <kt-copy-command [command]="'katalog login --instance ' + origin" /></li>
+              <li>Let git use the CLI <kt-copy-command command="katalog setup-git" /></li>
+              <li>Clone the workspace <kt-copy-command [command]="'git clone ' + w.cloneUrl" /></li>
+              <li>Open the folder in {{ w.agent.title }} and say: "start a kata about Go channels".</li>
+            </ol>
+          </kt-section>
+
+          <kt-section heading="Regenerate" icon="refresh">
+            <form [formGroup]="form" (ngSubmit)="regenerate()" class="kit-form" novalidate>
+              <div class="kit-grid">
+                <kt-field label="Persona">
+                  <select formControlName="persona">
+                    @for (p of personas(); track ref(p)) { <option [value]="ref(p)">{{ p.title }}</option> }
+                  </select>
+                </kt-field>
+                <kt-field label="Agent">
+                  <select formControlName="agent">
+                    @for (a of agents(); track ref(a)) { <option [value]="ref(a)">{{ a.title }}</option> }
+                  </select>
+                </kt-field>
+              </div>
+              <p class="muted">Your own files in the workspace are kept; generated files are replaced (git pull to get them).</p>
+              @if (upToDate()) { <kt-notice tone="ok" icon="ok">Already up to date.</kt-notice> }
+              <div class="kit-form-actions">
+                <button ktAction tone="primary" type="submit" icon="refresh" [busy]="busy()">Regenerate</button>
+              </div>
+            </form>
+          </kt-section>
         }
-        @if (message()) { <p class="alert ok" role="status">{{ message() }}</p> }
-
-        <h2>Next steps</h2>
-        <ol class="stack">
-          <li>Install the CLI <kt-copy-command [command]="instance.instance()?.cliInstall ?? ''" /></li>
-          <li>Log in <kt-copy-command [command]="'katalog login --instance ' + origin" /></li>
-          <li>Let git use the CLI <kt-copy-command command="katalog setup-git" /></li>
-          <li>Clone the workspace <kt-copy-command [command]="'git clone ' + w.cloneUrl" /></li>
-          <li>Open the folder in {{ w.agent.title }} and say: "start a kata about Go channels".</li>
-        </ol>
-
-        <h2>Change persona or agent</h2>
-        <form [formGroup]="form" (ngSubmit)="regenerate()" class="cluster">
-          <label>Persona
-            <select formControlName="persona">
-              @for (p of personas(); track ref(p)) { <option [value]="ref(p)">{{ p.title }}</option> }
-            </select>
-          </label>
-          <label>Agent
-            <select formControlName="agent">
-              @for (a of agents(); track ref(a)) { <option [value]="ref(a)">{{ a.title }}</option> }
-            </select>
-          </label>
-          <button type="submit" [disabled]="busy()">Regenerate</button>
-        </form>
-        <p class="muted">Your own files in the workspace are kept; generated files are replaced (git pull to get them).</p>
-      }
+      </kt-page>
     }
   `,
+  styles: `.steps { margin: 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }`,
 })
 export class WorkspacePage {
   private readonly api = inject(ApiClient);
+  private readonly toasts = inject(Toasts);
   protected readonly instance = inject(InstanceInfo);
   protected readonly ref = ref;
   protected readonly origin = location.origin;
@@ -68,7 +74,17 @@ export class WorkspacePage {
   readonly agents = signal<Agent[]>([]);
   readonly error = signal<unknown>(null);
   readonly notFound = signal(false);
-  readonly message = signal('');
+  readonly upToDate = signal(false);
+  protected readonly props = computed(() => {
+    const w = this.ws();
+    if (!w) return [];
+    return [
+      { label: 'Persona', value: w.persona.title },
+      { label: 'Agent', value: w.agent.title },
+      { label: 'Generated', value: w.generatedAt ? formatDate(new Date(w.generatedAt), true) : 'not generated yet' },
+      { label: 'Commit', value: w.generatedCommit ? w.generatedCommit.slice(0, 7) : '-', mono: true },
+    ];
+  });
   readonly busy = signal(false);
 
   readonly form = new FormGroup({
@@ -100,7 +116,7 @@ export class WorkspacePage {
     const w = this.ws();
     if (!w) return;
     this.error.set(null);
-    this.message.set('');
+    this.upToDate.set(false);
     this.busy.set(true);
     const { persona, agent } = this.form.getRawValue();
     const body: Record<string, string> = {};
@@ -109,11 +125,8 @@ export class WorkspacePage {
     try {
       const r = await this.api.post<Workspace>(`/api/v1/workspaces/${w.id}/regenerate`, body);
       this.setWs(r);
-      this.message.set(
-        r.changed
-          ? 'Regenerated: a new commit is on main. Run git pull in your clone.'
-          : 'Already up to date.',
-      );
+      if (r.changed) this.toasts.success('Regenerated: a new commit is on main. Run git pull in your clone.');
+      else this.upToDate.set(true);
     } catch (e) {
       this.error.set(e);
     } finally {

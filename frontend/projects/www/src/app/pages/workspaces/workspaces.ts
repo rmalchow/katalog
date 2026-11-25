@@ -1,46 +1,43 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { ApiClient, Action, Badge, List, Page, Row, Time, Workspace } from '@katalog/shared';
 import { RouterLink } from '@angular/router';
-import { ApiClient, ErrorAlert, Workspace } from '@katalog/shared';
-import { RelativeTime } from '../../ui/relative-time';
 
 @Component({
   selector: 'kt-workspaces-page',
-  imports: [RouterLink, ErrorAlert, RelativeTime],
+  imports: [RouterLink, Page, List, Row, Badge, Time, Action],
   template: `
-    <div class="cluster">
-      <h1>My workspaces</h1>
-      <a class="button" routerLink="/workspaces/new">New workspace</a>
-    </div>
-    <kt-error-alert [error]="error()" />
-    @if (workspaces(); as list) {
-      @if (list.length === 0) {
-        <p class="muted">No workspaces yet. A workspace is a repository with your persona and agent set up.</p>
-      } @else {
-        <ul class="stack">
-          @for (w of list; track w.id) {
-            <li class="card">
-              <a [routerLink]="['/workspaces', w.id]">{{ w.name }}</a>
-              <span class="muted">
-                {{ w.persona.title }} · {{ w.agent.title }}
-                @if (w.generatedAt) { · generated <kt-relative-time [value]="w.generatedAt" /> }
-              </span>
-              @if (w.outdated) { <span class="badge danger">outdated</span> }
-            </li>
-          }
-        </ul>
-      }
-    } @else if (!error()) {
-      <p class="muted">Loading…</p>
-    }
+    <kt-page heading="Workspaces" lede="A workspace is a repository with your persona and agent set up.">
+      <a actions ktAction tone="primary" icon="add" routerLink="/workspaces/new">New workspace</a>
+      <kt-list label="Workspaces" [state]="state()" [error]="failure()" [count]="workspaces()?.length ?? 0"
+        emptyText="No workspaces yet." (retry)="load()">
+        @for (w of workspaces(); track w.id) {
+          <li ktRow [link]="['/workspaces', w.id]">
+            {{ w.name }}
+            <span secondary>{{ w.persona.title }} · {{ w.agent.title }}</span>
+            <span end>
+              @if (w.outdated) { <kt-badge tone="warn">Outdated</kt-badge> }
+              @if (w.generatedAt) { <span class="muted">generated <kt-time [value]="w.generatedAt" /></span> }
+            </span>
+          </li>
+        }
+      </kt-list>
+    </kt-page>
   `,
 })
 export class WorkspacesPage {
+  private readonly api = inject(ApiClient);
   readonly workspaces = signal<Workspace[] | null>(null);
-  readonly error = signal<unknown>(null);
+  readonly failure = signal<unknown>(null);
+  protected readonly state = computed(() => (this.failure() ? 'error' : this.workspaces() ? 'ready' : 'loading'));
 
   constructor() {
-    inject(ApiClient)
+    this.load();
+  }
+
+  protected load(): void {
+    this.failure.set(null);
+    this.api
       .get<{ workspaces: Workspace[] }>('/api/v1/workspaces')
-      .then((r) => this.workspaces.set(r.workspaces), (e) => this.error.set(e));
+      .then((r) => this.workspaces.set(r.workspaces), (e) => this.failure.set(e));
   }
 }

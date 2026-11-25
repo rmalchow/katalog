@@ -1,38 +1,29 @@
-import { Component, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiClient, ApiError, ConfirmDialog, ErrorAlert, type AdminUser } from '@katalog/shared';
+import { ApiClient, ApiError, Action, Confirm, ErrorAlert, List, Page, Row, Time, type AdminUser, type ListState } from '@katalog/shared';
 import { PendingCount } from '../../shell/pending-count';
 
 @Component({
   selector: 'kt-approvals-page',
-  imports: [RouterLink, DatePipe, ErrorAlert, ConfirmDialog],
+  imports: [RouterLink, Action, Confirm, ErrorAlert, List, Page, Row, Time],
   template: `
-    <div class="stack">
-      <h1>Approvals</h1>
-      <kt-error-alert [error]="error()" />
-      @if (loaded() && users().length === 0) {
-        <p class="muted">No one is waiting.</p>
-      }
-      @for (u of users(); track u.id) {
-        <article class="card stack">
-          <p>
-            <a [routerLink]="['/users', u.id]"><strong>&#64;{{ u.handle }}</strong></a>
-            {{ u.email ?? '' }}
-          </p>
-          <p class="muted">
-            {{ u.providers.length ? u.providers.join(', ') : 'password' }} · requested {{ u.createdAt | date: 'yyyy-MM-dd HH:mm' }}
-          </p>
-          <p class="cluster">
-            <button type="button" [disabled]="busy()" (click)="act(u, 'approve')">Approve</button>
-            <button type="button" class="danger" [disabled]="busy()" (click)="target = u; rejecting.open()">Reject</button>
-          </p>
-        </article>
-      }
-      <kt-confirm-dialog #rejecting heading="Reject this user?" confirmLabel="Reject" danger (confirmed)="act(target!, 'reject')">
-        Rejecting deletes the account of &#64;{{ target?.handle }}. This cannot be undone.
-      </kt-confirm-dialog>
-    </div>
+    <kt-page heading="Approvals" lede="Accounts waiting for an admin to let them in.">
+      <kt-error-alert [error]="actionError()" />
+      <kt-list label="Pending approvals" [state]="state()" [error]="error()" [busy]="busy()" [count]="users().length"
+               emptyText="No one is waiting." (retry)="load()">
+        @for (u of users(); track u.id) {
+          <li ktRow>
+            <a [routerLink]="['/users', u.id]">&#64;{{ u.handle }}</a>
+            <span secondary>{{ u.email ?? 'no email' }} · {{ u.providers.length ? u.providers.join(', ') : 'password' }}</span>
+            <span end>
+              <span class="muted">requested <kt-time [value]="u.createdAt" /></span>
+              <button ktAction tone="primary" type="button" [disabled]="busy()" (click)="act(u, 'approve')">Approve</button>
+              <kt-confirm label="Reject" [confirmLabel]="'Reject and delete @' + u.handle" (confirmed)="act(u, 'reject')" />
+            </span>
+          </li>
+        }
+      </kt-list>
+    </kt-page>
   `,
 })
 export class ApprovalsPage {
@@ -42,14 +33,16 @@ export class ApprovalsPage {
   protected readonly users = signal<AdminUser[]>([]);
   protected readonly loaded = signal(false);
   protected readonly busy = signal(false);
-  protected readonly error = signal<ApiError | null>(null);
-  protected target: AdminUser | null = null;
+  protected readonly error = signal<ApiError | null>(null); // the load; hides the rows
+  protected readonly actionError = signal<ApiError | null>(null); // approve/reject; rows stay
+  protected readonly state = computed<ListState>(() => (this.error() ? 'error' : this.loaded() ? 'ready' : 'loading'));
 
   constructor() {
     void this.load();
   }
 
-  private async load(): Promise<void> {
+  protected async load(): Promise<void> {
+    this.error.set(null);
     try {
       const r = await this.api.get<{ users: AdminUser[] }>('/api/v1/admin/users', { status: 'pending', limit: 100 });
       this.users.set(r.users);
@@ -61,14 +54,14 @@ export class ApprovalsPage {
 
   protected async act(u: AdminUser, verb: 'approve' | 'reject'): Promise<void> {
     this.busy.set(true);
-    this.error.set(null);
+    this.actionError.set(null);
     try {
       await this.api.post(`/api/v1/admin/users/${u.id}/${verb}`);
       this.users.update((l) => l.filter((x) => x.id !== u.id));
     } catch (e) {
       const err = e instanceof ApiError ? e : new ApiError(0, 'unavailable', '');
       if (err.code === 'not_pending') await this.load(); // someone else decided meanwhile
-      else this.error.set(err);
+      else this.actionError.set(err);
     } finally {
       this.busy.set(false);
       void this.pending.refresh();

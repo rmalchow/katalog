@@ -1,33 +1,32 @@
 import { Component, inject, input, signal, type OnInit } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ApiClient, ApiError, ErrorAlert } from '@katalog/shared';
+import { Action, ApiClient, ApiError, ErrorAlert, Field, Section } from '@katalog/shared';
 
 @Component({
   selector: 'kt-verify-email-page',
-  imports: [ReactiveFormsModule, RouterLink, ErrorAlert],
+  imports: [ReactiveFormsModule, RouterLink, Action, ErrorAlert, Field, Section],
   template: `
-    <div class="prose stack">
-      <h1>Verify your email</h1>
+    <kt-section heading="Verify your email">
       @switch (state()) {
         @case ('working') { <p role="status">Verifying…</p> }
         @case ('ok') {
           <p role="status">Your email address is verified.</p>
-          <p><a class="button" routerLink="/signin">Sign in</a></p>
+          <a ktAction tone="primary" routerLink="/signin">Sign in</a>
         }
         @default {
           @if (error(); as e) { <kt-error-alert [error]="e" /> }
           @if (sent()) {
             <p role="status">If the address belongs to an account, a new link is on its way.</p>
           } @else {
-            <form [formGroup]="form" (ngSubmit)="resend()" class="stack">
-              <label>Email <input type="email" formControlName="email" autocomplete="email" required /></label>
-              <div><button type="submit">Send a new link</button></div>
+            <form [formGroup]="form" (ngSubmit)="resend()" class="kit-form">
+              <kt-field label="Email" required><input type="email" formControlName="email" autocomplete="email" required /></kt-field>
+              <button ktAction tone="primary" type="submit">Send a new link</button>
             </form>
           }
         }
       }
-    </div>
+    </kt-section>
   `,
 })
 export class VerifyEmailPage implements OnInit {

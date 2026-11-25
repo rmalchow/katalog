@@ -1,38 +1,35 @@
-<form class="stack" [formGroup]="form" (ngSubmit)="submit()">
-  <fieldset class="stack" formArrayName="objectives">
+<form class="kit-form" [formGroup]="form" (ngSubmit)="submit()">
+  <fieldset class="objectives" formArrayName="objectives">
     <legend>Objectives</legend>
     @for (o of objectives(); track o.id; let i = $index) {
-      <div class="cluster" [formGroupName]="i">
-        <label><input type="checkbox" formControlName="met" /> {{ o.title }} <span class="muted">({{ o.id }})</span></label>
-        <label>
-          <span class="visually-hidden">Comment on {{ o.title }}</span>
-          <input type="text" formControlName="comment" placeholder="Comment (optional)" maxlength="2000" />
-        </label>
+      <div class="objective" [formGroupName]="i">
+        <label class="check"><input type="checkbox" formControlName="met" /> {{ o.title }} <span class="muted kit-mono">{{ o.id }}</span></label>
+        <kt-field [label]="'Comment on ' + o.title">
+          <input type="text" formControlName="comment" placeholder="Optional" maxlength="2000" />
+        </kt-field>
       </div>
     }
   </fieldset>
 
-  <fieldset class="cluster">
+  <fieldset class="kit-choices">
     <legend>Verdict</legend>
-    <label><input type="radio" formControlName="verdict" value="needs_work" /> needs work</label>
-    <label><input type="radio" formControlName="verdict" value="passed" /> passed</label>
+    <label>
+      <input type="radio" formControlName="verdict" value="needs_work" />
+      <span>Needs work<small>The learner corrects and submits again.</small></span>
+    </label>
+    <label>
+      <input type="radio" formControlName="verdict" value="passed" />
+      <span>Passed<small>Every objective is met.</small></span>
+    </label>
   </fieldset>
 
   @let summaryBad = form.controls.summary.invalid && form.controls.summary.touched;
-  <label class="stack">
-    Summary
-    <textarea
-      formControlName="summary"
-      rows="4"
-      required
-      [attr.aria-invalid]="summaryBad"
-      [attr.aria-describedby]="summaryBad ? 'summary-error-' + submissionId() : null"
-    ></textarea>
-  </label>
-  @if (summaryBad) {
-    <p class="field-error" [id]="'summary-error-' + submissionId()">Write a summary.</p>
-  }
+  <kt-field label="Summary" required [error]="summaryBad ? 'Write a summary.' : null">
+    <textarea formControlName="summary" rows="4" required></textarea>
+  </kt-field>
 
   <kt-error-alert [error]="error()" />
-  <p><button type="submit" [disabled]="busy()">Post review</button></p>
+  <div class="kit-form-actions">
+    <button ktAction tone="primary" type="submit" [busy]="busy()">Post review</button>
+  </div>
 </form>

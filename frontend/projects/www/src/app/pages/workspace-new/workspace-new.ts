@@ -1,45 +1,50 @@
 import { Component, inject, input, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { Agent, ApiClient, ApiError, ErrorAlert, Persona, Workspace } from '@katalog/shared';
+import { Action, Agent, ApiClient, ApiError, ErrorAlert, Field, Page, Persona, Section, Workspace } from '@katalog/shared';
 
 const ref = (p: Persona) => `${p.owner}/${p.name}`;
 
 @Component({
   selector: 'kt-workspace-new-page',
-  imports: [ReactiveFormsModule, RouterLink, ErrorAlert],
+  imports: [ReactiveFormsModule, RouterLink, ErrorAlert, Page, Section, Field, Action],
   template: `
-    <h1>New workspace</h1>
-    <kt-error-alert [error]="loadError()" />
-    <form [formGroup]="form" (ngSubmit)="submit()" class="stack" novalidate>
-      <div>
-        <label for="ws-name">Name</label>
-        <input id="ws-name" formControlName="name" autocomplete="off"
-          [attr.aria-invalid]="nameError() ? 'true' : null" aria-describedby="ws-name-err" />
-        <div id="ws-name-err" class="field-error">{{ nameError() }}</div>
-      </div>
-      <fieldset>
-        <legend>Persona</legend>
-        @for (p of personas(); track ref(p)) {
-          <label><input type="radio" formControlName="persona" [value]="ref(p)" /> {{ p.title }}
-            <span class="muted">{{ p.summary }}</span></label>
+    <kt-page heading="New workspace" [crumbs]="[{ label: 'Workspaces', link: '/workspaces' }, { label: 'New workspace' }]">
+      <kt-error-alert [error]="loadError()" />
+      <form [formGroup]="form" (ngSubmit)="submit()" class="kit-form" novalidate>
+        <kt-section heading="Workspace" icon="workspace">
+          <div class="kit-form">
+            <kt-field label="Name" [error]="nameError()" hint="Lowercase letters, digits and single hyphens.">
+              <input formControlName="name" autocomplete="off" />
+            </kt-field>
+            <fieldset class="kit-choices">
+              <legend>Persona</legend>
+              @for (p of personas(); track ref(p)) {
+                <label><input type="radio" formControlName="persona" [value]="ref(p)" />
+                  <span>{{ p.title }}<small>{{ p.summary }}</small></span></label>
+              }
+            </fieldset>
+            <fieldset class="kit-choices">
+              <legend>Agent</legend>
+              @for (a of agents(); track ref(a)) {
+                <label><input type="radio" formControlName="agent" [value]="ref(a)" />
+                  <span>{{ a.title }}<small>{{ a.summary }}</small></span></label>
+              }
+            </fieldset>
+          </div>
+        </kt-section>
+        @if (gitUnavailable()) {
+          <p role="alert">
+            The workspace was created but its files could not be generated yet. Press Regenerate in a moment
+            on its page in <a routerLink="/workspaces">your workspaces</a>.
+          </p>
         }
-      </fieldset>
-      <fieldset>
-        <legend>Agent</legend>
-        @for (a of agents(); track ref(a)) {
-          <label><input type="radio" formControlName="agent" [value]="ref(a)" /> {{ a.title }}</label>
-        }
-      </fieldset>
-      @if (gitUnavailable()) {
-        <p class="alert" role="alert">
-          The workspace was created but its files could not be generated yet. Press Regenerate in a moment
-          on its page in <a routerLink="/workspaces">your workspaces</a>.
-        </p>
-      }
-      <kt-error-alert [error]="submitError()" />
-      <div><button type="submit" [disabled]="busy()">Create workspace</button></div>
-    </form>
+        <kt-error-alert [error]="submitError()" />
+        <div class="kit-form-actions">
+          <button ktAction tone="primary" type="submit" [busy]="busy()">Create workspace</button>
+        </div>
+      </form>
+    </kt-page>
   `,
 })
 export class WorkspaceNewPage {
@@ -75,8 +80,10 @@ export class WorkspaceNewPage {
       ([p, a]) => {
         this.personas.set(p.personas);
         this.agents.set(a.agents);
-        const pick = (list: Persona[], want?: string) =>
-          (list.find((x) => ref(x) === want) ?? list[0]) && ref(list.find((x) => ref(x) === want) ?? list[0]);
+        const pick = (list: Persona[], want?: string) => {
+          const hit = list.find((x) => ref(x) === want) ?? list[0];
+          return hit && ref(hit);
+        };
         this.form.patchValue({
           persona: pick(p.personas, this.persona()) ?? '',
           agent: pick(a.agents, this.agent()) ?? '',

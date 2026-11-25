@@ -80,7 +80,7 @@ describe('AttemptPage', () => {
     expect(codes).toContain('katalog resume go-worker-pool-1');
     expect(codes).toContain('git clone https://www.example/git/bob/go-worker-pool-1.git');
     expect(el.querySelector('kt-review-form')).toBeNull();
-    expect(el.textContent).toContain('self-reported');
+    expect(el.textContent?.toLowerCase()).toContain('self-reported');
     expect(el.textContent).toContain('leaks the feeder goroutine');
   });
 
@@ -129,7 +129,7 @@ describe('AttemptPage', () => {
     (el.querySelector('kt-review-form button[type=submit]') as HTMLButtonElement).click();
     await fixture.whenStable();
     http.expectNone('/api/v1/submissions/s1/reviews');
-    expect(el.querySelector('.field-error')?.textContent).toContain('Write a summary');
+    expect(el.querySelector('kt-field .error')?.textContent).toContain('Write a summary');
   });
 
   it('offers admins the form on platform katas', async () => {

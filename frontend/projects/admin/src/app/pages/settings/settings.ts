@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
-import { ApiClient, ApiError, InstanceInfo, type AdminInstance, messageFor, type Visibility } from '@katalog/shared';
+import { Action, ApiClient, ApiError, Field, InstanceInfo, Notice, Page, Section, Toasts, type AdminInstance, messageFor, VISIBILITY_LABEL, type Visibility } from '@katalog/shared';
 
 // Texts for codes only this page produces (design.md Decision 5).
 const texts: Record<string, string> = {
@@ -15,48 +15,58 @@ function textFor(e: unknown): string {
 
 @Component({
   selector: 'kt-settings-page',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, Page, Section, Field, Action, Notice],
   template: `
-    <h1>Settings</h1>
-    @if (loadError(); as m) { <p class="alert" role="alert">{{ m }}</p> }
-    @if (current()) {
-      <form [formGroup]="form" (ngSubmit)="save()" class="stack">
-        <h2>Instance</h2>
-        <label>Name <input formControlName="name" /></label>
-        <label><input type="checkbox" formControlName="passwordAuth" /> Password sign-in</label>
-        <label><input type="checkbox" formControlName="selfSignup" /> Self-signup (needs password sign-in)</label>
-        <label>Default profile visibility
-          <select formControlName="profileVisibility">
-            <option value="public">public</option>
-            <option value="signed_in">signed_in</option>
-            <option value="private">private</option>
-          </select>
-        </label>
-        <p class="muted">Users who did not choose follow this, also after a change.</p>
-        <label>Imprint URL <input formControlName="imprint" /></label>
-        <label>Privacy URL <input formControlName="privacy" /></label>
-        @if (error(); as m) { <p class="alert" role="alert">{{ m }}</p> }
-        @if (saved()) { <p class="alert ok" role="status">Saved.</p> }
-        <p><button [disabled]="busy()">Save</button></p>
-      </form>
-    }
-    <section class="stack">
-      <h2>Search index</h2>
-      <p>Rebuild the semantic search index from the published katas.</p>
-      <p><button type="button" id="reindex" [disabled]="reindexing()" (click)="reindex()">Rebuild index</button></p>
-      @if (queued() !== null) { <p class="alert ok" role="status">{{ queued() }} katas queued.</p> }
-      @if (reindexError(); as m) { <p class="alert" role="alert">{{ m }}</p> }
-    </section>
+    <kt-page heading="Settings">
+      @if (loadError(); as m) { <kt-notice tone="bad" icon="alert">{{ m }}</kt-notice> }
+      @if (current()) {
+        <form [formGroup]="form" (ngSubmit)="save()" class="kit-form">
+          <kt-section heading="Instance">
+            <div class="kit-grid">
+              <kt-field label="Name" wide><input formControlName="name" /></kt-field>
+              <kt-field label="Imprint URL"><input formControlName="imprint" /></kt-field>
+              <kt-field label="Privacy URL"><input formControlName="privacy" /></kt-field>
+            </div>
+          </kt-section>
+          <kt-section heading="Sign-in">
+            <label><input type="checkbox" class="kit-switch" role="switch" formControlName="passwordAuth" /> Password sign-in</label>
+            <label><input type="checkbox" class="kit-switch" role="switch" formControlName="selfSignup" /> Self-signup (needs password sign-in)</label>
+          </kt-section>
+          <kt-section heading="Profiles">
+            <fieldset class="kit-choices">
+              <legend>Default profile visibility</legend>
+              <label><input type="radio" formControlName="profileVisibility" value="public" /><span>{{ labels.public }}</span></label>
+              <label><input type="radio" formControlName="profileVisibility" value="signed_in" /><span>{{ labels.signed_in }}</span></label>
+              <label><input type="radio" formControlName="profileVisibility" value="private" /><span>{{ labels.private }}</span></label>
+            </fieldset>
+            <p class="muted">Users who did not choose follow this, also after a change.</p>
+          </kt-section>
+          @if (error(); as m) { <kt-notice tone="bad" icon="alert">{{ m }}</kt-notice> }
+          <div class="kit-form-actions">
+            <button ktAction tone="primary" [busy]="busy()">Save</button>
+          </div>
+        </form>
+      }
+      <kt-section heading="Search index">
+        <p>Rebuild the semantic search index from the published katas.</p>
+        <div>
+          <button ktAction type="button" id="reindex" [busy]="reindexing()" (click)="reindex()">Rebuild index</button>
+        </div>
+        @if (queued() !== null) { <kt-notice tone="ok" icon="ok">{{ queued() }} katas queued.</kt-notice> }
+        @if (reindexError(); as m) { <kt-notice tone="bad" icon="alert">{{ m }}</kt-notice> }
+      </kt-section>
+    </kt-page>
   `,
 })
 export class SettingsPage {
   private readonly api = inject(ApiClient);
   private readonly info = inject(InstanceInfo);
+  private readonly toasts = inject(Toasts);
+  protected readonly labels = VISIBILITY_LABEL;
   protected readonly current = signal<AdminInstance | null>(null);
   protected readonly loadError = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
-  protected readonly saved = signal(false);
   protected readonly reindexing = signal(false);
   protected readonly queued = signal<number | null>(null);
   protected readonly reindexError = signal<string | null>(null);
@@ -114,12 +124,11 @@ export class SettingsPage {
     if (v.privacy !== s.legal.privacy) legal['privacy'] = v.privacy;
     if (Object.keys(legal).length) body['legal'] = legal;
     this.error.set(null);
-    this.saved.set(false);
     if (!Object.keys(body).length) return;
     this.busy.set(true);
     try {
       this.fill(await this.api.patch<AdminInstance>('/api/v1/admin/instance', body));
-      this.saved.set(true);
+      this.toasts.success('Settings saved');
       await this.info.load();
     } catch (e) {
       this.error.set(textFor(e));

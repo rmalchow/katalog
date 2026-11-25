@@ -1,68 +1,68 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ApiClient, ConfirmDialog, ErrorAlert, InstanceInfo, Session, type Me, type Provider } from '@katalog/shared';
+import { Action, ApiClient, Badge, Confirm, ErrorAlert, Field, InstanceInfo, List, Row, Section, Session, type Me, type Provider } from '@katalog/shared';
 
 @Component({
   selector: 'kt-account-security-page',
-  imports: [ReactiveFormsModule, ErrorAlert, ConfirmDialog],
+  imports: [ReactiveFormsModule, ErrorAlert, Section, Field, Action, Badge, List, Row, Confirm],
   template: `
-    <h1>Security</h1>
     @if (me(); as m) {
-      <section class="stack">
-        <h2>Email</h2>
+      <kt-section heading="Email" icon="mail">
         @if (m.email) {
-          <p>{{ m.email }} <span class="badge" [class.ok]="m.emailVerified">{{ m.emailVerified ? 'verified' : 'not verified' }}</span></p>
+          <p>{{ m.email }} <kt-badge [tone]="m.emailVerified ? 'ok' : 'warn'">{{ m.emailVerified ? 'Verified' : 'Not verified' }}</kt-badge></p>
           @if (!m.emailVerified) {
-            <p><button type="button" class="secondary" (click)="resend(m.email)">Send verification link</button></p>
-            @if (resent()) { <p class="alert ok" role="status">If the address needs verifying, we sent a link.</p> }
+            <div><button ktAction type="button" (click)="resend(m.email)">Send verification link</button></div>
+            @if (resent()) { <p role="status">If the address needs verifying, we sent a link.</p> }
           }
         } @else {
           <p class="muted">No email address.</p>
         }
-      </section>
+      </kt-section>
 
-      <section class="stack">
-        <h2>Password</h2>
+      <kt-section heading="Password" icon="lock">
         @if (m.hasPassword || canSetPassword()) {
-          <form [formGroup]="pw" (ngSubmit)="changePassword(m)" class="stack">
+          <form [formGroup]="pw" (ngSubmit)="changePassword(m)" class="kit-form" novalidate>
             @if (m.hasPassword) {
-              <label>Current password <input type="password" formControlName="current" autocomplete="current-password" /></label>
+              <kt-field label="Current password"><input type="password" formControlName="current" autocomplete="current-password" /></kt-field>
             }
-            <label>New password (10+ characters)
-              <input type="password" formControlName="next" autocomplete="new-password" [attr.aria-invalid]="pw.controls.next.invalid && pw.controls.next.touched" />
-            </label>
+            <kt-field label="New password" hint="10 or more characters.">
+              <input type="password" formControlName="next" autocomplete="new-password" />
+            </kt-field>
             <kt-error-alert [error]="pwError()" />
-            @if (pwDone()) { <p class="alert ok" role="status">Password saved.</p> }
-            <p><button [disabled]="pw.invalid || pwBusy()">{{ m.hasPassword ? 'Change password' : 'Set password' }}</button></p>
+            @if (pwDone()) { <p role="status">Password saved.</p> }
+            <div class="kit-form-actions">
+              <button ktAction tone="primary" type="submit" [busy]="pwBusy()" [disabledReason]="pw.invalid ? 'Enter a new password of 10 or more characters' : null">
+                {{ m.hasPassword ? 'Change password' : 'Set password' }}
+              </button>
+            </div>
           </form>
         } @else {
           <p class="muted">Password sign-in is not available for this account.</p>
         }
-      </section>
+      </kt-section>
 
-      <section class="stack">
-        <h2>Linked sign-in methods</h2>
+      <kt-section heading="Linked sign-in methods" icon="shield">
+        <kt-error-alert [error]="unlinkError()" />
         @if (m.identities.length) {
-          <ul class="stack">
+          <kt-list label="Linked sign-in methods" [count]="m.identities.length">
             @for (i of m.identities; track i.id) {
-              <li class="cluster">
-                <span>{{ providerName(i.provider) }} <span class="muted">{{ i.email }}</span></span>
-                <button type="button" class="secondary" (click)="pending.set(i.id); dlg.open()">Unlink</button>
+              <li ktRow>
+                {{ providerName(i.provider) }}
+                <span secondary>{{ i.email }}</span>
+                <kt-confirm end label="Unlink" [confirmLabel]="'Unlink ' + providerName(i.provider)" (confirmed)="unlink(i.id)" />
               </li>
             }
-          </ul>
+          </kt-list>
+        } @else {
+          <p class="muted">No linked sign-in methods.</p>
         }
-        <kt-error-alert [error]="unlinkError()" />
         @for (p of unlinked(); track p.id) {
-          <p><a class="button secondary" [href]="linkHref(p.id)">Link {{ p.name }}</a></p>
+          <div><a ktAction [href]="linkHref(p.id)">Link {{ p.name }}</a></div>
         }
-      </section>
-
-      <kt-confirm-dialog #dlg heading="Unlink sign-in method?" confirmLabel="Unlink" danger (confirmed)="unlink()">
-        <p>You will no longer be able to sign in with it.</p>
-      </kt-confirm-dialog>
+      </kt-section>
     }
   `,
+  styles: `:host { display: contents; }`,
 })
 export class AccountSecurityPage {
   private readonly api = inject(ApiClient);
@@ -70,7 +70,6 @@ export class AccountSecurityPage {
   private readonly info = inject(InstanceInfo);
   protected readonly me = computed(() => this.session.me() ?? null);
   protected readonly providers = signal<Provider[]>([]);
-  protected readonly pending = signal<string | null>(null);
   protected readonly resent = signal(false);
   protected readonly pwError = signal<unknown>(null);
   protected readonly pwDone = signal(false);
@@ -124,9 +123,7 @@ export class AccountSecurityPage {
     }
   }
 
-  protected async unlink(): Promise<void> {
-    const id = this.pending();
-    if (!id) return;
+  protected async unlink(id: string): Promise<void> {
     this.unlinkError.set(null);
     try {
       await this.api.delete(`/api/v1/me/identities/${id}`);

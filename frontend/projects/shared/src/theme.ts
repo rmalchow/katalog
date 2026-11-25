@@ -3,6 +3,8 @@ import { Injectable, signal } from '@angular/core';
 export type ThemeChoice = 'system' | 'light' | 'dark';
 
 const KEY = 'katalog.theme';
+const ORDER: readonly ThemeChoice[] = ['system', 'light', 'dark'];
+const LABELS: Record<ThemeChoice, string> = { system: 'System', light: 'Light', dark: 'Dark' };
 
 /** Light/dark/system choice. Storage access is best effort: without it the choice lasts until reload. */
 @Injectable({ providedIn: 'root' })
@@ -22,6 +24,20 @@ export class Theme {
     } catch {
       // storage unavailable
     }
+  }
+
+  /** The choice after `choice` in the cycle System → Light → Dark → System. */
+  following(choice: ThemeChoice = this.choice()): ThemeChoice {
+    return ORDER[(ORDER.indexOf(choice) + 1) % ORDER.length];
+  }
+
+  /** Switches to the next choice in the cycle. */
+  next(): void {
+    this.set(this.following());
+  }
+
+  label(choice: ThemeChoice = this.choice()): string {
+    return LABELS[choice];
   }
 }
 

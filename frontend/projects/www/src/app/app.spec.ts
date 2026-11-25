@@ -1,8 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { Session } from '@katalog/shared';
+import { App } from './app';
 import { routes } from './app.routes';
 
 describe('routes', () => {
@@ -10,10 +12,24 @@ describe('routes', () => {
     TestBed.configureTestingModule({
       providers: [provideRouter(routes, withComponentInputBinding()), provideHttpClient(), provideHttpClientTesting()],
     });
+    TestBed.inject(Session).me.set(null);
   });
 
   it('renders not-found for an unknown path', async () => {
     const harness = await RouterTestingHarness.create('/no/such/page');
-    expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toContain('Nothing here.');
+    expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toContain('Page not found');
+  });
+
+  it('serves /_kit before the :handle route', async () => {
+    const harness = await RouterTestingHarness.create('/_kit');
+    expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toContain('Kit');
+  });
+
+  it('puts the skip link first', async () => {
+    const fixture = TestBed.createComponent(App);
+    await TestBed.inject(Router).navigateByUrl('/no/such/page');
+    await fixture.whenStable();
+    const first = fixture.nativeElement.querySelector('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    expect(first?.textContent).toContain('Skip to content');
   });
 });

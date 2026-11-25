@@ -12,23 +12,37 @@ export const routes: Routes = [
     canActivate: [() => (inject(Session).me() ? inject(Router).createUrlTree(['/dashboard']) : true)],
     loadComponent: () => import('./pages/home/home').then((m) => m.HomePage),
   },
-  { path: 'signin', title: 'Sign in', loadComponent: () => import('./pages/signin/signin').then((m) => m.SigninPage) },
-  { path: 'signup', title: 'Sign up', loadComponent: () => import('./pages/signup/signup').then((m) => m.SignupPage) },
+  { path: 'signin', data: { layout: 'auth' }, title: 'Sign in', loadComponent: () => import('./pages/signin/signin').then((m) => m.SigninPage) },
+  { path: 'signup', data: { layout: 'auth' }, title: 'Sign up', loadComponent: () => import('./pages/signup/signup').then((m) => m.SignupPage) },
   {
     path: 'verify-email',
+    data: { layout: 'auth' },
     title: 'Verify your email',
     loadComponent: () => import('./pages/verify-email/verify-email').then((m) => m.VerifyEmailPage),
   },
   {
     path: 'reset-password',
+    data: { layout: 'auth' },
     title: 'Set your password',
     loadComponent: () => import('./pages/reset-password/reset-password').then((m) => m.ResetPasswordPage),
   },
   { path: 'katas', title: 'Katas', loadComponent: () => import('./pages/katas/katas').then((m) => m.KatasPage) },
   {
+    path: 'katas/mine',
+    title: 'My katas',
+    canActivate: [authGuard],
+    loadComponent: () => import('./pages/my-katas/my-katas').then((m) => m.MyKatasPage),
+  },
+  {
     path: 'katas/:owner/:name',
     title: (r) => `${r.paramMap.get('owner')}/${r.paramMap.get('name')}`,
     loadComponent: () => import('./pages/kata/kata').then((m) => m.KataPage),
+  },
+  {
+    path: 'attempts',
+    title: 'Attempts',
+    canActivate: [authGuard],
+    loadComponent: () => import('./pages/attempts/attempts').then((m) => m.AttemptsPage),
   },
   {
     path: 'attempts/:id',
@@ -88,6 +102,8 @@ export const routes: Routes = [
       },
     ],
   },
+  // Not linked from any navigation; handles cannot contain "_".
+  { path: '_kit', title: 'Kit', loadComponent: () => import('./pages/kit/kit').then((m) => m.KitPage) },
   {
     path: ':handle',
     title: (r) => `@${r.paramMap.get('handle')}`,

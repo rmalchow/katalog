@@ -1,0 +1,54 @@
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Router, provideRouter } from '@angular/router';
+import { InstanceInfo, Session, type AdminUser, type Me } from '@katalog/shared';
+import { App } from '../app';
+import { routes } from '../app.routes';
+
+describe('admin shell', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.inject(InstanceInfo).instance.set({ name: 'Acme', urls: { public: 'https://www.example.org', admin: null } } as never);
+  });
+
+  async function render(me: Me, url: string) {
+    TestBed.inject(Session).me.set(me);
+    const fixture = TestBed.createComponent(App);
+    const http = TestBed.inject(HttpTestingController);
+    await TestBed.inject(Router).navigateByUrl(url);
+    await fixture.whenStable();
+    return { fixture, http, el: fixture.nativeElement as HTMLElement };
+  }
+
+  it('lists the entries with the pending count and its sr-only "waiting"', async () => {
+    const { fixture, http, el } = await render({ handle: 'ops', role: 'admin' } as Me, '/forbidden');
+    http
+      .expectOne('/api/v1/admin/users?status=pending&limit=100')
+      .flush({ users: Array.from({ length: 3 }, (_, i) => ({ id: String(i) }) as AdminUser) });
+    await new Promise((r) => setTimeout(r));
+    await fixture.whenStable();
+    // /forbidden is the auth layout: no side nav. Switch to an app page for the entries.
+    expect(el.querySelector('nav a[href="/users"]')).toBeNull();
+    TestBed.inject(Router).resetConfig([{ path: 'x', children: [] }]);
+    await TestBed.inject(Router).navigateByUrl('/x');
+    await fixture.whenStable();
+    const approvals = el.querySelector('a[href="/approvals"]');
+    expect(approvals?.textContent).toContain('3');
+    expect(approvals?.querySelector('.visually-hidden')?.textContent).toContain('waiting');
+    for (const l of ['/users', '/personas', '/agents', '/repositories', '/settings', '/oidc'])
+      expect(el.querySelector(`a[href="${l}"]`)).not.toBeNull();
+  });
+
+  it('links to the public site from urls.public', async () => {
+    const { http, el } = await render({ handle: 'ops', role: 'admin' } as Me, '/forbidden');
+    http.match('/api/v1/admin/users?status=pending&limit=100').forEach((r) => r.flush({ users: [] }));
+    expect(el.querySelector('a[href="https://www.example.org"]')?.textContent).toContain('Public site');
+  });
+
+  it('shows no side nav and calls no admin endpoint for a non-admin', async () => {
+    const { http, el } = await render({ handle: 'bob', role: 'user' } as Me, '/forbidden');
+    http.expectNone(() => true);
+    expect(el.querySelector('a[href="/users"]')).toBeNull();
+  });
+});

@@ -1,8 +1,10 @@
-import { Component, computed, effect, inject, input, signal, viewChild } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { ApiClient, ApiError, ConfirmDialog, ErrorAlert, InstanceInfo, Session, type AdminUser, type Role } from '@katalog/shared';
+import {
+  ApiClient, ApiError, Action, Avatar, Confirm, DangerOp, DangerZone, ErrorAlert, Field, InstanceInfo, Page, Props, Section, Session,
+  Status, USER_STATUS, formatDate, type AdminUser, type Role,
+} from '@katalog/shared';
 import { PendingCount } from '../../shell/pending-count';
 
 const TEXTS: Record<string, string> = {
@@ -11,56 +13,58 @@ const TEXTS: Record<string, string> = {
 
 @Component({
   selector: 'kt-user-page',
-  imports: [DatePipe, FormsModule, ErrorAlert, ConfirmDialog],
+  imports: [FormsModule, Action, Avatar, Confirm, DangerOp, DangerZone, ErrorAlert, Field, Page, Props, Section, Status],
   template: `
     @if (user(); as u) {
-      <div class="stack">
-        <div class="cluster">
-          <h1>&#64;{{ u.handle }}@if (u.displayName) { · {{ u.displayName }} }</h1>
-          @if (profileUrl(); as p) { <a [href]="p" target="_blank" rel="noopener">Public profile ↗</a> }
-        </div>
-        <p>
-          {{ u.email ?? 'no email' }}@if (u.email) { ({{ u.emailVerified ? 'verified' : 'not verified' }}) }
-          · joined {{ u.createdAt | date: 'yyyy-MM-dd' }}
-        </p>
-        <p>Sign-in methods: {{ methods() }}</p>
-        <p>Status: {{ u.status }}</p>
-        <kt-error-alert [error]="err()" />
-        @if (u.status === 'pending') {
-          <p class="cluster">
-            <button type="button" [disabled]="busy()" (click)="approve()">Approve</button>
-            <button type="button" class="danger" [disabled]="busy()" (click)="rejecting.open()">Reject</button>
-            <span class="muted">Reject deletes the account.</span>
-          </p>
-        } @else {
-          <p class="cluster">
-            <label>Role
-              <select [ngModel]="role()" (ngModelChange)="role.set($event)">
-                <option value="user">user</option>
-                <option value="admin">admin</option>
-              </select>
-            </label>
-            <button type="button" [disabled]="busy() || role() === u.role" (click)="saveRole()">Save role</button>
-          </p>
-          <p class="cluster">
-            @if (u.status === 'active') {
-              <button type="button" class="danger" [disabled]="busy()" (click)="disabling.open()">Disable account</button>
-              <span class="muted">Signs the user out everywhere.</span>
-            } @else {
-              <button type="button" [disabled]="busy()" (click)="setStatus('active')">Enable account</button>
-            }
-          </p>
+      <kt-page [heading]="'@' + u.handle" [lede]="u.displayName" [crumbs]="[{ label: 'Users', link: '/users' }]">
+        <kt-avatar media size="l" [handle]="u.handle" />
+        <kt-status badges [value]="u.status" [map]="userStatus" />
+        @if (profileUrl(); as p) {
+          <a actions ktAction icon="external" [href]="p" target="_blank" rel="noopener">Public profile</a>
         }
-        <kt-confirm-dialog #rejecting heading="Reject this user?" confirmLabel="Reject" danger (confirmed)="reject()">
-          Rejecting deletes the account of &#64;{{ u.handle }}. This cannot be undone.
-        </kt-confirm-dialog>
-        <kt-confirm-dialog #disabling heading="Disable this account?" confirmLabel="Disable" danger (confirmed)="setStatus('disabled')">
-          &#64;{{ u.handle }} is signed out everywhere and cannot sign in until enabled again.
-        </kt-confirm-dialog>
-        <kt-confirm-dialog #demoting heading="Remove your own admin role?" confirmLabel="Save role" danger (confirmed)="patch({ role: role() })">
-          You will lose access to this app.
-        </kt-confirm-dialog>
-      </div>
+        <kt-props [items]="props()" />
+        <kt-error-alert [error]="err()" />
+        <kt-section heading="Sign-in methods" icon="key">
+          <p>{{ methods() }}</p>
+        </kt-section>
+        @if (u.status === 'pending') {
+          <kt-section heading="Approval" icon="check">
+            <p>This account waits for an admin to let it in.</p>
+            <div class="kit-form-actions">
+              <button ktAction tone="primary" type="button" [disabled]="busy()" (click)="approve()">Approve</button>
+              <kt-confirm label="Reject" [confirmLabel]="'Reject and delete account'" [busy]="busy()" (confirmed)="reject()" />
+            </div>
+          </kt-section>
+        } @else {
+          <kt-section heading="Role" icon="shield">
+            <div class="kit-inline end">
+              <kt-field label="Role">
+                <select [ngModel]="role()" (ngModelChange)="role.set($event)">
+                  <option value="user">user</option>
+                  <option value="admin">admin</option>
+                </select>
+              </kt-field>
+              @if (demoting()) {
+                <kt-confirm label="Save role" confirmLabel="Remove my admin role" (confirmed)="patch({ role: role() })" />
+              } @else {
+                <button ktAction tone="primary" type="button" [busy]="busy()" [disabledReason]="role() === u.role ? 'The role is unchanged' : undefined" (click)="patch({ role: role() })">Save role</button>
+              }
+            </div>
+            @if (demoting()) { <p class="muted">You are changing your own role: you will lose access to this app.</p> }
+          </kt-section>
+          <kt-danger-zone [name]="u.handle" entity="user">
+            @if (u.status === 'active') {
+              <kt-danger-op heading="Disable account" text="Signs the user out everywhere; they cannot sign in until enabled again.">
+                <button ktAction tone="danger" type="button" [busy]="busy()" (click)="setStatus('disabled')">Disable account</button>
+              </kt-danger-op>
+            } @else {
+              <kt-danger-op heading="Enable account" text="Lets the user sign in again.">
+                <button ktAction type="button" [busy]="busy()" (click)="setStatus('active')">Enable account</button>
+              </kt-danger-op>
+            }
+          </kt-danger-zone>
+        }
+      </kt-page>
     } @else {
       <kt-error-alert [error]="err()" />
     }
@@ -88,7 +92,16 @@ export class UserPage {
     const u = this.user();
     return base && u ? `${base}/${u.handle}` : null;
   });
-  private readonly demoting = viewChild<ConfirmDialog>('demoting');
+  protected readonly demoting = computed(() => this.user()?.id === this.session.me()?.id && this.role() !== 'admin' && this.user()?.role === 'admin');
+  protected readonly userStatus = USER_STATUS;
+  protected readonly props = computed(() => {
+    const u = this.user()!;
+    return [
+      { label: 'Email', value: u.email ? `${u.email} (${u.emailVerified ? 'verified' : 'not verified'})` : 'no email' },
+      { label: 'Role', value: u.role },
+      { label: 'Joined', value: formatDate(new Date(u.createdAt)) },
+    ];
+  });
 
   constructor() {
     effect(() => void this.load(this.id()));
@@ -111,11 +124,6 @@ export class UserPage {
   private fail(e: unknown): void {
     const err = e instanceof ApiError ? e : new ApiError(0, 'unavailable', '');
     this.err.set(err.code in TEXTS ? new ApiError(err.status, err.code, TEXTS[err.code]) : err);
-  }
-
-  protected saveRole(): void {
-    if (this.user()!.id === this.session.me()?.id && this.role() !== 'admin') this.demoting()!.open();
-    else void this.patch({ role: this.role() });
   }
 
   protected setStatus(status: 'active' | 'disabled'): Promise<void> {

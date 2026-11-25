@@ -21,6 +21,10 @@ async function settle(f: { whenStable(): Promise<unknown>; detectChanges(): void
   f.detectChanges();
 }
 
+function section(el: HTMLElement, heading: string): HTMLElement {
+  return [...el.querySelectorAll<HTMLElement>('kt-section')].find((s) => s.querySelector('h2')?.textContent?.trim() === heading)!;
+}
+
 function setup() {
   TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
   TestBed.inject(Session).me.set({ handle: 'bob' } as Me);
@@ -41,9 +45,10 @@ describe('DashboardPage', () => {
     flush('/api/v1/workspaces', { workspaces: [] });
     await settle(fixture);
     fixture.detectChanges();
-    expect(el.textContent).toContain('needs corrections');
-    expect(el.textContent).toContain('2 of 3');
+    expect(el.textContent?.toLowerCase()).toContain('needs corrections');
+    expect(el.querySelector('[role=progressbar]')?.getAttribute('aria-valuetext')).toBe('2 of 3');
     expect(el.querySelector('a[href="/attempts/a1"]')).toBeTruthy();
+    expect(el.querySelector('h1')?.textContent).toContain('Welcome back, @bob');
   });
 
   it('keeps attempts visible when workspaces fail', async () => {
@@ -54,8 +59,9 @@ describe('DashboardPage', () => {
     http.expectOne('/api/v1/workspaces').flush({ error: { code: 'internal', message: 'boom' } }, { status: 500, statusText: 'x' });
     await settle(fixture);
     fixture.detectChanges();
-    expect(el.textContent).toContain('2 of 3');
+    expect(el.querySelector('[role=progressbar]')?.getAttribute('aria-valuetext')).toBe('2 of 3');
     expect(el.querySelectorAll('[role=alert]').length).toBe(1);
+    expect(section(el, 'Workspaces').querySelector('[role=alert]')).toBeTruthy();
   });
 
   it('links to /katas when there are no attempts and shows author counts', async () => {
@@ -73,9 +79,10 @@ describe('DashboardPage', () => {
     TestBed.inject(HttpTestingController).expectOne((r) => r.url === '/api/v1/katas/bob/pool/attempts').flush({ started: 12, passed: 5, attempts: [] });
     await settle(fixture);
     fixture.detectChanges();
-    expect(el.querySelector('#open-h')?.parentElement?.querySelector('a[href="/katas"]')).toBeTruthy();
+    expect(section(el, 'Open attempts').querySelector('a[href="/katas"]')).toBeTruthy();
     expect(el.textContent).toContain('12 started');
     expect(el.textContent).toContain('5 passed');
-    expect(el.textContent).toContain('draft');
+    expect(el.textContent).toContain('Draft');
+    expect(section(el, 'My katas').querySelector('a[href="/katas/bob/pool"]')).toBeTruthy();
   });
 });

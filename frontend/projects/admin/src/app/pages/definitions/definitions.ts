@@ -1,8 +1,8 @@
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ApiClient, CopyCommand, ErrorAlert, type Agent, type Persona, type Repository } from '@katalog/shared';
+import { Action, ApiClient, Badge, CopyCommand, ErrorAlert, Field, Identifier, List, Page, Row, Section, type Agent, type Persona, type Repository } from '@katalog/shared';
 
-interface Row {
+interface Def {
   name: string;
   title: string | null;
   summary: string | null;
@@ -12,48 +12,52 @@ interface Row {
 /** Serves /personas and /agents; `kind` comes from the route's data. */
 @Component({
   selector: 'kt-definitions-page',
-  imports: [ReactiveFormsModule, CopyCommand, ErrorAlert],
+  imports: [ReactiveFormsModule, CopyCommand, ErrorAlert, Page, Section, List, Row, Badge, Identifier, Field, Action],
   template: `
-    <h1>{{ plural() }}</h1>
-    <p class="muted">{{ kind() === 'agent' ? 'Agent definitions: how a workspace configures the learner\\'s AI tool' : 'Teacher personalities offered for workspaces' }}.</p>
-    @if (kind() === 'agent') {
-      <p role="note">Agent definitions write configuration the learner's AI tool executes. Review every change.</p>
-    }
-    <kt-error-alert [error]="loadError()" />
-    @for (r of rows(); track r.name) {
-      <div class="card stack">
-        <h2>
-          {{ r.title ?? r.name }} <code>katalog/{{ r.name }}</code>
-          @if (r.title === null) {
-            <span class="muted">not indexed yet: push a valid {{ file() }} to main</span>
-          }
-        </h2>
-        @if (r.summary) {
-          <p>{{ r.summary }}</p>
-        }
-        <kt-copy-command [command]="'git clone ' + r.cloneUrl" />
-      </div>
-    } @empty {
-      @if (loaded()) {
-        <p class="muted">No {{ plural().toLowerCase() }} yet.</p>
+    <kt-page [heading]="plural()" [lede]="lede()">
+      @if (kind() === 'agent') {
+        <p role="note">Agent definitions write configuration the learner's AI tool executes. Review every change.</p>
       }
-    }
-
-    <h2>New {{ kind() }} repository</h2>
-    <form (submit)="create($event)" class="stack">
-      <label>Name <input [formControl]="name" maxlength="100" /></label>
-      <kt-error-alert [error]="createError()" />
-      <p><button [disabled]="name.invalid || busy()">Create</button></p>
-    </form>
-    <p class="muted">Then: clone it, add {{ file() }} and {{ kind() === 'agent' ? 'templates/' : 'PERSONA.md' }}, push main.</p>
+      <kt-error-alert [error]="loadError()" />
+      <kt-list [label]="plural()" [state]="loadError() ? 'error' : loaded() ? 'ready' : 'loading'" [count]="rows().length"
+               [emptyText]="'No ' + plural().toLowerCase() + ' yet.'">
+        @for (r of rows(); track r.name) {
+          <li ktRow>
+            {{ r.title ?? r.name }}
+            @if (r.title === null) {
+              <kt-badge tone="warn">Not indexed yet</kt-badge>
+            }
+            <span secondary>
+              @if (r.summary) { {{ r.summary }} }
+              @else { push a valid {{ file() }} to main }
+              <kt-copy-command [command]="'git clone ' + r.cloneUrl" />
+            </span>
+            <kt-identifier end [value]="'katalog/' + r.name" label="reference" />
+          </li>
+        }
+      </kt-list>
+      <kt-section [heading]="'New ' + kind() + ' repository'">
+        <form (submit)="create($event)" class="kit-form">
+          <div class="kit-inline end">
+            <kt-field label="Name"><input [formControl]="name" maxlength="100" /></kt-field>
+            <button ktAction tone="primary" [busy]="busy()" [disabled]="name.invalid">Create</button>
+          </div>
+          <kt-error-alert [error]="createError()" />
+          @if (created(); as url) { <kt-copy-command [command]="'git clone ' + url" /> }
+          <p class="muted">Then: clone it, add {{ file() }} and {{ kind() === 'agent' ? 'templates/' : 'PERSONA.md' }}, push main.</p>
+        </form>
+      </kt-section>
+    </kt-page>
   `,
 })
 export class DefinitionsPage {
   private readonly api = inject(ApiClient);
   readonly kind = input.required<'persona' | 'agent'>();
+  protected readonly lede = computed(() => this.kind() === 'agent' ? "Agent definitions: how a workspace configures the learner's AI tool." : 'Teacher personalities offered for workspaces.');
+  protected readonly created = signal<string | null>(null);
   protected readonly plural = computed(() => (this.kind() === 'agent' ? 'Agents' : 'Personas'));
   protected readonly file = computed(() => `${this.kind()}.yaml`);
-  protected readonly rows = signal<Row[]>([]);
+  protected readonly rows = signal<Def[]>([]);
   protected readonly loaded = signal(false);
   protected readonly loadError = signal<unknown>(null);
   protected readonly createError = signal<unknown>(null);
@@ -105,6 +109,7 @@ export class DefinitionsPage {
       });
       // ponytail: indexed-list join only on load; a fresh repository is by definition not indexed yet.
       this.rows.update((rows) => [...rows, { name: r.name, title: null, summary: null, cloneUrl: r.cloneUrl }]);
+      this.created.set(r.cloneUrl);
       this.name.reset('');
     } catch (e) {
       this.createError.set(e);

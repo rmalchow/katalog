@@ -1,57 +1,45 @@
-<section class="stack">
-  <h1>Katas</h1>
-
-  <form class="stack" role="search" [formGroup]="form" (ngSubmit)="submit()">
-    <div class="cluster">
-      <label for="kt-katas-q" class="visually-hidden">Search katas</label>
-      <input id="kt-katas-q" type="search" formControlName="q" maxlength="500"
-             placeholder="e.g. concurrency for someone coming from python" />
-      <button type="submit">Search</button>
-    </div>
-    <div class="cluster">
-      <label>Language <input type="text" formControlName="language" /></label>
-      <label>Tool <input type="text" formControlName="tool" /></label>
-      <label>Topic <input type="text" formControlName="topic" /></label>
-      <label>Difficulty
-        <select formControlName="difficulty">
-          <option value="">any</option>
-          <option value="beginner">beginner</option>
-          <option value="intermediate">intermediate</option>
-          <option value="advanced">advanced</option>
-        </select>
-      </label>
-      <label>At most <input type="number" min="1" max="10000" formControlName="maxMinutes" /> minutes</label>
-      <label>Owner <input type="text" formControlName="owner" /></label>
+<kt-page heading="Katas" lede="Search the catalogue">
+  <kt-list label="Katas" [state]="state()" [error]="error()" [busy]="loading() && !!response()"
+           [count]="response()?.results?.length ?? null" emptyText="No katas match." [filtered]="active()"
+           (retry)="retry()" (clear)="clear()">
+    <kt-filter-bar band [formGroup]="form" [active]="active()" (clear)="clear()">
+      <kt-search-input label="Search katas" placeholder="e.g. concurrency for someone coming from python"
+                       [value]="form.controls.q.value" (valueChange)="form.controls.q.setValue($event)"
+                       (committed)="submit()" />
+      <select aria-label="Difficulty" formControlName="difficulty" (change)="submit()">
+        <option value="">Any difficulty</option>
+        <option value="beginner">beginner</option>
+        <option value="intermediate">intermediate</option>
+        <option value="advanced">advanced</option>
+      </select>
+      <select aria-label="At most minutes" formControlName="maxMinutes" (change)="submit()">
+        <option value="">Any length</option>
+        @for (m of minuteOptions(); track m) { <option [value]="m">≤ {{ m }} min</option> }
+      </select>
+      <input class="compact" type="text" aria-label="Language" placeholder="Language" formControlName="language" (change)="submit()" />
+      <input class="compact" type="text" aria-label="Tool" placeholder="Tool" formControlName="tool" (change)="submit()" />
+      <input class="compact" type="text" aria-label="Topic" placeholder="Topic" formControlName="topic" (change)="submit()" />
+      <input class="compact" type="text" aria-label="Owner" placeholder="Owner" formControlName="owner" (change)="submit()" />
       @if (session.me()) {
-        <label><input type="checkbox" formControlName="forMe" /> Only katas I have not passed</label>
+        <button ktToggle [pressed]="form.controls.forMe.value"
+                (pressedChange)="form.controls.forMe.setValue($event); submit()">Not passed yet</button>
       }
-    </div>
-  </form>
+    </kt-filter-bar>
+    @if (response()?.semantic === 'unavailable') {
+      <kt-notice band class="semantic-off" icon="info">Semantic search is unavailable right now; results match words only.</kt-notice>
+    }
 
-  @if (response()?.semantic === 'unavailable') {
-    <p class="muted" role="status">ⓘ Semantic search is unavailable right now; results match words only.</p>
-  }
-  <kt-error-alert [error]="error()" />
-
-  @if (response(); as res) {
-    <ul class="stack results" [attr.aria-busy]="loading()">
-      @for (r of res.results; track r.kata.id) {
-        <li class="card stack">
-          <div class="cluster">
-            <h2><a [routerLink]="['/katas', r.kata.owner, r.kata.name]">{{ r.kata.title || r.kata.name }}</a></h2>
-            <span class="muted">
-              {{ r.kata.owner }}@if (r.kata.latestVersion; as v) { · {{ v.version }} }
-            </span>
-            @if (r.kata.draft) { <span class="badge muted">draft</span> }
-          </div>
-          @if (r.kata.summary) { <p>{{ r.kata.summary }}</p> }
-          <p class="muted">{{ facts(r.kata) }}</p>
-        </li>
-      } @empty {
-        <li class="muted">No katas match.</li>
-      }
-    </ul>
-  } @else if (loading()) {
-    <p class="muted" aria-live="polite">Loading…</p>
-  }
-</section>
+    @for (r of response()?.results ?? []; track r.kata.id) {
+      <li ktRow [link]="['/katas', r.kata.owner, r.kata.name]">
+        <kt-icon media name="kata" />
+        {{ r.kata.title || r.kata.name }}
+        @if (r.kata.summary) { <div secondary>{{ r.kata.summary }}</div> }
+        <div secondary>
+          {{ r.kata.owner }}@if (r.kata.latestVersion; as v) { · {{ v.version }}}@if (facts(r.kata); as f) { · {{ f }}}
+        </div>
+        @if (r.kata.draft) { <kt-badge end>Draft</kt-badge> }
+        @if (r.kata.estimatedMinutes; as m) { <span end class="kit-num">{{ m }} min</span> }
+      </li>
+    }
+  </kt-list>
+</kt-page>
