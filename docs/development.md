@@ -21,7 +21,7 @@ append any setting new in `.env.example` to your `.env`.
 | Service | Port (127.0.0.1) | What |
 |---|---|---|
 | `api` | 8280 | `backend/cmd/api`, hot-reloaded by air |
-| `mcp` | 8281 | `backend/cmd/mcp`, hot-reloaded by air; gets no DB credentials |
+| `mcp` | 8281 | `backend/cmd/mcp`, hot-reloaded by air; serves MCP at `/mcp`, reaches data only through the api, gets no DB credentials |
 | `git` | 8282 | `backend/cmd/git`, hot-reloaded by air; smart-HTTP git server, repositories in `development/data/git/`; reaches data only through the api |
 | `ui` | 4400 | `ng serve www` (public app) of `frontend/`; joins automatically once `frontend/package.json` exists |
 | `admin-ui` | 4401 | `ng serve admin` (admin app) of the same workspace; shares `node_modules`, waits for `ui`'s install |
@@ -120,12 +120,6 @@ The api is an OAuth authorization server. Its metadata (RFC 8414) is at
 `https://www.$BASE_DOMAIN/.well-known/oauth-authorization-server`; the OAuth paths are routed to
 the api on `www.` only.
 
-Once the MCP server (F4) offers OAuth, a client connects with:
-
-```
-claude mcp add --transport http katalog https://www.$BASE_DOMAIN/mcp
-```
-
 A personal access token (PAT) by hand: log in with `curl -c jar ...` (see above), then create one
 with the session cookie. The token is shown once in the response.
 
@@ -143,6 +137,37 @@ Test any token (PAT or OAuth access token):
 ```
 curl -H "Authorization: Bearer <token>" https://www.$BASE_DOMAIN/api/v1/auth/token
 ```
+
+### MCP server
+
+```
+claude mcp add --transport http katalog https://www.$BASE_DOMAIN/mcp
+```
+
+The first use opens the browser for login. The token is issued for the resource
+`https://www.$BASE_DOMAIN/mcp`; CLI tokens (resource `/api`) are refused there. With a PAT instead
+(it needs scope `katalog`):
+
+```
+claude mcp add --transport http katalog https://www.$BASE_DOMAIN/mcp --header "Authorization: Bearer katalog_pat_…"
+```
+
+Without a token the server answers 401 and says where to log in:
+
+```
+curl -i -X POST https://www.$BASE_DOMAIN/mcp
+# HTTP/2 401
+# WWW-Authenticate: Bearer resource_metadata="https://www.$BASE_DOMAIN/.well-known/oauth-protected-resource/mcp", scope="katalog"
+```
+
+Routing on `www.$BASE_DOMAIN`:
+
+| Path | Router | Service |
+|---|---|---|
+| `/mcp` | `katalog-mcp` | mcp |
+| `/.well-known/oauth-protected-resource/mcp` | `katalog-oauth` | api |
+| `/.well-known/oauth-authorization-server`, `/oauth/*` | `katalog-oauth` | api |
+| `/api/*` | `katalog-api` | api |
 
 ## The katalog CLI
 

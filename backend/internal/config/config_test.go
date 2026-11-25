@@ -62,6 +62,7 @@ func TestDefaults(t *testing.T) {
 		!c.Migrate || c.Profile != ProfileSelfhosted || c.Instance != (InstanceSeed{Name: "Katalog", PasswordAuth: true, ProfileVisibility: "signed_in"}) {
 		t.Errorf("unexpected defaults: %+v", c)
 	}
+	env(t, "KATALOG_PUBLIC_URL", "https://x.test", "KATALOG_API_INTERNAL_URL", "http://api:8080")
 	m, err := LoadMCP()
 	if err != nil || m.ListenAddr != ":8081" {
 		t.Errorf("mcp: %+v %v", m, err)
@@ -224,6 +225,23 @@ func TestLoadGit(t *testing.T) {
 	wantErr(t, err, "KATALOG_GIT_REPO_ROOT")
 	_, err = loadGit(t, append(good, "KATALOG_GIT_MAX_PUSH_MB", "0")...)
 	wantErr(t, err, "KATALOG_GIT_MAX_PUSH_MB")
+}
+
+func TestLoadMCP(t *testing.T) {
+	good := []string{"KATALOG_PUBLIC_URL", "https://www.example.org/", "KATALOG_API_INTERNAL_URL", "http://api:8080/"}
+	env(t, good...)
+	c, err := LoadMCP()
+	if err != nil || c.PublicURL != "https://www.example.org" || c.APIInternalURL != "http://api:8080" {
+		t.Errorf("both: %+v %v", c, err)
+	}
+	for i := 0; i < 4; i += 2 {
+		env(t, append(append([]string{}, good[:i]...), good[i+2:]...)...)
+		_, err = LoadMCP()
+		wantErr(t, err, good[i])
+	}
+	env(t, "KATALOG_PUBLIC_URL", "ftp://x", "KATALOG_API_INTERNAL_URL", "http://api:8080")
+	_, err = LoadMCP()
+	wantErr(t, err, "KATALOG_PUBLIC_URL")
 }
 
 func TestGitInternalPair(t *testing.T) {

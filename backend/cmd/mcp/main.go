@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/config"
+	"gitlab.rand0m.me/share/katalog/backend/internal/mcpserver"
 	"gitlab.rand0m.me/share/katalog/backend/internal/server"
 )
 
@@ -18,7 +19,15 @@ func main() {
 		os.Exit(1)
 	}
 	slog.SetDefault(server.Logger(cfg.LogFormat, cfg.LogLevel).With("service", "mcp"))
-	if err := server.Run(server.Options{Name: "mcp", Addr: cfg.ListenAddr, Grace: cfg.ShutdownGrace}, http.NewServeMux()); err != nil {
+	h, err := mcpserver.New(mcpserver.Options{PublicURL: cfg.PublicURL, APIURL: cfg.APIInternalURL})
+	if err != nil {
+		slog.Error("mcp", "err", err)
+		os.Exit(1)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", h)
+	slog.Info("mcp", "resource", cfg.PublicURL+"/mcp", "api", cfg.APIInternalURL)
+	if err := server.Run(server.Options{Name: "mcp", Addr: cfg.ListenAddr, Grace: cfg.ShutdownGrace}, mux); err != nil {
 		slog.Error("mcp", "err", err)
 		os.Exit(1)
 	}

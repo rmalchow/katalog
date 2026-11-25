@@ -90,6 +90,8 @@ func (s Search) Enabled() bool { return s.EmbeddingsURL != "" }
 
 type MCP struct {
 	Common
+	PublicURL      string // no trailing slash; the MCP resource is PublicURL + "/mcp"
+	APIInternalURL string // no trailing slash
 }
 
 type Git struct {
@@ -374,7 +376,16 @@ func LoadAPI() (API, error) {
 
 func LoadMCP() (MCP, error) {
 	var l loader
-	c := MCP{Common: l.common(":8081")}
+	c := MCP{
+		Common:         l.common(":8081"),
+		PublicURL:      strings.TrimRight(l.httpURL("KATALOG_PUBLIC_URL"), "/"),
+		APIInternalURL: strings.TrimRight(l.httpURL("KATALOG_API_INTERNAL_URL"), "/"),
+	}
+	for _, k := range []string{"KATALOG_PUBLIC_URL", "KATALOG_API_INTERNAL_URL"} {
+		if os.Getenv(k) == "" {
+			l.fail("%s is required", k)
+		}
+	}
 	return c, l.err()
 }
 
