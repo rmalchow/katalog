@@ -28,7 +28,7 @@
       <li ktRow [link]="['/katas', r.kata.owner, r.kata.name]">
         @if (lead(r.kata); as t) { <kt-tech-icon media decorative [value]="t" /> } @else { <kt-icon media name="kata" /> }
         <span class="head">
-          <span>{{ r.kata.title || r.kata.name }}</span>
+          <span class="title">{{ r.kata.title || r.kata.name }}</span>
           <span class="by">{{ r.kata.owner }}@if (r.kata.latestVersion; as v) { · {{ v.version }}}</span>
         </span>
         @if (r.kata.summary) { <div secondary>{{ r.kata.summary }}</div> }

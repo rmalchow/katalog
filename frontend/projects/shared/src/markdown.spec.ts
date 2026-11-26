@@ -27,9 +27,14 @@ describe('renderMarkdown', () => {
     expect(render('```\nx\n```').querySelector('pre > code')?.hasAttribute('class')).toBe(false);
   });
 
-  it('demotes headings by an offset, capped at h6', () => {
-    const el = render('# A\n\n## B\n\n###### F', { headingOffset: 2 });
-    expect([...el.querySelectorAll('h1, h2, h3, h4, h5, h6')].map((h) => h.tagName)).toEqual(['H3', 'H4', 'H6']);
+  it('maps the shallowest heading to headingLevel, keeps the steps, caps at h6', () => {
+    const tags = (md: string, opts: MarkdownOptions) =>
+      [...render(md, opts).querySelectorAll('h1, h2, h3, h4, h5, h6')].map((h) => h.tagName);
+    expect(tags('# A\n\n## B\n\n###### F', { headingLevel: 3 })).toEqual(['H3', 'H4', 'H6']);
+    expect(tags('## A\n\n### B\n\n## C', { headingLevel: 3 })).toEqual(['H3', 'H4', 'H3']);
+    // after dropping the title, `##` is the shallowest left
+    expect(tags('# T\n\n## A\n\n### B', { headingLevel: 3, dropTitle: 'T' })).toEqual(['H3', 'H4']);
+    expect(tags('Text only', { headingLevel: 3 })).toEqual([]);
   });
 
   it('drops a leading heading equal to the title, and only that', () => {

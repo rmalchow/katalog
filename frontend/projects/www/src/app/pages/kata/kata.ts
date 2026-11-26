@@ -92,13 +92,13 @@ export class KataPage {
   /** A computed, so the lookup does not repeat when the content replaces the metadata. */
   private readonly personaRef = computed(() => this.meta()?.suggestedPersona);
   protected readonly objectives = computed(() => this.meta()?.objectives ?? []);
-  /** Headings demoted under the page's h1 and the section h2; a leading copy of the title is dropped (UAT-7). */
+  /** Top headings become h3 under the section h2; a leading copy of the title is dropped (UAT-7). */
   protected readonly learnerHtml = computed(() =>
-    renderMarkdown(this.content()?.instructions.learner ?? '', { headingOffset: 2, dropTitle: this.meta()?.title }),
+    renderMarkdown(this.content()?.instructions.learner ?? '', { headingLevel: 3, dropTitle: this.meta()?.title }),
   );
   protected readonly teacherHtml = computed(() => {
     const t = this.content()?.instructions.teacher;
-    return t ? renderMarkdown(t, { headingOffset: 2 }) : null;
+    return t ? renderMarkdown(t, { headingLevel: 3 }) : null;
   });
   protected readonly prerequisites = computed(() => this.meta()?.prerequisites ?? []);
   protected readonly crumbs = computed<Crumb[]>(() => [
@@ -214,6 +214,12 @@ export class KataPage {
     } catch {
       // 404 (e.g. community personas, not offered yet) or unreachable: the raw reference stays.
     }
+  }
+
+  /** `socratic-questioner` → `Socratic questioner`. */
+  protected humanise(slug: string): string {
+    const s = slug.replace(/[-_]+/g, ' ').trim();
+    return s.charAt(0).toUpperCase() + s.slice(1);
   }
 
   protected selectVersion(v: string): void {

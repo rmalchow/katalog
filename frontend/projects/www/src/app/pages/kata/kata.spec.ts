@@ -65,7 +65,7 @@ describe('KataPage', () => {
     expect(el.querySelector('.prose kt-code-block')).toBeTruthy();
   });
 
-  it('one h1: drops the leading title heading, demotes the rest; prerequisites as a list', async () => {
+  it('one h1: drops the leading title heading, the rest nest as h3 under the h2; prerequisites as a list', async () => {
     const { fixture, http, el } = await open({ handle: 'bob' } as Me, undefined, { prerequisites: ['Go basics', 'Channels'] });
     http.expectOne(`${base}/versions/latest`).flush({
       ...content('v1.2.0'), prerequisites: ['Go basics', 'Channels'],
@@ -78,8 +78,8 @@ describe('KataPage', () => {
     });
     await settle(fixture);
     expect(el.querySelectorAll('h1')).toHaveLength(1);
-    expect(el.querySelector('.prose h4')?.textContent).toBe('Your task');
-    expect([...el.querySelectorAll('.prose h3')].map((h) => h.textContent)).toEqual(['Teacher notes: pool']);
+    expect(el.querySelector('.prose h4')).toBeNull();
+    expect([...el.querySelectorAll('.prose h3')].map((h) => h.textContent)).toEqual(['Your task', 'Teacher notes: pool']);
     expect([...el.querySelectorAll('.prereqs li')].map((li) => li.textContent)).toEqual(['Go basics', 'Channels']);
   });
 
@@ -101,7 +101,8 @@ describe('KataPage', () => {
     expect(el.textContent).toContain('MIT');
     expect(el.textContent).toContain('At most N jobs run at the same time');
     const signin = el.querySelector<HTMLAnchorElement>('a[href^="/signin"]');
-    expect(signin?.getAttribute('href')).toBe('/signin?returnTo=%2Fkatas%2Falice%2Fgo-worker-pool');
+    expect(signin?.getAttribute('href')).toBe('/signin?returnTo=%2Fkatas%2Falice%2Fgo-worker-pool');    expect(el.textContent).toContain('Socratic questioner'); // humanised slug: the lookup needs a session
+    expect(el.textContent).not.toContain('socratic-questioner');
   });
 
   it('signed in: loads latest content, renders instructions and checks, links the persona', async () => {

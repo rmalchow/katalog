@@ -20,7 +20,7 @@ import { fenceWord } from './language';
 /**
  * <div class="prose" [ktProse]="html"></div>: rendered Markdown in place of [innerHTML]
  * (code-blocks design.md Decision 1). Sanitised exactly as [innerHTML] would be, then every
- * `pre > code` is replaced by a kt-code-block. Nothing else may bind content into the host.
+ * `pre > code` is replaced by a kt-code-block and every table wrapped in a focusable scroll region. Nothing else may bind content into the host.
  */
 @Directive({ selector: '[ktProse]' })
 export class Prose {
@@ -44,6 +44,17 @@ export class Prose {
   private render(html: string): void {
     this.clear();
     this.host.innerHTML = this.sanitizer.sanitize(SecurityContext.HTML, html) ?? '';
+    // A table scrolls in a focusable region so the keyboard can scroll it (axe scrollable-region-focusable).
+    // ponytail: every table gets the tab stop, overflowing or not; measuring would need a ResizeObserver.
+    for (const table of Array.from(this.host.querySelectorAll('table'))) {
+      const wrap = document.createElement('div');
+      wrap.className = 'table-scroll';
+      wrap.tabIndex = 0;
+      wrap.setAttribute('role', 'region');
+      wrap.setAttribute('aria-label', 'Table');
+      table.replaceWith(wrap);
+      wrap.append(table);
+    }
     // ponytail: the pre is replaced as a whole; anything raw HTML put beside its <code> is dropped.
     for (const code of Array.from(this.host.querySelectorAll('pre > code'))) {
       const hostElement = document.createElement('kt-code-block');

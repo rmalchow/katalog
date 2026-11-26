@@ -155,6 +155,24 @@ describe('CodeBlock', () => {
     expect(document.activeElement).not.toBe(button('Expand code')); // moved into the dialog
   });
 
+  it('caps a block over 30 lines with "Show all N lines" opening the uncapped lightbox; 30 lines stay as they are', async () => {
+    const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n');
+    const short = await block(lines(30), null);
+    expect(short.el.querySelector('.scroll.capped')).toBeNull();
+    expect(short.el.querySelector('.more')).toBeNull();
+    TestBed.resetTestingModule();
+
+    const { f, el, button } = await block(lines(200), null);
+    expect(el.querySelector('.scroll.capped > pre[tabindex="0"]')).not.toBeNull(); // still focusable for keyboard scroll
+    const more = el.querySelector<HTMLButtonElement>('.more button')!;
+    expect(more.textContent?.trim()).toBe('Show all 200 lines');
+    more.click();
+    await settle(f, 1);
+    expect(document.querySelectorAll('[role="dialog"] .box .kt-code-line')).toHaveLength(200);
+    expect(document.querySelector('[role="dialog"] .capped')).toBeNull();
+    expect(document.activeElement).not.toBe(button('Expand code')); // moved into the dialog
+  });
+
   it('wrap toggles data-wrap on the lightbox code and aria-pressed', async () => {
     const { f, button, dialogButton } = await block('x', null);
     button('Expand code').click();

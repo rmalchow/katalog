@@ -52,9 +52,11 @@ const CHUNK = 50;
     kt-search-input { flex: 1 1 100%; }
     kt-combobox { flex: 1 1 10rem; }
     .semantic-off { margin-top: var(--space-2); }
-    .head { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
-    .head > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .by { flex: 0 1000 auto; color: var(--color-text-muted); font-size: var(--font-size-s); font-weight: 400; }
+    /* The title wraps at word breaks (up to 3 lines) instead of ellipsizing mid-word on a phone (UAT-19);
+       owner and version move to a line of their own when they no longer fit beside it. */
+    .head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-2); min-width: 0; }
+    .title { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: break-word; }
+    .by { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-muted); font-size: var(--font-size-s); font-weight: 400; }
     .more-error { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-bottom: var(--space-2); }
     .more-error kt-error-alert { align-self: stretch; }
     .foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }

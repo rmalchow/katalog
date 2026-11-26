@@ -32,6 +32,15 @@ describe('Prose', () => {
     expect(el.querySelector('p > code')?.textContent).toBe('go test');
   });
 
+  it('wraps each table in a keyboard-focusable scroll region', async () => {
+    const { el } = await render('| a | b |\n|---|---|\n| 1 | 2 |\n');
+    const wrap = el.querySelector(':scope > .table-scroll')!;
+    expect(wrap.getAttribute('tabindex')).toBe('0');
+    expect(wrap.getAttribute('role')).toBe('region');
+    expect(wrap.getAttribute('aria-label')).toBe('Table');
+    expect(wrap.querySelector(':scope > table td')?.textContent).toBe('1');
+  });
+
   it('destroys the old blocks when the input changes', async () => {
     const { f, el } = await render(fence('go', 'a'));
     const old = el.querySelector('kt-code-block')!;

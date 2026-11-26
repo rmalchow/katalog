@@ -132,7 +132,8 @@
               <a routerLink="/workspaces/new" [queryParams]="{ persona: p.owner + '/' + p.name }">Create a workspace with it</a>
             </p>
           } @else {
-            <p><code class="kit-mono">{{ p.ref }}</code></p>
+            <!-- The persona lookup needs a session (personas spec): signed out, the slug reads as a name. -->
+            <p>{{ humanise(p.name) }}</p>
           }
         </kt-section>
       }

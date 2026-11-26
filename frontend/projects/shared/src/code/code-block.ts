@@ -6,6 +6,9 @@ import { TechIcon } from '../kit/tech/tech-icon';
 import { codeLanguage } from './language';
 import { splitPlain } from './lines';
 
+/** Lines shown in the page before the block scrolls inside itself (the 31.5lh in the styles follows it). */
+const MAX_LINES = 30;
+
 /**
  * <kt-code-block [code]="src" language="go" />: a fenced code block (code-blocks design.md Decision 5).
  * Header with logo, label, copy and expand; CSS-numbered lines (global .kt-code styles); a full-size
@@ -24,7 +27,12 @@ import { splitPlain } from './lines';
       </button>
       <button #expand ktAction type="button" kind="icon" icon="expand" aria-label="Expand code" (click)="open()"></button>
     </div>
-    <pre tabindex="0" [attr.aria-label]="heading()" (keydown.enter)="open()"><code #pageCode class="kt-code" (copy)="copySelection($event)" [style.--kt-code-digits]="digits()"><ng-container *ngTemplateOutlet="lines" /></code></pre>
+    <div class="scroll" [class.capped]="capped()">
+      <pre tabindex="0" [attr.aria-label]="heading()" (keydown.enter)="open()"><code #pageCode class="kt-code" (copy)="copySelection($event)" [style.--kt-code-digits]="digits()"><ng-container *ngTemplateOutlet="lines" /></code></pre>
+    </div>
+    @if (capped()) {
+      <div class="more"><button ktAction kind="text" type="button" (click)="open()">Show all {{ lineCount() }} lines</button></div>
+    }
     <kt-dialog size="full" [(open)]="lightbox" [heading]="heading()">
       @if (lightbox()) {
         <pre tabindex="0" class="box" [attr.aria-label]="heading()"><code #boxCode class="kt-code" (copy)="copySelection($event)" [attr.data-wrap]="wrap() ? '' : null" [style.--kt-code-digits]="digits()"><ng-container *ngTemplateOutlet="lines" /></code></pre>
@@ -52,6 +60,12 @@ import { splitPlain } from './lines';
     .label { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     pre { margin: 0; padding: var(--space-3) var(--space-4); overflow: auto; font-size: var(--font-size-m); line-height: 1.5; background: var(--color-surface-sunken); }
     pre:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+    /* Over MAX_LINES lines the page block scrolls inside a MAX_LINES-line window; the extra bottom padding
+       lets the last line clear the fade at the end of the scroll. The lightbox (.box) has no cap. */
+    .scroll { position: relative; }
+    .capped pre { max-height: calc(var(--space-3) + 31.5lh); padding-bottom: 1.5lh; }
+    .capped::after { content: ''; position: absolute; inset: auto 0 0; height: 1.5lh; font-size: var(--font-size-m); line-height: 1.5; background: linear-gradient(transparent, var(--color-surface-sunken)); pointer-events: none; }
+    .more { display: flex; justify-content: center; padding: var(--space-1); border-top: 1px solid var(--color-border); font-size: var(--font-size-s); }
     .box { box-sizing: border-box; height: 100%; font-size: var(--font-size-l); border: 1px solid var(--color-border); border-radius: var(--radius-m); }
   `,
 })
@@ -63,7 +77,9 @@ export class CodeBlock {
   protected readonly lang = computed(() => codeLanguage(this.language()));
   protected readonly plain = computed(() => splitPlain(this.code()));
   protected readonly html = signal<string[] | null>(null);
-  protected readonly digits = computed(() => String((this.html() ?? this.plain()).length).length);
+  protected readonly lineCount = computed(() => this.plain().length);
+  protected readonly capped = computed(() => this.lineCount() > MAX_LINES);
+  protected readonly digits = computed(() => String(this.lineCount()).length);
   protected readonly heading = computed(() => (this.lang().label ? `${this.lang().label} code` : 'Code'));
   protected readonly wrap = signal(false);
   protected readonly lightbox = signal(false);
