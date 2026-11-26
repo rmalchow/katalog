@@ -17,7 +17,7 @@ func MountRoot(root *http.ServeMux, s *Server, session func(http.Handler) http.H
 		root.Handle("GET "+p, cors(h))
 		root.Handle("OPTIONS "+p, cors(h))
 	}
-	for p, h := range map[string]http.HandlerFunc{"/oauth/token": s.Token, "/oauth/register": s.Register, "/oauth/revoke": s.Revoke} {
+	for p, h := range map[string]http.HandlerFunc{"/oauth/token": s.Token, "/oauth/device_authorization": s.DeviceAuthorization, "/oauth/register": s.Register, "/oauth/revoke": s.Revoke} {
 		root.Handle("POST "+p, cors(h))
 		root.Handle("OPTIONS "+p, cors(h))
 	}
@@ -36,4 +36,7 @@ func MountAPI(api *http.ServeMux, s *Server) {
 	user("DELETE /api/v1/me/tokens/{id}", s.DeleteToken)
 	user("GET /api/v1/me/applications", s.ListApplications)
 	user("DELETE /api/v1/me/applications/{id}", s.DeleteApplication)
+	user("GET /api/v1/auth/device/{userCode}", sessionOnlyHandler(s.DeviceInfo))
+	user("POST /api/v1/auth/device/{userCode}/approve", sessionOnlyHandler(s.DeviceApprove))
+	user("POST /api/v1/auth/device/{userCode}/deny", sessionOnlyHandler(s.DeviceDeny))
 }

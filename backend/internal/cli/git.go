@@ -2,10 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -26,11 +29,10 @@ func (c *ctx) gitStream(dir string, args ...string) error {
 }
 
 func (c *ctx) gitTo(stdout io.Writer, dir string, args ...string) error {
-	path, err := exec.LookPath("git")
-	if err != nil {
-		return failErr("git_missing", "git is not installed or not on PATH").withHint("install git: https://git-scm.com/downloads")
+	if err := c.gitPreflight(); err != nil {
+		return err
 	}
-	cmd := exec.CommandContext(c.Ctx, path, args...)
+	cmd := exec.CommandContext(c.Ctx, "git", args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0") // fail instead of asking for a password nobody can type
 	cmd.Stdout, cmd.Stderr = stdout, c.Stderr
@@ -38,6 +40,81 @@ func (c *ctx) gitTo(stdout io.Writer, dir string, args ...string) error {
 		return failErr("git_failed", "git %s failed: %v", args[0], err)
 	}
 	return nil
+}
+
+// minGitMinor is the oldest git 2.x the CLI works with: status --porcelain=v2 needs 2.11, an
+// empty credential.helper resetting the list 2.9 (one-step-setup design.md Decision 20).
+const minGitMinor = 11
+
+var gitVersionRE = regexp.MustCompile(`^git version (\d+)\.(\d+)\S*`)
+
+// gitPreflight checks, once per invocation, that git is on PATH and new enough: git_missing or
+// git_too_old (exit 1) with a hint for this platform. Every git run goes through it.
+func (c *ctx) gitPreflight() error {
+	if !c.gitChecked {
+		c.gitChecked, c.gitErr = true, checkGit(c.Ctx, runtime.GOOS, "/etc/os-release")
+	}
+	return c.gitErr
+}
+
+func checkGit(ctx context.Context, goos, osRelease string) error {
+	hint := func(e *Error, verb string) *Error {
+		h := gitHint(goos, osRelease)
+		if strings.HasPrefix(h, "https://") {
+			return e.withHint("%s git from %s", verb, h)
+		}
+		return e.withHint("%s git with: %s", verb, h)
+	}
+	path, err := exec.LookPath("git")
+	if err != nil {
+		return hint(failErr("git_missing", "git is required but was not found on PATH (git_missing)"), "install")
+	}
+	out, err := exec.CommandContext(ctx, path, "--version").Output()
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return hint(failErr("git_missing", "%s does not run: %v (git_missing)", path, err), "install")
+	}
+	m := gitVersionRE.FindStringSubmatch(strings.TrimSpace(string(out)))
+	if m == nil {
+		return nil // ponytail: an unknown version format is let through; git itself fails loudly if unusable
+	}
+	major, _ := strconv.Atoi(m[1])
+	minor, _ := strconv.Atoi(m[2])
+	if major < 2 || major == 2 && minor < minGitMinor {
+		ver := strings.TrimPrefix(m[0], "git version ")
+		return hint(failErr("git_too_old", "git %s is too old; katalog needs 2.%d or newer (git_too_old)", ver, minGitMinor), "upgrade")
+	}
+	return nil
+}
+
+// gitHint is how to install git on goos: a command, or the download page. On Linux the
+// distribution comes from ID and ID_LIKE in the os-release file.
+func gitHint(goos, osRelease string) string {
+	switch goos {
+	case "darwin":
+		return "xcode-select --install (or: brew install git)"
+	case "linux":
+		b, _ := os.ReadFile(osRelease)
+		var ids []string
+		for _, line := range strings.Split(string(b), "\n") {
+			if k, v, ok := strings.Cut(line, "="); ok && (k == "ID" || k == "ID_LIKE") {
+				ids = append(ids, strings.Fields(strings.Trim(v, `"'`))...)
+			}
+		}
+		for _, id := range ids {
+			switch id {
+			case "debian", "ubuntu":
+				return "sudo apt install git"
+			case "fedora":
+				return "sudo dnf install git"
+			case "arch":
+				return "sudo pacman -S git"
+			}
+		}
+	}
+	return "https://git-scm.com/downloads"
 }
 
 // helperArgs are the two -c pairs of design.md Decision 10: an empty helper resets the list git

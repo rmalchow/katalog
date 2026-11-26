@@ -2,6 +2,7 @@ package config
 
 import (
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -20,9 +21,10 @@ func env(t *testing.T, kv ...string) {
 		"KATALOG_OIDC_GOOGLE_ISSUER", "KATALOG_OIDC_GOOGLE_CLIENT_ID", "KATALOG_OIDC_GOOGLE_CLIENT_SECRET",
 		"KATALOG_GIT_INTERNAL_URL", "KATALOG_INTERNAL_SECRET", "KATALOG_API_INTERNAL_URL", "KATALOG_GIT_REPO_ROOT", "KATALOG_GIT_MAX_PUSH_MB",
 		"KATALOG_EMBEDDINGS_URL", "KATALOG_EMBEDDINGS_MODEL", "KATALOG_EMBEDDINGS_API_KEY", "KATALOG_EMBEDDINGS_QUERY_PREFIX",
-		"KATALOG_EMBEDDINGS_DOCUMENT_PREFIX", "KATALOG_QDRANT_URL", "KATALOG_QDRANT_API_KEY", "KATALOG_CLI_INSTALL", "KATALOG_COOKIE_DOMAIN", "KATALOG_ADMIN_URL"} {
+		"KATALOG_EMBEDDINGS_DOCUMENT_PREFIX", "KATALOG_QDRANT_URL", "KATALOG_QDRANT_API_KEY", "KATALOG_CLI_INSTALL", "KATALOG_COOKIE_DOMAIN", "KATALOG_ADMIN_URL", "KATALOG_DOWNLOADS_DIR"} {
 		t.Setenv(k, "")
 	}
+	t.Setenv("KATALOG_DOWNLOADS_DIR", t.TempDir())
 	for i := 0; i < len(kv); i += 2 {
 		t.Setenv(kv[i], kv[i+1])
 	}
@@ -289,7 +291,7 @@ func TestSearchErrors(t *testing.T) {
 func TestCLIInstall(t *testing.T) {
 	env(t, "KATALOG_DATABASE_URL", "postgres://x")
 	c, err := LoadAPI()
-	if err != nil || c.CLIInstall != "go install gitlab.rand0m.me/share/katalog/backend/cmd/katalog@latest" {
+	if err != nil || c.CLIInstall != "curl -fsSL http://localhost:8080/install.sh | sh" {
 		t.Fatalf("default: %q, %v", c.CLIInstall, err)
 	}
 	env(t, "KATALOG_DATABASE_URL", "postgres://x", "KATALOG_CLI_INSTALL", "brew install katalog")
@@ -304,6 +306,28 @@ func TestCLIInstall(t *testing.T) {
 	env(t, "KATALOG_DATABASE_URL", "postgres://x", "KATALOG_CLI_INSTALL", strings.Repeat("x", 500))
 	if _, err = LoadAPI(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDownloadsDir(t *testing.T) {
+	dir := t.TempDir()
+	env(t, "KATALOG_DATABASE_URL", "postgres://x", "KATALOG_PUBLIC_URL", "https://www.katalog.acmealias.org/", "KATALOG_DOWNLOADS_DIR", dir)
+	c, err := LoadAPI()
+	if err != nil || c.DownloadsDir != dir || c.CLIInstall != "curl -fsSL https://www.katalog.acmealias.org/install.sh | sh" {
+		t.Fatalf("derived: %q %q, %v", c.DownloadsDir, c.CLIInstall, err)
+	}
+	env(t, "KATALOG_DATABASE_URL", "postgres://x", "KATALOG_DOWNLOADS_DIR", dir, "KATALOG_CLI_INSTALL", "brew install katalog")
+	if c, err = LoadAPI(); err != nil || c.CLIInstall != "brew install katalog" {
+		t.Fatalf("explicit: %q, %v", c.CLIInstall, err)
+	}
+	file := dir + "/file"
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", dir + "/missing", file} {
+		env(t, "KATALOG_DATABASE_URL", "postgres://x", "KATALOG_DOWNLOADS_DIR", bad)
+		_, err = LoadAPI()
+		wantErr(t, err, "KATALOG_DOWNLOADS_DIR")
 	}
 }
 

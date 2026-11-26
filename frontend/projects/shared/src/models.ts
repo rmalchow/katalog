@@ -9,6 +9,9 @@ export interface Instance {
   selfSignup: boolean;
   legal: { imprint: string; privacy: string };
   cliInstall: string;
+  /** null without a published CLI build. */
+  cliVersion: string | null;
+  installScript: string | null;
   /** admin is null when the api has no KATALOG_ADMIN_URL. */
   urls: { public: string; admin: string | null };
 }
@@ -306,4 +309,16 @@ export interface Repository {
   visibility: Visibility;
   cloneUrl: string;
   createdAt: string;
+}
+
+/** GET /api/v1/auth/device/{userCode} (one-step-setup design.md Decision 9). */
+export interface DeviceAuthorization {
+  userCode: string;
+  client: { clientId: string; name: string; kind: string };
+  scopes: { scope: string; description: string }[];
+  resource: string;
+  resourceName: string;
+  requestedAt: string;
+  expiresAt: string;
+  status: 'pending' | 'approved' | 'denied';
 }

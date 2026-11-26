@@ -10,6 +10,7 @@ const (
 	prefixAccess  = "katalog_at_"
 	prefixRefresh = "katalog_rt_"
 	prefixPAT     = "katalog_pat_"
+	prefixDevice  = "katalog_dc_"
 )
 
 // newSecret returns prefix + 32 random bytes (base64url, no padding) and the SHA-256 hash that is stored.

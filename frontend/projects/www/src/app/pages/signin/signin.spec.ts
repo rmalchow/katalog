@@ -7,7 +7,7 @@ import { PageLocation } from './location';
 import { SigninPage } from './signin';
 
 const inst = (o: Partial<Instance> = {}): Instance => ({
-  name: 'Katalog (dev)', passwordAuth: true, selfSignup: true, legal: { imprint: '', privacy: '' }, cliInstall: '',
+  name: 'Katalog (dev)', passwordAuth: true, selfSignup: true, legal: { imprint: '', privacy: '' }, cliInstall: '', cliVersion: null, installScript: null,
   urls: { public: 'https://www.katalog.acmealias.org', admin: null }, ...o,
 });
 

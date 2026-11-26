@@ -52,7 +52,7 @@ The api SHALL apply pending migrations at startup, before it listens, serialised
 - **THEN** the api does not apply them
 
 ### Requirement: Instance settings
-The system SHALL keep runtime-changeable instance settings in a single database record, create that record from configuration when it does not exist, and otherwise leave it unchanged at startup. It SHALL expose the public part without authentication, together with the CLI install hint from configuration and the public URL and admin URL, the latter null when not configured. Admins SHALL be able to read all instance settings and change the instance name, password authentication, self-signup, the legal links and the default profile visibility, with changes taking effect for subsequent requests. Self-signup SHALL NOT be enabled while password authentication is disabled, and a change that would produce that state SHALL be rejected with status 400 and code `invalid_settings`. A change that disables password authentication while no active admin has an OIDC identity SHALL be rejected with status 409 and code `last_sign_in_method`. Secrets SHALL NOT be stored as instance settings.
+The system SHALL keep runtime-changeable instance settings in a single database record, create that record from configuration when it does not exist, and otherwise leave it unchanged at startup. It SHALL expose the public part without authentication, together with the CLI install hint from configuration, the version of the CLI the instance currently serves and the URL of its install script, both null when it serves none, and the public URL and admin URL, the latter null when not configured. Admins SHALL be able to read all instance settings and change the instance name, password authentication, self-signup, the legal links and the default profile visibility, with changes taking effect for subsequent requests. Self-signup SHALL NOT be enabled while password authentication is disabled, and a change that would produce that state SHALL be rejected with status 400 and code `invalid_settings`. A change that disables password authentication while no active admin has an OIDC identity SHALL be rejected with status 409 and code `last_sign_in_method`. Secrets SHALL NOT be stored as instance settings.
 
 #### Scenario: First start seeds settings
 - **WHEN** the api starts with `KATALOG_INSTANCE_NAME=Dojo` and no instance settings exist
@@ -72,11 +72,19 @@ The system SHALL keep runtime-changeable instance settings in a single database 
 
 #### Scenario: Public instance information
 - **WHEN** an anonymous client requests `GET /api/v1/instance`
-- **THEN** it receives status 200 with the instance name, whether password authentication and self-signup are enabled, the legal links, `cliInstall` and `urls` with `public` and `admin`
+- **THEN** it receives status 200 with the instance name, whether password authentication and self-signup are enabled, the legal links, `cliInstall`, `cliVersion`, `installScript` and `urls` with `public` and `admin`
 
 #### Scenario: CLI install hint
 - **WHEN** the api runs with `KATALOG_CLI_INSTALL=brew install katalog`
 - **THEN** `GET /api/v1/instance` has `cliInstall` `brew install katalog`
+
+#### Scenario: Served CLI
+- **WHEN** the api on `https://www.katalog.acmealias.org` has a current CLI build `dev-20261125T101200-a1b2c3d`
+- **THEN** `GET /api/v1/instance` has `cliVersion` `dev-20261125T101200-a1b2c3d` and `installScript` `https://www.katalog.acmealias.org/install.sh`
+
+#### Scenario: No CLI served
+- **WHEN** the directory named by `KATALOG_DOWNLOADS_DIR` holds no current build
+- **THEN** `GET /api/v1/instance` has `cliVersion` `null` and `installScript` `null`
 
 #### Scenario: No admin URL
 - **WHEN** `KATALOG_ADMIN_URL` is not configured

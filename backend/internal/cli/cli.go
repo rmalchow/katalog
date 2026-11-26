@@ -45,20 +45,28 @@ func OS() Env {
 }
 
 func openBrowser(url string) error {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.Command("open", url)
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	var openers [][]string
+	switch {
+	case runtime.GOOS == "darwin":
+		openers = [][]string{{"open"}}
+	case runtime.GOOS == "windows":
+		openers = [][]string{{"rundll32", "url.dll,FileProtocolHandler"}}
+	case os.Getenv("WSL_DISTRO_NAME") != "": // the Windows browser; explorer.exe exits 1 even on success
+		openers = [][]string{{"wslview"}, {"explorer.exe"}, {"xdg-open"}}
+	case os.Getenv("SSH_CONNECTION") != "" || os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "":
+		return errors.New("no local graphical session") // xdg-open would start and then fail silently
 	default:
-		cmd = exec.Command("xdg-open", url)
+		openers = [][]string{{"xdg-open"}}
 	}
-	if err := cmd.Start(); err != nil {
-		return err
+	var err error
+	for _, o := range openers {
+		cmd := exec.Command(o[0], append(o[1:], url)...)
+		if err = cmd.Start(); err == nil {
+			go cmd.Wait() // reap the opener; its result does not matter
+			return nil
+		}
 	}
-	go cmd.Wait() // reap the opener; its result does not matter
-	return nil
+	return err
 }
 
 // command is one entry of the command table. usage is "<args>\t<one-line summary>", e.g.
@@ -84,14 +92,17 @@ type ctx struct {
 	name    string        // the command being run ("kata init"), or a group name
 	fs      *flag.FlagSet // set by newFlags, for usage output
 	printed bool          // printJSON already wrote stdout's one value; finish adds no envelope
+
+	gitChecked bool // gitPreflight ran; gitErr is its result
+	gitErr     error
 }
 
 // Error is a failure with a stable code (an api code passed through, or one of the CLI's own)
 // and the exit code of design.md Decision 4. Status is the HTTP status when there was one.
 //
 // CLI codes: usage, no_instance (2); not_logged_in, session_expired, login_failed (3);
-// unreachable (4); not_in_attempt, wrong_branch, git_failed, git_missing, invalid_manifest,
-// exists (1).
+// unreachable (4); not_in_attempt, wrong_branch, git_failed, git_missing, git_too_old,
+// invalid_manifest, exists, wrong_account, dir_exists, device_unsupported (1).
 type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -125,11 +136,45 @@ func unreachableErr(format string, a ...any) *Error { return newErr("unreachable
 func failErr(code, format string, a ...any) *Error { return newErr(code, 1, format, a...) }
 
 func init() {
-	commands["version"] = command{run: runVersion, usage: "\tprint the version"}
+	commands["version"] = command{run: runVersion, usage: "\tprint the version (--check: compare with the instance's)"}
+}
+
+// version is stamped at build time: -ldflags "-X gitlab.rand0m.me/share/katalog/backend/internal/cli.version=<v>".
+var version string
+
+// instanceInfo is the part of GET /api/v1/instance the CLI reads; empty fields were null.
+type instanceInfo struct {
+	CLIVersion    string `json:"cliVersion"`
+	InstallScript string `json:"installScript"`
+}
+
+// fetchInstanceInfo reads GET /api/v1/instance anonymously, giving up after 3 s.
+func fetchInstanceInfo(c *ctx, inst string) (*instanceInfo, error) {
+	a := newAPIClient(inst, nil)
+	a.http.Timeout = 3 * time.Second
+	var info instanceInfo
+	if err := a.do(c.Ctx, "GET", "/api/v1/instance", nil, nil, &info); err != nil {
+		return nil, err
+	}
+	return &info, nil
+}
+
+// versionNote is the line saying inst serves another CLI version and how to install it, or ""
+// when it serves this one or none.
+func versionNote(inst string, info *instanceInfo) string {
+	if info == nil || info.CLIVersion == "" || info.CLIVersion == buildVersion() {
+		return ""
+	}
+	script := info.InstallScript
+	if script == "" {
+		script = inst + "/install.sh"
+	}
+	return fmt.Sprintf("%s serves katalog %s. To update: curl -fsSL %s | sh", inst, info.CLIVersion, script)
 }
 
 func runVersion(c *ctx, args []string) error {
 	fs := newFlags(c, "version")
+	check := fs.Bool("check", false, "also show the version the instance serves")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -137,15 +182,61 @@ func runVersion(c *ctx, args []string) error {
 	if len(pos) > 0 {
 		return usageErr("version takes no arguments")
 	}
+	if !*check {
+		if c.json {
+			return c.printJSON(map[string]string{"version": buildVersion()})
+		}
+		fmt.Fprintln(c.Stdout, "katalog", buildVersion())
+		return nil
+	}
+
+	inst, info := "", (*instanceInfo)(nil)
+	dir, err := configDir(c.Getenv)
+	if err != nil {
+		return err
+	}
+	creds, err := loadCredentials(dir, c.warn)
+	if err != nil {
+		return err
+	}
+	if inst, err = c.instance(creds.Current); err != nil {
+		var e *Error
+		if !errors.As(err, &e) || e.Code != "no_instance" {
+			return err
+		}
+	} else if info, err = fetchInstanceInfo(c, inst); err != nil {
+		return err
+	}
 	if c.json {
-		return c.printJSON(map[string]string{"version": buildVersion()})
+		var ij any
+		if info != nil {
+			cv := any(nil)
+			if info.CLIVersion != "" {
+				cv = info.CLIVersion
+			}
+			ij = map[string]any{"url": inst, "cliVersion": cv}
+		}
+		return c.printJSON(map[string]any{"version": buildVersion(), "instance": ij})
 	}
 	fmt.Fprintln(c.Stdout, "katalog", buildVersion())
+	switch note := versionNote(inst, info); {
+	case info == nil:
+		fmt.Fprintln(c.Stdout, "No Katalog instance known; pass --instance <url> to compare.")
+	case note != "":
+		fmt.Fprintln(c.Stdout, note)
+	case info.CLIVersion == "":
+		fmt.Fprintf(c.Stdout, "%s serves no CLI downloads.\n", inst)
+	default:
+		fmt.Fprintf(c.Stdout, "%s serves this version.\n", inst)
+	}
 	return nil
 }
 
-// buildVersion is the module version the binary was built at, or "dev".
+// buildVersion is the stamped version, else the module version the binary was built at, else "dev".
 func buildVersion() string {
+	if version != "" {
+		return version
+	}
 	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
 		return bi.Main.Version
 	}

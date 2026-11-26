@@ -29,6 +29,10 @@ export const messages: Record<string, string> = {
   not_provisioned: 'There is no account for this sign-in, and this instance does not create one.',
   email_in_use: 'An account with this email address exists. Sign in to it and link the provider in your account.',
   identity_in_use: 'This sign-in is already linked to another account.',
+  invalid_user_code: 'No login request has this code. Check it against your terminal.',
+  expired_user_code: 'This code has expired. Run the command in your terminal again.',
+  already_decided: 'This request was already approved or denied.',
+  too_many_attempts: 'Too many wrong codes. Wait a few minutes and try again.',
   link_requires_session: 'Sign in first to link a provider.',
 };
 

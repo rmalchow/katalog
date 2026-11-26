@@ -84,6 +84,9 @@ type API struct {
 
 	// CLIInstall is the CLI install hint rendered into workspace AGENTS.md; one line, at most 500 characters.
 	CLIInstall string
+	// DownloadsDir holds the CLI builds served under /downloads/ and /install.sh (required; it may
+	// hold no build yet).
+	DownloadsDir string
 }
 
 // Search configures semantic search; full text search needs none of it.
@@ -416,7 +419,11 @@ func LoadAPI() (API, error) {
 		l.fail("KATALOG_QDRANT_URL is set but KATALOG_EMBEDDINGS_URL is not")
 	}
 
-	c.CLIInstall = l.str("KATALOG_CLI_INSTALL", "go install gitlab.rand0m.me/share/katalog/backend/cmd/katalog@latest")
+	c.DownloadsDir = l.required("KATALOG_DOWNLOADS_DIR")
+	if fi, err := os.Stat(c.DownloadsDir); c.DownloadsDir != "" && (err != nil || !fi.IsDir()) {
+		l.fail("KATALOG_DOWNLOADS_DIR must be an existing directory, got %q", c.DownloadsDir)
+	}
+	c.CLIInstall = l.str("KATALOG_CLI_INSTALL", "curl -fsSL "+c.PublicURL+"/install.sh | sh")
 	if strings.ContainsAny(c.CLIInstall, "\r\n") || len(c.CLIInstall) > 500 {
 		l.fail("KATALOG_CLI_INSTALL must be a single line of at most 500 characters")
 	}

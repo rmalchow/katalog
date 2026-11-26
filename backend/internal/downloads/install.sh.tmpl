@@ -1,0 +1,298 @@
+#!/bin/sh
+# Katalog CLI installer for {{.Instance}}
+#
+#   curl -fsSL {{.Instance}}/install.sh | sh                                  install the CLI
+#   curl -fsSL {{.Instance}}/install.sh | sh -s -- <owner>/<workspace> [dir]  install, log in, clone
+#
+# To read it first:
+#   curl -fsSL {{.Instance}}/install.sh -o katalog-install.sh
+#   less katalog-install.sh
+#   sh katalog-install.sh <owner>/<workspace>
+#
+# It installs the katalog CLI into $KATALOG_INSTALL_DIR or ~/.local/bin (never with sudo), checks the
+# download against the SHA-256 sums below, offers to put that directory on your PATH, and with a
+# workspace hands over to "katalog setup", which logs in through your browser and clones it.
+# It needs curl or wget, sha256sum or shasum, and git 2.11 or newer; it checks them all first.
+# KATALOG_INSTALL_YES=1 answers yes to the PATH question without asking.
+#
+# Everything is in functions; the last line runs them. A download cut off half way runs nothing.
+set -eu
+
+instance='{{.Instance}}'
+version='{{.Version}}'
+sum_linux_amd64='{{index .Sums "katalog-linux-amd64"}}'
+sum_linux_arm64='{{index .Sums "katalog-linux-arm64"}}'
+sum_darwin_amd64='{{index .Sums "katalog-darwin-amd64"}}'
+sum_darwin_arm64='{{index .Sums "katalog-darwin-arm64"}}'
+marker='# added by the Katalog installer'
+tmp=
+
+say() { printf '%s\n' "$*"; }
+warn() { printf 'katalog installer: %s\n' "$*" >&2; }
+die() {
+	warn "$*"
+	exit 1
+}
+has() { command -v "$1" >/dev/null 2>&1; }
+
+usage() {
+	say "usage: curl -fsSL $instance/install.sh | sh -s -- [<owner>/<workspace> [<dir>]]"
+}
+
+cleanup() {
+	if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+}
+
+# name: the repository and handle rule, lowercase letters and digits in dash-separated groups.
+valid_name() {
+	case $1 in
+	'' | -* | *- | *--* | *[!a-z0-9-]*) return 1 ;;
+	esac
+	[ ${#1} -le 100 ]
+}
+
+valid_workspace() {
+	case $1 in
+	*/*/* | */ | /*) return 1 ;;
+	*/*) valid_name "${1%/*}" && valid_name "${1#*/}" ;;
+	*) return 1 ;;
+	esac
+}
+
+# platform sets os, arch and want (the expected digest).
+platform() {
+	os=$(uname -s)
+	arch=$(uname -m)
+	case $os in
+	Linux) os=linux ;;
+	Darwin) os=darwin ;;
+	MINGW* | MSYS* | CYGWIN*) die "Windows is not supported yet; run this in WSL (Windows Subsystem for Linux) instead." ;;
+	*) die "$os is not supported (Linux and macOS are)." ;;
+	esac
+	case $arch in
+	x86_64 | amd64) arch=amd64 ;;
+	aarch64 | arm64) arch=arm64 ;;
+	*) die "the processor $arch is not supported (x86-64 and arm64 are)." ;;
+	esac
+	# A shell under Rosetta reports x86_64 on Apple silicon; the native build is better.
+	if [ "$os" = darwin ] && [ "$arch" = amd64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
+		arch=arm64
+	fi
+	case $os/$arch in
+	linux/amd64) want=$sum_linux_amd64 ;;
+	linux/arm64) want=$sum_linux_arm64 ;;
+	darwin/amd64) want=$sum_darwin_amd64 ;;
+	darwin/arm64) want=$sum_darwin_arm64 ;;
+	esac
+}
+
+# git_fix prints how to install git on this system.
+git_fix() {
+	if [ "$os" = darwin ]; then
+		say "xcode-select --install (or: brew install git)"
+		return 0
+	fi
+	ids=
+	if [ -r /etc/os-release ]; then
+		# Read, never source: os-release is data.
+		while IFS='=' read -r k v; do
+			case $k in
+			ID | ID_LIKE)
+				v=${v#[\"\']}
+				ids="$ids ${v%[\"\']}"
+				;;
+			esac
+		done </etc/os-release
+	fi
+	case " $ids " in
+	*" debian "* | *" ubuntu "*) say "sudo apt install git" ;;
+	*" fedora "* | *" rhel "*) say "sudo dnf install git" ;;
+	*" arch "*) say "sudo pacman -S git" ;;
+	*) say "see https://git-scm.com/downloads" ;;
+	esac
+}
+
+# check_tools runs before anything is downloaded or written; each failure names the tool.
+check_tools() {
+	for t in mkdir mktemp chmod mv rm; do
+		has "$t" || die "needs $t, which is missing."
+	done
+	has curl || has wget || die "needs curl or wget; install one of them and run this again."
+	has sha256sum || has shasum || die "needs sha256sum or shasum to verify the download; install one of them and run this again."
+	# katalog drives git: git status --porcelain=v2 needs 2.11.
+	has git || die "needs git, which is missing; install it: $(git_fix)"
+	gv=$(git --version 2>/dev/null || true)
+	gv=${gv#git version }
+	major=${gv%%.*}
+	minor=${gv#*.}
+	minor=${minor%%[!0-9]*}
+	case $major$minor in
+	'' | *[!0-9]*) ;; # unparseable: let katalog complain if it must
+	*)
+		if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 11 ]; }; then
+			die "needs git 2.11 or newer, found $gv; upgrade git: $(git_fix)"
+		fi
+		;;
+	esac
+}
+
+# fetch URL FILE. No -L: the URLs are exact, a redirect is a misconfiguration to surface.
+fetch() {
+	if has curl; then
+		curl -fsS -o "$2" "$1"
+	else
+		wget -q -O "$2" "$1"
+	fi
+}
+
+# sha256 FILE prints the lowercase hex digest (read from stdin, so the name cannot confuse the output).
+sha256() {
+	if has sha256sum; then
+		s=$(sha256sum <"$1")
+	else
+		s=$(shasum -a 256 <"$1")
+	fi
+	printf '%s\n' "${s%% *}"
+}
+
+install_bin() {
+	bin=$bindir/katalog
+	if [ -x "$bin" ] && [ "$("$bin" version </dev/null 2>/dev/null || true)" = "katalog $version" ]; then
+		say "katalog $version is already installed in $bindir."
+		return 0
+	fi
+	mkdir -p "$bindir" || die "cannot create $bindir."
+	url=$instance/downloads/katalog/$version/katalog-$os-$arch
+	say "Downloading katalog $version for $os/$arch..."
+	# A temporary file in the target directory: the final mv is an atomic rename on one filesystem.
+	tmp=$(mktemp "$bindir/.katalog.XXXXXX") || die "cannot create a file in $bindir."
+	fetch "$url" "$tmp" || die "downloading $url failed."
+	got=$(sha256 "$tmp")
+	if [ "$got" != "$want" ]; then
+		die "checksum mismatch for $url: expected $want, got $got. Nothing was installed."
+	fi
+	say "Checksum verified."
+	chmod 755 "$tmp"
+	mv -f "$tmp" "$bin"
+	tmp=
+	say "Installed $bin."
+}
+
+warn_other() {
+	other=$(command -v katalog 2>/dev/null || true)
+	if [ -n "$other" ] && [ "$other" != "$bin" ]; then
+		warn "another katalog is at $other and comes first on your PATH, so it wins over $bin; remove it (an old 'go install' leaves one in ~/go/bin)."
+	fi
+}
+
+on_path() {
+	case ":$PATH:" in
+	*":$1:"*) return 0 ;;
+	esac
+	return 1
+}
+
+# ask QUESTION: yes or no from the terminal, never from stdin (in curl | sh stdin is this script).
+ask() {
+	if [ "${KATALOG_INSTALL_YES-}" = 1 ]; then return 0; fi
+	(exec </dev/tty) 2>/dev/null || return 1
+	printf '%s [Y/n] ' "$1" >/dev/tty
+	read -r answer </dev/tty || return 1
+	case $answer in
+	'' | [Yy]*) return 0 ;;
+	esac
+	return 1
+}
+
+fix_path() {
+	if on_path "$bindir"; then return 0; fi
+	dir_ref=$bindir
+	case $bindir in
+	"$HOME"/*) dir_ref='$HOME'/${bindir#"$HOME"/} ;;
+	esac
+	line="export PATH=\"$dir_ref:\$PATH\" $marker"
+	case ${SHELL-} in
+	*/zsh) rc=${ZDOTDIR:-$HOME}/.zshrc ;;
+	*/bash) if [ "$os" = darwin ]; then rc=$HOME/.bash_profile; else rc=$HOME/.bashrc; fi ;;
+	*/fish)
+		rc=$HOME/.config/fish/conf.d/katalog.fish
+		line="fish_add_path \"$dir_ref\" $marker"
+		;;
+	*) rc=$HOME/.profile ;;
+	esac
+	if [ -f "$rc" ]; then
+		while IFS= read -r l; do
+			if [ "$l" = "$line" ]; then
+				say "$bindir is not on this shell's PATH yet; $rc adds it in new terminals."
+				return 0
+			fi
+		done <"$rc"
+	fi
+	case $bindir in
+	*[\"\\\$\`]*)
+		warn "$bindir is not on your PATH; its name has characters this installer will not write into $rc, add it yourself."
+		return 0
+		;;
+	esac
+	if ask "$bindir is not on your PATH. Add it in $rc?"; then
+		mkdir -p "${rc%/*}"
+		printf '%s\n' "$line" >>"$rc"
+		say "Added to $rc (takes effect in new terminals)."
+	else
+		say "$bindir is not on your PATH. To use katalog in new terminals, add this line to $rc:"
+		say ""
+		say "  $line"
+		say ""
+	fi
+}
+
+main() {
+	case ${1-} in
+	-h | --help)
+		usage
+		return 0
+		;;
+	esac
+	if [ $# -gt 2 ]; then
+		usage >&2
+		exit 2
+	fi
+	workspace=${1-}
+	dir=${2-}
+	if [ -n "$workspace" ] && ! valid_workspace "$workspace"; then
+		die "'$workspace' is not a workspace; it looks like <owner>/<name>, e.g. bob/my-go-workspace (lowercase letters, digits and dashes)."
+	fi
+	say "Katalog installer for $instance"
+	has uname || die "needs uname, which is missing."
+	platform
+	check_tools
+	if [ -n "${KATALOG_INSTALL_DIR-}" ]; then
+		bindir=$KATALOG_INSTALL_DIR
+	else
+		[ -n "${HOME-}" ] || die "HOME is not set; set KATALOG_INSTALL_DIR to the directory to install into."
+		bindir=$HOME/.local/bin
+	fi
+	case $bindir in
+	/*) bindir=${bindir%/} ;;
+	*) die "the install directory must be an absolute path, got $bindir." ;;
+	esac
+	trap cleanup EXIT
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+
+	install_bin
+	warn_other
+	fix_path
+	# Always on our own PATH: git, started by katalog setup, must find katalog as its credential helper.
+	PATH=$bindir:$PATH
+	export PATH
+	trap - EXIT INT TERM
+	if [ -z "$workspace" ]; then
+		say ""
+		say "Next: katalog login --instance $instance"
+		return 0
+	fi
+	exec "$bin" setup --instance "$instance" "$workspace" ${dir:+"$dir"} </dev/null
+}
+
+main "$@"

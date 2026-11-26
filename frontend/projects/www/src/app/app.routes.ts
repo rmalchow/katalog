@@ -102,6 +102,13 @@ export const routes: Routes = [
       },
     ],
   },
+  {
+    path: 'device',
+    data: { layout: 'auth' },
+    title: 'Log in a device',
+    canActivate: [authGuard],
+    loadComponent: () => import('./pages/device/device').then((m) => m.DevicePage),
+  },
   // Not linked from any navigation; handles cannot contain "_".
   { path: '_kit', title: 'Kit', loadComponent: () => import('./pages/kit/kit').then((m) => m.KitPage) },
   {

@@ -2,9 +2,12 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -105,5 +108,104 @@ func TestCloneRepoWritesHelper(t *testing.T) {
 	check()
 	if cfg, _ := os.ReadFile(filepath.Join(dst, ".git", "config")); !strings.Contains(string(cfg), "!katalog git-credential") {
 		t.Fatal("not in .git/config")
+	}
+}
+
+// fakeGit puts a git on a PATH of its own that prints versionLine for --version.
+func fakeGit(t *testing.T, versionLine string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho '"+versionLine+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+}
+
+func TestGitPreflight(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // no git
+	cfg, work := t.TempDir(), t.TempDir()
+	env := Env{Dir: work, Getenv: func(k string) string { return map[string]string{"KATALOG_CONFIG_DIR": cfg}[k] }}
+	empty := func() {
+		t.Helper()
+		for _, d := range []string{cfg, work} {
+			if e, _ := os.ReadDir(d); len(e) > 0 {
+				t.Errorf("%s not empty: %v", d, e)
+			}
+		}
+	}
+
+	out, errOut, code := run(t, env, "setup", "bob/my-go-workspace", "--instance", "https://k.example", "--json")
+	if code != 1 || !strings.Contains(errOut, "git_missing") || !strings.Contains(errOut, "hint: install git") ||
+		!strings.Contains(out, `"code":"git_missing"`) {
+		t.Errorf("setup without git: exit %d\n%s%s", code, out, errOut)
+	}
+	empty()
+	if _, errOut, code := run(t, env, "start", "katalog/go-worker-pool"); code != 1 || !strings.Contains(errOut, "git_missing") {
+		t.Errorf("start without git (and without login): exit %d\n%s", code, errOut)
+	}
+
+	fakeGit(t, "git version 2.10.0")
+	_, errOut, code = run(t, env, "setup-git", "--instance", "https://k.example")
+	if code != 1 || !strings.Contains(errOut, "git_too_old") || !strings.Contains(errOut, "git 2.10.0 is too old; katalog needs 2.11") ||
+		!strings.Contains(errOut, "hint: upgrade git") {
+		t.Errorf("setup-git with git 2.10.0: exit %d\n%s", code, errOut)
+	}
+	empty()
+	for _, s := range []string{"go install", "golang"} {
+		if strings.Contains(errOut, s) {
+			t.Errorf("message mentions %q: %s", s, errOut)
+		}
+	}
+}
+
+func TestCheckGitVersions(t *testing.T) {
+	for line, want := range map[string]string{
+		"git version 2.39.3 (Apple Git-146)": "",
+		"git version 2.43.0.windows.1":       "",
+		"git version 2.11.0":                 "",
+		"git version 3.0.0":                  "",
+		"git version 2.10.5":                 "git_too_old",
+		"git version 1.9.5":                  "git_too_old",
+	} {
+		fakeGit(t, line)
+		err := checkGit(t.Context(), "linux", "/nonexistent")
+		got := ""
+		var e *Error
+		if errors.As(err, &e) {
+			got = e.Code
+		} else if err != nil {
+			got = err.Error()
+		}
+		if got != want {
+			t.Errorf("%q: %v, want %q", line, err, want)
+		}
+	}
+}
+
+func TestGitHint(t *testing.T) {
+	dir := t.TempDir()
+	for i, tc := range []struct{ goos, osRelease, want string }{
+		{"darwin", "", "xcode-select --install (or: brew install git)"},
+		{"windows", "", "https://git-scm.com/downloads"},
+		{"linux", "ID=ubuntu\nID_LIKE=debian\n", "sudo apt install git"},
+		{"linux", "NAME=\"Linux Mint\"\nID=linuxmint\nID_LIKE=\"ubuntu debian\"\n", "sudo apt install git"},
+		{"linux", "ID=fedora\n", "sudo dnf install git"},
+		{"linux", "ID=\"rhel\"\nID_LIKE=\"fedora\"\n", "sudo dnf install git"},
+		{"linux", "ID=arch\n", "sudo pacman -S git"},
+		{"linux", "ID=alpine\n", "https://git-scm.com/downloads"},
+		{"linux", "", "https://git-scm.com/downloads"}, // no os-release file
+	} {
+		p := filepath.Join(dir, tc.goos+strconv.Itoa(i))
+		if tc.osRelease != "" {
+			if err := os.WriteFile(p, []byte(tc.osRelease), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := gitHint(tc.goos, p); got != tc.want {
+			t.Errorf("%s %q: %q, want %q", tc.goos, tc.osRelease, got, tc.want)
+		}
 	}
 }

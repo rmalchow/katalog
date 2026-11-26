@@ -29,6 +29,7 @@ func TestASMetadata(t *testing.T) {
 		"issuer":                                         base,
 		"authorization_endpoint":                         base + "/oauth/authorize",
 		"token_endpoint":                                 base + "/oauth/token",
+		"device_authorization_endpoint":                  base + "/oauth/device_authorization",
 		"registration_endpoint":                          base + "/oauth/register",
 		"revocation_endpoint":                            base + "/oauth/revoke",
 		"client_id_metadata_document_supported":          true,
@@ -41,7 +42,7 @@ func TestASMetadata(t *testing.T) {
 	for k, want := range map[string][]any{
 		"scopes_supported":                           {"katalog", "git:read", "git:write"},
 		"code_challenge_methods_supported":           {"S256"},
-		"grant_types_supported":                      {"authorization_code", "refresh_token"},
+		"grant_types_supported":                      {"authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"},
 		"token_endpoint_auth_methods_supported":      {"none"},
 		"revocation_endpoint_auth_methods_supported": {"none"},
 		"response_types_supported":                   {"code"},

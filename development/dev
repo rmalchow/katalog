@@ -43,7 +43,7 @@ prepare() {
 		fi
 	done
 	mkdir -p "$KATALOG_DEV_CACHE/go" "$KATALOG_DEV_CACHE/go-build" \
-		"$dev/data/traefik" "$dev/data/git" "$dev/data/qdrant" "$dev/data/ollama" \
+		"$dev/data/traefik" "$dev/data/downloads" "$dev/data/git" "$dev/data/qdrant" "$dev/data/ollama" \
 		"$dev/data/ui/node_modules" "$dev/data/ui/angular-cache" "$dev/data/ui/angular-cache-admin" \
 		"$dev/data/ui/npm-cache"
 	if [ -d "$root/frontend" ]; then
@@ -77,6 +77,8 @@ usage: development/dev <command>
   ui-check              frontend build and unit tests (frontend/scripts/check.sh)
   seed                  publish examples/katas/go-worker-pool as katalog/go-worker-pool v1.0.0
   cli [args...]         build the katalog CLI into development/data/bin/ and run it
+  downloads             cross-build the CLI (linux, darwin x amd64, arm64) into development/data/downloads/
+                        for /install.sh; `up` runs it when no build exists
 USAGE
 }
 
@@ -90,6 +92,9 @@ up)
 		echo "note: no development/traefik.env (see traefik.env.example);"
 		echo "      traefik serves a self-signed certificate until it exists"
 	fi
+	# The api refuses to start without a downloads directory, and /install.sh
+	# answers 503 until a build is current.
+	[ -f "$dev/data/downloads/katalog/current" ] || "$dev/dev" downloads
 	compose up -d "$@"
 	echo "starting; the first build takes a while — development/dev status"
 	;;
@@ -210,6 +215,30 @@ cli)
 	mkdir -p "$dev/data/bin"
 	compose --profile tools run --rm --no-deps -e CGO_ENABLED=0 tools go build -o /app/development/data/bin/katalog ./cmd/katalog
 	exec "$dev/data/bin/katalog" "$@"
+	;;
+downloads)
+	prepare
+	# On the host: the tools container runs as another user and git refuses
+	# foreign-owned repositories.
+	v="dev-$(date -u +%Y%m%dT%H%M%S)-$(git rev-parse --short HEAD)"
+	[ -z "$(git status --porcelain)" ] || v="$v-dirty"
+	out="$dev/data/downloads/katalog"
+	mkdir -p "$out/$v"
+	for os in linux darwin; do
+		for arch in amd64 arm64; do
+			compose --profile tools run --rm --no-deps -e CGO_ENABLED=0 -e GOOS=$os -e GOARCH=$arch tools \
+				go build -trimpath -ldflags "-s -w -X gitlab.rand0m.me/share/katalog/backend/internal/cli.version=$v" \
+				-o "/app/development/data/downloads/katalog/$v/katalog-$os-$arch" ./cmd/katalog
+		done
+	done
+	(cd "$out/$v" && sha256sum katalog-* >SHA256SUMS)
+	# Through a temp file and mv, so the api never reads a half-written pointer.
+	echo "$v" >"$out/current.tmp"
+	mv "$out/current.tmp" "$out/current"
+	# Keep the three newest builds (older ones may still be fetched by scripts in flight).
+	ls -1d "$out"/dev-* | sort -r | tail -n +4 | xargs -r rm -rf
+	echo "built $v"
+	echo "install  curl -fsSL https://www.$(setting BASE_DOMAIN katalog.acmealias.org)/install.sh | sh"
 	;;
 help | -h | --help)
 	usage

@@ -107,3 +107,31 @@ type PersonalAccessToken struct {
 }
 
 func (PersonalAccessToken) TableName() string { return "personal_access_tokens" }
+
+// Device authorization statuses.
+const (
+	DevicePending  = "pending"
+	DeviceApproved = "approved"
+	DeviceDenied   = "denied"
+	DeviceRedeemed = "redeemed"
+)
+
+// DeviceAuthorization is an RFC 8628 device authorization request. UserCode is stored normalised
+// (8 letters, no dash); UserID is set when someone approves or denies it.
+type DeviceAuthorization struct {
+	db.Model
+	DeviceCodeHash  []byte
+	UserCode        string
+	ClientID        uuid.UUID `gorm:"type:uuid"`
+	Scopes          stringList
+	Resource        *string
+	Status          string
+	UserID          *uuid.UUID `gorm:"type:uuid"`
+	DecidedAt       *time.Time
+	IntervalSeconds int
+	LastPolledAt    *time.Time
+	ExpiresAt       time.Time
+	GrantID         *uuid.UUID `gorm:"type:uuid"`
+}
+
+func (DeviceAuthorization) TableName() string { return "oauth_device_authorizations" }

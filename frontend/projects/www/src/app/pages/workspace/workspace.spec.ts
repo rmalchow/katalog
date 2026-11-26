@@ -44,7 +44,7 @@ describe('workspace pages', () => {
   it('shows the install hint and the unchanged message', async () => {
     const http = setup();
     TestBed.inject(InstanceInfo).instance.set({
-      name: 'K', passwordAuth: true, selfSignup: true, legal: { imprint: '', privacy: '' }, cliInstall: 'brew install katalog',
+      name: 'K', passwordAuth: true, selfSignup: true, legal: { imprint: '', privacy: '' }, cliInstall: 'brew install katalog', cliVersion: null, installScript: null,
       urls: { public: 'https://www.katalog.acmealias.org', admin: null },
     });
     const f = TestBed.createComponent(WorkspacePage);
@@ -61,5 +61,24 @@ describe('workspace pages', () => {
     http.expectOne('/api/v1/workspaces/w1/regenerate').flush({ ...ws, changed: false });
     await tick(f);
     expect(el.textContent).toContain('Already up to date.');
+  });
+
+  it('shows the one-line setup with an install script and no Go', async () => {
+    const http = setup();
+    TestBed.inject(InstanceInfo).instance.set({
+      name: 'K', passwordAuth: true, selfSignup: true, legal: { imprint: '', privacy: '' }, cliInstall: 'curl -fsSL https://x/install.sh | sh',
+      cliVersion: 'v1', installScript: 'https://x/install.sh', urls: { public: 'https://x', admin: null },
+    });
+    const f = TestBed.createComponent(WorkspacePage);
+    f.componentRef.setInput('id', 'w1');
+    await f.whenStable();
+    http.expectOne('/api/v1/workspaces/w1').flush(ws);
+    http.expectOne('/api/v1/personas').flush(personas);
+    http.expectOne('/api/v1/agents').flush(agents);
+    await tick(f);
+    const text = (f.nativeElement as HTMLElement).textContent!;
+    expect(text).toContain('curl -fsSL https://x/install.sh | sh -s -- bob/my-ws');
+    expect(text).toContain('Set it up step by step instead');
+    expect(text).not.toContain('go install');
   });
 });

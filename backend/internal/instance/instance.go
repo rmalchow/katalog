@@ -4,6 +4,7 @@ package instance
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 
 	"gorm.io/gorm"
@@ -11,6 +12,7 @@ import (
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/config"
 	"gitlab.rand0m.me/share/katalog/backend/internal/db"
+	"gitlab.rand0m.me/share/katalog/backend/internal/downloads"
 	"gitlab.rand0m.me/share/katalog/backend/internal/httpx"
 )
 
@@ -67,11 +69,15 @@ type public struct {
 	SelfSignup   bool   `json:"selfSignup"`
 	Legal        legal  `json:"legal"`
 	CLIInstall   string `json:"cliInstall"`
-	URLs         urls   `json:"urls"`
+	// CLIVersion and InstallScript are null while the instance serves no CLI build.
+	CLIVersion    *string `json:"cliVersion"`
+	InstallScript *string `json:"installScript"`
+	URLs          urls    `json:"urls"`
 }
 
 // Handler serves GET /api/v1/instance, the public part of the settings.
-func Handler(gdb *gorm.DB, cliInstall, publicURL, adminURL string) http.Handler {
+func Handler(gdb *gorm.DB, cliInstall, publicURL, adminURL string, store downloads.Store) http.Handler {
+	script := publicURL + "/install.sh"
 	u := urls{Public: publicURL}
 	if adminURL != "" {
 		u.Admin = &adminURL
@@ -82,10 +88,18 @@ func Handler(gdb *gorm.DB, cliInstall, publicURL, adminURL string) http.Handler 
 			httpx.Internal(w, err)
 			return
 		}
-		httpx.WriteJSON(w, http.StatusOK, public{
+		p := public{
 			Name: s.Name, PasswordAuth: s.PasswordAuth, SelfSignup: s.SelfSignup,
 			Legal:      legal{Imprint: s.ImprintURL, Privacy: s.PrivacyURL},
 			CLIInstall: cliInstall, URLs: u,
-		})
+		}
+		rel, err := store.Current()
+		if err != nil {
+			slog.Error("instance: no current CLI build", "err", err)
+		}
+		if rel != nil {
+			p.CLIVersion, p.InstallScript = &rel.Version, &script
+		}
+		httpx.WriteJSON(w, http.StatusOK, p)
 	})
 }

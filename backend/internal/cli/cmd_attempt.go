@@ -390,6 +390,9 @@ func runStart(c *ctx, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := c.gitPreflight(); err != nil {
+		return err
+	}
 	s, err := c.session(true)
 	if err != nil {
 		return err

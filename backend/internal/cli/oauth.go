@@ -34,6 +34,7 @@ type metadata struct {
 	AuthorizationEndpoint string `json:"authorization_endpoint"`
 	TokenEndpoint         string `json:"token_endpoint"`
 	RevocationEndpoint    string `json:"revocation_endpoint"`
+	DeviceEndpoint        string `json:"device_authorization_endpoint"` // empty: no device login
 	IssParameterSupported bool   `json:"authorization_response_iss_parameter_supported"`
 }
 
@@ -71,7 +72,7 @@ func oauthConfig(md *metadata, redirect string) *oauth2.Config {
 	return &oauth2.Config{
 		ClientID: cliClientID,
 		Endpoint: oauth2.Endpoint{AuthURL: md.AuthorizationEndpoint, TokenURL: md.TokenEndpoint,
-			AuthStyle: oauth2.AuthStyleInParams},
+			DeviceAuthURL: md.DeviceEndpoint, AuthStyle: oauth2.AuthStyleInParams},
 		RedirectURL: redirect,
 		Scopes:      cliScopes,
 	}
@@ -83,12 +84,9 @@ func tokenCtx(ctx context.Context) context.Context {
 }
 
 // browserLogin runs the authorization code flow with PKCE over a loopback redirect (design.md
-// Decision 6) and returns the exchanged token.
-func browserLogin(c *ctx, instance string, md *metadata, noBrowser bool, timeout time.Duration) (*oauth2.Token, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0") // never "localhost": the AS compares the host exactly
-	if err != nil {
-		return nil, failErr("error", "cannot listen on 127.0.0.1: %s", err.Error())
-	}
+// Decision 6) and returns the exchanged token. ln is the loopback listener (listenLoopback); it is
+// closed when the login ends.
+func browserLogin(c *ctx, instance string, md *metadata, ln net.Listener, noBrowser bool, timeout time.Duration) (*oauth2.Token, error) {
 	cfg := oauthConfig(md, fmt.Sprintf("http://127.0.0.1:%d/callback", ln.Addr().(*net.TCPAddr).Port))
 	verifier, state := oauth2.GenerateVerifier(), rand.Text()
 	authURL := cfg.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier),
@@ -163,6 +161,69 @@ func browserLogin(c *ctx, instance string, md *metadata, noBrowser bool, timeout
 		return nil, tokenErr(c.Ctx, instance, err)
 	}
 	return tok, nil
+}
+
+// listenLoopback opens the browser login's callback port.
+func listenLoopback() (net.Listener, error) {
+	return net.Listen("tcp", "127.0.0.1:0") // never "localhost": the AS compares the host exactly
+}
+
+// deviceLogin runs the device authorization grant (RFC 8628, one-step-setup design.md Decision 10):
+// it prints the verification URI and the user code to stderr, opens the complete URI unless
+// noBrowser, and polls until the code is approved, denied or expired. Callers finish with
+// completeLogin, as after browserLogin.
+func deviceLogin(c *ctx, instance string, md *metadata, noBrowser bool) (*oauth2.Token, error) {
+	if md.DeviceEndpoint == "" {
+		return nil, failErr("device_unsupported", "%s does not support logging in with a code (device_unsupported)", instance).
+			withHint("run katalog login without --device on a computer with a browser")
+	}
+	cfg := oauthConfig(md, "")
+	da, err := cfg.DeviceAuth(tokenCtx(c.Ctx), oauth2.SetAuthURLParam("resource", instance+"/api"))
+	if err != nil {
+		return nil, tokenErr(c.Ctx, instance, err)
+	}
+	fmt.Fprintf(c.Stderr, "\nTo log in, open this page in a browser (on this or any other device):\n\n  %s\n\n"+
+		"and check that it shows the code\n\n  %s\n\n", da.VerificationURI, da.UserCode)
+	opened := ""
+	if open := da.VerificationURIComplete; !noBrowser && c.Browser != nil {
+		if open == "" {
+			open = da.VerificationURI
+		}
+		if c.Browser(open) == nil { // errors ignored: the URL is printed
+			opened = "Opened your browser. "
+		}
+	}
+	expires := ""
+	if !da.Expiry.IsZero() {
+		expires = fmt.Sprintf("the code expires in %d minutes; ", max(1, int(time.Until(da.Expiry).Round(time.Minute).Minutes())))
+	}
+	fmt.Fprintf(c.Stderr, "%sWaiting for approval (%sCtrl-C to cancel)...\n", opened, expires)
+
+	tok, err := cfg.DeviceAccessToken(tokenCtx(c.Ctx), da)
+	var re *oauth2.RetrieveError
+	switch {
+	case err == nil:
+		return tok, nil
+	case c.Ctx.Err() != nil:
+		return nil, c.Ctx.Err()
+	case errors.As(err, &re) && re.ErrorCode == "access_denied":
+		return nil, loginErr("login_failed", "the login was denied in the browser")
+	case errors.As(err, &re) && re.ErrorCode == "expired_token", errors.Is(err, context.DeadlineExceeded):
+		return nil, loginErr("login_failed", "the code expired before it was approved")
+	}
+	return nil, tokenErr(c.Ctx, instance, err)
+}
+
+// completeLogin finishes a browser or device login: it reads the handle, stores the tokens for
+// instance (making it current) and revokes the refresh token they replace.
+func completeLogin(c *ctx, dir, instance string, md *metadata, tok *oauth2.Token) (*entry, error) {
+	e := entryFromToken(tok)
+	var me struct{ Handle string }
+	if err := newAPIClient(instance, staticToken(e.AccessToken)).do(c.Ctx, http.MethodGet, "/api/v1/me", nil, nil, &me); err != nil {
+		return nil, err
+	}
+	e.Handle = me.Handle
+	return e, saveLogin(c, dir, instance, md, e)
 }
 
 // tokenErr maps an x/oauth2 error: an OAuth error answer fails the login, anything else is unreachable.

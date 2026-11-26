@@ -261,6 +261,36 @@ trust it: either create `traefik.env` (see "Traefik and the certificate") or exp
 Credentials are stored in `~/.config/katalog/credentials.json`. Set `KATALOG_CONFIG_DIR` to another
 directory for a throwaway login that leaves your real one alone.
 
+## CLI downloads and the installer
+
+The api serves the CLI to learners: `/install.sh` (a shell script rendered with this instance's URL
+and checksums) and `/downloads/katalog/<version>/<file>`. It reads them from `KATALOG_DOWNLOADS_DIR`,
+which the api requires; in the stack that is `development/data/downloads/`, mounted read-only:
+
+```
+development/data/downloads/katalog/
+  current                       one line: the version served, e.g. dev-20261125T101200-a1b2c3d
+  dev-20261125T101200-a1b2c3d/
+    katalog-linux-amd64  katalog-linux-arm64  katalog-darwin-amd64  katalog-darwin-arm64
+    SHA256SUMS                  sha256sum format
+```
+
+`development/dev downloads` cross-builds the four binaries (static, stamped with the version
+`dev-<UTC time>-<short commit>[-dirty]`), writes `SHA256SUMS`, switches `current` atomically and keeps
+the three newest builds. `dev up` runs it when there is no `current` yet. The api reads the directory on
+each request, so a rebuild needs no restart. Traefik sends `/install.sh` and `/downloads/` on the www
+host to the api (router `katalog-downloads`).
+
+Try the learner's one-liner against the local stack:
+
+```sh
+curl -fsSL https://www.$BASE_DOMAIN/install.sh | head -20     # read it first
+curl -fsSL https://www.$BASE_DOMAIN/install.sh | sh
+```
+
+`development/dev cli <args>` still builds a plain `dev` binary for quick runs while you work on the
+CLI. `go install` works for Katalog developers only; learners always use the installer.
+
 ## Git locally
 
 The git service serves repositories over HTTPS at `https://www.$BASE_DOMAIN/git/<handle>/<name>.git`,

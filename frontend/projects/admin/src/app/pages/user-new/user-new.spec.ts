@@ -9,7 +9,7 @@ describe('UserNewPage', () => {
   it('shows no form when password sign-in is off', () => {
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
     TestBed.inject(InstanceInfo).instance.set({
-      name: 'K', passwordAuth: false, selfSignup: false, legal: { imprint: '', privacy: '' }, cliInstall: '',
+      name: 'K', passwordAuth: false, selfSignup: false, legal: { imprint: '', privacy: '' }, cliInstall: '', cliVersion: null, installScript: null,
       urls: { public: 'https://www.x.org', admin: 'https://admin.x.org' },
     });
     const fixture = TestBed.createComponent(UserNewPage);

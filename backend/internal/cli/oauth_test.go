@@ -7,7 +7,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -297,5 +299,134 @@ func TestSessionRevokedPATForgotten(t *testing.T) {
 	}
 	if loadEntry(t, dir, as.URL) != nil {
 		t.Error("PAT not forgotten")
+	}
+}
+
+// deviceEnv is a parallel-safe Env: its own credentials dir and only vars from the process-free
+// environment (so the developer's SSH_CONNECTION or DISPLAY never decide the flow). opened
+// receives each URL the browser was asked to open.
+func deviceEnv(t *testing.T, vars map[string]string) (env Env, dir string, opened *[]string) {
+	t.Helper()
+	dir = t.TempDir()
+	var mu sync.Mutex
+	urls := []string{}
+	return Env{
+		Getenv: func(k string) string {
+			if k == "KATALOG_CONFIG_DIR" {
+				return dir
+			}
+			return vars[k]
+		},
+		Browser: func(u string) error { mu.Lock(); urls = append(urls, u); mu.Unlock(); return nil },
+	}, dir, &urls
+}
+
+func TestDeviceLogin(t *testing.T) {
+	t.Parallel()
+	as := newFakeAS(t)
+	as.set(func(f *fakeAS) { f.device, f.deviceAnswers = true, []string{"authorization_pending", "slow_down"} })
+	env, dir, opened := deviceEnv(t, nil)
+	out, errOut, code := run(t, env, "login", "--device", "--instance", as.URL)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if !strings.HasPrefix(out, "Logged in to "+as.URL+" as bob.\n") {
+		t.Errorf("stdout %q", out)
+	}
+	for _, want := range []string{"\n  " + as.URL + "/device\n", "\n  WDJB-MJHT\n", "Opened your browser.", "expires in 10 minutes"} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("stderr lacks %q: %s", want, errOut)
+		}
+	}
+	if len(*opened) != 1 || (*opened)[0] != as.URL+"/device?user_code=WDJB-MJHT" {
+		t.Errorf("opened %v", *opened)
+	}
+	if e := loadEntry(t, dir, as.URL); e == nil || e.Handle != "bob" || !strings.HasPrefix(e.RefreshToken, "katalog_rt_") {
+		t.Errorf("stored %+v", e)
+	}
+	as.set(func(f *fakeAS) {
+		if len(f.polls) != 3 || f.polls[2].Sub(f.polls[1]) < 5*time.Second {
+			t.Errorf("polls %v: slow_down not honoured", f.polls)
+		}
+	})
+}
+
+func TestDeviceLoginFailures(t *testing.T) {
+	t.Parallel()
+	for name, knob := range map[string]func(*fakeAS){
+		"denied": func(f *fakeAS) { f.deviceAnswers = []string{"authorization_pending", "access_denied"} },
+		"expired": func(f *fakeAS) {
+			f.deviceExpires, f.deviceAnswers = 2, slices.Repeat([]string{"authorization_pending"}, 10)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			as := newFakeAS(t)
+			as.set(func(f *fakeAS) { f.device = true; knob(f) })
+			env, dir, opened := deviceEnv(t, nil)
+			out, errOut, code := run(t, env, "login", "--device", "--no-browser", "--json", "--instance", as.URL)
+			if code != 3 || !strings.Contains(out, `"code":"login_failed"`) {
+				t.Errorf("exit %d: %s %s", code, out, errOut)
+			}
+			if len(*opened) != 0 {
+				t.Errorf("--no-browser opened %v", *opened)
+			}
+			if loadEntry(t, dir, as.URL) != nil {
+				t.Error("stored something")
+			}
+		})
+	}
+}
+
+func TestDeviceLoginUnsupported(t *testing.T) {
+	t.Parallel()
+	as := newFakeAS(t) // no device endpoint
+	env, _, _ := deviceEnv(t, nil)
+	_, errOut, code := run(t, env, "login", "--device", "--instance", as.URL)
+	if code != 1 || !strings.Contains(errOut, "device_unsupported") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+	if _, _, code := run(t, env, "login", "--device", "--with-token", "--instance", as.URL); code != 2 {
+		t.Errorf("--device --with-token: exit %d", code)
+	}
+}
+
+func TestLoginOverSSH(t *testing.T) {
+	t.Parallel()
+	as := newFakeAS(t)
+	as.set(func(f *fakeAS) { f.device = true })
+	env, _, _ := deviceEnv(t, map[string]string{"SSH_CONNECTION": "10.0.0.2 51000 10.0.0.1 22", "DISPLAY": ":0"})
+	out, errOut, code := run(t, env, "login", "--instance", as.URL)
+	if code != 0 || !strings.HasPrefix(out, "Logged in to "+as.URL+" as bob.") {
+		t.Fatalf("exit %d: %s %s", code, out, errOut)
+	}
+	if !strings.Contains(errOut, "(SSH session)") || strings.Contains(errOut, "/oauth/authorize") {
+		t.Errorf("stderr %q", errOut)
+	}
+}
+
+func TestChooseFlow(t *testing.T) {
+	device := &metadata{DeviceEndpoint: "https://x/oauth/device_authorization"}
+	for _, tc := range []struct {
+		name   string
+		vars   map[string]string
+		goos   string
+		md     *metadata
+		device bool
+	}{
+		{"desktop", map[string]string{"DISPLAY": ":0"}, "linux", device, false},
+		{"wayland", map[string]string{"WAYLAND_DISPLAY": "wayland-0"}, "linux", device, false},
+		{"mac", nil, "darwin", device, false},
+		{"ssh", map[string]string{"SSH_CONNECTION": "a", "DISPLAY": ":0"}, "linux", device, true},
+		{"ssh tty", map[string]string{"SSH_TTY": "/dev/pts/1"}, "darwin", device, true},
+		{"wsl", map[string]string{"WSL_DISTRO_NAME": "Ubuntu", "DISPLAY": ":0"}, "linux", device, true},
+		{"no display", nil, "linux", device, true},
+		{"no display bsd", nil, "freebsd", device, true},
+		{"no device endpoint", map[string]string{"SSH_CONNECTION": "a"}, "linux", &metadata{}, false},
+	} {
+		got := chooseFlow(func(k string) string { return tc.vars[k] }, tc.goos, tc.md)
+		if (got != "") != tc.device {
+			t.Errorf("%s: %q", tc.name, got)
+		}
 	}
 }

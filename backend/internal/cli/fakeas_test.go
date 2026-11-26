@@ -25,6 +25,10 @@ type fakeAS struct {
 	issuer   string // metadata issuer; default the server URL
 	deny     bool   // authorize answers error=access_denied
 	wrongIss bool   // authorize answers with another iss
+	device   bool   // metadata names the device authorization endpoint
+	// deviceAnswers are the device-code polls' error codes in order; once used up, polls succeed
+	deviceAnswers []string
+	deviceExpires int // expires_in of the device authorization; default 600
 	// state
 	codes   map[string]fakeCode
 	access  map[string]fakeGrant // access token → grant
@@ -35,6 +39,8 @@ type fakeAS struct {
 	n       int
 	// counters and records
 	tokenCalls, refreshCalls int
+	deviceForms              []url.Values // device authorization requests
+	polls                    []time.Time  // device-code polls
 	revocations              []url.Values
 }
 
@@ -51,6 +57,7 @@ func newFakeAS(t *testing.T) *fakeAS {
 	mux.HandleFunc("GET /.well-known/oauth-authorization-server", f.metadata)
 	mux.HandleFunc("GET /oauth/authorize", f.authorize)
 	mux.HandleFunc("POST /oauth/token", f.token)
+	mux.HandleFunc("POST /oauth/device_authorization", f.deviceAuthorization)
 	mux.HandleFunc("POST /oauth/revoke", f.revoke)
 	mux.HandleFunc("GET /api/v1/me", f.me)
 	mux.HandleFunc("GET /api/v1/auth/token", f.tokenInfo)
@@ -61,15 +68,40 @@ func newFakeAS(t *testing.T) *fakeAS {
 
 func (f *fakeAS) metadata(w http.ResponseWriter, _ *http.Request) {
 	f.mu.Lock()
-	iss := f.issuer
+	iss, device := f.issuer, f.device
 	f.mu.Unlock()
 	if iss == "" {
 		iss = f.URL
 	}
-	writeJSON(w, 200, map[string]any{
+	md := map[string]any{
 		"issuer": iss, "authorization_endpoint": f.URL + "/oauth/authorize", "token_endpoint": f.URL + "/oauth/token",
 		"revocation_endpoint": f.URL + "/oauth/revoke", "authorization_response_iss_parameter_supported": true,
-	})
+	}
+	if device {
+		md["device_authorization_endpoint"] = f.URL + "/oauth/device_authorization"
+	}
+	writeJSON(w, 200, md)
+}
+
+// deviceAuthorization answers like design.md Decision 3, with a 1 s interval to keep tests short.
+func (f *fakeAS) deviceAuthorization(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r.ParseForm()
+	f.deviceForms = append(f.deviceForms, r.PostForm)
+	if p := r.PostForm; p.Get("client_id") != "katalog-cli" || p.Get("scope") != "katalog git:write" || p.Get("resource") != f.URL+"/api" {
+		f.t.Errorf("bad device authorization request: %v", p)
+		writeJSON(w, 400, map[string]string{"error": "invalid_request"})
+		return
+	}
+	exp := f.deviceExpires
+	if exp == 0 {
+		exp = 600
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, map[string]any{"device_code": "katalog_dc_test", "user_code": "WDJB-MJHT",
+		"verification_uri": f.URL + "/device", "verification_uri_complete": f.URL + "/device?user_code=WDJB-MJHT",
+		"expires_in": exp, "interval": 1})
 }
 
 func (f *fakeAS) authorize(w http.ResponseWriter, r *http.Request) {
@@ -123,6 +155,20 @@ func (f *fakeAS) token(w http.ResponseWriter, r *http.Request) {
 		sum := sha256.Sum256([]byte(p.Get("code_verifier")))
 		if !ok || c.redirect != p.Get("redirect_uri") || base64.RawURLEncoding.EncodeToString(sum[:]) != c.challenge {
 			oauthErr("invalid_grant")
+			return
+		}
+		f.n++
+		grant = fmt.Sprintf("grant%d", f.n)
+	case "urn:ietf:params:oauth:grant-type:device_code":
+		f.polls = append(f.polls, time.Now())
+		if p.Get("device_code") != "katalog_dc_test" {
+			oauthErr("invalid_grant")
+			return
+		}
+		if len(f.deviceAnswers) > 0 {
+			code := f.deviceAnswers[0]
+			f.deviceAnswers = f.deviceAnswers[1:]
+			oauthErr(code)
 			return
 		}
 		f.n++

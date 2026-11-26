@@ -103,16 +103,15 @@ func runSetupGit(c *ctx, args []string) error {
 	if _, err := parseArgs(fs, args); err != nil {
 		return err
 	}
+	if err := c.gitPreflight(); err != nil {
+		return err
+	}
 	s, err := c.session(true)
 	if err != nil {
 		return err
 	}
 	origin := originOf(s.instance)
-	key := "credential." + origin + ".helper"
-	if _, err := c.git("", "config", "--global", "--replace-all", key, ""); err != nil {
-		return err
-	}
-	if _, err := c.git("", "config", "--global", "--add", key, helperValue); err != nil {
+	if _, err := c.globalHelper(origin); err != nil {
 		return err
 	}
 	if c.json {
@@ -120,4 +119,18 @@ func runSetupGit(c *ctx, args []string) error {
 	}
 	fmt.Fprintf(c.Stdout, "Configured git to use katalog for %s (in ~/.gitconfig).\n", origin)
 	return nil
+}
+
+// globalHelper writes the helper lines for origin to the global git config, unless they are
+// already exactly there. It reports whether it wrote them.
+func (c *ctx) globalHelper(origin string) (bool, error) {
+	key := "credential." + origin + ".helper"
+	if out, _ := c.quietGit("", "config", "--global", "--get-all", key); out == "\n"+helperValue+"\n" {
+		return false, nil
+	}
+	if _, err := c.git("", "config", "--global", "--replace-all", key, ""); err != nil {
+		return false, err
+	}
+	_, err := c.git("", "config", "--global", "--add", key, helperValue)
+	return err == nil, err
 }

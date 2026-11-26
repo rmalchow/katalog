@@ -1,4 +1,5 @@
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Action, Agent, ApiClient, ApiError, Badge, CopyCommand, ErrorAlert, Field, InstanceInfo, Notice, Page, Persona, Props, Section, Toasts, formatDate, Workspace } from '@katalog/shared';
 import { NotFoundPage } from '../not-found/not-found';
@@ -7,7 +8,7 @@ const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
 
 @Component({
   selector: 'kt-workspace-page',
-  imports: [ReactiveFormsModule, CopyCommand, ErrorAlert, NotFoundPage, Page, Section, Props, Badge, Field, Action, Notice],
+  imports: [NgTemplateOutlet, ReactiveFormsModule, CopyCommand, ErrorAlert, NotFoundPage, Page, Section, Props, Badge, Field, Action, Notice],
   template: `
     @if (notFound()) {
       <kt-not-found-page />
@@ -21,16 +22,43 @@ const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
           }
           <kt-props [items]="props()" />
 
-          <kt-section heading="Next steps" icon="terminal">
-            <ol class="steps">
-              @if (instance.instance()?.cliInstall; as install) {
-                <li>Install the CLI <kt-copy-command [command]="install" /></li>
-              }
-              <li>Log in <kt-copy-command [command]="'katalog login --instance ' + origin" /></li>
-              <li>Let git use the CLI <kt-copy-command command="katalog setup-git" /></li>
-              <li>Clone the workspace <kt-copy-command [command]="'git clone ' + w.cloneUrl" /></li>
-              <li>Open the folder in {{ w.agent.title }} and say: "start a kata about Go channels".</li>
-            </ol>
+          <kt-section heading="Set up on your computer" icon="terminal">
+            @if (instance.instance()?.installScript; as script) {
+              <p>Run this in a terminal on the computer you code on (Linux, macOS, or WSL on Windows):</p>
+              <kt-copy-command [command]="'curl -fsSL ' + script + ' | sh -s -- ' + w.owner + '/' + w.name" />
+              <p>Then open the folder {{ w.name }} in {{ w.agent.title }} and say: "start a kata".</p>
+              <details>
+                <summary>What this does</summary>
+                <ol class="steps">
+                  <li>Downloads the katalog CLI for your system from this site and checks its checksum.</li>
+                  <li>Installs it into ~/.local/bin (no sudo) and offers to add that folder to your PATH.</li>
+                  <li>Logs the CLI in: your browser opens a page where you confirm a code shown in the terminal.</li>
+                  <li>Lets git use the CLI for this site, so git clone and git push just work.</li>
+                  <li>Clones this workspace into ./{{ w.name }}.</li>
+                </ol>
+                <p>Running it again skips what is already done.</p>
+                <p>To read the script first:</p>
+                <kt-copy-command [command]="'curl -fsSL ' + script + ' -o katalog-install.sh'" />
+                <kt-copy-command [command]="'sh katalog-install.sh ' + w.owner + '/' + w.name" />
+              </details>
+              <details>
+                <summary>Set it up step by step instead</summary>
+                <ng-container *ngTemplateOutlet="stepList; context: { w: w }" />
+              </details>
+            } @else {
+              <ng-container *ngTemplateOutlet="stepList; context: { w: w }" />
+            }
+            <ng-template #stepList let-w="w">
+              <ol class="steps">
+                @if (instance.instance()?.cliInstall; as install) {
+                  <li>Install the CLI <kt-copy-command [command]="install" /></li>
+                }
+                <li>Log in <kt-copy-command [command]="'katalog login --instance ' + origin" /></li>
+                <li>Let git use the CLI <kt-copy-command command="katalog setup-git" /></li>
+                <li>Clone the workspace <kt-copy-command [command]="'git clone ' + w.cloneUrl" /></li>
+                <li>Open the folder in {{ w.agent.title }} and say: "start a kata".</li>
+              </ol>
+            </ng-template>
           </kt-section>
 
           <kt-section heading="Regenerate" icon="refresh">

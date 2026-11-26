@@ -33,6 +33,11 @@ type fakeAPI struct {
 	refreshes int
 	attempts  []*fakeAttempt
 	reviews   []map[string]any // posted review bodies, as received
+
+	handle      string           // the user the access token belongs to ("bob")
+	workspaces  []map[string]any // GET /api/v1/workspaces entries (addWorkspace)
+	cliVersion  string           // GET /api/v1/instance cliVersion; "" is null
+	deviceAuths int              // POST /oauth/device_authorization calls
 }
 
 type fakeAttempt struct {
@@ -54,7 +59,7 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 	if err != nil {
 		t.Skip("git not installed")
 	}
-	f := &fakeAPI{t: t, git: git, root: t.TempDir(), seed: t.TempDir(), access: "katalog_at_1", refreshTk: "katalog_rt_1", n: 1}
+	f := &fakeAPI{t: t, git: git, root: t.TempDir(), seed: t.TempDir(), access: "katalog_at_1", refreshTk: "katalog_rt_1", n: 1, handle: "bob"}
 	if err := os.WriteFile(filepath.Join(f.seed, "README.md"), []byte("# Worker pool\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -66,11 +71,32 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/oauth-authorization-server", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, 200, map[string]any{"issuer": f.URL, "authorization_endpoint": f.URL + "/oauth/authorize",
-			"token_endpoint": f.URL + "/oauth/token", "revocation_endpoint": f.URL + "/oauth/revoke"})
+			"token_endpoint": f.URL + "/oauth/token", "revocation_endpoint": f.URL + "/oauth/revoke",
+			"device_authorization_endpoint": f.URL + "/oauth/device_authorization"})
 	})
+	mux.HandleFunc("POST /oauth/device_authorization", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		f.deviceAuths++
+		f.mu.Unlock()
+		writeJSON(w, 200, map[string]any{"device_code": "katalog_dc_test", "user_code": "WDJB-MJHT",
+			"verification_uri": f.URL + "/device", "verification_uri_complete": f.URL + "/device?user_code=WDJB-MJHT",
+			"expires_in": 600, "interval": 1})
+	})
+	mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		info := map[string]any{"name": "Katalog", "cliVersion": nil, "installScript": nil}
+		if f.cliVersion != "" {
+			info["cliVersion"], info["installScript"] = f.cliVersion, f.URL+"/install.sh"
+		}
+		writeJSON(w, 200, info)
+	})
+	mux.HandleFunc("GET /api/v1/workspaces", f.authed(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 200, map[string]any{"workspaces": append([]map[string]any{}, f.workspaces...)})
+	}))
 	mux.HandleFunc("POST /oauth/token", f.token)
 	mux.HandleFunc("GET /api/v1/me", f.authed(func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, 200, map[string]any{"id": "0193b000-0000-7000-8000-0000000000b0", "handle": "bob", "displayName": "Bob Example",
+		writeJSON(w, 200, map[string]any{"id": "0193b000-0000-7000-8000-0000000000b0", "handle": f.handle, "displayName": "Bob Example",
 			"email": "bob@example.org", "emailVerified": true, "role": "user"})
 	}))
 	mux.HandleFunc("GET /api/v1/auth/token", f.authed(func(w http.ResponseWriter, _ *http.Request) {
@@ -134,16 +160,20 @@ func (f *fakeAPI) authed(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// token implements the refresh grant only, rotating both tokens.
+// token implements the refresh grant and an at once approved device_code grant, rotating both tokens.
 func (f *fakeAPI) token(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	r.ParseForm()
-	if r.PostForm.Get("grant_type") != "refresh_token" || r.PostForm.Get("client_id") != "katalog-cli" || r.PostForm.Get("refresh_token") != f.refreshTk {
+	p := r.PostForm
+	device := p.Get("grant_type") == "urn:ietf:params:oauth:grant-type:device_code" && p.Get("device_code") == "katalog_dc_test"
+	if p.Get("client_id") != "katalog-cli" || !device && (p.Get("grant_type") != "refresh_token" || p.Get("refresh_token") != f.refreshTk) {
 		writeJSON(w, 400, map[string]string{"error": "invalid_grant"})
 		return
 	}
-	f.refreshes++
+	if !device {
+		f.refreshes++
+	}
 	f.n++
 	f.access, f.refreshTk = fmt.Sprintf("katalog_at_%d", f.n), fmt.Sprintf("katalog_rt_%d", f.n)
 	writeJSON(w, 200, map[string]any{"access_token": f.access, "token_type": "Bearer", "expires_in": 3600,
@@ -289,6 +319,19 @@ func (f *fakeAPI) review(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	fakeErr(w, 404, "not_found", "no such submission")
+}
+
+// addWorkspace creates bob's workspace repository name from the seed and lists it with agentTitle.
+func (f *fakeAPI) addWorkspace(name, agentTitle string) {
+	if _, err := f.run("", "clone", "-q", "--bare", f.seed, f.repo("bob", name)); err != nil {
+		f.t.Fatal(err)
+	}
+	f.state(func() {
+		f.workspaces = append(f.workspaces, map[string]any{"id": "0193d7a2-0000-7000-8000-000000000001", "owner": "bob", "name": name,
+			"cloneUrl": f.URL + "/git/bob/" + name + ".git", "generatedCommit": "0123456789abcdef0123456789abcdef01234567",
+			"persona": map[string]string{"owner": "katalog", "name": "mentor", "title": "Mentor"},
+			"agent":   map[string]string{"owner": "katalog", "name": "claude-code", "title": agentTitle}})
+	})
 }
 
 // state reads f under the lock (the race detector sees no ordering through the HTTP socket).

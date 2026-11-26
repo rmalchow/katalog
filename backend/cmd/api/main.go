@@ -15,6 +15,7 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/attempts"
 	"gitlab.rand0m.me/share/katalog/backend/internal/config"
 	"gitlab.rand0m.me/share/katalog/backend/internal/db"
+	"gitlab.rand0m.me/share/katalog/backend/internal/downloads"
 	"gitlab.rand0m.me/share/katalog/backend/internal/httpx"
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/instance"
@@ -111,8 +112,15 @@ func run(cfg config.API) error {
 	defer stop()
 	go searchSvc.Run(runCtx)
 
+	dl := downloads.Store{Dir: cfg.DownloadsDir}
+	if rel, err := dl.Current(); rel != nil {
+		slog.Info("cli downloads", "dir", cfg.DownloadsDir, "version", rel.Version)
+	} else {
+		slog.Warn("cli downloads: no current build, /install.sh answers 503 until one is published", "dir", cfg.DownloadsDir, "err", err)
+	}
+
 	api := http.NewServeMux()
-	api.Handle("GET /api/v1/instance", instance.Handler(gdb, cfg.CLIInstall, cfg.PublicURL, cfg.AdminURL))
+	api.Handle("GET /api/v1/instance", instance.Handler(gdb, cfg.CLIInstall, cfg.PublicURL, cfg.AdminURL, dl))
 	identity.Mount(api, svc, oidc)
 	profiles.Mount(api, gdb)
 	oauth.MountAPI(api, oauthSrv)
@@ -127,6 +135,7 @@ func run(cfg config.API) error {
 	mux := http.NewServeMux()
 	oauth.MountRoot(mux, oauthSrv, func(h http.Handler) http.Handler { return identity.CrossOrigin(identity.Authenticate(svc, h)) })
 	repos.MountInternal(mux, reposSvc)
+	downloads.Mount(mux, dl, cfg.PublicURL) // outside /api/v1: no session, no CORS
 	mux.Handle("/api/v1/", identity.CrossOrigin(oauthSrv.Authenticate(identity.Authenticate(svc, api), api)))
 	seedCtx, cancelSeed := context.WithCancel(ctx)
 	defer cancelSeed()

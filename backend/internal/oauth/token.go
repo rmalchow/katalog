@@ -9,8 +9,8 @@ import (
 
 const maxFormBytes = 1 << 16
 
-// Token serves POST /oauth/token (RFC 6749 §3.2): authorization_code and refresh_token grants for
-// public clients. Errors are RFC 6749 §5.2 JSON, not the /api/v1 envelope.
+// Token serves POST /oauth/token (RFC 6749 §3.2): authorization_code, refresh_token and device_code
+// grants for public clients. Errors are RFC 6749 §5.2 JSON, not the /api/v1 envelope.
 func (s *Server) Token(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
@@ -27,7 +27,8 @@ func (s *Server) Token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// ponytail: no metadata refetch here; the row exists since the authorize step.
-	if _, err := s.lookupClient(r.Context(), clientID); err != nil {
+	client, err := s.lookupClient(r.Context(), clientID)
+	if err != nil {
 		if errors.Is(err, errUnknownClient) {
 			writeOAuthError(w, newOAuthError("invalid_client", "unknown client_id"))
 			return
@@ -41,7 +42,6 @@ func (s *Server) Token(w http.ResponseWriter, r *http.Request) {
 		resource = &v
 	}
 	var pair TokenPair
-	var err error
 	switch f.Get("grant_type") {
 	case "authorization_code":
 		code, redirectURI, verifier := f.Get("code"), f.Get("redirect_uri"), f.Get("code_verifier")
@@ -58,8 +58,15 @@ func (s *Server) Token(w http.ResponseWriter, r *http.Request) {
 		}
 		scopes := strings.Fields(f.Get("scope")) // nil when not sent
 		pair, err = s.refresh(r.Context(), clientID, rt, resource, scopes)
+	case deviceCodeGrantType:
+		dc := f.Get("device_code")
+		if dc == "" {
+			writeOAuthError(w, newOAuthError("invalid_request", "device_code is required"))
+			return
+		}
+		pair, err = s.redeemDeviceCode(r.Context(), client.ID, dc)
 	default:
-		writeOAuthError(w, newOAuthError("unsupported_grant_type", "grant_type must be authorization_code or refresh_token"))
+		writeOAuthError(w, newOAuthError("unsupported_grant_type", "grant_type must be authorization_code, refresh_token or "+deviceCodeGrantType))
 		return
 	}
 	if err != nil {

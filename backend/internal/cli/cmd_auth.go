@@ -6,14 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/oauth2"
 )
 
 func init() {
-	commands["login"] = command{run: runLogin, usage: "\tlog in through the browser (or --with-token from stdin)"}
+	commands["login"] = command{run: runLogin, usage: "\tlog in through the browser, with a code (--device), or --with-token from stdin"}
 	commands["logout"] = command{run: runLogout, usage: "\tforget the login and revoke it on the server"}
 	commands["whoami"] = command{run: runWhoami, usage: "\tshow who you are logged in as"}
 }
@@ -35,6 +39,7 @@ func runLogin(c *ctx, args []string) error {
 	fs := newFlags(c, "login")
 	noBrowser := fs.Bool("no-browser", false, "print the URL instead of opening a browser")
 	withToken := fs.Bool("with-token", false, "read a personal access token from stdin instead")
+	device := fs.Bool("device", false, "log in by confirming a code in any browser (for SSH, containers, WSL)")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -56,6 +61,9 @@ func runLogin(c *ctx, args []string) error {
 	}
 	if *withToken && *noBrowser {
 		return usageErr("--with-token and --no-browser exclude each other")
+	}
+	if *withToken && *device {
+		return usageErr("--with-token and --device exclude each other")
 	}
 
 	md, err := fetchMetadata(c.Ctx, tokenHTTP, inst) // the issuer check guards a token login too
@@ -86,27 +94,39 @@ func runLogin(c *ctx, args []string) error {
 		}
 		e = &entry{Handle: info.User.Handle, Kind: "pat", AccessToken: pat, ExpiresAt: info.ExpiresAt.UTC(), Scopes: info.Scopes}
 		tokenName = info.Name
+		if err := saveLogin(c, dir, inst, md, e); err != nil {
+			return err
+		}
 	} else {
-		tok, err := browserLogin(c, inst, md, *noBrowser, loginTimeout)
+		reason := ""
+		if !*device {
+			reason = chooseFlow(c.Getenv, runtime.GOOS, md)
+		}
+		var ln net.Listener
+		if !*device && reason == "" {
+			if ln, err = listenLoopback(); err != nil {
+				if md.DeviceEndpoint == "" {
+					return failErr("error", "cannot listen on 127.0.0.1: %s", err.Error())
+				}
+				reason = "Cannot open a local port for the browser login; logging in with a code instead."
+			}
+		}
+		if reason != "" {
+			fmt.Fprintln(c.Stderr, reason)
+		}
+		var tok *oauth2.Token
+		if ln != nil {
+			tok, err = browserLogin(c, inst, md, ln, *noBrowser, loginTimeout)
+		} else {
+			tok, err = deviceLogin(c, inst, md, *noBrowser)
+		}
 		if err != nil {
 			return err
 		}
-		e = entryFromToken(tok)
-		var me struct{ Handle string }
-		if err := newAPIClient(inst, staticToken(e.AccessToken)).do(c.Ctx, http.MethodGet, "/api/v1/me", nil, nil, &me); err != nil {
+		if e, err = completeLogin(c, dir, inst, md, tok); err != nil {
 			return err
 		}
-		e.Handle = me.Handle
 	}
-
-	old, err := storeLogin(c, dir, inst, e)
-	if err != nil {
-		return err
-	}
-	if old != nil && old.Kind == "oauth" && old.RefreshToken != "" {
-		_ = revoke(c.Ctx, md, old.RefreshToken) // best-effort: keeps connected applications from piling up
-	}
-
 	hint := ""
 	if out, err := c.git(c.Dir, "config", "--global", "--get-all", "credential."+originOf(inst)+".helper"); err != nil || !strings.Contains(out, helperValue) {
 		hint = "To use plain git clone with this instance, run: katalog setup-git"
@@ -128,11 +148,43 @@ func runLogin(c *ctx, args []string) error {
 	return nil
 }
 
+// chooseFlow decides, for a plain katalog login, whether a local browser can complete the
+// loopback login (one-step-setup design.md Decision 10). It returns "" for the browser login, or
+// the line explaining why the device login is used instead; never the latter when the instance
+// has no device endpoint.
+func chooseFlow(getenv func(string) string, goos string, md *metadata) string {
+	if md.DeviceEndpoint == "" {
+		return ""
+	}
+	switch {
+	case getenv("SSH_CONNECTION") != "" || getenv("SSH_TTY") != "":
+		return "No local browser (SSH session); logging in with a code instead."
+	case getenv("WSL_DISTRO_NAME") != "":
+		return "Running under WSL, where the browser may not reach this login; logging in with a code instead."
+	case slices.Contains([]string{"linux", "freebsd", "openbsd", "netbsd", "dragonfly"}, goos) &&
+		getenv("DISPLAY") == "" && getenv("WAYLAND_DISPLAY") == "":
+		return "No local browser (no graphical display); logging in with a code instead."
+	}
+	return ""
+}
+
 func expiresText(t time.Time) string {
 	if t.IsZero() {
 		return "no expiry"
 	}
 	return "expires " + t.Local().Format("2006-01-02")
+}
+
+// saveLogin stores e for inst (making it current) and revokes the refresh token it replaces.
+func saveLogin(c *ctx, dir, inst string, md *metadata, e *entry) error {
+	old, err := storeLogin(c, dir, inst, e)
+	if err != nil {
+		return err
+	}
+	if old != nil && old.Kind == "oauth" && old.RefreshToken != "" {
+		_ = revoke(c.Ctx, md, old.RefreshToken) // best-effort: keeps connected applications from piling up
+	}
+	return nil
 }
 
 // storeLogin saves e for inst under the lock, makes inst current and returns the replaced entry.

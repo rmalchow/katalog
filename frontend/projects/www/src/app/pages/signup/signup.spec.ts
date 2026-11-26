@@ -9,7 +9,7 @@ describe('SignupPage', () => {
   it('states closed and shows no form when self-signup is off', () => {
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
     TestBed.inject(InstanceInfo).instance.set({
-      name: 'K', passwordAuth: true, selfSignup: false, legal: { imprint: '', privacy: '' }, cliInstall: '',
+      name: 'K', passwordAuth: true, selfSignup: false, legal: { imprint: '', privacy: '' }, cliInstall: '', cliVersion: null, installScript: null,
       urls: { public: 'https://www.katalog.acmealias.org', admin: null },
     });
     const fixture = TestBed.createComponent(SignupPage);
