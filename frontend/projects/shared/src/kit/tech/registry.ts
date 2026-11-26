@@ -3,16 +3,17 @@ import {
   siCmake, siCommonlisp, siCplusplus, siCrystal, siCss, siCurl, siCypress, siD, siDart, siDeno,
   siDjango, siDocker, siDotnet, siElixir, siElm, siErlang, siFastapi, siFlask, siFortran,
   siFsharp, siGit, siGithub, siGithubactions, siGitlab, siGleam, siGnubash, siGradle,
-  siGrafana, siGraphql, siHaskell, siHelm, siHtml5, siHtmx, siJavascript, siJest, siJulia,
+  siGrafana, siGraphql, siHashicorp, siHaskell, siHelm, siHtml5, siHtmx, siJavascript, siJest, siJson, siJulia,
   siJunit5, siJupyter, siKotlin, siKubernetes, siLaravel, siLinux, siLua, siMariadb, siMongodb,
   siMysql, siNeovim, siNextdotjs, siNginx, siNim, siNodedotjs, siNpm, siOcaml,
   siOpenapiinitiative, siOpentofu, siPerl, siPhp, siPostgresql, siPrometheus, siPytest, siPython,
   siPytorch, siR, siRabbitmq, siRacket, siReact, siRedis, siRuby, siRubyonrails, siRust, siScala,
-  siSolidity, siSpring, siSqlite, siSvelte, siSwift, siTailwindcss, siTerraform, siTypescript,
-  siVim, siVitest, siWebassembly, siZig,
+  siSolidity, siSpring, siSqlite, siSvelte, siSwift, siTailwindcss, siTerraform, siToml, siTypescript,
+  siVim, siVitest, siWebassembly, siYaml, siZig,
 } from 'simple-icons';
 import type { IconName } from '../icons';
 import { GO_GOPHER_SVG, GO_GOPHER_VIEWBOX } from './custom/go-gopher';
+import { JAVA_DUKE_SVG, JAVA_DUKE_VIEWBOX } from './custom/java-duke';
 
 /** A Simple Icons logo: one path on a 24×24 canvas, its suggested colour and its credits. */
 export interface Brand {
@@ -72,13 +73,23 @@ const GO_GOPHER: Art = {
   ],
 };
 
+/** Duke, not the Java coffee-cup logo (an Oracle trademark, removed from Simple Icons at Oracle's request). */
+const JAVA_DUKE: Art = {
+  title: 'Duke',
+  viewBox: JAVA_DUKE_VIEWBOX,
+  svg: JAVA_DUKE_SVG,
+  source: 'https://github.com/openjdk/duke/blob/eacfa3a4ee49a5f1810238e8adb15430bf42688a/vector/Hips.svg',
+  credit: 'Duke, the Java mascot, © Sun Microsystems / Oracle, open-sourced under the New BSD licence',
+  licenses: [{ type: 'BSD-3-Clause', url: 'https://wiki.openjdk.org/display/duke/Main' }],
+};
+
 export const TECH: readonly TechEntry[] = [
   // Languages
   { key: 'go', label: 'Go', kind: 'language', art: GO_GOPHER, aliases: ['golang'] },
   { key: 'python', label: 'Python', kind: 'language', brand: siPython, aliases: ['py', 'python3'] },
   { key: 'javascript', label: 'JavaScript', kind: 'language', brand: siJavascript, aliases: ['js', 'ecmascript'] },
   { key: 'typescript', label: 'TypeScript', kind: 'language', brand: siTypescript, aliases: ['ts'] },
-  { key: 'java', label: 'Java', kind: 'language', glyph: 'code' },
+  { key: 'java', label: 'Java', kind: 'language', art: JAVA_DUKE },
   { key: 'kotlin', label: 'Kotlin', kind: 'language', brand: siKotlin, aliases: ['kt'] },
   { key: 'scala', label: 'Scala', kind: 'language', brand: siScala },
   { key: 'groovy', label: 'Groovy', kind: 'language', brand: siApachegroovy, aliases: ['apache-groovy'] },
@@ -117,11 +128,15 @@ export const TECH: readonly TechEntry[] = [
   { key: 'sql', label: 'SQL', kind: 'language', glyph: 'database' },
   { key: 'html', label: 'HTML', kind: 'language', brand: siHtml5, aliases: ['html5'] },
   { key: 'css', label: 'CSS', kind: 'language', brand: siCss, aliases: ['css3'] },
+  { key: 'yaml', label: 'YAML', kind: 'language', brand: siYaml, aliases: ['yml'] },
+  { key: 'toml', label: 'TOML', kind: 'language', brand: siToml },
+  { key: 'json', label: 'JSON', kind: 'language', brand: siJson },
+  { key: 'hcl', label: 'HCL', kind: 'language', brand: siHashicorp },
   // Tools
   { key: 'docker', label: 'Docker', kind: 'tool', brand: siDocker, aliases: ['docker-compose', 'dockerfile'] },
   { key: 'kubernetes', label: 'Kubernetes', kind: 'tool', brand: siKubernetes, aliases: ['k8s'] },
   { key: 'helm', label: 'Helm', kind: 'tool', brand: siHelm },
-  { key: 'terraform', label: 'Terraform', kind: 'tool', brand: siTerraform },
+  { key: 'terraform', label: 'Terraform', kind: 'tool', brand: siTerraform, aliases: ['tf'] },
   { key: 'opentofu', label: 'OpenTofu', kind: 'tool', brand: siOpentofu, aliases: ['tofu'] },
   { key: 'ansible', label: 'Ansible', kind: 'tool', brand: siAnsible },
   { key: 'git', label: 'Git', kind: 'tool', brand: siGit },

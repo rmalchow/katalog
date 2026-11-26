@@ -46,6 +46,16 @@ describe('kt-tech-icon', () => {
     expect(icon().hasAttribute('aria-hidden')).toBe(false);
   });
 
+  it('draws Duke for Java in its own colours instead of a glyph', () => {
+    const { fixture, icon } = render(() => '#000000');
+    fixture.componentInstance.value.set('Java');
+    fixture.detectChanges();
+    expect(icon().querySelector('svg')?.getAttribute('viewBox')).toBe('81 142 445 530');
+    expect(icon().querySelector('svg ellipse')?.getAttribute('fill')).toBe('#B30838');
+    expect(icon().querySelector('kt-icon')).toBeNull();
+    expect(icon().getAttribute('aria-label')).toBe('Java');
+  });
+
   it('draws a Simple Icons logo as one path', () => {
     const { fixture, icon } = render();
     fixture.componentInstance.value.set('rs');

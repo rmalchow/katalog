@@ -30,7 +30,7 @@ describe('TechColours', () => {
   it('is null for glyph entries, vendored art and unknown values', () => {
     const { colours } = setup();
     expect(colours.colour(techFor('go').entry, 'dark')).toBeNull();
-    expect(colours.colour(techFor('java').entry, 'dark')).toBeNull();
+    expect(colours.colour(techFor('csharp').entry, 'dark')).toBeNull();
     expect(colours.colour(techFor('cargo').entry, 'dark')).toBeNull();
   });
 

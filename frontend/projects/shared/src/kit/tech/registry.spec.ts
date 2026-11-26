@@ -3,14 +3,14 @@ import { ICONS } from '../icons';
 import { TECH, leadTech, techFor } from './registry';
 
 /** Logo licences that allow use with attribution in any context (design.md Decision 3). */
-const ALLOWED = ['CC0-1.0', 'MIT', 'Apache-2.0', 'Unlicense', 'CC-BY-3.0', 'CC-BY-4.0', 'CC-BY-SA-2.5', 'CC-BY-SA-3.0', 'CC-BY-SA-4.0'];
+const ALLOWED = ['CC0-1.0', 'MIT', 'BSD-3-Clause', 'Apache-2.0', 'Unlicense', 'CC-BY-3.0', 'CC-BY-4.0', 'CC-BY-SA-2.5', 'CC-BY-SA-3.0', 'CC-BY-SA-4.0'];
 
 describe('tech registry', () => {
-  it('has the 99 entries of the design, 91 Simple Icons logos, 1 vendored artwork and 7 glyphs', () => {
-    expect(TECH.length).toBe(99);
-    expect(TECH.filter((e) => e.brand).length).toBe(91);
-    expect(TECH.filter((e) => e.art).map((e) => e.key)).toEqual(['go']);
-    expect(TECH.filter((e) => e.glyph).length).toBe(7);
+  it('has 103 entries: 95 Simple Icons logos, 2 vendored artworks and 6 glyphs', () => {
+    expect(TECH.length).toBe(103);
+    expect(TECH.filter((e) => e.brand).length).toBe(95);
+    expect(TECH.filter((e) => e.art).map((e) => e.key)).toEqual(['go', 'java']);
+    expect(TECH.filter((e) => e.glyph).length).toBe(6);
   });
 
   it('gives every entry exactly one of brand, art and glyph, glyphs from the kit', () => {
@@ -47,6 +47,9 @@ describe('tech registry', () => {
     [' postgres ', 'postgresql', 'PostgreSQL', true],
     ['k8s', 'kubernetes', 'Kubernetes', true],
     ['c++', 'cpp', 'C++', true],
+    ['yml', 'yaml', 'YAML', true],
+    ['HCL', 'hcl', 'HCL', true],
+    ['tf', 'terraform', 'Terraform', true],
     ['cargo', 'cargo', 'cargo', false],
     ['Elm-UI', 'elm-ui', 'Elm-UI', false],
   ])('techFor(%j) is %s "%s"', (value, key, label, known) => {

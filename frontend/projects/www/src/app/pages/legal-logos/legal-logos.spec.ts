@@ -14,6 +14,10 @@ describe('LegalLogosPage', () => {
     expect(rust?.textContent).toContain('CC-BY-SA-4.0');
     const go = rows.find((li) => li.textContent?.includes('Go gopher'));
     expect(go?.textContent).toContain('Go gopher by Renée French, CC BY 4.0; icon from devicon (MIT)');
+    const duke = rows.find((li) => li.textContent?.includes('Duke'));
+    expect(duke?.textContent).toContain('© Sun Microsystems / Oracle, open-sourced under the New BSD licence');
+    expect(duke?.textContent).toContain('BSD-3-Clause');
+    expect(duke?.querySelector('a[href^="https://github.com/openjdk/duke/"]')).not.toBeNull();
     TestBed.inject(HttpTestingController).verify();
   });
 });
