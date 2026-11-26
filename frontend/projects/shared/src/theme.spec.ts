@@ -58,4 +58,39 @@ describe('Theme', () => {
     expect(t.choice()).toBe('light');
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
   });
+
+  describe('mode', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    function stubQuery(matches: boolean) {
+      const listeners: ((e: { matches: boolean }) => void)[] = [];
+      const q = { matches, addEventListener: (_: string, l: (e: { matches: boolean }) => void) => listeners.push(l) };
+      vi.stubGlobal('matchMedia', vi.fn(() => q));
+      return (m: boolean) => listeners.forEach((l) => l({ matches: m }));
+    }
+
+    it('is the choice for light and dark', () => {
+      stubQuery(true);
+      const t = TestBed.inject(Theme);
+      t.set('light');
+      expect(t.mode()).toBe('light');
+      t.set('dark');
+      expect(t.mode()).toBe('dark');
+    });
+
+    it('follows the system preference and its changes for system', () => {
+      const change = stubQuery(true);
+      const t = TestBed.inject(Theme);
+      expect(t.mode()).toBe('dark');
+      change(false);
+      expect(t.mode()).toBe('light');
+      change(true);
+      expect(t.mode()).toBe('dark');
+    });
+
+    it('is light without matchMedia', () => {
+      vi.stubGlobal('matchMedia', undefined);
+      expect(TestBed.inject(Theme).mode()).toBe('light');
+    });
+  });
 });

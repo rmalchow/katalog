@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { ICONS } from '../icons';
+import { TECH, leadTech, techFor } from './registry';
+
+/** Logo licences that allow use with attribution in any context (design.md Decision 3). */
+const ALLOWED = ['CC0-1.0', 'MIT', 'Apache-2.0', 'Unlicense', 'CC-BY-3.0', 'CC-BY-4.0', 'CC-BY-SA-2.5', 'CC-BY-SA-3.0', 'CC-BY-SA-4.0'];
+
+describe('tech registry', () => {
+  it('has the 99 entries of the design, 92 logos and 7 glyphs', () => {
+    expect(TECH.length).toBe(99);
+    expect(TECH.filter((e) => e.brand).length).toBe(92);
+    expect(TECH.filter((e) => e.glyph).length).toBe(7);
+  });
+
+  it('gives every entry exactly one of brand and glyph, glyphs from the kit', () => {
+    for (const e of TECH) {
+      expect(!!e.brand !== !!e.glyph, e.key).toBe(true);
+      if (e.glyph) expect(ICONS[e.glyph], e.key).toBeDefined();
+    }
+  });
+
+  it('keeps keys and aliases lowercase and unique, no alias equal to another key', () => {
+    const seen = new Set<string>();
+    for (const e of TECH) {
+      for (const n of [e.key, ...(e.aliases ?? [])]) {
+        expect(n, n).toBe(n.toLowerCase());
+        expect(seen.has(n), `${n} appears twice`).toBe(false);
+        seen.add(n);
+      }
+    }
+  });
+
+  it('ships only logos whose licence is absent or allowed', () => {
+    for (const e of TECH) {
+      const type = e.brand?.license?.type;
+      if (type !== undefined) expect(ALLOWED, `${e.key}: ${type}`).toContain(type);
+    }
+  });
+
+  it.each([
+    ['go', 'go', 'Go', true],
+    ['golang', 'go', 'Go', true],
+    ['Go', 'go', 'Go', true],
+    [' postgres ', 'postgresql', 'PostgreSQL', true],
+    ['k8s', 'kubernetes', 'Kubernetes', true],
+    ['c++', 'cpp', 'C++', true],
+    ['cargo', 'cargo', 'cargo', false],
+    ['Elm-UI', 'elm-ui', 'Elm-UI', false],
+  ])('techFor(%j) is %s "%s"', (value, key, label, known) => {
+    const t = techFor(value);
+    expect([t.key, t.label, t.known]).toEqual([key, label, known]);
+    expect(!!t.entry).toBe(known);
+  });
+
+  it('leads with the first language, else the first tool, else null', () => {
+    expect(leadTech({ languages: ['rust', 'go'], tools: ['cargo'] })).toBe('rust');
+    expect(leadTech({ languages: [], tools: ['docker', 'postgres'] })).toBe('docker');
+    expect(leadTech({ tools: ['docker'] })).toBe('docker');
+    expect(leadTech({ languages: [], tools: [] })).toBeNull();
+    expect(leadTech({})).toBeNull();
+    expect(leadTech(undefined)).toBeNull();
+  });
+});

@@ -8,7 +8,8 @@ import { Nav } from './shell/nav';
   imports: [RouterOutlet, RouterLink, Shell, Action],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <kt-shell [brand]="brand()" [nav]="nav.sections()" [userMenu]="nav.userMenu()" [layout]="layout()">
+    <kt-shell [brand]="brand()" [nav]="nav.sections()" [userMenu]="nav.userMenu()" [layout]="layout()"
+              [footerLinks]="footerLinks">
       <ng-container topbar>
         @if (!session.me()) {
           <a ktAction kind="text" routerLink="/katas">Katas</a>
@@ -25,6 +26,7 @@ export class App {
   protected readonly nav = inject(Nav);
   private readonly info = inject(InstanceInfo);
 
+  protected readonly footerLinks = [{ label: 'Logo credits', link: '/legal/logos' }];
   protected readonly brand = computed(() => this.info.instance()?.name ?? 'Katalog');
   protected readonly signupOpen = computed(() => !!(this.info.instance()?.passwordAuth && this.info.instance()?.selfSignup));
 

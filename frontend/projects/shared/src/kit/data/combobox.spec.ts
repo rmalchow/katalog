@@ -14,12 +14,13 @@ const LANGS: ComboOption[] = [
   imports: [Combobox, ReactiveFormsModule],
   template: `
     <div (keydown)="outer.push($event.key)">
-      <kt-combobox label="Language" [source]="source" [normalize]="normalize" [formControl]="ctl" (committed)="commits.push($event)" />
+      <kt-combobox label="Language" [tech]="tech" [source]="source" [normalize]="normalize" [formControl]="ctl" (committed)="commits.push($event)" />
     </div>
   `,
 })
 class Host {
   readonly ctl = new FormControl<string | null>('');
+  tech = false;
   source: ComboSource = vi.fn((t: string) => LANGS.filter((o) => o.value.includes(t)));
   readonly normalize = (t: string) => (t === 'bad' ? null : t.toLowerCase());
   readonly commits: string[] = [];
@@ -78,6 +79,22 @@ describe('Combobox', () => {
     expect(expanded()).toBe('false');
     expect(activeId()).toBeNull();
     expect(el.querySelector('button')!.getAttribute('tabindex')).toBe('-1'); // chevron
+  });
+
+  describe('tech', () => {
+    it('shows logos in the options and the filled box only with tech', async () => {
+      const on = await setup((h) => { h.tech = true; h.ctl.setValue('go'); });
+      await on.key('ArrowDown');
+      expect(on.options().every((o) => o.querySelector('kt-tech-icon[aria-hidden="true"]'))).toBe(true);
+      expect(on.el.querySelector('.box > kt-tech-icon[data-tech="go"]')).toBeTruthy();
+    });
+
+    it('shows none by default', async () => {
+      const off = await setup((h) => h.ctl.setValue('go'));
+      await off.key('ArrowDown');
+      expect(off.el.querySelector('kt-tech-icon')).toBeNull();
+      expect(document.querySelector('kt-tech-icon')).toBeNull();
+    });
   });
 
   describe('keyboard, list closed', () => {

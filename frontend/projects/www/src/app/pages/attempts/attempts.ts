@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { ATTEMPT_STATUS, ApiClient, Events, List, Page, Progress, Row, Segmented, Status, Time, type Attempt, type ListState } from '@katalog/shared';
+import { ATTEMPT_STATUS, ApiClient, Events, List, Page, Progress, Row, Segmented, Status, TechIcon, Time, leadTech, Icon, type Attempt, type ListState } from '@katalog/shared';
 
 type Filter = 'open' | 'completed' | null;
 
 /** `/attempts?state=open|completed`: design.md Decision 11. Not paged: the api is not. */
 @Component({
-  imports: [RouterLink, List, Page, Progress, Row, Segmented, Status, Time],
+  imports: [RouterLink, List, Page, Progress, Row, Segmented, Status, TechIcon, Time, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <kt-page heading="Attempts" lede="Every kata you started">
@@ -21,6 +21,7 @@ type Filter = 'open' | 'completed' | null;
         </span>
         @for (a of attempts(); track a.id) {
           <li ktRow [link]="['/attempts', a.id]">
+            @if (leadTech(a.kata); as t) { <kt-tech-icon media decorative [value]="t" /> } @else { <kt-icon media name="kata" /> }
             {{ a.kata.title }}
             <span secondary>{{ a.kata.owner }}/{{ a.kata.name }} · {{ a.version }}</span>
             <kt-status end [value]="a.status" [map]="ATTEMPT_STATUS" />
@@ -38,6 +39,7 @@ export class AttemptsPage {
   /** Query param `state`; anything but open/completed means all. */
   readonly state = input<string>();
 
+  protected readonly leadTech = leadTech;
   private readonly api = inject(ApiClient);
   private readonly router = inject(Router);
   protected readonly ATTEMPT_STATUS = ATTEMPT_STATUS;

@@ -56,6 +56,8 @@ export class Shell {
   readonly nav = input<NavSection[]>([]);
   readonly userMenu = input<MenuItem[]>([]);
   readonly layout = input<ShellLayout>('app');
+  /** Router links shown in the footer before the instance's legal links. */
+  readonly footerLinks = input<{ label: string; link: string }[]>([]);
 
   protected readonly session = inject(Session);
   /** Instantiated here, at app start, so a signed-in tab opens its live stream at once. */
@@ -73,6 +75,7 @@ export class Shell {
     const l = this.info.instance()?.legal;
     return l && (l.imprint || l.privacy) ? l : null;
   });
+  protected readonly hasFooter = computed(() => !!this.legal() || this.footerLinks().length > 0);
 
   constructor() {
     inject(Router)

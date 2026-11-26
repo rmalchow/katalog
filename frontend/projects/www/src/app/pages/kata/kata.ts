@@ -20,6 +20,7 @@ import {
   Session,
   State,
   Status,
+  TechPill,
   Time,
   type Attempt,
   type AttemptDetail,
@@ -43,7 +44,7 @@ interface PersonaHint {
 /** `/katas/:owner/:name[?version=]`, design.md Decision 8. */
 @Component({
   selector: 'kt-kata-page',
-  imports: [RouterLink, Action, Badge, CopyCommand, ErrorAlert, Icon, List, NotFound, Page, Props, Row, Section, State, Status, Time],
+  imports: [RouterLink, Action, Badge, CopyCommand, ErrorAlert, Icon, List, NotFound, Page, Props, Row, Section, State, Status, TechPill, Time],
   templateUrl: './kata.html',
   styles: `
     .meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }

@@ -10,12 +10,14 @@ import {
   FilterBar,
   Icon,
   List,
+  leadTech,
   type ListState,
   Notice,
   Page,
   Row,
   SearchInput,
   Session,
+  TechIcon,
   Toggle,
   type FacetsResponse,
   type KataSummary,
@@ -29,7 +31,7 @@ const textKeys = ['q', 'language', 'tool', 'topic', 'difficulty', 'maxMinutes', 
 /** `/katas`: the URL query is the search state; the form only navigates. */
 @Component({
   selector: 'kt-katas-page',
-  imports: [ReactiveFormsModule, Badge, Combobox, FilterBar, Icon, List, Notice, Page, Row, SearchInput, Toggle],
+  imports: [ReactiveFormsModule, Badge, Combobox, FilterBar, Icon, List, Notice, Page, Row, SearchInput, TechIcon, Toggle],
   templateUrl: './katas.html',
   styles: `
     kt-combobox { flex: 1 1 10rem; }
@@ -37,6 +39,7 @@ const textKeys = ['q', 'language', 'tool', 'topic', 'difficulty', 'maxMinutes', 
   `,
 })
 export class KatasPage {
+  protected readonly lead = leadTech;
   private readonly api = inject(ApiClient);
   private readonly router = inject(Router);
   protected readonly session = inject(Session);

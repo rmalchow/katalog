@@ -182,7 +182,8 @@ export type Trust = 'self_reported' | 'reviewer' | 'trusted';
 export interface Attempt {
   id: string;
   learner: string;
-  kata: { owner: string; name: string; title: string };
+  /** languages/tools: the attempted version's; optional because an api older than tech-icons omits them. */
+  kata: { owner: string; name: string; title: string; languages?: string[]; tools?: string[] };
   version: string;
   name: string;
   branch: string;

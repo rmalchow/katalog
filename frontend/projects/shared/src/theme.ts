@@ -1,6 +1,7 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, computed, signal, type Signal } from '@angular/core';
 
 export type ThemeChoice = 'system' | 'light' | 'dark';
+export type ThemeMode = 'light' | 'dark';
 
 const KEY = 'katalog.theme';
 const ORDER: readonly ThemeChoice[] = ['system', 'light', 'dark'];
@@ -10,9 +11,22 @@ const LABELS: Record<ThemeChoice, string> = { system: 'System', light: 'Light', 
 @Injectable({ providedIn: 'root' })
 export class Theme {
   readonly choice = signal<ThemeChoice>(read());
+  private readonly systemDark = signal(false);
+  /** The theme in effect: the choice, with 'system' resolved through prefers-color-scheme. Read only; CSS applies it. */
+  readonly mode: Signal<ThemeMode> = computed(() => {
+    const c = this.choice();
+    return c === 'system' ? (this.systemDark() ? 'dark' : 'light') : c;
+  });
 
   constructor() {
     apply(this.choice());
+    try {
+      const q = matchMedia('(prefers-color-scheme: dark)');
+      this.systemDark.set(q.matches);
+      q.addEventListener('change', (e) => this.systemDark.set(e.matches));
+    } catch {
+      // no matchMedia (jsdom): treated as light
+    }
   }
 
   set(choice: ThemeChoice): void {

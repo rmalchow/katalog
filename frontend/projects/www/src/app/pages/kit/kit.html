@@ -25,6 +25,38 @@
     </div>
   </kt-section>
 
+  <kt-section heading="Technology icons" icon="code">
+    <div class="demo-panels">
+      @for (m of modes; track m) {
+        <div class="demo-panel" [attr.data-theme-scope]="m">
+          @for (e of tech; track e.key) {
+            <kt-tech [value]="e.key" [mode]="m" />
+          }
+        </div>
+      }
+    </div>
+    <table class="demo-table">
+      <thead>
+        <tr><th>Key</th><th>Label</th><th>Aliases</th><th>Source</th><th>Licence</th>
+          @for (m of modes; track m) { <th>{{ m }} colour</th><th>{{ m }} worst ratio</th> }</tr>
+      </thead>
+      <tbody>
+        @for (r of techRows; track r.e.key) {
+          <tr>
+            <td><code>{{ r.e.key }}</code></td><td>{{ r.e.label }}</td><td>{{ r.e.aliases?.join(', ') }}</td>
+            <td>{{ r.source }}</td><td>{{ r.licence }}</td>
+            @for (t of r.themes; track t.mode) {
+              <td>{{ t.colour ?? 'currentColor' }}</td><td>{{ t.worst === null ? '–' : t.colour ? t.worst.toFixed(2) : '(' + t.worst.toFixed(2) + ')' }}</td>
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
+    <div class="demo-row" data-testid="tech-fallback">
+      <strong>Fallback</strong> <kt-tech value="cargo" /> <kt-tech-icon value="cargo" />
+    </div>
+  </kt-section>
+
   <kt-section heading="Buttons" icon="app">
     @for (tone of ['neutral', 'primary', 'danger']; track tone) {
       <div class="demo-row">

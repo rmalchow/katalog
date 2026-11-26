@@ -38,6 +38,24 @@ async function open(query: Record<string, string>, me: Me | null) {
 }
 
 describe('KatasPage', () => {
+  it('shows the lead technology logo per row: language, else tool, else the kata glyph', async () => {
+    const { fixture, http, el } = await open({}, null);
+    const res = response('used');
+    const k = res.results[0].kata;
+    res.results = [
+      { ...res.results[0], kata: { ...k, id: 'a', languages: ['rust'] } },
+      { ...res.results[0], kata: { ...k, id: 'b', languages: [], tools: ['docker', 'postgres'] } },
+      { ...res.results[0], kata: { ...k, id: 'c', languages: [], tools: [] } },
+    ];
+    http.expectOne((r) => r.url === '/api/v1/search/katas').flush(res);
+    await settle(fixture);
+    const rows = [...el.querySelectorAll('li')];
+    expect(rows[0].querySelector('kt-tech-icon[data-tech="rust"]')).toBeTruthy();
+    expect(rows[1].querySelector('kt-tech-icon[data-tech="docker"]')).toBeTruthy();
+    expect(rows[2].querySelector('kt-tech-icon')).toBeNull();
+    expect(rows[2].querySelector('kt-icon')).toBeTruthy();
+  });
+
   it('forwards the URL query to the search api and lists the results', async () => {
     const { fixture, http, el } = await open({ q: 'channels', language: 'go', forMe: 'true' }, null);
     const req = http.expectOne((r) => r.url === '/api/v1/search/katas');
@@ -132,6 +150,16 @@ describe('KatasPage', () => {
       await key('Language', 'ArrowDown');
       await key('Language', 'Enter');
       expect(nav).toHaveBeenCalledWith(['/katas'], { queryParams: { q: 'pool', language: 'go', topic: 'concurrency' } });
+    });
+
+    it('commits golang as typed and navigates with it', async () => {
+      const { type, key, nav, fixture, http } = await filters({});
+      await type('Language', 'golang');
+      http.expectOne((r) => r.url === '/api/v1/search/katas/facets').flush({ values: [] });
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+      await key('Language', 'Enter');
+      expect(nav).toHaveBeenCalledWith(['/katas'], { queryParams: { language: 'golang' } });
     });
 
     it('removes a filter with its x', async () => {

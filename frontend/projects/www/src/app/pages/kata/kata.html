@@ -7,7 +7,8 @@
 
     @if (meta(); as m) {
       <div meta class="meta">
-        @for (x of m.languages ?? []; track x) { <kt-badge>{{ x }}</kt-badge> }
+        @for (x of m.languages ?? []; track x) { <kt-tech [value]="x" /> }
+        @for (x of m.tools ?? []; track x) { <kt-tech [value]="x" /> }
         @for (x of m.topics ?? []; track x) { <kt-badge icon="tag">{{ x }}</kt-badge> }
         @if (m.difficulty; as d) { <kt-badge>{{ d }}</kt-badge> }
         @if (m.estimatedMinutes; as min) { <kt-badge icon="clock"><span class="kit-num">~{{ min }} min</span></kt-badge> }

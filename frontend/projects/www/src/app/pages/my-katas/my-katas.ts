@@ -12,6 +12,8 @@ import {
   Row,
   Section,
   Session,
+  TechIcon,
+  leadTech,
   type KataAttempts,
   type KataSummary,
 } from '@katalog/shared';
@@ -22,7 +24,7 @@ const ATTEMPT_EVENTS = ['attempt.updated', 'submission.created', 'review.posted'
 
 /** `/katas/mine`, design.md Decision 11: the user's katas including drafts, with attempt counts. */
 @Component({
-  imports: [Badge, CopyCommand, Icon, List, More, Page, Row, Section],
+  imports: [Badge, CopyCommand, Icon, List, More, Page, Row, Section, TechIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <kt-page heading="My katas" lede="Katas you own, drafts included">
@@ -31,7 +33,7 @@ const ATTEMPT_EVENTS = ['attempt.updated', 'submission.created', 'review.posted'
         <p empty>You have no katas yet. Write one with the command below.</p>
         @for (k of katas(); track k.id) {
           <li ktRow [link]="k.latestVersion ? ['/katas', k.owner, k.name] : undefined">
-            <kt-icon media name="kata" />
+            @if (leadTech(k); as t) { <kt-tech-icon media decorative [value]="t" /> } @else { <kt-icon media name="kata" /> }
             {{ k.title || k.name }}
             <span secondary>{{ k.owner }}/{{ k.name }} · {{ k.latestVersion?.version ?? 'draft' }}</span>
             @if (k.draft) { <kt-badge end>Draft</kt-badge> }
@@ -50,6 +52,7 @@ const ATTEMPT_EVENTS = ['attempt.updated', 'submission.created', 'review.posted'
   styles: 'p { margin: 0; }',
 })
 export class MyKatasPage {
+  protected readonly leadTech = leadTech;
   private readonly api = inject(ApiClient);
   private readonly session = inject(Session);
 

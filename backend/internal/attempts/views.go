@@ -12,6 +12,9 @@ type KataRef struct {
 	Owner string `json:"owner"`
 	Name  string `json:"name"`
 	Title string `json:"title"`
+	// Languages and Tools mirror the version's manifest; lists never null.
+	Languages []string `json:"languages"`
+	Tools     []string `json:"tools"`
 }
 
 type Progress struct {

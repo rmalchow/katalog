@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -48,6 +49,13 @@ func TestHandlersShapesAndFlow(t *testing.T) {
 	if k := a["kata"].(map[string]any); k["owner"] != "alice" || k["name"] != "go-worker-pool" || k["title"] == "" {
 		t.Fatalf("kata %v", k)
 	}
+	wantRefs := func(a map[string]any) {
+		k := a["kata"].(map[string]any)
+		if !reflect.DeepEqual(k["languages"], []any{"go"}) || !reflect.DeepEqual(k["tools"], []any{}) {
+			t.Fatalf("languages/tools %v", k)
+		}
+	}
+	wantRefs(a)
 	for _, o := range a["objectives"].([]any) {
 		if o.(map[string]any)["met"] != nil {
 			t.Fatalf("met before review: %v", o)
@@ -104,6 +112,9 @@ func TestHandlersShapesAndFlow(t *testing.T) {
 	if code != 200 || d["status"] != "needs_corrections" || d["submissionCount"] != 1.0 {
 		t.Fatalf("detail: %d %v", code, d)
 	}
+	wantRefs(d)
+	_, list := f.do(f.bob, "GET", "/api/v1/attempts", "")
+	wantRefs(list["attempts"].([]any)[0].(map[string]any))
 	if p := d["progress"].(map[string]any); p["met"] != 2.0 {
 		t.Fatalf("progress %v", p)
 	}

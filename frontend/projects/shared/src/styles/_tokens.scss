@@ -16,6 +16,59 @@
 //   gray-450 light, #626c79 dark. amber-600 is #985a00 so warn text keeps 4.5:1 on amber-50.
 //
 // Dark values apply for the system preference unless data-theme="light", or when data-theme="dark".
+// An element with data-theme-scope="light" or "dark" shows its subtree in that theme whatever the
+// page's theme is (tech-icons design.md Decision 7): the TechColours probes and /_kit use it.
+// The palette stays on :root and resolves inside a scope.
+
+@mixin light {
+  --color-bg: var(--gray-50);
+  --color-surface: var(--white);
+  --color-surface-sunken: var(--gray-25);
+  --color-surface-hover: var(--gray-100);
+  --color-band-bg: var(--gray-100);
+  --color-border: var(--gray-200);
+  --color-border-strong: var(--gray-450);
+  --color-text: var(--gray-900);
+  --color-text-muted: var(--gray-600);
+  --color-text-inverse: var(--white);
+  --color-primary: var(--blue-600);
+  --color-primary-hover: var(--blue-700);
+  --color-primary-subtle: var(--blue-50);
+  --color-primary-selected: var(--blue-100);
+  --color-link: var(--blue-600);
+  --color-danger: var(--red-600);
+  --color-danger-hover: var(--red-700);
+  --color-danger-subtle: var(--red-50);
+  --tone-ok: var(--green-600);
+  --tone-ok-bg: var(--green-50);
+  --tone-warn: var(--amber-600);
+  --tone-warn-bg: var(--amber-50);
+  --tone-bad: var(--red-600);
+  --tone-bad-bg: var(--red-50);
+  --tone-info: var(--blue-600);
+  --tone-info-bg: var(--blue-50);
+  --tone-neutral: var(--gray-600);
+  --tone-neutral-bg: var(--gray-100);
+  --color-tooltip-bg: var(--gray-800);
+  --color-tooltip-text: var(--white);
+  --color-skeleton: var(--gray-100);
+  --color-topbar-bg: var(--white);
+  --color-on-solid: var(--white);
+  // The side nav is dark in both themes.
+  --color-nav-bg: var(--ink-900);
+  --color-nav-text: #d5dae1;
+  --color-nav-muted: var(--gray-400);
+  --color-nav-active-bg: rgb(255 255 255 / 12%);
+  // Code colours (.prose pre, kt-copy-command); only the monochrome block is built now.
+  --color-code-keyword: var(--blue-700);
+  --color-code-string: var(--green-700);
+  --color-code-number: var(--amber-600);
+  --color-code-comment: var(--gray-500);
+
+  --shadow-1: 0 1px 2px rgb(22 26 32 / 0.08);
+  --shadow-2: 0 4px 16px rgb(22 26 32 / 0.16);
+  --shadow-section: 0 1px 2px rgb(22 26 32 / 0.04), 0 1px 3px rgb(22 26 32 / 0.06);
+}
 
 @mixin dark {
   --color-bg: #0e1116;
@@ -87,50 +140,7 @@
   --red-700: #9e2424;
   --ink-900: #15191f;
 
-  // Semantic (light)
-  --color-bg: var(--gray-50);
-  --color-surface: var(--white);
-  --color-surface-sunken: var(--gray-25);
-  --color-surface-hover: var(--gray-100);
-  --color-band-bg: var(--gray-100);
-  --color-border: var(--gray-200);
-  --color-border-strong: var(--gray-450);
-  --color-text: var(--gray-900);
-  --color-text-muted: var(--gray-600);
-  --color-text-inverse: var(--white);
-  --color-primary: var(--blue-600);
-  --color-primary-hover: var(--blue-700);
-  --color-primary-subtle: var(--blue-50);
-  --color-primary-selected: var(--blue-100);
-  --color-link: var(--blue-600);
-  --color-danger: var(--red-600);
-  --color-danger-hover: var(--red-700);
-  --color-danger-subtle: var(--red-50);
-  --tone-ok: var(--green-600);
-  --tone-ok-bg: var(--green-50);
-  --tone-warn: var(--amber-600);
-  --tone-warn-bg: var(--amber-50);
-  --tone-bad: var(--red-600);
-  --tone-bad-bg: var(--red-50);
-  --tone-info: var(--blue-600);
-  --tone-info-bg: var(--blue-50);
-  --tone-neutral: var(--gray-600);
-  --tone-neutral-bg: var(--gray-100);
-  --color-tooltip-bg: var(--gray-800);
-  --color-tooltip-text: var(--white);
-  --color-skeleton: var(--gray-100);
-  --color-topbar-bg: var(--white);
-  --color-on-solid: var(--white);
-  // The side nav is dark in both themes.
-  --color-nav-bg: var(--ink-900);
-  --color-nav-text: #d5dae1;
-  --color-nav-muted: var(--gray-400);
-  --color-nav-active-bg: rgb(255 255 255 / 12%);
-  // Code colours (.prose pre, kt-copy-command); only the monochrome block is built now.
-  --color-code-keyword: var(--blue-700);
-  --color-code-string: var(--green-700);
-  --color-code-number: var(--amber-600);
-  --color-code-comment: var(--gray-500);
+  @include light;
 
   // Type: condensed reads smaller, so the scale is one step up (body 15px).
   --font-sans: 'Roboto Condensed Variable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -143,7 +153,7 @@
   --font-size-xl: 1.3125rem;
   --font-size-2xl: 1.625rem;
 
-  // Spacing, sizes, radii, shadows, motion
+  // Spacing, sizes, radii, motion (shadows are themed, in the mixins)
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -153,9 +163,6 @@
   --radius-s: 3px;
   --radius-m: 6px;
   --radius-pill: 999px;
-  --shadow-1: 0 1px 2px rgb(22 26 32 / 0.08);
-  --shadow-2: 0 4px 16px rgb(22 26 32 / 0.16);
-  --shadow-section: 0 1px 2px rgb(22 26 32 / 0.04), 0 1px 3px rgb(22 26 32 / 0.06);
   --control-height: 2rem;
   --row-min-height: 2.75rem;
   --topbar-height: 3.25rem;
@@ -179,4 +186,18 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
   @include dark;
+}
+
+[data-theme-scope='light'] {
+  color-scheme: light;
+  @include light;
+  color: var(--color-text);
+  background: var(--color-bg);
+}
+
+[data-theme-scope='dark'] {
+  color-scheme: dark;
+  @include dark;
+  color: var(--color-text);
+  background: var(--color-bg);
 }

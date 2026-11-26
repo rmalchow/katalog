@@ -32,10 +32,13 @@
 }
 <div class="body">
   <main id="main" tabindex="-1"><ng-content /></main>
-  @if (legal(); as legal) {
+  @if (hasFooter()) {
     <footer>
-      @if (legal.imprint) { <a [href]="legal.imprint">Imprint</a> }
-      @if (legal.privacy) { <a [href]="legal.privacy">Privacy</a> }
+      @for (f of footerLinks(); track f.link) { <a [routerLink]="f.link">{{ f.label }}</a> }
+      @if (legal(); as legal) {
+        @if (legal.imprint) { <a [href]="legal.imprint">Imprint</a> }
+        @if (legal.privacy) { <a [href]="legal.privacy">Privacy</a> }
+      }
     </footer>
   }
 </div>

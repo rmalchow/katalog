@@ -4,6 +4,7 @@ import {
   ElementRef,
   OnDestroy,
   afterRenderEffect,
+  booleanAttribute,
   computed,
   forwardRef,
   inject,
@@ -15,6 +16,7 @@ import {
 import { NG_VALUE_ACCESSOR, type ControlValueAccessor } from '@angular/forms';
 import { CdkConnectedOverlay, CdkOverlayOrigin, type ConnectedPosition } from '@angular/cdk/overlay';
 import { Icon } from '../icon';
+import { TechIcon } from '../tech/tech-icon';
 
 export interface ComboOption {
   value: string;
@@ -47,12 +49,13 @@ let nextId = 0;
  */
 @Component({
   selector: 'kt-combobox',
-  imports: [CdkConnectedOverlay, CdkOverlayOrigin, Icon],
+  imports: [CdkConnectedOverlay, CdkOverlayOrigin, Icon, TechIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => Combobox), multi: true }],
   template: `
     <div class="box" cdkOverlayOrigin #origin="cdkOverlayOrigin" [class.filled]="value()" [class.disabled]="disabled()">
       <label [attr.for]="id + '-input'">{{ label() }}</label>
+      @if (tech() && value()) { <kt-tech-icon decorative [value]="value()" /> }
       <input #box [id]="id + '-input'" type="text" role="combobox" aria-autocomplete="list"
              autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="done"
              [attr.inputmode]="inputMode()" [attr.aria-expanded]="open()" [attr.aria-controls]="id + '-list'"
@@ -81,7 +84,7 @@ let nextId = 0;
         @for (r of rows(); track $index) {
           <div class="opt" role="option" [id]="id + '-list-' + $index" [attr.aria-selected]="$index === active()"
                (click)="choose($index)">
-            <span>{{ r.pre }}@if (r.hit) {<mark>{{ r.hit }}</mark>}{{ r.post }}</span>
+            <span>@if (tech()) { <kt-tech-icon decorative [value]="r.value" /> }{{ r.pre }}@if (r.hit) {<mark>{{ r.hit }}</mark>}{{ r.post }}</span>
             @if (r.count !== undefined) { <span class="kit-num count">{{ r.count }}</span> }
           </div>
         }
@@ -159,6 +162,8 @@ export class Combobox implements ControlValueAccessor, OnDestroy {
   readonly source = input<ComboSource>(() => []);
   /** Typed text → the value to commit; null = not acceptable (the previous value's text comes back). */
   readonly normalize = input<(text: string) => string | null>((t) => t.trim());
+  /** Show the technology logo of each option's value (and of the committed value). */
+  readonly tech = input(false, { transform: booleanAttribute });
   readonly inputMode = input<'text' | 'numeric'>('text');
   /** The new value, whenever a commit changes it. */
   readonly committed = output<string>();
@@ -181,8 +186,8 @@ export class Combobox implements ControlValueAccessor, OnDestroy {
       const label = o.label ?? o.value;
       const at = term ? label.toLowerCase().indexOf(term) : -1;
       return at < 0
-        ? { pre: label, hit: '', post: '', count: o.count }
-        : { pre: label.slice(0, at), hit: label.slice(at, at + term.length), post: label.slice(at + term.length), count: o.count };
+        ? { value: o.value, pre: label, hit: '', post: '', count: o.count }
+        : { value: o.value, pre: label.slice(0, at), hit: label.slice(at, at + term.length), post: label.slice(at + term.length), count: o.count };
     });
   });
 

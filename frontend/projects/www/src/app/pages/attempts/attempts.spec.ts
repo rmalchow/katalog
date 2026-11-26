@@ -103,4 +103,15 @@ describe('AttemptsPage', () => {
     expect(el.querySelector('a[href="/attempts/a1"]')).toBeTruthy();
     expect(el.querySelector('[role=alert]')).toBeNull();
   });
+
+  it('leads a row with the language logo, else the kata glyph', async () => {
+    const { http, settle, el } = await open();
+    const go = { ...attempt, id: 'a2', kata: { ...attempt.kata, languages: ['go'], tools: [] } };
+    http.expectOne('/api/v1/attempts').flush({ attempts: [go, attempt] });
+    await settle();
+    const rows = [...el.querySelectorAll('li')];
+    expect(rows[0].querySelector('kt-tech-icon[data-tech="go"]')).toBeTruthy();
+    expect(rows[1].querySelector('kt-tech-icon')).toBeNull();
+    expect(rows[1].querySelector('kt-icon[media]')).toBeTruthy();
+  });
 });

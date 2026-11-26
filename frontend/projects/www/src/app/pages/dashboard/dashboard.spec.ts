@@ -151,4 +151,19 @@ describe('DashboardPage', () => {
     await done;
     http.verify();
   });
+
+  it('leads attempt and kata rows with the technology logo, else the kata glyph', async () => {
+    const { fixture, flush, el } = setup();
+    const go = { ...attempt, kata: { ...attempt.kata, languages: ['go'], tools: [] } };
+    flush('/api/v1/attempts', { attempts: [go] }, 'open');
+    flush('/api/v1/attempts', { attempts: [attempt] }, 'completed');
+    flush('/api/v1/katas', { katas: [{ id: 'k1', owner: 'bob', name: 'x', draft: true, latestVersion: null, tools: ['docker'] }] });
+    flush('/api/v1/workspaces', { workspaces: [] });
+    await settle(fixture);
+    fixture.detectChanges();
+    expect(section(el, 'Open attempts').querySelector('kt-tech-icon[data-tech="go"]')).toBeTruthy();
+    expect(section(el, 'Completed attempts').querySelector('kt-tech-icon')).toBeNull();
+    expect(section(el, 'Completed attempts').querySelector('kt-icon[media]')).toBeTruthy();
+    expect(section(el, 'My katas').querySelector('kt-tech-icon[data-tech="docker"]')).toBeTruthy();
+  });
 });

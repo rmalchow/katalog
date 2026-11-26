@@ -1,6 +1,6 @@
 import {
-  Bot, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck,
-  CircleExclamationPoint, CircleQuestionMark, CircleUser, Clock, Copy, Download, Drama, Dumbbell,
+  Bot, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, Code,
+  CircleExclamationPoint, CircleQuestionMark, CircleUser, Clock, Copy, Database, Download, Drama, Dumbbell,
   Ellipsis, ExternalLink, Eye, EyeOff, FingerprintPattern, FolderGit, FolderGit2, GitBranch,
   GitCommitHorizontal, House, Info, KeyRound, LayoutDashboard, LoaderCircle, Lock, LockOpen, LogOut,
   Mail, Menu, Monitor, Moon, PenLine, Pencil, Plug, Plus, RefreshCw, Search, Settings, Shield,
@@ -71,6 +71,9 @@ export const ICONS = {
   star: Star,
   download: Download,
   upload: Upload,
+  // Technology glyphs (kit/tech/registry.ts) for languages and tools without a usable logo.
+  code: Code,
+  database: Database,
 } as const satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof ICONS;

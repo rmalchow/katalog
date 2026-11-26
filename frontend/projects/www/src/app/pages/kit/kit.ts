@@ -3,6 +3,7 @@ import {
   ATTEMPT_STATUS, Action, Avatar, Badge, Card, Confirm, CopyCommand, DangerOp, DangerZone, Dialog, Field,
   FilterBar, ICON_NAMES, Icon, Identifier, List, Menu, MenuItem, Page, Progress, Props, Row, SearchInput,
   Section, State, Combobox, ConnectionHint, type ComboOption, Status, Subnav, Time, Toasts, Toggle, Tooltip, USER_STATUS, More, Notice, Segmented,
+  TECH, TECH_TOKEN_READER, TechColours, TechIcon, TechPill, contrastRatio, type ThemeMode,
 } from '@katalog/shared';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { renderMarkdown } from '@katalog/shared/markdown';
@@ -34,7 +35,7 @@ if a != b { return a -> b }
   imports: [
     Action, Avatar, Badge, Card, Confirm, CopyCommand, DangerOp, DangerZone, Dialog, Field, FilterBar, Icon,
     Identifier, List, Menu, More, Notice, Page, Segmented, Progress, Props, Row, SearchInput, Section, State, Status, Subnav, Time,
-    Toggle, Tooltip, Combobox, ConnectionHint, ReactiveFormsModule,
+    Toggle, Tooltip, Combobox, ConnectionHint, ReactiveFormsModule, TechIcon, TechPill,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './kit.html',
@@ -59,6 +60,7 @@ export class KitPage {
   protected readonly subnav = [
     { label: 'Tokens', link: '/_kit' },
     { label: 'Buttons', link: '/_kit' },
+    { label: 'Technology icons', link: '/_kit' },
   ];
   protected readonly props = [
     { label: 'Language', value: 'Go' },
@@ -88,4 +90,22 @@ export class KitPage {
   protected readonly byPreset = (t: string) => this.presets.filter((o) => o.value.startsWith(t.trim()));
   protected readonly whole = (t: string) => (/^\d+$/.test(t.trim()) ? String(Number(t)) : null);
   protected readonly filledLang = new FormControl('go');
+
+  protected readonly tech = TECH;
+  protected readonly modes: ThemeMode[] = ['light', 'dark'];
+  private readonly techColours = inject(TechColours);
+  private readonly readTokens = inject(TECH_TOKEN_READER);
+  /** Computed live from the running tokens, not from design.md: chosen colour (null = currentColor) and worst ratio per theme. */
+  protected readonly techRows = TECH.map((e) => ({
+    e,
+    source: e.brand ? `Simple Icons: ${e.brand.title}` : `glyph: ${e.glyph}`,
+    licence: e.brand ? (e.brand.license?.type ?? e.brand.license?.url ?? 'none recorded') : 'ISC (lucide)',
+    themes: this.modes.map((mode) => {
+      const colour = this.techColours.colour(e, mode);
+      // The brand hex's worst ratio, also when it lost to currentColor (design.md Decision 2's "text (2.0)").
+      const hex = e.brand ? `#${e.brand.hex}` : null;
+      const worst = hex ? Math.min(...this.readTokens(mode).map((bg) => contrastRatio(hex, bg))) : null;
+      return { mode, colour, worst };
+    }),
+  }));
 }

@@ -129,4 +129,17 @@ describe('MyKatasPage', () => {
     await settle(fixture);
     expect(el.textContent).toContain('2 started · 1 passed');
   });
+
+  it('leads a row with the technology logo, a row without keeps the kata glyph', async () => {
+    const { fixture, http, el } = await open();
+    const rust = { ...kata('k2', 'rust-lifetimes', true), languages: ['rust'] };
+    http.expectOne((r) => r.url === '/api/v1/katas').flush({ katas: [rust, kata('k1', 'draft-one', false)] });
+    await settle(fixture);
+    http.expectOne('/api/v1/katas/alice/rust-lifetimes/attempts?limit=1').flush({ started: 0, passed: 0, attempts: [] });
+    await settle(fixture);
+    const rows = [...el.querySelectorAll('li')];
+    expect(rows[0].querySelector('kt-tech-icon[data-tech="rust"]')).toBeTruthy();
+    expect(rows[1].querySelector('kt-tech-icon')).toBeNull();
+    expect(rows[1].querySelector('kt-icon[media]')).toBeTruthy();
+  });
 });

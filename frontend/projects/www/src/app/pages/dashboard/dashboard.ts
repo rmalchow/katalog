@@ -6,6 +6,7 @@ import {
   ApiClient,
   Badge,
   Events,
+  Icon,
   List,
   Page,
   Progress,
@@ -13,7 +14,9 @@ import {
   Section,
   Session,
   Status,
+  TechIcon,
   Time,
+  leadTech,
   type Attempt,
   type KataAttempts,
   type KataSummary,
@@ -30,11 +33,12 @@ interface Load<T> {
 /** `/dashboard`: design.md "Worked example: Bob's dashboard". */
 @Component({
   selector: 'kt-dashboard-page',
-  imports: [RouterLink, Action, Badge, List, Page, Progress, Row, Section, Status, Time],
+  imports: [RouterLink, Action, Badge, Icon, List, Page, Progress, Row, Section, Status, TechIcon, Time],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './dashboard.html',
 })
 export class DashboardPage {
+  protected readonly leadTech = leadTech;
   private readonly api = inject(ApiClient);
   protected readonly handle = inject(Session).me()?.handle ?? '';
   protected readonly ATTEMPT_STATUS = ATTEMPT_STATUS;

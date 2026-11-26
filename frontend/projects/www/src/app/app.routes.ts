@@ -111,6 +111,7 @@ export const routes: Routes = [
   },
   // Not linked from any navigation; handles cannot contain "_".
   { path: '_kit', title: 'Kit', loadComponent: () => import('./pages/kit/kit').then((m) => m.KitPage) },
+  { path: 'legal/logos', title: 'Logo credits', loadComponent: () => import('./pages/legal-logos/legal-logos').then((m) => m.LegalLogosPage) },
   {
     path: ':handle',
     title: (r) => `@${r.paramMap.get('handle')}`,

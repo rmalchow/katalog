@@ -30,7 +30,7 @@ async function settle(f: { whenStable(): Promise<unknown> }) {
   await f.whenStable();
 }
 
-async function open(me: Me | null, version?: string) {
+async function open(me: Me | null, version?: string, patch: Partial<Kata> = {}) {
   TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
   TestBed.inject(Session).me.set(me);
   const fixture = TestBed.createComponent(KataPage);
@@ -39,7 +39,7 @@ async function open(me: Me | null, version?: string) {
   if (version) fixture.componentRef.setInput('version', version);
   await fixture.whenStable();
   const http = TestBed.inject(HttpTestingController);
-  http.expectOne(base).flush(kata());
+  http.expectOne(base).flush({ ...kata(), ...patch });
   http.expectOne(`${base}/versions`).flush({
     versions: [
       { version: 'v1.2.0', commit: '5c0ffee', publishedAt: '2026-11-20T00:00:00Z', title: 'Worker pool with channels' },
@@ -51,6 +51,14 @@ async function open(me: Me | null, version?: string) {
 }
 
 describe('KataPage', () => {
+  it('shows a pill per language and tool, unknown ones as plain text', async () => {
+    const { el } = await open(null, undefined, { languages: ['golang'], tools: ['cargo'] });
+    const pills = [...el.querySelectorAll('kt-tech')].map((p) => p.textContent?.trim());
+    expect(pills).toEqual(['Go', 'cargo']);
+    expect(el.querySelector('kt-tech kt-tech-icon[data-tech="go"]')).toBeTruthy();
+    expect(el.querySelector('kt-tech kt-tech-icon[data-known="false"]')).toBeTruthy();
+  });
+
   it('signed out: shows metadata and objectives, offers sign-in, requests no content', async () => {
     const { fixture, http, el } = await open(null);
     await fixture.whenStable();

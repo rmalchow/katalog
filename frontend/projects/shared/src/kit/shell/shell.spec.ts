@@ -17,7 +17,7 @@ class Page {}
 @Component({
   imports: [Shell, RouterOutlet],
   template: `
-    <kt-shell brand="Katalog" [nav]="nav" [layout]="layout()">
+    <kt-shell brand="Katalog" [nav]="nav" [layout]="layout()" [footerLinks]="footerLinks()">
       <a topbar href="/signin">Sign in</a>
       <router-outlet />
     </kt-shell>
@@ -25,6 +25,7 @@ class Page {}
 })
 class Host {
   readonly layout = signal<ShellLayout>('app');
+  readonly footerLinks = signal<{ label: string; link: string }[]>([]);
   readonly nav: NavSection[] = [
     {
       label: 'Learn',
@@ -118,6 +119,14 @@ describe('Shell', () => {
     expect(el.querySelector('[aria-label="Account menu"]')).not.toBeNull();
     expect(Array.from(el.querySelectorAll('footer a')).map((a) => a.textContent)).toEqual(['Imprint']);
     expect(el.querySelector('.top a[href="/signin"]')).not.toBeNull();
+  });
+
+  it('renders the footer for footerLinks alone, and none without links', async () => {
+    const { el, fixture } = await render();
+    expect(el.querySelector('footer')).toBeNull();
+    fixture.componentInstance.footerLinks.set([{ label: 'Logo credits', link: '/legal/logos' }]);
+    fixture.detectChanges();
+    expect(Array.from(el.querySelectorAll('footer a')).map((a) => a.textContent)).toEqual(['Logo credits']);
   });
 
   it('opens the event stream at start for a signed-in user', async () => {

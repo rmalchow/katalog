@@ -6,8 +6,8 @@
       <kt-search-input label="Search katas" placeholder="e.g. concurrency for someone coming from python"
                        [value]="form.controls.q.value" (valueChange)="form.controls.q.setValue($event)"
                        (committed)="submit()" />
-      <kt-combobox label="Language" formControlName="language" [source]="languages" [normalize]="slug" (committed)="submit()" />
-      <kt-combobox label="Tool" formControlName="tool" [source]="tools" [normalize]="slug" (committed)="submit()" />
+      <kt-combobox label="Language" tech formControlName="language" [source]="languages" [normalize]="slug" (committed)="submit()" />
+      <kt-combobox label="Tool" tech formControlName="tool" [source]="tools" [normalize]="slug" (committed)="submit()" />
       <kt-combobox label="Topic" formControlName="topic" [source]="topics" [normalize]="slug" (committed)="submit()" />
       <kt-combobox label="Difficulty" formControlName="difficulty" [source]="difficulties" [normalize]="level" (committed)="submit()" />
       <kt-combobox label="Max minutes" inputMode="numeric" formControlName="maxMinutes" [source]="presets" [normalize]="minutes" (committed)="submit()" />
@@ -23,7 +23,7 @@
 
     @for (r of response()?.results ?? []; track r.kata.id) {
       <li ktRow [link]="['/katas', r.kata.owner, r.kata.name]">
-        <kt-icon media name="kata" />
+        @if (lead(r.kata); as t) { <kt-tech-icon media decorative [value]="t" /> } @else { <kt-icon media name="kata" /> }
         {{ r.kata.title || r.kata.name }}
         @if (r.kata.summary) { <div secondary>{{ r.kata.summary }}</div> }
         <div secondary>

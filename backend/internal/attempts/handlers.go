@@ -93,7 +93,8 @@ func (h *Handlers) rows(r *http.Request, where, order string, limit int, args ..
 const byActivity = "GREATEST(a.updated_at, ar.pushed_at) DESC, a.id DESC"
 
 func (h *Handlers) item(row *itemRow, m *manifest.Manifest) Item {
-	return Item{ID: row.ID, Learner: row.Learner, Kata: KataRef{row.KataOwner, row.KataName, m.Title},
+	return Item{ID: row.ID, Learner: row.Learner, Kata: KataRef{Owner: row.KataOwner, Name: row.KataName, Title: m.Title,
+		Languages: nonNil(m.Languages), Tools: nonNil(m.Tools)},
 		Version: katas.Semver{Major: row.Major, Minor: row.Minor, Patch: row.Patch}.String(),
 		Name:    row.Name, Branch: "main", CloneURL: h.S.Repos.CloneURL(row.Learner, row.Name),
 		Status: Status(row.Status), Progress: Progress{row.ObjectivesMet, len(m.Objectives)},
@@ -337,4 +338,11 @@ func (h *Handlers) KataAttempts(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	fail(w, err)
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }
