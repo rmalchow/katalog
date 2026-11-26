@@ -317,6 +317,21 @@ describe('KatasPage', () => {
       expect(nav).toHaveBeenCalledWith(['/katas'], { queryParams: { topic: 'concurrency' } });
     });
 
+    it('shows chosen filters formatted while the URL keeps raw values', async () => {
+      const { el, input, nav } = await filters({ language: 'typescript', topic: 'build-configuration', difficulty: 'intermediate', maxMinutes: '60', owner: 'alice' });
+      expect(input('Language').value).toBe('TypeScript');
+      expect(input('Difficulty').value).toBe('Intermediate');
+      expect(input('Max minutes').value).toBe('≤ 60 min');
+      const chip = (label: string) => input(label).closest('.box')!;
+      expect(chip('Topic').getAttribute('title')).toBe('Topic: build-configuration');
+      expect(chip('Topic').querySelector('.prefix')!.textContent).toBe('#');
+      expect(chip('Owner').querySelector('.prefix')!.textContent).toBe('@');
+      expect(input('Owner').value).toBe('alice');
+      expect(el.querySelectorAll('kt-combobox.filled').length).toBe(5);
+      el.querySelector<HTMLButtonElement>('button[aria-label="Remove Owner filter"]')!.click();
+      expect(nav).toHaveBeenCalledWith(['/katas'], { queryParams: { language: 'typescript', topic: 'build-configuration', difficulty: 'intermediate', maxMinutes: '60' } });
+    });
+
     it('does not navigate for a difficulty that is not one of the three', async () => {
       const { type, key, nav, input } = await filters({ difficulty: 'beginner' });
       await type('Difficulty', 'expert');

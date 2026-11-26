@@ -14,13 +14,15 @@ const LANGS: ComboOption[] = [
   imports: [Combobox, ReactiveFormsModule],
   template: `
     <div (keydown)="outer.push($event.key)">
-      <kt-combobox label="Language" [tech]="tech" [source]="source" [normalize]="normalize" [formControl]="ctl" (committed)="commits.push($event)" />
+      <kt-combobox label="Language" [tech]="tech" [source]="source" [normalize]="normalize" [display]="display" [prefix]="prefix" [formControl]="ctl" (committed)="commits.push($event)" />
     </div>
   `,
 })
 class Host {
   readonly ctl = new FormControl<string | null>('');
   tech = false;
+  display: ((v: string) => string) | null = null;
+  prefix = '';
   source: ComboSource = vi.fn((t: string) => LANGS.filter((o) => o.value.includes(t)));
   readonly normalize = (t: string) => (t === 'bad' ? null : t.toLowerCase());
   readonly commits: string[] = [];
@@ -397,5 +399,54 @@ describe('Combobox', () => {
     expect(input.value).toBe('');
     expect(el.querySelector('.box')!.classList).not.toContain('filled');
     expect(el.querySelector('button[aria-label="Remove Language filter"]')).toBeNull();
+  });
+
+  describe('chip', () => {
+    async function chip(init: (h: Host) => void) {
+      const o = await setup(init);
+      o.input.dispatchEvent(new Event('blur'));
+      await o.settle();
+      return { ...o, label: o.el.querySelector('label')!, box: o.el.querySelector<HTMLElement>('.box')! };
+    }
+
+    it('hides the label but keeps it as the accessible name and the title', async () => {
+      const { label, box, input, el } = await chip((h) => h.ctl.setValue('go'));
+      expect(label.classList).toContain('visually-hidden');
+      expect(label.getAttribute('for')).toBe(input.id);
+      expect(box.title).toBe('Language: go');
+      expect(el.querySelector('kt-combobox')!.classList).toContain('filled');
+    });
+
+    it('shows the label and no title while empty', async () => {
+      const { label, box } = await chip(() => {});
+      expect(label.classList).not.toContain('visually-hidden');
+      expect(box.hasAttribute('title')).toBe(false);
+    });
+
+    it('formats with display and a muted prefix; focus shows the raw value; the form value stays raw', async () => {
+      const { input, box, el, h, settle } = await chip((x) => {
+        x.display = (v) => v.toUpperCase();
+        x.prefix = '#';
+        x.ctl.setValue('go');
+      });
+      expect(input.value).toBe('GO');
+      expect(el.querySelector('.prefix')!.textContent).toBe('#');
+      expect(box.title).toBe('Language: GO');
+      input.dispatchEvent(new Event('focus'));
+      await settle();
+      expect(input.value).toBe('go');
+      expect(el.querySelector('.prefix')).toBeNull();
+      expect(h.ctl.value).toBe('go');
+    });
+
+    it('shows the tech registry name with tech', async () => {
+      const { input } = await chip((x) => { x.tech = true; x.ctl.setValue('typescript'); });
+      expect(input.value).toBe('TypeScript');
+    });
+
+    it('falls back to the raw value for an unknown tech', async () => {
+      const { input } = await chip((x) => { x.tech = true; x.ctl.setValue('zzlang'); });
+      expect(input.value).toBe('zzlang');
+    });
   });
 });

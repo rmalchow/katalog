@@ -160,7 +160,9 @@ export class KitPage {
   protected readonly presets: ComboOption[] = [15, 30, 60, 120].map((n) => ({ value: String(n), label: `≤ ${n} min` }));
   protected readonly byPreset = (t: string) => this.presets.filter((o) => o.value.startsWith(t.trim()));
   protected readonly whole = (t: string) => (/^\d+$/.test(t.trim()) ? String(Number(t)) : null);
-  protected readonly filledLang = new FormControl('go');
+  protected readonly filledLang = new FormControl('typescript');
+  protected readonly filledTopic = new FormControl('build-configuration');
+  protected readonly atMost = (v: string) => `≤ ${v} min`;
 
   protected readonly tech = TECH;
   protected readonly modes: ThemeMode[] = ['light', 'dark'];

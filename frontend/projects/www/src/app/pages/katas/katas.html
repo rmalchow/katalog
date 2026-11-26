@@ -8,10 +8,10 @@
                        (committed)="submit()" />
       <kt-combobox label="Language" tech formControlName="language" [source]="languages" [normalize]="slug" (committed)="submit()" />
       <kt-combobox label="Tool" tech formControlName="tool" [source]="tools" [normalize]="slug" (committed)="submit()" />
-      <kt-combobox label="Topic" formControlName="topic" [source]="topics" [normalize]="slug" (committed)="submit()" />
-      <kt-combobox label="Difficulty" formControlName="difficulty" [source]="difficulties" [normalize]="level" (committed)="submit()" />
-      <kt-combobox label="Max minutes" inputMode="numeric" formControlName="maxMinutes" [source]="presets" [normalize]="minutes" (committed)="submit()" />
-      <kt-combobox label="Owner" formControlName="owner" [source]="owners" [normalize]="ownerName" (committed)="submit()" />
+      <kt-combobox label="Topic" prefix="#" formControlName="topic" [source]="topics" [normalize]="slug" (committed)="submit()" />
+      <kt-combobox label="Difficulty" formControlName="difficulty" [source]="difficulties" [normalize]="level" [display]="capitalised" (committed)="submit()" />
+      <kt-combobox label="Max minutes" inputMode="numeric" formControlName="maxMinutes" [source]="presets" [normalize]="minutes" [display]="atMost" (committed)="submit()" />
+      <kt-combobox label="Owner" prefix="@" formControlName="owner" [source]="owners" [normalize]="ownerName" (committed)="submit()" />
       @if (session.me()) {
         <button ktToggle [pressed]="form.controls.forMe.value"
                 (pressedChange)="form.controls.forMe.setValue($event); submit()">Not passed yet</button>

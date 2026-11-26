@@ -17,6 +17,7 @@ import { NG_VALUE_ACCESSOR, type ControlValueAccessor } from '@angular/forms';
 import { CdkConnectedOverlay, CdkOverlayOrigin, type ConnectedPosition } from '@angular/cdk/overlay';
 import { Icon } from '../icon';
 import { TechIcon } from '../tech/tech-icon';
+import { techFor } from '../tech/registry';
 
 export interface ComboOption {
   value: string;
@@ -46,22 +47,29 @@ let nextId = 0;
  * committed value: it changes on choosing an option, Enter, Tab on an active option, blur with
  * edited text, Escape on a closed list, or ×; `normalize` returning null reverts the text.
  * writeValue never emits. Keyboard table: search-autocomplete design.md Decision 7.
+ * While set and not focused the box is a chip: the visible label hides (it stays the accessible
+ * name and becomes the title) and the value shows as `prefix` + `display(value)`; focus shows the raw value.
  */
 @Component({
   selector: 'kt-combobox',
   imports: [CdkConnectedOverlay, CdkOverlayOrigin, Icon, TechIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => Combobox), multi: true }],
+  host: { '[class.filled]': '!!value()' },
   template: `
-    <div class="box" cdkOverlayOrigin #origin="cdkOverlayOrigin" [class.filled]="value()" [class.disabled]="disabled()">
-      <label [attr.for]="id + '-input'">{{ label() }}</label>
+    <div class="box" cdkOverlayOrigin #origin="cdkOverlayOrigin" [class.filled]="value()" [class.disabled]="disabled()"
+         [attr.title]="value() ? label() + ': ' + shownValue() : null">
+      <label [attr.for]="id + '-input'" [class.visually-hidden]="value()">{{ label() }}</label>
       @if (tech() && value()) { <kt-tech-icon decorative [value]="value()" /> }
+      @if (chip() && prefix()) { <span class="prefix" aria-hidden="true">{{ prefix() }}</span> }
       <input #box [id]="id + '-input'" type="text" role="combobox" aria-autocomplete="list"
              autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="done"
              [attr.inputmode]="inputMode()" [attr.aria-expanded]="open()" [attr.aria-controls]="id + '-list'"
              [attr.aria-activedescendant]="open() && active() >= 0 ? id + '-list-' + active() : null"
-             [placeholder]="placeholder()" [value]="text()" [disabled]="disabled()"
-             (input)="typed(box.value)" (keydown)="onKey($event)" (click)="open() || fetch(null)" (blur)="blurred()" />
+             [placeholder]="placeholder()" [value]="chip() ? shownValue() : text()" [disabled]="disabled()"
+             [attr.size]="value() ? (chip() ? shownValue() : text()).length || 1 : null"
+             (input)="typed(box.value)" (keydown)="onKey($event)" (click)="open() || fetch(null)"
+             (focus)="focused.set(true)" (blur)="blurred()" />
       @if (value() && !disabled()) {
         <button type="button" class="btn" [attr.aria-label]="'Remove ' + label() + ' filter'"
                 (mousedown)="$event.preventDefault()" (click)="clear()"><kt-icon name="close" /></button>
@@ -122,6 +130,9 @@ let nextId = 0;
       border: 0;
       border-radius: 0;
     }
+    /* A chip sizes to its value (size attribute where field-sizing is unsupported); the page caps it. */
+    .filled input { flex: 0 1 auto; min-width: 1ch; field-sizing: content; text-overflow: ellipsis; }
+    .prefix { color: var(--color-text-muted); margin-right: calc(-1 * var(--space-2)); }
     input:focus { box-shadow: none; }
     input:disabled { background: transparent; }
     .btn {
@@ -166,6 +177,11 @@ export class Combobox implements ControlValueAccessor, OnDestroy {
   /** Show the technology logo of each option's value (and of the committed value). */
   readonly tech = input(false, { transform: booleanAttribute });
   readonly inputMode = input<'text' | 'numeric'>('text');
+  /** The committed value as the chip shows it (display only, never the form value); default: the
+   * tech registry's name with `tech`, else the value itself. */
+  readonly display = input<((value: string) => string) | null>(null);
+  /** Muted text before the chip's value, e.g. `#` or `@`. */
+  readonly prefix = input('');
   /** The new value, whenever a commit changes it. */
   readonly committed = output<string>();
 
@@ -181,6 +197,14 @@ export class Combobox implements ControlValueAccessor, OnDestroy {
   protected readonly announcement = signal('');
   protected readonly disabled = signal(false);
   protected readonly boxWidth = signal(0);
+  protected readonly focused = signal(false);
+  /** Set, not focused and not being edited: show the formatted value. */
+  protected readonly chip = computed(() => !!this.value() && !this.focused() && this.text() === this.value());
+  protected readonly shownValue = computed(() => {
+    const v = this.value();
+    const f = this.display();
+    return f ? f(v) : this.tech() ? techFor(v).label : v;
+  });
   protected readonly rows = computed(() => {
     const term = this.text().trim().toLowerCase();
     return this.options().map((o) => {
@@ -312,6 +336,7 @@ export class Combobox implements ControlValueAccessor, OnDestroy {
   }
 
   protected blurred(): void {
+    this.focused.set(false);
     if (this.edited()) this.commit(this.text());
     else this.close();
     this.onTouched();

@@ -232,10 +232,11 @@
   <kt-section heading="Combobox" icon="search">
     <div class="demo-row">
       <kt-combobox label="Language" placeholder="Any language" [source]="byLang" />
-      <kt-combobox label="Filled" [source]="byLang" [formControl]="filledLang" />
+      <kt-combobox label="Filled" tech [source]="byLang" [formControl]="filledLang" />
+      <kt-combobox label="Topic" prefix="#" [source]="byLang" [formControl]="filledTopic" />
       <kt-combobox label="Slow source" placeholder="Loading after 1.5 s" [source]="slowLang" />
       <kt-combobox label="Failing source" placeholder="Always unavailable" [source]="failLang" />
-      <kt-combobox label="Duration" placeholder="Minutes" inputMode="numeric" [source]="byPreset" [normalize]="whole" />
+      <kt-combobox label="Duration" placeholder="Minutes" inputMode="numeric" [source]="byPreset" [normalize]="whole" [display]="atMost" />
     </div>
   </kt-section>
 

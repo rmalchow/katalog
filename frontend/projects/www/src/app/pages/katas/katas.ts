@@ -51,6 +51,8 @@ const CHUNK = 50;
     /* The search box gets a row of its own, above the filters, so the placeholder shows in full. */
     kt-search-input { flex: 1 1 100%; }
     kt-combobox { flex: 1 1 10rem; }
+    /* A chosen filter sizes to its value (owner feedback: labels ate the width and truncated values). */
+    kt-combobox.filled { flex: 0 1 auto; max-width: 18rem; }
     .semantic-off { margin-top: var(--space-2); }
     /* The title wraps at word breaks (up to 3 lines) instead of ellipsizing mid-word on a phone (UAT-19);
        owner and version move to a line of their own when they no longer fit beside it. */
@@ -141,6 +143,9 @@ export class KatasPage {
     const v = s.trim().toLowerCase();
     return ['beginner', 'intermediate', 'advanced'].includes(v) ? v : null;
   };
+  /** Chip text only: the URL keeps the raw value. */
+  protected readonly capitalised = (v: string): string => v.charAt(0).toUpperCase() + v.slice(1);
+  protected readonly atMost = (v: string): string => `≤ ${v} min`;
   protected readonly minutes = (s: string): string | null => {
     const v = s.trim();
     return /^\d+$/.test(v) && +v >= 1 && +v <= 10000 ? String(+v) : null;
