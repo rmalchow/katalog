@@ -272,3 +272,88 @@ func TestWithUser(t *testing.T) {
 		t.Fatalf("RequireUser = %d", w.Code)
 	}
 }
+
+func TestAliveAndCurrent(t *testing.T) {
+	s, _ := newTestService(t)
+	u := createUser(t, s, "a@example.com")
+	w, err := signInRecorded(t, s, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := responseCookie(w, sessionCookie)
+	var sess Session
+	if err := s.DB.Where("token_hash = ?", hashToken(c.Value)).First(&sess).Error; err != nil {
+		t.Fatal(err)
+	}
+	// Back-date updated_at so a sliding lookup would move expires_at; Alive must not.
+	s.DB.Model(&sess).UpdateColumn("updated_at", time.Now().Add(-2*refreshAfter))
+	before := sess.ExpiresAt
+
+	if ok, err := s.Alive(t.Context(), sess.ID); err != nil || !ok {
+		t.Fatalf("live session: %v %v", ok, err)
+	}
+	var after Session
+	s.DB.First(&after, "id = ?", sess.ID)
+	if !after.ExpiresAt.Equal(before) {
+		t.Fatalf("Alive slid expires_at %v -> %v", before, after.ExpiresAt)
+	}
+
+	// Current: session cookie yes, bearer-style WithUser and anonymous no.
+	var gu, gs uuid.UUID
+	var gok bool
+	h := Authenticate(s, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { gu, gs, gok = s.Current(r) }))
+	h.ServeHTTP(httptest.NewRecorder(), func() *http.Request { r := httptest.NewRequest("GET", "/", nil); r.AddCookie(c); return r }())
+	if !gok || gu != u.ID || gs != sess.ID {
+		t.Fatalf("Current = %v %v %v", gu, gs, gok)
+	}
+	br := httptest.NewRequest("GET", "/", nil)
+	br = br.WithContext(WithUser(br.Context(), u))
+	if _, _, ok := s.Current(br); ok {
+		t.Fatal("Current true for a bearer request")
+	}
+	if _, _, ok := s.Current(httptest.NewRequest("GET", "/", nil)); ok {
+		t.Fatal("Current true for an anonymous request")
+	}
+
+	dead := func(name string) {
+		t.Helper()
+		if ok, err := s.Alive(t.Context(), sess.ID); err != nil || ok {
+			t.Fatalf("%s: Alive = %v %v", name, ok, err)
+		}
+	}
+	s.DB.Model(&Session{}).Where("id = ?", sess.ID).UpdateColumn("expires_at", time.Now().Add(-time.Minute))
+	dead("expired")
+	s.DB.Model(&Session{}).Where("id = ?", sess.ID).UpdateColumn("expires_at", before)
+	if ok, _ := s.Alive(t.Context(), sess.ID); !ok {
+		t.Fatal("restored session not alive")
+	}
+	s.DB.Model(&User{}).Where("id = ?", u.ID).Update("status", StatusDisabled)
+	dead("disabled user")
+	s.DB.Model(&User{}).Where("id = ?", u.ID).Update("status", StatusActive)
+	if err := s.deleteSessions(t.Context(), u.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	dead("signed out")
+}
+
+func TestActiveAdminIDs(t *testing.T) {
+	s, _ := newTestService(t)
+	a := createUser(t, s, "", withRole(RoleAdmin))
+	off := createUser(t, s, "", withRole(RoleAdmin), withStatus(StatusDisabled))
+	u := createUser(t, s, "")
+	ids, err := ActiveAdminIDs(t.Context(), s.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(id uuid.UUID) bool {
+		for _, x := range ids {
+			if x == id {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(a.ID) || has(off.ID) || has(u.ID) {
+		t.Fatalf("ids %v", ids)
+	}
+}

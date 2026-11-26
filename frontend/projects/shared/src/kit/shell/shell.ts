@@ -2,9 +2,11 @@ import { ChangeDetectionStrategy, Component, ElementRef, Injector, type Signal, 
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationCancel, NavigationEnd, NavigationError, NavigationStart, Router, RouterLink } from '@angular/router';
 import { filter, map } from 'rxjs';
+import { Events } from '../../events';
 import { InstanceInfo } from '../../instance';
 import { Session } from '../../session';
 import { Icon } from '../icon';
+import { ConnectionHint } from './connection-hint';
 import type { MenuItem, NavSection } from './nav';
 import { SideNav } from './side-nav';
 import { ThemeButton } from './theme-button';
@@ -30,12 +32,12 @@ export function routeLayout(): Signal<ShellLayout | undefined> {
 
 /**
  * <kt-shell>: everything around a page, shared by both apps (design.md Decision 4): skip link, top
- * bar (brand, `[topbar]` slot, user menu, theme), side nav (drawer below 52rem), route progress,
+ * bar (brand, connection hint, `[topbar]` slot, user menu, theme), side nav (drawer below 52rem), route progress,
  * main content (default slot), footer with the instance's legal links, toast region.
  */
 @Component({
   selector: 'kt-shell',
-  imports: [RouterLink, Icon, SideNav, ThemeButton, ToastRegion, UserMenu],
+  imports: [RouterLink, Icon, ConnectionHint, SideNav, ThemeButton, ToastRegion, UserMenu],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './shell.html',
   styleUrl: './shell.scss',
@@ -56,6 +58,8 @@ export class Shell {
   readonly layout = input<ShellLayout>('app');
 
   protected readonly session = inject(Session);
+  /** Instantiated here, at app start, so a signed-in tab opens its live stream at once. */
+  protected readonly events = inject(Events);
   private readonly info = inject(InstanceInfo);
   private readonly injector = inject(Injector);
   private readonly toggle = viewChild<ElementRef<HTMLButtonElement>>('toggle');

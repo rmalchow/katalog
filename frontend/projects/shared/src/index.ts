@@ -7,6 +7,7 @@ export * from './messages';
 export * from './models';
 export * from './return-to';
 export * from './session';
+export * from './events';
 // markdown.ts is imported as '@katalog/shared/markdown', not from here: the marked library has
 // module-level side effects, so re-exporting it here would put it in every app's initial bundle.
 export * from './theme';

@@ -9,9 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/db"
+	"gitlab.rand0m.me/share/katalog/backend/internal/events"
 	"gitlab.rand0m.me/share/katalog/backend/internal/httpx"
 	"gitlab.rand0m.me/share/katalog/backend/internal/mail"
 )
@@ -21,6 +23,21 @@ const (
 	verifyEmailTTL   = 48 * time.Hour
 	resetPasswordTTL = time.Hour
 )
+
+// notifyAdmins tells every active admin's open pages that user changed (live-events). On tx it
+// is delivered when the transaction commits.
+func notifyAdmins(ctx context.Context, tx *gorm.DB, user uuid.UUID) error {
+	ids, err := ActiveAdminIDs(ctx, tx)
+	if err != nil {
+		return err
+	}
+	return events.Publish(ctx, tx, events.Event{Type: "admin.users.changed", Users: ids, Data: map[string]any{"user": user}})
+}
+
+// notifySessionsEnded makes the user's open streams re-check their sessions at once.
+func notifySessionsEnded(ctx context.Context, tx *gorm.DB, user uuid.UUID) error {
+	return events.Publish(ctx, tx, events.Event{Type: "session.ended", Users: []uuid.UUID{user}})
+}
 
 // ParseEmail accepts a bare address (no display name) and returns it lowercased.
 func ParseEmail(s string) (string, error) {
@@ -112,6 +129,9 @@ func (s *Service) Signup(w http.ResponseWriter, r *http.Request) {
 		if err := tx.Create(u).Error; err != nil {
 			return err
 		}
+		if err := notifyAdmins(ctx, tx, u.ID); err != nil {
+			return err
+		}
 		tok, _, err := issueToken(ctx, tx, u, PurposeVerifyEmail, verifyEmailTTL)
 		m := mail.VerifyEmail(email, st.Name, s.link("/verify-email", tok))
 		msg = &m
@@ -193,7 +213,15 @@ func (s *Service) Login(w http.ResponseWriter, r *http.Request) {
 // Logout handles POST /api/v1/auth/logout: deletes the current session (if any), clears the cookie, 204.
 func (s *Service) Logout(w http.ResponseWriter, r *http.Request) {
 	if id, ok := currentSessionID(r.Context()); ok {
-		if err := s.DB.WithContext(r.Context()).Delete(&Session{}, "id = ?", id).Error; err != nil {
+		err := s.DB.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+			res := tx.Delete(&Session{}, "id = ?", id)
+			if res.Error != nil || res.RowsAffected == 0 {
+				return res.Error
+			}
+			u, _ := UserFrom(r.Context())
+			return notifySessionsEnded(r.Context(), tx, u.ID)
+		})
+		if err != nil {
 			httpx.Internal(w, err)
 			return
 		}
@@ -332,7 +360,10 @@ func (s *Service) ConfirmPasswordReset(w http.ResponseWriter, r *http.Request) {
 		if err := tx.Model(u).Updates(set).Error; err != nil {
 			return err
 		}
-		return tx.Where("user_id = ?", u.ID).Delete(&Session{}).Error
+		if err := tx.Where("user_id = ?", u.ID).Delete(&Session{}).Error; err != nil {
+			return err
+		}
+		return notifySessionsEnded(ctx, tx, u.ID)
 	})
 	s.tokenResult(w, err)
 }

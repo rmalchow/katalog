@@ -168,3 +168,31 @@ func (s *Service) deleteSessions(ctx context.Context, userID uuid.UUID, except *
 	}
 	return q.Delete(&Session{}).Error
 }
+
+// Current returns the user and session of a request authenticated by a session cookie. It is false
+// for anonymous requests and for bearer-authenticated ones (WithUser carries no session id).
+func (s *Service) Current(r *http.Request) (user, session uuid.UUID, ok bool) {
+	p, _ := r.Context().Value(ctxKey{}).(principal)
+	if p.user == nil || p.sessionID == uuid.Nil {
+		return uuid.Nil, uuid.Nil, false
+	}
+	return p.user.ID, p.sessionID, true
+}
+
+// Alive reports whether the session exists, is unexpired and its user is active. Unlike
+// Authenticate it never slides the expiry.
+func (s *Service) Alive(ctx context.Context, session uuid.UUID) (bool, error) {
+	var n int64
+	err := s.DB.WithContext(ctx).Model(&Session{}).
+		Joins("JOIN users ON users.id = sessions.user_id").
+		Where("sessions.id = ? AND sessions.expires_at > ? AND users.status = ?", session, time.Now(), StatusActive).
+		Count(&n).Error
+	return n > 0, err
+}
+
+// ActiveAdminIDs returns the ids of all active admins, on tx so callers can use their transaction.
+func ActiveAdminIDs(ctx context.Context, tx *gorm.DB) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	err := tx.WithContext(ctx).Model(&User{}).Where("role = ? AND status = ?", RoleAdmin, StatusActive).Pluck("id", &ids).Error
+	return ids, err
+}

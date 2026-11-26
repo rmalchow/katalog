@@ -163,12 +163,17 @@ func (s *Service) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, err)
 		return
 	}
-	if err := s.DB.WithContext(r.Context()).Model(u).Update("password_hash", hash).Error; err != nil {
-		httpx.Internal(w, err)
-		return
-	}
 	cur, _ := currentSessionID(r.Context())
-	if err := s.deleteSessions(r.Context(), u.ID, &cur); err != nil {
+	err = s.DB.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(u).Update("password_hash", hash).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ? AND id <> ?", u.ID, cur).Delete(&Session{}).Error; err != nil {
+			return err
+		}
+		return notifySessionsEnded(r.Context(), tx, u.ID)
+	})
+	if err != nil {
 		httpx.Internal(w, err)
 		return
 	}

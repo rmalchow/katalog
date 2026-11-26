@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { ApiClient, Action, Badge, List, Page, Row, Time, Workspace } from '@katalog/shared';
+import { ApiClient, Action, Badge, Events, List, Page, Row, Time, Workspace } from '@katalog/shared';
 import { RouterLink } from '@angular/router';
 
 @Component({
@@ -32,6 +32,12 @@ export class WorkspacesPage {
 
   constructor() {
     this.load();
+    inject(Events).on(['workspace.updated'], () => true, () => this.refresh());
+  }
+
+  /** Live refetch: keeps the list on screen, no loading state, a failure keeps it. */
+  protected refresh(): Promise<void> {
+    return this.api.get<{ workspaces: Workspace[] }>('/api/v1/workspaces').then((r) => this.workspaces.set(r.workspaces), () => {});
   }
 
   protected load(): void {

@@ -3,9 +3,13 @@ package server
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestOK(t *testing.T) {
@@ -33,5 +37,53 @@ func TestReadyz(t *testing.T) {
 		if c.code == 503 && rec.Body.String() != "not ready\n" {
 			t.Errorf("%s: body %q", name, rec.Body.String())
 		}
+	}
+}
+
+// A handler that only returns once OnShutdown runs lets the drain finish well under Grace.
+func TestOnShutdownEndsDrain(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	_ = l.Close()
+
+	release, entered := make(chan struct{}), make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /block", func(w http.ResponseWriter, _ *http.Request) {
+		close(entered)
+		<-release
+	})
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(Options{Addr: addr, Grace: 30 * time.Second, OnShutdown: func() { close(release) }}, mux)
+	}()
+	for i := 0; ; i++ { // wait for the listener
+		c, err := net.Dial("tcp", addr)
+		if err == nil {
+			_ = c.Close()
+			break
+		}
+		if i > 100 {
+			t.Fatal("server did not start")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	go func() {
+		if resp, err := http.Get("http://" + addr + "/block"); err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	<-entered
+	start := time.Now()
+	_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+	select {
+	case err := <-done:
+		if err != nil || time.Since(start) > 5*time.Second {
+			t.Fatalf("Run: %v after %v", err, time.Since(start))
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("drain did not finish")
 	}
 }

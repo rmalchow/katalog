@@ -5,6 +5,7 @@ import {
   Action,
   ApiClient,
   Badge,
+  Events,
   List,
   Page,
   Progress,
@@ -50,36 +51,51 @@ export class DashboardPage {
     this.loadCompleted();
     this.loadKatas();
     this.loadWorkspaces();
+
+    // design.md Decision 10: each section refetches quietly on the events that concern it.
+    const events = inject(Events);
+    const attemptTypes = ['attempt.updated', 'submission.created', 'review.posted'];
+    events.on(attemptTypes, () => true, () => Promise.all([this.loadOpen(true), this.loadCompleted(true)]));
+    events.on(
+      ['kata.version.published', ...attemptTypes],
+      (e) => e.type === 'kata.version.published' || (!!e.kata && !!this.katas().data?.some((k) => `${k.owner}/${k.name}` === e.kata)),
+      () => this.loadKatas(true),
+    );
+    events.on(['workspace.updated'], () => true, () => this.loadWorkspaces(true));
   }
 
-  protected loadOpen(): void {
-    this.fill(this.open, this.api.get<{ attempts: Attempt[] }>('/api/v1/attempts', { state: 'open' }).then((r) => r.attempts));
+  protected loadOpen(quiet = false): Promise<void> {
+    return this.fill(this.open, () => this.api.get<{ attempts: Attempt[] }>('/api/v1/attempts', { state: 'open' }).then((r) => r.attempts), quiet);
   }
-  protected loadCompleted(): void {
-    this.fill(this.completed, this.api.get<{ attempts: Attempt[] }>('/api/v1/attempts', { state: 'completed' }).then((r) => r.attempts));
+  protected loadCompleted(quiet = false): Promise<void> {
+    return this.fill(this.completed, () => this.api.get<{ attempts: Attempt[] }>('/api/v1/attempts', { state: 'completed' }).then((r) => r.attempts), quiet);
   }
-  protected loadKatas(): void {
-    this.fill(this.katas, this.api.get<{ katas: KataSummary[] }>('/api/v1/katas', { owner: this.handle }).then((r) => r.katas), (k) =>
-      this.loadCounts(k),
+  protected loadKatas(quiet = false): Promise<void> {
+    return this.fill(
+      this.katas,
+      () => this.api.get<{ katas: KataSummary[] }>('/api/v1/katas', { owner: this.handle }).then((r) => r.katas),
+      quiet,
+      (k) => this.loadCounts(k),
     );
   }
-  protected loadWorkspaces(): void {
-    this.fill(this.workspaces, this.api.get<{ workspaces: Workspace[] }>('/api/v1/workspaces').then((r) => r.workspaces));
+  protected loadWorkspaces(quiet = false): Promise<void> {
+    return this.fill(this.workspaces, () => this.api.get<{ workspaces: Workspace[] }>('/api/v1/workspaces').then((r) => r.workspaces), quiet);
   }
 
   protected state(s: Load<unknown>): ListState {
     return s.error ? 'error' : s.data ? 'ready' : 'loading';
   }
 
-  private fill<T>(target: WritableSignal<Load<T>>, p: Promise<T>, then?: (v: T) => void): void {
-    target.set({ data: undefined, error: null });
-    p.then(
-      (data) => {
-        target.set({ data, error: null });
-        then?.(data);
-      },
-      (error: unknown) => target.set({ data: undefined, error }),
-    );
+  /** `quiet` (a live refresh): keep what is shown, no loading state, no error on failure. */
+  private async fill<T>(target: WritableSignal<Load<T>>, fetch: () => Promise<T>, quiet: boolean, then?: (v: T) => void): Promise<void> {
+    if (!quiet) target.set({ data: undefined, error: null });
+    try {
+      const data = await fetch();
+      target.set({ data, error: null });
+      then?.(data);
+    } catch (error) {
+      if (!quiet) target.set({ data: undefined, error });
+    }
   }
 
   // ponytail: one request per published kata (N+1); ceiling: the first 50 of the user's katas, fine

@@ -18,6 +18,7 @@ describe('KitPage', () => {
     for (const n of ICON_NAMES) expect(text).toContain(n);
     expect(el.querySelectorAll('[data-testid=icon]').length).toBe(ICON_NAMES.length);
     expect(el.querySelectorAll('kt-combobox').length).toBe(5);
+    expect(el.querySelector('kt-connection-hint[role=status]')?.textContent).toContain('Reconnecting…');
     TestBed.inject(HttpTestingController).verify();
   });
 });

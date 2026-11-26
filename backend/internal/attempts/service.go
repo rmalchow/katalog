@@ -41,6 +41,7 @@ func New(gdb *gorm.DB, reposSvc *repos.Service) *Service {
 	s := &Service{DB: gdb, Repos: reposSvc}
 	reposSvc.Policy.Protect(repos.KindAttempt, "refs/tags/submission/*")
 	reposSvc.Policy.AddRule(s.submissionTagRule)
+	reposSvc.Policy.OnPushed(s.onPushed)
 	return s
 }
 

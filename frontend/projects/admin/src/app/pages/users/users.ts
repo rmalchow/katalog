@@ -1,11 +1,12 @@
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import {
-  ApiClient, ApiError, Action, ErrorAlert, FilterBar, InstanceInfo, List, More, Page, Row, SearchInput, Status, Time, USER_STATUS,
+  ApiClient, ApiError, Action, ErrorAlert, Events, FilterBar, InstanceInfo, List, More, Page, Row, SearchInput, Status, Time, USER_STATUS,
   type AdminUser, type ListState,
 } from '@katalog/shared';
 
 const PAGE = 50;
+const MAX = 100;
 
 @Component({
   selector: 'kt-users-page',
@@ -69,6 +70,7 @@ export class UsersPage {
       this.status();
       void this.load(false);
     });
+    inject(Events).on(['admin.users.changed'], () => true, () => this.load(false, true));
   }
 
   protected clear(): void {
@@ -83,23 +85,30 @@ export class UsersPage {
     });
   }
 
-  protected async load(append: boolean): Promise<void> {
+  /**
+   * `quiet` (a live refresh): re-requests from the start with a limit covering the rows shown (api
+   * maximum 100), without loading or error state; a failure keeps the rows.
+   */
+  protected async load(append: boolean, quiet = false): Promise<void> {
     const seq = ++this.seq;
-    const params: Record<string, string | number> = { limit: PAGE };
+    const limit = quiet ? Math.min(MAX, Math.max(PAGE, this.users().length)) : PAGE;
+    const params: Record<string, string | number> = { limit };
     if (this.q()) params['q'] = this.q()!;
     if (this.status()) params['status'] = this.status()!;
     if (append) params['after'] = this.users().at(-1)!.id;
-    this.busy.set(true);
-    this.error.set(null);
-    this.moreError.set(null);
+    if (!quiet) {
+      this.busy.set(true);
+      this.error.set(null);
+      this.moreError.set(null);
+    }
     try {
       const r = await this.api.get<{ users: AdminUser[] }>('/api/v1/admin/users', params);
       if (seq !== this.seq) return; // a newer query superseded this one
       this.users.update((u) => (append ? [...u, ...r.users] : r.users));
-      this.more.set(r.users.length === PAGE);
+      this.more.set(r.users.length === limit);
       this.loaded.set(true);
     } catch (e) {
-      if (seq === this.seq) (append ? this.moreError : this.error).set(e instanceof ApiError ? e : new ApiError(0, 'unavailable', ''));
+      if (seq === this.seq && !quiet) (append ? this.moreError : this.error).set(e instanceof ApiError ? e : new ApiError(0, 'unavailable', ''));
     } finally {
       if (seq === this.seq) this.busy.set(false);
     }

@@ -16,6 +16,7 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/config"
 	"gitlab.rand0m.me/share/katalog/backend/internal/db"
 	"gitlab.rand0m.me/share/katalog/backend/internal/downloads"
+	"gitlab.rand0m.me/share/katalog/backend/internal/events"
 	"gitlab.rand0m.me/share/katalog/backend/internal/httpx"
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/instance"
@@ -111,6 +112,8 @@ func run(cfg config.API) error {
 	runCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go searchSvc.Run(runCtx)
+	hub := events.NewHub(cfg.DatabaseURL, slog.Default())
+	go hub.Run(runCtx)
 
 	dl := downloads.Store{Dir: cfg.DownloadsDir}
 	if rel, err := dl.Current(); rel != nil {
@@ -129,6 +132,7 @@ func run(cfg config.API) error {
 	attempts.Mount(api, attemptsSvc)
 	search.Mount(api, searchSvc)
 	workspaces.Mount(api, wsSvc)
+	api.Handle("GET /api/v1/events", events.Handler(hub, svc, events.Heartbeat))
 	api.HandleFunc("GET /api/v1/schemas/kata-manifest/v1.json", manifest.ServeSchema)
 	api.HandleFunc("/api/v1/", httpx.NotFound)
 
@@ -142,5 +146,5 @@ func run(cfg config.API) error {
 	if reposSvc.Enabled() {
 		go wsSvc.Seed(seedCtx)
 	}
-	return server.Run(server.Options{Name: "api", Addr: cfg.ListenAddr, Grace: cfg.ShutdownGrace, Ready: sqlDB.PingContext}, mux)
+	return server.Run(server.Options{Name: "api", Addr: cfg.ListenAddr, Grace: cfg.ShutdownGrace, Ready: sqlDB.PingContext, OnShutdown: hub.Shutdown}, mux)
 }

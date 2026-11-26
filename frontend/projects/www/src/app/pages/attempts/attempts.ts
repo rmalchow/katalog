@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { ATTEMPT_STATUS, ApiClient, List, Page, Progress, Row, Segmented, Status, Time, type Attempt, type ListState } from '@katalog/shared';
+import { ATTEMPT_STATUS, ApiClient, Events, List, Page, Progress, Row, Segmented, Status, Time, type Attempt, type ListState } from '@katalog/shared';
 
 type Filter = 'open' | 'completed' | null;
 
@@ -58,6 +58,23 @@ export class AttemptsPage {
 
   constructor() {
     effect(() => void this.load(this.filter()));
+    inject(Events).on(
+      ['attempt.updated', 'submission.created', 'review.posted'],
+      () => true,
+      () => this.refresh(),
+    );
+  }
+
+  /** Live refetch: keeps the list on screen, no loading state, no error on failure. */
+  protected async refresh(): Promise<void> {
+    const seq = ++this.seq;
+    const filter = this.filter();
+    try {
+      const r = await this.api.get<{ attempts: Attempt[] }>('/api/v1/attempts', filter ? { state: filter } : undefined);
+      if (seq === this.seq) this.attempts.set(r.attempts);
+    } catch {
+      // keep the shown list
+    }
   }
 
   protected async load(filter: Filter): Promise<void> {

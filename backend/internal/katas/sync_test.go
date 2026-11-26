@@ -7,11 +7,15 @@ import (
 	"net/http/httptest"
 
 	"github.com/google/uuid"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
+	"gitlab.rand0m.me/share/katalog/backend/internal/events"
+	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/manifest"
 	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
 )
@@ -234,4 +238,50 @@ func jsonEqual(t *testing.T, a, b []byte) bool {
 		t.Fatal("bad json")
 	}
 	return reflect.DeepEqual(x, y)
+}
+
+func TestSyncPublishesVersionEvent(t *testing.T) {
+	s, f := newTestService(t)
+	alice, r := newKata(t, s)
+	bob := createUser(t, s.DB, "bob", identity.RoleUser)
+	h := events.NewHub(os.Getenv("KATALOG_TEST_DATABASE_URL"), slog.New(slog.DiscardHandler))
+	sa, sb := h.Subscribe(alice.ID), h.Subscribe(bob.ID)
+	defer sa.Close()
+	defer sb.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { h.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	next := func(sub *events.Sub) events.Delivery {
+		select {
+		case d := <-sub.C:
+			return d
+		case <-time.After(5 * time.Second):
+			t.Fatal("no delivery within 5 s")
+			return events.Delivery{}
+		}
+	}
+	next(sa)
+	next(sb) // resync: the hub listens
+
+	f.tag("refs/tags/v1.0.0", kataDir(t, nil))
+	if err := s.Sync(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Sync(t.Context(), r); err != nil { // nothing added: no event
+		t.Fatal(err)
+	}
+	d := next(sa)
+	if d.Type != "kata.version.published" || string(d.Data) != `{"kata":"alice/go-worker-pool","version":"v1.0.0"}` {
+		t.Fatalf("got %s %s", d.Type, d.Data)
+	}
+	if err := events.Publish(t.Context(), s.DB, events.Event{Type: "marker", Users: []uuid.UUID{alice.ID, bob.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if d := next(sa); d.Type != "marker" {
+		t.Fatalf("alice: second event %s", d.Type)
+	}
+	if d := next(sb); d.Type != "marker" {
+		t.Fatalf("bob got %s, want only the marker", d.Type)
+	}
 }

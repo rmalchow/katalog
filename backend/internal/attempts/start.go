@@ -3,6 +3,7 @@ package attempts
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 
 	"gorm.io/gorm"
@@ -68,6 +69,9 @@ func (s *Service) Start(ctx context.Context, actor *identity.User, kataRef, vers
 	a := &Attempt{Model: db.Model{ID: repo.ID}, KataID: kataRepo.ID, KataVersionID: v.ID, Status: StatusInProgress}
 	if err := s.DB.WithContext(ctx).Create(a).Error; err != nil {
 		return nil, err
+	}
+	if err := publish(ctx, s.DB, "attempt.updated", actor.ID, kataRepo, map[string]any{"attempt": a.ID}); err != nil {
+		slog.ErrorContext(ctx, "publish attempt.updated failed", "attempt", a.ID, "error", err)
 	}
 	return a, nil
 }

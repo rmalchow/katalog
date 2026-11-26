@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiClient, ApiError, Action, Confirm, ErrorAlert, List, Page, Row, Time, type AdminUser, type ListState } from '@katalog/shared';
+import { ApiClient, ApiError, Events, Action, Confirm, ErrorAlert, List, Page, Row, Time, type AdminUser, type ListState } from '@katalog/shared';
 import { PendingCount } from '../../shell/pending-count';
 
 @Component({
@@ -39,16 +39,18 @@ export class ApprovalsPage {
 
   constructor() {
     void this.load();
+    inject(Events).on(['admin.users.changed'], () => true, () => this.load(true));
   }
 
-  protected async load(): Promise<void> {
-    this.error.set(null);
+  /** `quiet` (a live refresh): no error state, a failure keeps the rows. */
+  protected async load(quiet = false): Promise<void> {
+    if (!quiet) this.error.set(null);
     try {
       const r = await this.api.get<{ users: AdminUser[] }>('/api/v1/admin/users', { status: 'pending', limit: 100 });
       this.users.set(r.users);
       this.loaded.set(true);
     } catch (e) {
-      this.error.set(e instanceof ApiError ? e : new ApiError(0, 'unavailable', ''));
+      if (!quiet) this.error.set(e instanceof ApiError ? e : new ApiError(0, 'unavailable', ''));
     }
   }
 

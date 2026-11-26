@@ -445,6 +445,33 @@ waits for qdrant or ollama, so it also starts with them stopped.
 
 Reindexing everything: admin call `POST /api/v1/admin/search/reindex` (admin only, no body).
 
+## Live events
+
+`GET /api/v1/events` is a server-sent events stream the web UIs listen to. It takes the session
+cookie only: anonymous gets 401, a bearer token gets 403 `session_required`. Watch it with the
+`katalog_session` cookie value from the browser's developer tools:
+
+```
+curl -N --cookie 'katalog_session=…' https://www.$BASE_DOMAIN/api/v1/events
+```
+
+You should see `retry: 5000` and `event: hello` at once, then `: ping` every 25 s. Traefik passes
+the stream unbuffered; no middleware on the api router touches it.
+
+To trigger an event, `katalog submit` an attempt, or notify by hand (use your user id):
+
+```
+development/dev psql -c "NOTIFY katalog_events, '{\"type\":\"attempt.updated\",\"users\":[\"<your user id>\"],\"data\":{\"attempt\":\"<attempt id>\"}}'"
+```
+
+Self-hosting notes:
+
+- Turn off response buffering for `/api/v1/events`. nginx honours the `X-Accel-Buffering: no` header
+  the api sends; other proxies need configuring.
+- Keep idle timeouts above 30 s (the heartbeat is 25 s).
+- Do not compress `text/event-stream`.
+- Each api process holds one extra database connection for `LISTEN`.
+
 ## Images
 
 - Own images: `harbor.rand0m.me/public/`.

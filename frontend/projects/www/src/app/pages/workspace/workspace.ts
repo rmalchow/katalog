@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
-import { Action, Agent, ApiClient, ApiError, Badge, CopyCommand, ErrorAlert, Field, InstanceInfo, Notice, Page, Persona, Props, Section, Toasts, formatDate, Workspace } from '@katalog/shared';
+import { Action, Agent, ApiClient, ApiError, Badge, CopyCommand, ErrorAlert, Events, Field, InstanceInfo, Notice, Page, Persona, Props, Section, Toasts, formatDate, Workspace } from '@katalog/shared';
 import { NotFoundPage } from '../not-found/not-found';
 
 const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
@@ -122,6 +122,7 @@ export class WorkspacePage {
 
   constructor() {
     effect(() => void this.load(this.id()));
+    inject(Events).on(['workspace.updated'], (e) => e.workspace === this.id(), () => this.refresh());
     this.api.get<{ personas: Persona[] }>('/api/v1/personas').then((r) => this.personas.set(r.personas), () => {});
     this.api.get<{ agents: Agent[] }>('/api/v1/agents').then((r) => this.agents.set(r.agents), () => {});
   }
@@ -137,6 +138,15 @@ export class WorkspacePage {
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) this.notFound.set(true);
       else this.error.set(e);
+    }
+  }
+
+  /** Live refetch: swaps the workspace only; regenerate choices, outcome message and errors stay. */
+  private async refresh() {
+    try {
+      this.ws.set(await this.api.get<Workspace>(`/api/v1/workspaces/${this.id()}`));
+    } catch {
+      // keep what is shown
     }
   }
 

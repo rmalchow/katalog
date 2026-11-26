@@ -1,12 +1,20 @@
 package identity
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/events"
 )
 
 // meMux mounts the /me routes the way group 11 will.
@@ -185,5 +193,101 @@ func TestMeUnlink(t *testing.T) {
 	s.DB.Model(u).Update("password_hash", hash)
 	if w := del(i2.ID.String()); w.Code != 204 {
 		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+func TestMePasswordEmitsSessionEnded(t *testing.T) {
+	s, _ := newTestService(t)
+	h := meMux(s)
+	u := createUser(t, s, "a@example.com", withPassword("old password 123"))
+	c := signedInClient(t, s, u)
+	other := signedInClient(t, s, u)
+	ws := watch(t, s, u.ID)
+
+	if w := serve(h, "POST", "/me/password", `{"currentPassword":"old password 123","newPassword":"new password 123"}`, c); w.Code != 204 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	ws[0].want("session.ended", map[string]any{})
+	// what the streams do on that event: the other session is gone, the own one lives
+	for cookie, want := range map[*http.Cookie]int{c: 200, other: 401} {
+		if w := serve(h, "GET", "/me", "", cookie); w.Code != want {
+			t.Fatalf("session %s: %d, want %d", cookie.Name, w.Code, want)
+		}
+	}
+}
+
+// openStream opens GET /events on srv with cookie and returns a reader of its "event:" names.
+func openStream(t *testing.T, srv *httptest.Server, c *http.Cookie) <-chan string {
+	t.Helper()
+	req, _ := http.NewRequestWithContext(t.Context(), "GET", srv.URL, nil)
+	req.AddCookie(c)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make(chan string, 16)
+	go func() {
+		defer resp.Body.Close()
+		defer close(names)
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			if n, ok := strings.CutPrefix(sc.Text(), "event: "); ok {
+				names <- n
+			}
+		}
+	}()
+	return names
+}
+
+func streamNext(t *testing.T, ch <-chan string) (string, bool) {
+	t.Helper()
+	select {
+	case n, ok := <-ch:
+		return n, ok
+	case <-time.After(5 * time.Second):
+		t.Fatal("nothing on the stream within 5 s")
+		return "", false
+	}
+}
+
+// Changing the password ends the other session's stream at once; the own session's stream carries on.
+func TestMePasswordEndsOtherStreams(t *testing.T) {
+	s, _ := newTestService(t)
+	u := createUser(t, s, "a@example.com", withPassword("old password 123"))
+	own, other := signedInClient(t, s, u), signedInClient(t, s, u)
+
+	hub := events.NewHub(os.Getenv("KATALOG_TEST_DATABASE_URL"), slog.New(slog.DiscardHandler))
+	probe := hub.Subscribe(uuid.New())
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { hub.Run(ctx); close(stopped) }()
+	t.Cleanup(func() { cancel(); <-stopped })
+	<-probe.C // resync: the hub listens
+
+	srv := httptest.NewServer(Authenticate(s, events.Handler(hub, s, time.Hour)))
+	t.Cleanup(srv.Close)
+	ownCh, otherCh := openStream(t, srv, own), openStream(t, srv, other)
+	for _, ch := range []<-chan string{ownCh, otherCh} {
+		if n, _ := streamNext(t, ch); n != "hello" {
+			t.Fatalf("first event %q", n)
+		}
+	}
+
+	body := `{"currentPassword":"old password 123","newPassword":"new password 123"}`
+	if w := serve(meMux(s), "POST", "/me/password", body, own); w.Code != 204 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if n, _ := streamNext(t, otherCh); n != "session.ended" {
+		t.Fatalf("other stream got %q", n)
+	}
+	if n, ok := streamNext(t, otherCh); ok {
+		t.Fatalf("other stream continued with %q", n)
+	}
+	// the own stream saw the same notification, found its session alive and stays open and live
+	if err := events.Publish(t.Context(), s.DB, events.Event{Type: "ping.test", Users: []uuid.UUID{u.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if n, ok := streamNext(t, ownCh); !ok || n != "ping.test" {
+		t.Fatalf("own stream got %q (open %v)", n, ok)
 	}
 }

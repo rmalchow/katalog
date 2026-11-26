@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"gitlab.rand0m.me/share/katalog/backend/internal/events"
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/instance"
 	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
@@ -217,6 +219,9 @@ func (s *Service) Create(ctx context.Context, u *identity.User, name, personaRef
 	if _, err := s.generate(ctx, s.DB, u.ID, ws.ID, "Generate workspace"); err != nil {
 		return nil, err
 	}
+	if err := publishUpdated(ctx, s.DB, u.ID, ws.ID); err != nil {
+		slog.ErrorContext(ctx, "publish workspace.updated", "err", err) // the workspace exists; only the refresh is lost
+	}
 	return s.Get(ctx, u, ws.ID)
 }
 
@@ -252,7 +257,10 @@ func (s *Service) Regenerate(ctx context.Context, u *identity.User, id uuid.UUID
 			}
 		}
 		changed, err = s.generate(ctx, tx, u.ID, id, "Regenerate workspace")
-		return err
+		if err != nil {
+			return err
+		}
+		return publishUpdated(ctx, tx, u.ID, id)
 	})
 	if err != nil {
 		return nil, err
@@ -263,6 +271,11 @@ func (s *Service) Regenerate(ctx context.Context, u *identity.User, id uuid.UUID
 	}
 	v.Changed = changed
 	return v, nil
+}
+
+// publishUpdated tells the owner's open pages that workspace id changed.
+func publishUpdated(ctx context.Context, db *gorm.DB, owner, id uuid.UUID) error {
+	return events.Publish(ctx, db, events.Event{Type: "workspace.updated", Users: []uuid.UUID{owner}, Data: map[string]any{"workspace": id}})
 }
 
 func short(sha string) string { return sha[:min(7, len(sha))] }

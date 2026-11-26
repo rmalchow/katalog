@@ -199,6 +199,11 @@
     </div>
   </kt-section>
 
+  <kt-section heading="Connection hint" icon="refresh">
+    <p>Shown in the top bar while the live event stream has been gone for 10 seconds.</p>
+    <kt-connection-hint />
+  </kt-section>
+
   <kt-danger-zone name="kit" entity="kit">
     <kt-danger-op heading="Reset the kit" text="Does nothing, really.">
       <button ktAction type="button" tone="danger" (click)="toasts.error('Nothing happened')">Reset</button>

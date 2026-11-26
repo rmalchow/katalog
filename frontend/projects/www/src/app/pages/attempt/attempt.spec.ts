@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { Session, type AttemptDetail, type Me } from '@katalog/shared';
+import { Events, Session, type AttemptDetail, type LiveEvent, type Me } from '@katalog/shared';
 import { AttemptPage } from './attempt';
 
 const attempt = (): AttemptDetail => ({
@@ -55,6 +55,17 @@ const attempt = (): AttemptDetail => ({
   ],
 });
 
+
+/** Captures the subscriptions so a test can play the service: match, then refetch. */
+type Sub = { types: readonly string[]; match: (e: LiveEvent) => boolean; refetch: () => unknown };
+function fakeEvents() {
+  const subs: Sub[] = [];
+  const fire = async (e: LiveEvent) => {
+    await Promise.all(subs.filter((s) => s.types.includes(e.type) && s.match(e)).map((s) => s.refetch()));
+  };
+  return { subs, fire, provider: { provide: Events, useValue: { on: (types: string[], match: Sub['match'], refetch: Sub['refetch']) => void subs.push({ types, match, refetch }) } } };
+}
+
 // The api's Promise resolves after the flush; let it settle, then render.
 async function settle(f: { whenStable(): Promise<unknown> }) {
   await new Promise((r) => setTimeout(r));
@@ -62,7 +73,8 @@ async function settle(f: { whenStable(): Promise<unknown> }) {
 }
 
 async function open(handle: string, role: Me['role'] = 'user') {
-  TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
+  const events = fakeEvents();
+  TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), events.provider] });
   TestBed.inject(Session).me.set({ handle, role } as Me);
   const http = TestBed.inject(HttpTestingController);
   const fixture = TestBed.createComponent(AttemptPage);
@@ -70,7 +82,7 @@ async function open(handle: string, role: Me['role'] = 'user') {
   await fixture.whenStable();
   http.expectOne('/api/v1/attempts/a1').flush(attempt());
   await settle(fixture);
-  return { fixture, http, el: fixture.nativeElement as HTMLElement };
+  return { fixture, http, events, el: fixture.nativeElement as HTMLElement };
 }
 
 describe('AttemptPage', () => {
@@ -144,5 +156,59 @@ describe('AttemptPage', () => {
     TestBed.inject(HttpTestingController).expectOne('/api/v1/attempts/a1').flush(a);
     await settle(fixture);
     expect((fixture.nativeElement as HTMLElement).querySelector('kt-review-form')).not.toBeNull();
+  });
+
+  it('shows a review that arrives live, without a loading state', async () => {
+    const { fixture, http, events, el } = await open('bob');
+    expect(el.textContent).toContain('2 of 3 objectives met');
+    const next = attempt();
+    next.progress = { met: 3, total: 3 };
+    next.status = 'passed';
+    next.submissions[0].reviews.push({ ...next.submissions[0].reviews[0], id: 'r2', reviewer: 'katalog-ai', summary: 'All good', met: 3 });
+    const done = events.fire({ type: 'review.posted', attempt: 'a1', submission: 's1' });
+    http.expectOne('/api/v1/attempts/a1').flush(next);
+    await done;
+    await settle(fixture);
+    expect(el.querySelector('h1')).not.toBeNull(); // page stayed on screen
+    expect(el.textContent).toContain('3 of 3 objectives met');
+    expect(el.textContent).toContain('All good');
+  });
+
+  it("keeps the author's draft in the review form across a refresh", async () => {
+    const { fixture, http, events, el } = await open('alice');
+    const form = el.querySelector('kt-review-form')!;
+    (form.querySelector('input[value="passed"]') as HTMLInputElement).click();
+    const summary = form.querySelector('textarea')!;
+    summary.value = 'half written';
+    summary.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    const done = events.fire({ type: 'submission.created', attempt: 'a1', submission: 's2' });
+    const next = attempt();
+    next.submissionCount = 2;
+    http.expectOne('/api/v1/attempts/a1').flush(next);
+    await done;
+    await settle(fixture);
+
+    expect(el.querySelector('kt-review-form')).toBe(form); // same instance: track by id
+    expect(el.querySelector<HTMLTextAreaElement>('kt-review-form textarea')!.value).toBe('half written');
+    expect((el.querySelector('kt-review-form input[value="passed"]') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('keeps the shown attempt when a live refetch fails', async () => {
+    const { fixture, http, events, el } = await open('bob');
+    const done = events.fire({ type: 'attempt.updated', attempt: 'a1' });
+    http.expectOne('/api/v1/attempts/a1').flush({ error: { code: 'internal', message: 'boom' } }, { status: 500, statusText: 'x' });
+    await done;
+    await settle(fixture);
+    expect(el.textContent).toContain('2 of 3 objectives met');
+    expect(el.querySelector('[role=alert]')).toBeNull();
+  });
+
+  it('ignores events about another attempt', async () => {
+    const { http, events } = await open('bob');
+    await events.fire({ type: 'attempt.updated', attempt: 'other' });
+    await events.fire({ type: 'workspace.updated', attempt: 'a1' });
+    http.verify();
   });
 });

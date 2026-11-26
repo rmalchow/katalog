@@ -73,7 +73,11 @@ func (s *Service) Submit(ctx context.Context, actor *identity.User, attemptID uu
 		if err := tx.Create(sub).Error; err != nil {
 			return err
 		}
-		return recompute(ctx, tx, attemptID)
+		if err := recompute(ctx, tx, attemptID); err != nil {
+			return err
+		}
+		return publish(ctx, tx, "submission.created", actor.ID, &l.KataRepo,
+			map[string]any{"attempt": attemptID, "submission": sub.ID})
 	})
 	if err != nil {
 		return nil, err

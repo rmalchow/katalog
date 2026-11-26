@@ -21,6 +21,9 @@ type Options struct {
 	Addr  string
 	Grace time.Duration
 	Ready func(context.Context) error
+	// OnShutdown, if non-nil, runs when the drain starts, so long-lived handlers (streams) can
+	// return instead of holding the drain open until Grace.
+	OnShutdown func()
 }
 
 // Run serves mux on o.Addr until SIGINT or SIGTERM, then drains for o.Grace.
@@ -32,6 +35,9 @@ func Run(o Options, mux *http.ServeMux) error {
 	mux.HandleFunc("GET /readyz", readyz(o.Ready))
 
 	srv := &http.Server{Addr: o.Addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	if o.OnShutdown != nil {
+		srv.RegisterOnShutdown(o.OnShutdown)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

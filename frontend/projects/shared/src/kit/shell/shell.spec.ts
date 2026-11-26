@@ -4,6 +4,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, RouterOutlet, provideRouter } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { EVENT_SOURCE, Events, type EventSourceLike } from '../../events';
 import { InstanceInfo } from '../../instance';
 import type { Instance, Me } from '../../models';
 import { Session } from '../../session';
@@ -38,7 +39,14 @@ class Host {
 }
 
 describe('Shell', () => {
+  let streams: string[];
+
   beforeEach(() => {
+    streams = [];
+    const source = (url: string): EventSourceLike => {
+      streams.push(url);
+      return { readyState: 0, onerror: null, addEventListener: () => undefined, close: () => undefined };
+    };
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
@@ -48,6 +56,7 @@ describe('Shell', () => {
           { path: 'katas/mine', component: Page },
           { path: 'approvals', component: Page },
         ]),
+        { provide: EVENT_SOURCE, useValue: source },
       ],
     });
     TestBed.inject(Session).me.set(null);
@@ -109,6 +118,41 @@ describe('Shell', () => {
     expect(el.querySelector('[aria-label="Account menu"]')).not.toBeNull();
     expect(Array.from(el.querySelectorAll('footer a')).map((a) => a.textContent)).toEqual(['Imprint']);
     expect(el.querySelector('.top a[href="/signin"]')).not.toBeNull();
+  });
+
+  it('opens the event stream at start for a signed-in user', async () => {
+    TestBed.inject(Session).me.set({ handle: 'bob' } as Me);
+    await render();
+    expect(streams).toEqual(['/api/v1/events']);
+  });
+
+  it('opens no event stream for an anonymous visitor', async () => {
+    await render();
+    expect(streams).toEqual([]);
+  });
+});
+
+describe('Shell connection hint', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('shows the connection hint in the top bar while reconnecting', async () => {
+    const reconnecting = signal(false);
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]), { provide: Events, useValue: { reconnecting } }],
+    });
+    TestBed.inject(Session).me.set(null);
+    const fixture = TestBed.createComponent(Host);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('kt-connection-hint')).toBeNull();
+    reconnecting.set(true);
+    await fixture.whenStable();
+    const hint = el.querySelector('.top kt-connection-hint');
+    expect(hint?.getAttribute('role')).toBe('status');
+    expect(hint?.textContent).toContain('Reconnecting…');
+    reconnecting.set(false);
+    await fixture.whenStable();
+    expect(el.querySelector('kt-connection-hint')).toBeNull();
   });
 });
 

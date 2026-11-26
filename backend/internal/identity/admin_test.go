@@ -251,3 +251,33 @@ func TestAdminGetUser(t *testing.T) {
 	u := createUser(t, s, "u@example.com")
 	meWantCode(t, serve(h, "GET", "/admin/users/"+a.ID.String(), "", signedInClient(t, s, u)), 403, "forbidden")
 }
+
+func TestAdminEmitters(t *testing.T) {
+	s, h, a, c := adminSetup(t)
+	user := createUser(t, s, "u@example.com")
+	p := createUser(t, s, "p@example.com", withStatus(StatusPending))
+	q := createUser(t, s, "q@example.com", withStatus(StatusPending))
+	ws := watch(t, s, a.ID, user.ID)
+	adm, usr := ws[0], ws[1]
+	id := func(u *User) map[string]any { return map[string]any{"user": u.ID.String()} }
+
+	serve(h, "POST", "/admin/users/"+p.ID.String()+"/approve", "", c)
+	adm.want("admin.users.changed", id(p))
+	serve(h, "POST", "/admin/users/"+q.ID.String()+"/reject", "", c)
+	adm.want("admin.users.changed", id(q))
+
+	serve(h, "POST", "/admin/users", `{"handle":"bob","email":"bob@example.com"}`, c)
+	var bob User
+	s.DB.First(&bob, "handle = ?", "bob")
+	adm.want("admin.users.changed", id(&bob))
+
+	serve(h, "PATCH", "/admin/users/"+user.ID.String(), `{}`, c) // nothing changed
+	serve(h, "PATCH", "/admin/users/"+user.ID.String(), `{"role":"admin"}`, c)
+	adm.want("admin.users.changed", id(user))
+	usr.want("admin.users.changed", id(user)) // now an admin itself
+	serve(h, "PATCH", "/admin/users/"+user.ID.String(), `{"role":"user","status":"disabled"}`, c)
+	adm.want("admin.users.changed", id(user))
+	usr.want("session.ended", map[string]any{})
+	adm.none()
+	usr.none()
+}

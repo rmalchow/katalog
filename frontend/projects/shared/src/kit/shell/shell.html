@@ -12,6 +12,7 @@
   </a>
   @if (brandSub()) { <span class="sub">{{ brandSub() }}</span> }
   <span class="spacer"></span>
+  @if (events.reconnecting()) { <kt-connection-hint /> }
   <div class="extras"><ng-content select="[topbar]" /></div>
   @if (session.me(); as me) {
     <!-- Deferred: the CDK menu is ~10 kB that the first paint does not need (initial budget). -->

@@ -64,7 +64,11 @@ func (s *Service) PostReview(ctx context.Context, actor *identity.User, submissi
 		if err := tx.Create(rev).Error; err != nil {
 			return err
 		}
-		return recompute(ctx, tx, sub.AttemptID)
+		if err := recompute(ctx, tx, sub.AttemptID); err != nil {
+			return err
+		}
+		return publish(ctx, tx, "review.posted", *l.Repo.OwnerID, &l.KataRepo,
+			map[string]any{"attempt": sub.AttemptID, "submission": sub.ID})
 	})
 	if err != nil {
 		return nil, err

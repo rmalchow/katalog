@@ -377,3 +377,11 @@ func TestOIDCProvidersList(t *testing.T) {
 		t.Fatalf("got %d %s", w.Code, w.Body)
 	}
 }
+
+func TestOIDCProvisioningEmitsAdminEvent(t *testing.T) {
+	e := newOIDCEnv(t, "on")
+	admin := createUser(t, e.s, "admin@example.org", withRole(RoleAdmin))
+	ws := watch(t, e.s, admin.ID)
+	e.oidcLogin(t, "", map[string]any{"sub": "sub-e", "preferred_username": "erin"}, nil)
+	ws[0].want("admin.users.changed", map[string]any{"user": e.oidcUserBySub(t, "sub-e").ID.String()})
+}

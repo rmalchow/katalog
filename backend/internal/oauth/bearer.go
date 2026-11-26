@@ -148,7 +148,7 @@ func (s *Server) Authenticate(withSession, withoutSession http.Handler) http.Han
 // ponytail: a prefix list; a later credential-managing endpoint adds its prefix here.
 func sessionOnly(p string) bool {
 	for _, pre := range []string{"/api/v1/me/tokens", "/api/v1/me/applications", "/api/v1/me/password",
-		"/api/v1/me/identities/", "/api/v1/admin/"} {
+		"/api/v1/me/identities/", "/api/v1/admin/", "/api/v1/events"} {
 		if strings.HasPrefix(p, pre) {
 			return true
 		}

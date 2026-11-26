@@ -1,10 +1,19 @@
 package workspaces
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
+	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/events"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/config"
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
@@ -258,5 +267,68 @@ func TestWorkspaceAccess(t *testing.T) {
 	l, err := s.List(ctx, alice)
 	if err != nil || len(l) != 2 || l[0].ID != second.ID || l[1].ID != first.ID {
 		t.Fatalf("list %v %+v", err, l)
+	}
+}
+
+// subscribe starts a hub on the test database with a subscription of user and waits until it listens.
+// The channel is shared by parallel tests: only user's deliveries are asserted.
+func subscribe(t *testing.T, user uuid.UUID) *events.Sub {
+	t.Helper()
+	h := events.NewHub(os.Getenv("KATALOG_TEST_DATABASE_URL"), slog.New(slog.DiscardHandler))
+	sub := h.Subscribe(user)
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { h.Run(ctx); close(stopped) }()
+	t.Cleanup(func() { cancel(); <-stopped })
+	if d := nextDelivery(t, sub); d.Type != events.Resync {
+		t.Fatalf("first delivery %q, want resync", d.Type)
+	}
+	return sub
+}
+
+func nextDelivery(t *testing.T, sub *events.Sub) events.Delivery {
+	t.Helper()
+	select {
+	case d := <-sub.C:
+		return d
+	case <-time.After(5 * time.Second):
+		t.Fatal("no delivery within 5 s")
+		return events.Delivery{}
+	}
+}
+
+func wantUpdated(t *testing.T, sub *events.Sub, id uuid.UUID) {
+	t.Helper()
+	d := nextDelivery(t, sub)
+	var data map[string]string
+	_ = json.Unmarshal(d.Data, &data)
+	if d.Type != "workspace.updated" || data["workspace"] != id.String() {
+		t.Fatalf("delivery %s %s, want workspace.updated %s", d.Type, d.Data, id)
+	}
+}
+
+func TestWorkspaceEmitters(t *testing.T) {
+	s, _, alice := newWorkspaceEnv(t)
+	bob := createUser(t, s.DB, "bob", identity.RoleUser)
+	asub, bsub := subscribe(t, alice.ID), subscribe(t, bob.ID)
+
+	v := create(t, s, alice, "ws")
+	wantUpdated(t, asub, v.ID)
+	if _, err := s.Regenerate(t.Context(), alice, v.ID, "", ""); err != nil { // nothing changes, still published
+		t.Fatal(err)
+	}
+	wantUpdated(t, asub, v.ID)
+
+	// a failed regenerate (unknown persona) rolls back and publishes nothing; the marker arrives first
+	if _, err := s.Regenerate(t.Context(), alice, v.ID, "nope", ""); err == nil {
+		t.Fatal("want error")
+	}
+	if err := events.Publish(t.Context(), s.DB, events.Event{Type: "marker", Users: []uuid.UUID{alice.ID, bob.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []*events.Sub{asub, bsub} {
+		if d := nextDelivery(t, sub); d.Type != "marker" {
+			t.Fatalf("unexpected delivery %s", d.Type)
+		}
 	}
 }

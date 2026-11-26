@@ -1,13 +1,19 @@
 package identity
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/events"
 	"gitlab.rand0m.me/share/katalog/backend/internal/instance"
 	"gitlab.rand0m.me/share/katalog/backend/internal/mail/mailtest"
 )
@@ -377,4 +383,107 @@ func TestAuthMalloryRuben(t *testing.T) {
 	if u := authUser(t, s, ruben); u.Handle != "mallory" || u.EmailVerifiedAt == nil {
 		t.Fatalf("account: %+v", u) // renaming to ruben is PATCH /api/v1/me, another group's handler
 	}
+}
+
+// watcher is a hub subscription of one user, for asserting what an action published.
+type watcher struct {
+	t    *testing.T
+	s    *Service
+	user uuid.UUID
+	sub  *events.Sub
+}
+
+// watch starts a hub on the test database, subscribes the users and waits until it listens (it
+// sends each existing subscription a Resync then). LISTEN/NOTIFY channels are per database, so
+// parallel tests share the channel: assert on your own users only.
+func watch(t *testing.T, s *Service, users ...uuid.UUID) []*watcher {
+	t.Helper()
+	h := events.NewHub(os.Getenv("KATALOG_TEST_DATABASE_URL"), slog.New(slog.DiscardHandler))
+	var ws []*watcher
+	for _, u := range users {
+		ws = append(ws, &watcher{t: t, s: s, user: u, sub: h.Subscribe(u)})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { h.Run(ctx); close(stopped) }()
+	t.Cleanup(func() { cancel(); <-stopped })
+	for _, w := range ws {
+		if d := w.next(); d.Type != events.Resync {
+			t.Fatalf("first delivery %q, want resync", d.Type)
+		}
+	}
+	return ws
+}
+
+func (w *watcher) next() events.Delivery {
+	w.t.Helper()
+	select {
+	case d := <-w.sub.C:
+		return d
+	case <-time.After(5 * time.Second):
+		w.t.Fatal("no delivery within 5 s")
+		return events.Delivery{}
+	}
+}
+
+// want waits for an event of typ and checks its data (nil: none expected).
+func (w *watcher) want(typ string, data map[string]any) {
+	w.t.Helper()
+	d := w.next()
+	got := map[string]any{}
+	_ = json.Unmarshal(d.Data, &got)
+	if d.Type != typ || len(got) != len(data) {
+		w.t.Fatalf("delivery %s %s, want %s %v", d.Type, d.Data, typ, data)
+	}
+	for k, v := range data {
+		if got[k] != v {
+			w.t.Fatalf("delivery %s %s, want %s %v", d.Type, d.Data, typ, data)
+		}
+	}
+}
+
+// none proves nothing else was delivered: a marker published after the action arrives first.
+func (w *watcher) none() {
+	w.t.Helper()
+	if err := events.Publish(w.t.Context(), w.s.DB, events.Event{Type: "marker", Users: []uuid.UUID{w.user}}); err != nil {
+		w.t.Fatal(err)
+	}
+	if d := w.next(); d.Type != "marker" {
+		w.t.Fatalf("unexpected delivery %s %s", d.Type, d.Data)
+	}
+}
+
+func TestAuthEmitters(t *testing.T) {
+	s, _ := newTestService(t)
+	admin := createUser(t, s, "admin@example.org", withRole(RoleAdmin))
+	other := createUser(t, s, "other@example.org")
+	ws := watch(t, s, admin.ID, other.ID)
+
+	if code, _ := authPost(s, s.Signup, signupBody("ruben", "ruben@example.org", authPW), nil); code != 202 {
+		t.Fatalf("signup: %d", code)
+	}
+	ws[0].want("admin.users.changed", map[string]any{"user": authUser(t, s, "ruben@example.org").ID.String()})
+	ws[1].none() // a non-admin gets nothing
+
+	// sign-out of a session that is gone publishes nothing; a real one does
+	c := signedInClient(t, s, other)
+	serve(Authenticate(s, http.HandlerFunc(s.Logout)), "POST", "/", "", c)
+	ws[1].want("session.ended", map[string]any{})
+	serve(Authenticate(s, http.HandlerFunc(s.Logout)), "POST", "/", "", c)
+	ws[1].none()
+	ws[0].none()
+}
+
+func TestAuthResetEmitsSessionEnded(t *testing.T) {
+	s, rec := newTestService(t)
+	u := createUser(t, s, "ruben@example.org", withPassword("old password 123"))
+	signedInClient(t, s, u)
+	ws := watch(t, s, u.ID)
+
+	authPost(s, s.RequestPasswordReset, authJSON(map[string]string{"email": "ruben@example.org"}), nil)
+	_, tok := authLink(t, rec, "ruben@example.org")
+	if code, _ := authPost(s, s.ConfirmPasswordReset, authJSON(map[string]string{"token": tok, "password": authPW}), nil); code != 204 {
+		t.Fatalf("reset: %d", code)
+	}
+	ws[0].want("session.ended", map[string]any{})
 }

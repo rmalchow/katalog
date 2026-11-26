@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -178,6 +179,9 @@ func (s *Service) InviteUser(w http.ResponseWriter, r *http.Request) {
 		if err := tx.Create(u).Error; err != nil {
 			return err
 		}
+		if err := notifyAdmins(r.Context(), tx, u.ID); err != nil {
+			return err
+		}
 		var err error
 		token, _, err = issueToken(r.Context(), tx, u, PurposeResetPassword, inviteTTL)
 		return err
@@ -275,8 +279,14 @@ func (s *Service) PatchUser(w http.ResponseWriter, r *http.Request) {
 		if err := tx.Model(&u).Updates(upd).Error; err != nil {
 			return err
 		}
+		if err := notifyAdmins(r.Context(), tx, u.ID); err != nil {
+			return err
+		}
 		if status == StatusDisabled {
-			return tx.Where("user_id = ?", u.ID).Delete(&Session{}).Error
+			if err := tx.Where("user_id = ?", u.ID).Delete(&Session{}).Error; err != nil {
+				return err
+			}
+			return notifySessionsEnded(r.Context(), tx, u.ID)
 		}
 		return nil
 	})
@@ -322,6 +332,13 @@ func (s *Service) pendingUser(w http.ResponseWriter, r *http.Request) (*User, bo
 	return nil, false
 }
 
+// notifyAdminsLogged is notifyAdmins after a write that is already done: a failure is logged only.
+func (s *Service) notifyAdminsLogged(ctx context.Context, user uuid.UUID) {
+	if err := notifyAdmins(ctx, s.DB, user); err != nil {
+		slog.ErrorContext(ctx, "publish admin.users.changed", "err", err)
+	}
+}
+
 // ApproveUser: POST /api/v1/admin/users/{id}/approve.
 func (s *Service) ApproveUser(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.pendingUser(w, r)
@@ -337,6 +354,7 @@ func (s *Service) ApproveUser(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusConflict, "not_pending", "user is not pending")
 		return
 	}
+	s.notifyAdminsLogged(r.Context(), u.ID)
 	if u.Email != nil {
 		st, err := s.settings(r.Context())
 		if err == nil {
@@ -364,5 +382,6 @@ func (s *Service) RejectUser(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusConflict, "not_pending", "user is not pending")
 		return
 	}
+	s.notifyAdminsLogged(r.Context(), u.ID)
 	w.WriteHeader(http.StatusNoContent)
 }

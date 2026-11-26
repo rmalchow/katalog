@@ -8,6 +8,7 @@ import {
   Badge,
   CopyCommand,
   ErrorAlert,
+  Events,
   Icon,
   Identifier,
   List,
@@ -101,6 +102,23 @@ export class AttemptPage {
 
   constructor() {
     effect(() => void this.load(this.id()));
+    inject(Events).on(
+      ['attempt.updated', 'submission.created', 'review.posted'],
+      (e) => e.attempt === this.id(),
+      () => this.refresh(),
+    );
+  }
+
+  /** Live refetch (design.md Decision 10): keeps what is shown, no error on failure. */
+  async refresh(): Promise<void> {
+    try {
+      const a = await this.api.get<AttemptDetail>(`/api/v1/attempts/${encodeURIComponent(this.id())}`);
+      this.attempt.set(a);
+      this.notFound.set(false);
+      this.title.set(`${a.name} · ${a.learner}`);
+    } catch {
+      // keep the shown attempt; the next event tries again
+    }
   }
 
   async load(id = this.id()): Promise<void> {

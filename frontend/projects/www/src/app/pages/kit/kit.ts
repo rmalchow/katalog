@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import {
   ATTEMPT_STATUS, Action, Avatar, Badge, Card, Confirm, CopyCommand, DangerOp, DangerZone, Dialog, Field,
   FilterBar, ICON_NAMES, Icon, Identifier, List, Menu, MenuItem, Page, Progress, Props, Row, SearchInput,
-  Section, State, Combobox, type ComboOption, Status, Subnav, Time, Toasts, Toggle, Tooltip, USER_STATUS, More, Notice, Segmented,
+  Section, State, Combobox, ConnectionHint, type ComboOption, Status, Subnav, Time, Toasts, Toggle, Tooltip, USER_STATUS, More, Notice, Segmented,
 } from '@katalog/shared';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { renderMarkdown } from '@katalog/shared/markdown';
@@ -34,7 +34,7 @@ if a != b { return a -> b }
   imports: [
     Action, Avatar, Badge, Card, Confirm, CopyCommand, DangerOp, DangerZone, Dialog, Field, FilterBar, Icon,
     Identifier, List, Menu, More, Notice, Page, Segmented, Progress, Props, Row, SearchInput, Section, State, Status, Subnav, Time,
-    Toggle, Tooltip, Combobox, ReactiveFormsModule,
+    Toggle, Tooltip, Combobox, ConnectionHint, ReactiveFormsModule,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './kit.html',

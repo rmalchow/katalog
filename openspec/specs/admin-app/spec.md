@@ -30,7 +30,7 @@ Every page except the forbidden page SHALL require a signed-in admin. A signed-o
 - **THEN** the page names `KATALOG_ADMIN_URL` and `KATALOG_COOKIE_DOMAIN` and no sign-in redirect happens
 
 ### Requirement: User administration pages
-The application SHALL list users with a search text and a status filter kept in the page URL and load further pages on request; show a user's details and sign-in methods; change a user's role; disable and re-enable a user after confirmation; approve a pending user; and reject a pending user after a confirmation stating that the account is deleted. It SHALL show the number of pending users in its navigation and list them on an approvals page with approve and reject actions. It SHALL offer inviting a user by handle, email and role only while password authentication is enabled.
+The application SHALL list users with a search text and a status filter kept in the page URL and load further pages on request; show a user's details and sign-in methods; change a user's role; disable and re-enable a user after confirmation; approve a pending user; and reject a pending user after a confirmation stating that the account is deleted. It SHALL show the number of pending users in its navigation and list them on an approvals page with approve and reject actions. It SHALL offer inviting a user by handle, email and role only while password authentication is enabled. The pending count, the approvals page and the user list SHALL refresh on `admin.users.changed`, the list keeping its search, filter and the rows loaded on request.
 
 #### Scenario: Search in the URL
 - **WHEN** an admin opens `/users?q=ali&status=pending`
@@ -51,6 +51,14 @@ The application SHALL list users with a search text and a status filter kept in 
 #### Scenario: Invitation unavailable
 - **WHEN** password authentication is disabled and an admin opens `/users/new`
 - **THEN** the page explains that invitations need password sign-in and shows no form
+
+#### Scenario: Sign-up arrives live
+- **WHEN** an admin has `/approvals` open showing 3 pending users and `dave` signs up and awaits approval
+- **THEN** `dave` appears in the list and the navigation shows 4 without a reload
+
+#### Scenario: Another admin decides
+- **WHEN** two admins have `/approvals` open and one approves `carol`
+- **THEN** `carol` disappears from the other admin's list without a reload
 
 ### Requirement: Instance settings page
 The application SHALL let admins edit the instance name, password authentication, self-signup, legal links and default profile visibility, sending only changed fields, and SHALL make self-signup unavailable in the form while password authentication is off. It SHALL offer rebuilding the search index and report the number of katas queued, or that semantic search is not configured or not reachable.

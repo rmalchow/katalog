@@ -3,6 +3,7 @@ import {
   ApiClient,
   Badge,
   CopyCommand,
+  Events,
   Icon,
   List,
   type ListState,
@@ -16,6 +17,8 @@ import {
 } from '@katalog/shared';
 
 const LIMIT = 50;
+const MAX = 100; // the api's maximum page size
+const ATTEMPT_EVENTS = ['attempt.updated', 'submission.created', 'review.posted'];
 
 /** `/katas/mine`, design.md Decision 11: the user's katas including drafts, with attempt counts. */
 @Component({
@@ -55,12 +58,58 @@ export class MyKatasPage {
   protected readonly loaded = signal(false);
   protected readonly busy = signal(false);
   protected readonly more = signal(false);
+  private readonly events = inject(Events);
+  private readonly stale = new Set<string>();
   private readonly counts = signal<Record<string, { started: number; passed: number }>>({});
 
   protected readonly state = computed<ListState>(() => (this.error() ? 'error' : this.loaded() ? 'ready' : 'loading'));
 
+  private refreshAfterLoad = false;
+
   constructor() {
     void this.load(false);
+    this.events.on(['kata.version.published'], () => true, () => this.refresh());
+    this.events.on(
+      ATTEMPT_EVENTS,
+      (e) => {
+        const k = this.katas().find((k) => `${k.owner}/${k.name}` === e.kata);
+        if (k) this.stale.add(k.id);
+        return !!k;
+      },
+      () => this.refreshCounts(),
+    );
+  }
+
+  /**
+   * Live refetch: from the start with a limit covering the rows shown, so rows loaded on request stay.
+   * Quiet: no loading state, a failure keeps the list. While a load runs it is deferred until that
+   * load ends (a "Load more" answer refreshes only the next page). A row beyond the api's 100 stays
+   * unrefreshed until "Load more".
+   */
+  protected async refresh(): Promise<void> {
+    if (this.busy()) {
+      this.refreshAfterLoad = true;
+      return;
+    }
+    const limit = Math.min(MAX, Math.max(LIMIT, this.katas().length));
+    try {
+      const r = await this.api.get<{ katas: KataSummary[] }>('/api/v1/katas', {
+        owner: this.session.me()?.handle ?? '',
+        limit,
+      });
+      this.katas.set(r.katas);
+      this.more.set(r.katas.length === limit);
+      this.loadCounts(r.katas);
+    } catch {
+      // keep what is shown
+    }
+  }
+
+  /** Counts of the katas an attempt event named; all of them after a reconnect (`hello`, no event). */
+  private refreshCounts(): void {
+    const all = this.katas();
+    this.loadCounts(this.stale.size ? all.filter((k) => this.stale.has(k.id)) : all);
+    this.stale.clear();
   }
 
   /** First page, or (`next`) the page after the last loaded kata. */
@@ -83,6 +132,10 @@ export class MyKatasPage {
       this.error.set(e);
     } finally {
       this.busy.set(false);
+      if (this.refreshAfterLoad) {
+        this.refreshAfterLoad = false;
+        void this.refresh();
+      }
     }
   }
 

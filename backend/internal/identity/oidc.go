@@ -366,7 +366,10 @@ func (o *OIDC) provision(ctx context.Context, p config.OIDCProvider, c oidcClaim
 			if err := tx.Create(u).Error; err != nil {
 				return err
 			}
-			return tx.Create(&OIDCIdentity{UserID: u.ID, Provider: p.ID, Subject: c.Subject, Email: c.Email}).Error
+			if err := tx.Create(&OIDCIdentity{UserID: u.ID, Provider: p.ID, Subject: c.Subject, Email: c.Email}).Error; err != nil {
+				return err
+			}
+			return notifyAdmins(ctx, tx, u.ID)
 		})
 		switch constraint, _ := db.UniqueViolation(err); {
 		case err == nil:

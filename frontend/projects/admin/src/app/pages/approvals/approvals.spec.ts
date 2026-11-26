@@ -3,6 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import type { AdminUser } from '@katalog/shared';
+import { Events } from '@katalog/shared';
 import { ApprovalsPage } from './approvals';
 
 const u = (id: string, handle: string) =>
@@ -48,5 +49,32 @@ describe('ApprovalsPage', () => {
     await fixture.whenStable();
     expect(el.querySelector('[role=alert]')).toBeTruthy();
     expect(el.textContent).toContain('carol');
+  });
+
+  it('refreshes quietly when users change, and keeps rows on a failed refresh', async () => {
+    const cbs: (() => unknown)[] = [];
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: Events, useValue: { on: (_t: string[], _m: unknown, f: () => unknown) => cbs.push(f) } }],
+    });
+    const fixture = TestBed.createComponent(ApprovalsPage);
+    const http = TestBed.inject(HttpTestingController);
+    const url = '/api/v1/admin/users?status=pending&limit=100';
+    await fixture.whenStable();
+    http.expectOne(url).flush({ users: [u('1', 'carol')] });
+    await new Promise((r) => setTimeout(r));
+    const el: HTMLElement = fixture.nativeElement;
+    const live = async (respond: (r: ReturnType<typeof http.expectOne>) => void) => {
+      const p = cbs.at(-1)!();
+      respond(http.expectOne(url));
+      await p;
+      await fixture.whenStable();
+    };
+    await live((r) => r.flush({ users: [u('1', 'carol'), u('2', 'dave')] })); // sign-up arrives
+    expect(el.textContent).toContain('dave');
+    await live((r) => r.flush({ users: [u('2', 'dave')] })); // another admin approved carol
+    expect(el.textContent).not.toContain('carol');
+    await live((r) => r.flush({}, { status: 500, statusText: 'x' }));
+    expect(el.textContent).toContain('dave');
+    expect(el.querySelector('[role=alert]')).toBeNull();
   });
 });

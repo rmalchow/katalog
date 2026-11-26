@@ -5,8 +5,12 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"gitlab.rand0m.me/share/katalog/backend/internal/events"
+	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/manifest"
 	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
 )
@@ -76,6 +80,7 @@ func (s *Service) Sync(ctx context.Context, repo *repos.Repository) error {
 		for _, f := range s.versionsAdded {
 			f(ctx, repo.ID)
 		}
+		s.publishVersion(ctx, repo)
 	}
 	return nil
 }
@@ -88,5 +93,50 @@ func (s *Service) onPushed(ctx context.Context, push repos.Push) {
 	}
 	if err := s.Sync(ctx, push.Repo); err != nil {
 		s.log.ErrorContext(ctx, "kata sync failed", "repo", push.Repo.ID, "error", err)
+	}
+}
+
+// Writers returns the users repos.CanWrite lets write kata repository r: its owner, or every
+// active admin for a platform kata.
+func Writers(ctx context.Context, tx *gorm.DB, r *repos.Repository) ([]uuid.UUID, error) {
+	if r.OwnerID != nil {
+		return []uuid.UUID{*r.OwnerID}, nil
+	}
+	return identity.ActiveAdminIDs(ctx, tx)
+}
+
+// Ref returns "<owner>/<name>" of repository r ("katalog/<name>" when it has no owner).
+func Ref(ctx context.Context, tx *gorm.DB, r *repos.Repository) (string, error) {
+	owner := repos.PlatformOwner
+	if r.OwnerID != nil {
+		if err := tx.WithContext(ctx).Table("users").Where("id = ?", *r.OwnerID).Select("handle").Scan(&owner).Error; err != nil {
+			return "", err
+		}
+	}
+	return owner + "/" + r.Name, nil
+}
+
+// publishVersion tells the kata's writers about its new latest version; a failure is logged, the
+// index is already written.
+func (s *Service) publishVersion(ctx context.Context, repo *repos.Repository) {
+	err := func() error {
+		var v KataVersion
+		if err := s.DB.WithContext(ctx).Joins("JOIN katas k ON k.latest_version_id = kata_versions.id").
+			Take(&v, "k.id = ?", repo.ID).Error; err != nil {
+			return err
+		}
+		users, err := Writers(ctx, s.DB, repo)
+		if err != nil {
+			return err
+		}
+		ref, err := Ref(ctx, s.DB, repo)
+		if err != nil {
+			return err
+		}
+		return events.Publish(ctx, s.DB, events.Event{Type: "kata.version.published", Users: users,
+			Data: map[string]any{"kata": ref, "version": v.Semver().String()}})
+	}()
+	if err != nil {
+		s.log.ErrorContext(ctx, "publish kata.version.published failed", "repo", repo.ID, "error", err)
 	}
 }
