@@ -1,3 +1,4 @@
+export * from './combobox';
 export * from './danger-zone';
 export * from './dialog';
 export * from './field';

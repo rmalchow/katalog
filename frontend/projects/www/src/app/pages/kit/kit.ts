@@ -2,8 +2,9 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import {
   ATTEMPT_STATUS, Action, Avatar, Badge, Card, Confirm, CopyCommand, DangerOp, DangerZone, Dialog, Field,
   FilterBar, ICON_NAMES, Icon, Identifier, List, Menu, MenuItem, Page, Progress, Props, Row, SearchInput,
-  Section, State, Status, Subnav, Time, Toasts, Toggle, Tooltip, USER_STATUS, More, Notice, Segmented,
+  Section, State, Combobox, type ComboOption, Status, Subnav, Time, Toasts, Toggle, Tooltip, USER_STATUS, More, Notice, Segmented,
 } from '@katalog/shared';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { renderMarkdown } from '@katalog/shared/markdown';
 
 const SEMANTIC = [
@@ -33,7 +34,7 @@ if a != b { return a -> b }
   imports: [
     Action, Avatar, Badge, Card, Confirm, CopyCommand, DangerOp, DangerZone, Dialog, Field, FilterBar, Icon,
     Identifier, List, Menu, More, Notice, Page, Segmented, Progress, Props, Row, SearchInput, Section, State, Status, Subnav, Time,
-    Toggle, Tooltip,
+    Toggle, Tooltip, Combobox, ReactiveFormsModule,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './kit.html',
@@ -76,4 +77,15 @@ export class KitPage {
   ];
   protected readonly err = new Error('Something went wrong');
   protected readonly sizes = ['2xl', 'xl', 'l', 'm', 's', 'xs'];
+
+  protected readonly langs: ComboOption[] = [
+    { value: 'go', count: 3 }, { value: 'python', count: 1 }, { value: 'rust', count: 1 }, { value: 'typescript', count: 2 },
+  ];
+  protected readonly byLang = (t: string) => this.langs.filter((o) => o.value.includes(t.trim().toLowerCase()));
+  protected readonly slowLang = (t: string) => new Promise<ComboOption[]>((r) => setTimeout(() => r(this.byLang(t)), 1500));
+  protected readonly failLang = () => Promise.reject(new Error('unavailable'));
+  protected readonly presets: ComboOption[] = [15, 30, 60, 120].map((n) => ({ value: String(n), label: `≤ ${n} min` }));
+  protected readonly byPreset = (t: string) => this.presets.filter((o) => o.value.startsWith(t.trim()));
+  protected readonly whole = (t: string) => (/^\d+$/.test(t.trim()) ? String(Number(t)) : null);
+  protected readonly filledLang = new FormControl('go');
 }

@@ -17,6 +17,7 @@ describe('KitPage', () => {
     const text = el.textContent ?? '';
     for (const n of ICON_NAMES) expect(text).toContain(n);
     expect(el.querySelectorAll('[data-testid=icon]').length).toBe(ICON_NAMES.length);
+    expect(el.querySelectorAll('kt-combobox').length).toBe(5);
     TestBed.inject(HttpTestingController).verify();
   });
 });

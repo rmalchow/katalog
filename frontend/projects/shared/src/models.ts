@@ -163,6 +163,16 @@ export interface SearchResponse {
   semantic: 'used' | 'off' | 'unavailable';
 }
 
+/** Item of GET /api/v1/search/katas/facets → {values: FacetValue[]}. */
+export interface FacetValue {
+  value: string;
+  count: number;
+}
+
+export interface FacetsResponse {
+  values: FacetValue[];
+}
+
 export type AttemptStatus = 'in_progress' | 'submitted' | 'needs_corrections' | 'passed';
 export type ReviewerKind = 'ai' | 'human' | 'server_ai';
 export type Verdict = 'passed' | 'needs_work';

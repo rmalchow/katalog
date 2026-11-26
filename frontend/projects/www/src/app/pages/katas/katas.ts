@@ -4,6 +4,9 @@ import { Router } from '@angular/router';
 import {
   ApiClient,
   Badge,
+  Combobox,
+  type ComboOption,
+  type ComboSource,
   FilterBar,
   Icon,
   List,
@@ -14,6 +17,7 @@ import {
   SearchInput,
   Session,
   Toggle,
+  type FacetsResponse,
   type KataSummary,
   type QueryParams,
   type SearchResponse,
@@ -25,10 +29,10 @@ const textKeys = ['q', 'language', 'tool', 'topic', 'difficulty', 'maxMinutes', 
 /** `/katas`: the URL query is the search state; the form only navigates. */
 @Component({
   selector: 'kt-katas-page',
-  imports: [ReactiveFormsModule, Badge, FilterBar, Icon, List, Notice, Page, Row, SearchInput, Toggle],
+  imports: [ReactiveFormsModule, Badge, Combobox, FilterBar, Icon, List, Notice, Page, Row, SearchInput, Toggle],
   templateUrl: './katas.html',
   styles: `
-    input.compact { width: 8rem; }
+    kt-combobox { flex: 1 1 10rem; }
     .semantic-off { margin-top: var(--space-2); }
   `,
 })
@@ -76,12 +80,36 @@ export class KatasPage {
     this.response() ? 'ready' : this.error() ? 'error' : 'loading');
   /** Any search parameter in the URL: the filter bar offers "Clear". */
   protected readonly active = computed(() => Object.keys(this.params()).length > 0);
-  /** The fixed choices, plus the URL's value when it is another one. */
-  protected readonly minuteOptions = computed(() => {
-    const m = this.params()['maxMinutes'];
-    const opts = ['15', '30', '60', '120'];
-    return m && !opts.includes(String(m)) ? [...opts, String(m)].sort((a, b) => +a - +b) : opts;
-  });
+  protected readonly slug = (s: string): string | null => s.trim().toLowerCase() || null;
+  protected readonly ownerName = (s: string): string | null => s.trim().replace(/^@/, '') || null;
+  protected readonly level = (s: string): string | null => {
+    const v = s.trim().toLowerCase();
+    return ['beginner', 'intermediate', 'advanced'].includes(v) ? v : null;
+  };
+  protected readonly minutes = (s: string): string | null => {
+    const v = s.trim();
+    return /^\d+$/.test(v) && +v >= 1 && +v <= 10000 ? String(+v) : null;
+  };
+
+  protected readonly languages = this.facet('language');
+  protected readonly tools = this.facet('tool');
+  protected readonly topics = this.facet('topic');
+  protected readonly difficulties = this.facet('difficulty');
+  protected readonly owners = this.facet('owner');
+  /** ponytail: fixed presets; any whole number is still accepted by `minutes`. */
+  protected readonly presets: ComboSource = (term) =>
+    ['15', '30', '60', '120']
+      .filter((m) => m.startsWith(term.trim()))
+      .map((m): ComboOption => ({ value: m, label: `≤ ${m} min` }));
+
+  /** Suggestions for one field, in the context of the URL's other filters (not `q`, not itself). */
+  private facet(field: 'language' | 'tool' | 'topic' | 'difficulty' | 'owner'): ComboSource {
+    return async (term) => {
+      const { q: _q, [field]: _own, ...context } = this.params();
+      const r = await this.api.get<FacetsResponse>('/api/v1/search/katas/facets', { ...context, field, term, limit: 10 });
+      return r.values.map((v) => ({ value: v.value, count: v.count }));
+    };
+  }
 
   private seq = 0;
 

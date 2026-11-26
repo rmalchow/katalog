@@ -6,20 +6,12 @@
       <kt-search-input label="Search katas" placeholder="e.g. concurrency for someone coming from python"
                        [value]="form.controls.q.value" (valueChange)="form.controls.q.setValue($event)"
                        (committed)="submit()" />
-      <select aria-label="Difficulty" formControlName="difficulty" (change)="submit()">
-        <option value="">Any difficulty</option>
-        <option value="beginner">beginner</option>
-        <option value="intermediate">intermediate</option>
-        <option value="advanced">advanced</option>
-      </select>
-      <select aria-label="At most minutes" formControlName="maxMinutes" (change)="submit()">
-        <option value="">Any length</option>
-        @for (m of minuteOptions(); track m) { <option [value]="m">≤ {{ m }} min</option> }
-      </select>
-      <input class="compact" type="text" aria-label="Language" placeholder="Language" formControlName="language" (change)="submit()" />
-      <input class="compact" type="text" aria-label="Tool" placeholder="Tool" formControlName="tool" (change)="submit()" />
-      <input class="compact" type="text" aria-label="Topic" placeholder="Topic" formControlName="topic" (change)="submit()" />
-      <input class="compact" type="text" aria-label="Owner" placeholder="Owner" formControlName="owner" (change)="submit()" />
+      <kt-combobox label="Language" formControlName="language" [source]="languages" [normalize]="slug" (committed)="submit()" />
+      <kt-combobox label="Tool" formControlName="tool" [source]="tools" [normalize]="slug" (committed)="submit()" />
+      <kt-combobox label="Topic" formControlName="topic" [source]="topics" [normalize]="slug" (committed)="submit()" />
+      <kt-combobox label="Difficulty" formControlName="difficulty" [source]="difficulties" [normalize]="level" (committed)="submit()" />
+      <kt-combobox label="Max minutes" inputMode="numeric" formControlName="maxMinutes" [source]="presets" [normalize]="minutes" (committed)="submit()" />
+      <kt-combobox label="Owner" formControlName="owner" [source]="owners" [normalize]="ownerName" (committed)="submit()" />
       @if (session.me()) {
         <button ktToggle [pressed]="form.controls.forMe.value"
                 (pressedChange)="form.controls.forMe.setValue($event); submit()">Not passed yet</button>
