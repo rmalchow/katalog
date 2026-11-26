@@ -52,19 +52,45 @@ func filterSQL(f filter) (where string, args []any) {
 	return strings.Join(conds, " AND "), args
 }
 
-// fullText returns up to n published katas matching any word of query and f, best ts_rank first.
-func fullText(ctx context.Context, gdb *gorm.DB, f filter, query string, n int) ([]uuid.UUID, error) {
+// hit is a kata's 1-based position in one candidate list.
+type hit struct {
+	ID   uuid.UUID
+	Rank int
+}
+
+// fullText ranks every published kata matching any word of query and f (ts_rank DESC, k.id DESC)
+// and returns those ranked 1..n plus every one of also (the semantic candidates) that matches, with
+// its exact rank, and the number of matches (design Decision 4). n >= 1, so rank 1 is always in the
+// window: no row means no match, and matches is never lost to an empty window.
+func fullText(ctx context.Context, gdb *gorm.DB, f filter, query string, n int, also []uuid.UUID) ([]hit, int, error) {
 	tsq := anyWordQuery(query)
-	ids := []uuid.UUID{}
+	hits := []hit{}
 	if tsq == "" || f.NoMatch {
-		return ids, nil
+		return hits, 0, nil
 	}
 	where, args := filterSQL(f)
-	err := gdb.WithContext(ctx).Raw(`SELECT k.id`+fromPublished+`, to_tsquery('english', ?) query
-		WHERE v.search_tsv @@ query AND `+where+`
-		ORDER BY ts_rank(v.search_tsv, query) DESC, k.id DESC LIMIT ?`,
-		append(append([]any{tsq}, args...), n)...).Scan(&ids).Error
-	return ids, err
+	keep, keepArgs := "rank <= ?", []any{n}
+	if len(also) > 0 {
+		keep, keepArgs = "rank <= ? OR id IN ?", []any{n, also}
+	}
+	var rows []struct {
+		ID      uuid.UUID
+		Rank    int
+		Matches int
+	}
+	err := gdb.WithContext(ctx).Raw(`WITH m AS (
+		SELECT k.id, row_number() OVER (ORDER BY ts_rank(v.search_tsv, query) DESC, k.id DESC) AS rank,
+			count(*) OVER () AS matches`+fromPublished+`, to_tsquery('english', ?) query
+		WHERE v.search_tsv @@ query AND `+where+`)
+		SELECT id, rank, matches FROM m WHERE `+keep+` ORDER BY rank`,
+		append(append([]any{tsq}, args...), keepArgs...)...).Scan(&rows).Error
+	if err != nil || len(rows) == 0 {
+		return hits, 0, err
+	}
+	for _, r := range rows {
+		hits = append(hits, hit{r.ID, r.Rank})
+	}
+	return hits, rows[0].Matches, nil
 }
 
 // recheck reports which of ids are published katas still matching f (absent = no).
@@ -85,14 +111,41 @@ func recheck(ctx context.Context, gdb *gorm.DB, f filter, ids []uuid.UUID) (map[
 	return ok, nil
 }
 
-// byFilters returns up to n published katas matching f, newest kata first (the catalogue's order).
-func byFilters(ctx context.Context, gdb *gorm.DB, f filter, n int) ([]uuid.UUID, error) {
+// browseOrder is the ORDER BY (and any join it needs) of each sort (design Decision 5); every
+// order ends with k.id DESC, newest first, so ties are deterministic.
+// ponytail: popular aggregates attempts per request; a stored counter is the upgrade at scale.
+var browseOrder = map[string][2]string{
+	"newest": {"", "k.id DESC"},
+	"title":  {"", "lower(coalesce(nullif(v.manifest->>'title', ''), r.name)), k.id DESC"},
+	"popular": {` LEFT JOIN (
+		SELECT a.kata_id, count(DISTINCT ar.owner_id) AS learners
+		FROM attempts a JOIN repositories ar ON ar.id = a.id
+		WHERE a.created_at > now() - interval '90 days'
+		GROUP BY a.kata_id) p ON p.kata_id = k.id`, "coalesce(p.learners, 0) DESC, k.id DESC"},
+}
+
+// byFilters returns the published katas matching f in the given sort order, limit of them from
+// offset, and how many match in all.
+func byFilters(ctx context.Context, gdb *gorm.DB, f filter, sort string, offset, limit int) ([]uuid.UUID, int, error) {
 	ids := []uuid.UUID{}
 	if f.NoMatch {
-		return ids, nil
+		return ids, 0, nil
 	}
 	where, args := filterSQL(f)
-	err := gdb.WithContext(ctx).Raw(`SELECT k.id`+fromPublished+` WHERE `+where+` ORDER BY k.id DESC LIMIT ?`,
-		append(args, n)...).Scan(&ids).Error
-	return ids, err
+	var total int
+	// A separate count: a count(*) OVER () would come back with no row once offset >= total.
+	if err := gdb.WithContext(ctx).Raw(`SELECT count(*)`+fromPublished+` WHERE `+where, args...).
+		Scan(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	if total <= offset {
+		return ids, total, nil
+	}
+	o, ok := browseOrder[sort]
+	if !ok {
+		o = browseOrder["newest"]
+	}
+	err := gdb.WithContext(ctx).Raw(`SELECT k.id`+fromPublished+o[0]+` WHERE `+where+` ORDER BY `+o[1]+` LIMIT ? OFFSET ?`,
+		append(args, limit, offset)...).Scan(&ids).Error
+	return ids, total, err
 }

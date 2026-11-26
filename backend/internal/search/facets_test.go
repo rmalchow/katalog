@@ -19,6 +19,7 @@ func TestParseFacetParams(t *testing.T) {
 		"field=topic&limit=0":                          false,
 		"field=topic&limit=51":                         false,
 		"field=topic&difficulty=expert":                false,
+		"field=topic&offset=9999&sort=bogus&q=x":       true, // paging and order are ignored
 	} {
 		v, _ := url.ParseQuery(q)
 		_, err := parseFacetParams(v)

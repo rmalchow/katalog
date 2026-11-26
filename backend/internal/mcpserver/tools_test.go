@@ -95,9 +95,13 @@ func TestToolCalls(t *testing.T) {
 		body                string // expected request body, compared as JSON
 		answer              string
 	}{
-		{"search_katas", map[string]any{"q": "worker pool", "language": "go", "forMe": true},
+		{"search_katas", map[string]any{"q": "worker pool", "language": "go", "forMe": true, "offset": 0, "sort": ""},
 			"GET", "/api/v1/search/katas", "forMe=true&language=go&q=worker+pool", "",
 			`{"items":[{"owner":"alice","name":"go-worker-pool","estimatedMinutes":45}],"total":1}`},
+		// Search next page
+		{"search_katas", map[string]any{"language": "go", "offset": 20, "sort": "popular"},
+			"GET", "/api/v1/search/katas", "language=go&offset=20&sort=popular", "",
+			`{"items":[],"total":61,"nextOffset":40}`},
 		{"get_kata", map[string]any{"kata": "Alice/go-worker-pool"},
 			"GET", "/api/v1/katas/alice/go-worker-pool/versions/latest", "", "",
 			`{"owner":"alice","name":"go-worker-pool","version":"v1.0.0"}`},

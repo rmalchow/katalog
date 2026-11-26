@@ -1,47 +1,71 @@
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { ViewportScroller } from '@angular/common';
+import { Component, Injector, afterNextRender, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, Scroll } from '@angular/router';
 import {
+  Action,
   ApiClient,
   Badge,
   Combobox,
   type ComboOption,
   type ComboSource,
+  ErrorAlert,
   FilterBar,
   Icon,
   List,
   leadTech,
   type ListState,
+  More,
   Notice,
   Page,
   Row,
   SearchInput,
+  Segmented,
+  type SegmentedOption,
   Session,
   TechIcon,
   Toggle,
   type FacetsResponse,
-  type KataSummary,
   type QueryParams,
   type SearchResponse,
+  type SearchResult,
+  type SearchSort,
 } from '@katalog/shared';
 
 /** Search parameters kept in the URL (design.md Decision 8), in form order. */
 const textKeys = ['q', 'language', 'tool', 'topic', 'difficulty', 'maxMinutes', 'owner'] as const;
+const PAGE = 20;
+/** The api's `limit` maximum: restoring `n` rows fetches in chunks of this. */
+const CHUNK = 50;
 
-/** `/katas`: the URL query is the search state; the form only navigates. */
+/**
+ * `/katas`: the URL query is the search state; the form only navigates. `sort` is the browse order
+ * and `n` the number of results shown (catalogue-paging design.md Decision 11).
+ */
 @Component({
   selector: 'kt-katas-page',
-  imports: [ReactiveFormsModule, Badge, Combobox, FilterBar, Icon, List, Notice, Page, Row, SearchInput, TechIcon, Toggle],
+  imports: [ReactiveFormsModule, Action, Badge, Combobox, ErrorAlert, FilterBar, Icon, List, More, Notice, Page, Row, SearchInput, Segmented, TechIcon, Toggle],
   templateUrl: './katas.html',
   styles: `
     kt-combobox { flex: 1 1 10rem; }
     .semantic-off { margin-top: var(--space-2); }
+    .head { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+    .head > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .by { flex: 0 1000 auto; color: var(--color-text-muted); font-size: var(--font-size-s); font-weight: 400; }
+    .more-error { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-bottom: var(--space-2); }
+    .more-error kt-error-alert { align-self: stretch; }
+    .foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+    .foot kt-more { flex: 1 1 auto; }
+    .foot kt-more.capped { flex: none; }
   `,
 })
 export class KatasPage {
   protected readonly lead = leadTech;
   private readonly api = inject(ApiClient);
   private readonly router = inject(Router);
+  private readonly scroller = inject(ViewportScroller);
+  private readonly injector = inject(Injector);
   protected readonly session = inject(Session);
 
   readonly q = input<string>();
@@ -52,6 +76,8 @@ export class KatasPage {
   readonly maxMinutes = input<string>();
   readonly owner = input<string>();
   readonly forMe = input<string>();
+  readonly sort = input<string>();
+  readonly n = input<string>();
 
   protected readonly form = inject(NonNullableFormBuilder).group({
     q: '',
@@ -64,11 +90,23 @@ export class KatasPage {
     forMe: false,
   });
 
-  protected readonly response = signal<SearchResponse | null>(null);
+  protected readonly orders: SegmentedOption<SearchSort>[] = [
+    { value: 'newest', label: 'Newest' },
+    { value: 'title', label: 'Title' },
+    { value: 'popular', label: 'Popular' },
+  ];
+
+  protected readonly rows = signal<SearchResult[]>([]);
+  /** The latest page's answer (total, nextOffset); null until the first load and after it failed. */
+  protected readonly last = signal<SearchResponse | null>(null);
+  /** Any loaded page reported semantic search unavailable. */
+  protected readonly unavailable = signal(false);
   protected readonly error = signal<unknown>(null);
   protected readonly loading = signal(true);
+  protected readonly loadingMore = signal(false);
+  protected readonly moreError = signal<unknown>(null);
 
-  /** The api parameters for the current URL; `forMe` only when signed in. */
+  /** The api parameters for the current URL; `forMe` only when signed in. Feeds the facets too. */
   private readonly params = computed(() => {
     const p: QueryParams = {};
     for (const k of textKeys) {
@@ -78,9 +116,19 @@ export class KatasPage {
     if (this.forMe() === 'true' && this.session.me()) p['forMe'] = 'true';
     return p;
   });
+  /** The URL's browse order; anything else is newest. */
+  protected readonly order = computed<SearchSort>(() => {
+    const s = this.sort();
+    return s === 'title' || s === 'popular' ? s : 'newest';
+  });
+  /** The URL's `n`: a multiple of 20 from 40 to 520, else the first page. */
+  private readonly shown = computed(() => {
+    const v = Number(this.n());
+    return Number.isInteger(v) && v % PAGE === 0 && v >= 2 * PAGE && v <= 520 ? v : PAGE;
+  });
 
   protected readonly state = computed<ListState>(() =>
-    this.response() ? 'ready' : this.error() ? 'error' : 'loading');
+    this.last() ? 'ready' : this.error() ? 'error' : 'loading');
   /** Any search parameter in the URL: the filter bar offers "Clear". */
   protected readonly active = computed(() => Object.keys(this.params()).length > 0);
   protected readonly slug = (s: string): string | null => s.trim().toLowerCase() || null;
@@ -105,7 +153,7 @@ export class KatasPage {
       .filter((m) => m.startsWith(term.trim()))
       .map((m): ComboOption => ({ value: m, label: `≤ ${m} min` }));
 
-  /** Suggestions for one field, in the context of the URL's other filters (not `q`, not itself). */
+  /** Suggestions for one field, in the context of the URL's other filters (not `q`, not itself, no order or paging). */
   private facet(field: 'language' | 'tool' | 'topic' | 'difficulty' | 'owner'): ComboSource {
     return async (term) => {
       const { q: _q, [field]: _own, ...context } = this.params();
@@ -115,51 +163,134 @@ export class KatasPage {
   }
 
   private seq = 0;
+  /** Scroll position to restore on back navigation, once the restored rows have rendered. */
+  private restoreTo: [number, number] | null = null;
 
   constructor() {
+    // Keys on the search parameters and the order only: "Load more" changing `n` must not reload.
     effect(() => {
       const p = this.params();
-      this.form.reset({
-        q: '', language: '', tool: '', topic: '', difficulty: '', maxMinutes: '', owner: '',
-        ...(p as Record<string, string>),
-        forMe: p['forMe'] === 'true',
+      const order = this.order();
+      untracked(() => {
+        this.form.reset({
+          q: '', language: '', tool: '', topic: '', difficulty: '', maxMinutes: '', owner: '',
+          ...(p as Record<string, string>),
+          forMe: p['forMe'] === 'true',
+        });
+        void this.load(p, order, this.shown());
       });
-      void this.search(p);
+    });
+    // The router restores the position before the rows arrive, when the page is still short.
+    this.router.events.pipe(takeUntilDestroyed()).subscribe((e) => {
+      if (!(e instanceof Scroll) || !e.position) return;
+      this.restoreTo = e.position;
+      this.applyScroll();
     });
   }
 
-  private async search(p: QueryParams): Promise<void> {
-    const n = ++this.seq;
+  private applyScroll(): void {
+    const pos = this.restoreTo;
+    if (!pos || this.loading()) return;
+    this.restoreTo = null;
+    afterNextRender(() => this.scroller.scrollToPosition(pos), { injector: this.injector });
+  }
+
+  private page(p: QueryParams, order: SearchSort, offset: number, limit: number): Promise<SearchResponse> {
+    const query: QueryParams = { ...p, limit };
+    if (offset) query['offset'] = offset;
+    if (!p['q'] && order !== 'newest') query['sort'] = order; // with text the order is relevance
+    return this.api.get<SearchResponse>('/api/v1/search/katas', query);
+  }
+
+  /** Loads the first `count` results, sequentially in chunks of at most 50. */
+  private async load(p: QueryParams, order: SearchSort, count: number): Promise<void> {
+    const seq = ++this.seq;
     this.loading.set(true);
+    this.loadingMore.set(false);
+    this.moreError.set(null);
     try {
-      // ponytail: one endpoint for browsing and searching, ceiling the first 50 results and no
-      // paging (the search api has none). Upgrade path: with no query or filter, page through
-      // GET /api/v1/katas?after= instead.
-      const res = await this.api.get<SearchResponse>('/api/v1/search/katas', { ...p, limit: 50 });
-      if (n !== this.seq) return;
-      this.response.set(res);
+      const rows: SearchResult[] = [];
+      let unavailable = false;
+      let res: SearchResponse;
+      let offset = 0;
+      do {
+        res = await this.page(p, order, offset, Math.min(CHUNK, count - offset));
+        if (seq !== this.seq) return;
+        rows.push(...fresh(rows, res.results));
+        unavailable ||= res.semantic === 'unavailable';
+        offset = res.nextOffset ?? count;
+      } while (offset < count);
+      this.rows.set(rows);
+      this.last.set(res);
+      this.unavailable.set(unavailable);
       this.error.set(null);
     } catch (e) {
-      if (n !== this.seq) return;
-      this.response.set(null);
+      if (seq !== this.seq) return;
+      this.rows.set([]);
+      this.last.set(null);
       this.error.set(e);
     } finally {
-      if (n === this.seq) this.loading.set(false);
+      if (seq === this.seq) {
+        this.loading.set(false);
+        this.applyScroll();
+      }
     }
   }
 
-  /** "go · concurrency · beginner · MIT" (minutes stand at the row's end); none without a version. */
-  protected facts(k: KataSummary): string {
-    const parts = [...(k.languages ?? []), ...(k.topics ?? []), k.difficulty, k.license];
-    return parts.filter(Boolean).join(' · ');
+  protected async loadMore(): Promise<void> {
+    const offset = this.last()?.nextOffset;
+    if (offset == null || this.loadingMore()) return;
+    const seq = this.seq;
+    this.loadingMore.set(true);
+    this.moreError.set(null);
+    try {
+      const res = await this.page(this.params(), this.order(), offset, PAGE);
+      if (seq !== this.seq) return;
+      this.rows.update((rows) => [...rows, ...fresh(rows, res.results)]);
+      this.last.set(res);
+      if (res.semantic === 'unavailable') this.unavailable.set(true);
+      // scroll: 'manual' keeps the router from scrolling to the top on this URL change.
+      void this.router.navigate(['/katas'], {
+        queryParams: { ...this.query(), n: offset + PAGE },
+        replaceUrl: true,
+        scroll: 'manual',
+      });
+    } catch (e) {
+      if (seq === this.seq) this.moreError.set(e);
+    } finally {
+      if (seq === this.seq) this.loadingMore.set(false);
+    }
+  }
+
+  /** The URL's search parameters and order, without `n`. */
+  private query(order = this.order()): Record<string, string> {
+    const q: Record<string, string> = {};
+    for (const k of textKeys) {
+      const v = this[k]()?.trim();
+      if (v) q[k] = v;
+    }
+    if (this.forMe() === 'true') q['forMe'] = 'true';
+    if (order !== 'newest') q['sort'] = order;
+    return q;
+  }
+
+  /** Further results exist that the api will not page to (its offset cap). */
+  protected capped(l: SearchResponse): boolean {
+    return l.nextOffset === null && this.rows().length < l.total;
   }
 
   protected retry(): void {
-    void this.search(this.params());
+    void this.load(this.params(), this.order(), this.shown());
   }
 
+  /** Clears text and filters; the order is a view choice and stays. */
   protected clear(): void {
-    void this.router.navigate(['/katas']);
+    const order = this.order();
+    void this.router.navigate(['/katas'], { queryParams: order === 'newest' ? {} : { sort: order } });
+  }
+
+  protected sortBy(order: SearchSort | undefined): void {
+    void this.router.navigate(['/katas'], { queryParams: this.query(order ?? 'newest') });
   }
 
   protected submit(): void {
@@ -170,6 +301,13 @@ export class KatasPage {
       if (s) queryParams[k] = s;
     }
     if (v.forMe && this.session.me()) queryParams['forMe'] = 'true';
+    if (this.order() !== 'newest') queryParams['sort'] = this.order();
     void this.router.navigate(['/katas'], { queryParams });
   }
+}
+
+/** `next` without the katas already in `shown` (offset pages can shift between requests). */
+function fresh(shown: SearchResult[], next: SearchResult[]): SearchResult[] {
+  const ids = new Set(shown.map((r) => r.kata.id));
+  return next.filter((r) => !ids.has(r.kata.id));
 }

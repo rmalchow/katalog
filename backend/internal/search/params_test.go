@@ -41,6 +41,43 @@ func TestParseParams(t *testing.T) {
 	}
 }
 
+func TestParseOffsetSort(t *testing.T) {
+	p, err := parseParams(url.Values{})
+	if err != nil || p.Offset != 0 || p.Sort != "newest" {
+		t.Fatalf("defaults: %+v %v", p, err)
+	}
+	for _, c := range []struct {
+		v    url.Values
+		want string // error substring; "" = ok
+	}{
+		{url.Values{"offset": {"0"}}, ""},
+		{url.Values{"offset": {"500"}}, ""},
+		{url.Values{"offset": {"-1"}}, "offset must be an integer from 0 to 500"},
+		{url.Values{"offset": {"501"}}, "offset must be"},
+		{url.Values{"offset": {"x"}}, "offset must be"},
+		{url.Values{"sort": {"newest"}}, ""},
+		{url.Values{"sort": {"title"}}, ""},
+		{url.Values{"sort": {"popular"}}, ""},
+		{url.Values{"sort": {"rating"}}, "sort must be newest, title or popular"},
+		{url.Values{"sort": {"title"}, "q": {"channels"}}, "sort applies only without q"},
+		{url.Values{"sort": {"newest"}, "q": {"channels"}}, "sort applies only without q"},
+		{url.Values{"sort": {"title"}, "q": {"   "}}, ""}, // blank q is no q
+	} {
+		p, err := parseParams(c.v)
+		switch {
+		case c.want == "" && err != nil:
+			t.Errorf("%v: %v", c.v, err)
+		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+			t.Errorf("%v: error %v, want %q", c.v, err, c.want)
+		case c.want == "" && c.v.Get("sort") != "" && p.Sort != c.v.Get("sort"):
+			t.Errorf("%v: sort %q", c.v, p.Sort)
+		}
+	}
+	if p, _ := parseParams(url.Values{"offset": {"500"}}); p.Offset != 500 {
+		t.Errorf("offset %d", p.Offset)
+	}
+}
+
 func TestQdrantFilter(t *testing.T) {
 	if qdrantFilter(filter{}) != nil {
 		t.Fatal("expected nil")

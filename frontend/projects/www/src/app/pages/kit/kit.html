@@ -170,6 +170,12 @@
       }
       <kt-more foot [shown]="rows.length" [hasMore]="true" (more)="toasts.info('More')" />
     </kt-list>
+    <kt-list label="Pager with total" state="ready" [count]="rows.length">
+      @for (r of rows; track r.name) {
+        <li ktRow class="cols"><span>{{ r.name }}</span></li>
+      }
+      <kt-more foot [shown]="rows.length" [total]="134" [hasMore]="true" (more)="toasts.info('More')" />
+    </kt-list>
     <kt-list label="Filtered" state="ready" [count]="rows.length">
       <kt-filter-bar band [active]="!!q() || notPassed()" (clear)="q.set(''); notPassed.set(false)">
         <kt-search-input label="Search katas" placeholder="Search" [(value)]="q" />

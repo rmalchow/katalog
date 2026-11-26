@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	candidates     = 50 // per source
+	candidates     = 50 // semantic list depth; the full-text list is complete (design Decision 4)
 	semanticBudget = 3 * time.Second
 )
 
@@ -49,8 +49,10 @@ type Result struct {
 }
 
 type Response struct {
-	Results  []Result `json:"results"`
-	Semantic string   `json:"semantic"` // used, off, unavailable
+	Results    []Result `json:"results"`
+	Semantic   string   `json:"semantic"` // used, off, unavailable
+	Total      int      `json:"total"`
+	NextOffset *int     `json:"nextOffset"` // null, not omitted, on the last reachable page
 }
 
 // Service answers searches and owns the indexer. The semantic fields are nil when it is off.
@@ -105,7 +107,7 @@ func (s *Service) Search(ctx context.Context, user *identity.User, p Params) (Re
 	}
 
 	if p.Q == "" {
-		ids, err := byFilters(ctx, s.db, f, p.Limit)
+		ids, total, err := byFilters(ctx, s.db, f, p.Sort, p.Offset, p.Limit)
 		if err != nil {
 			return Response{}, err
 		}
@@ -113,13 +115,10 @@ func (s *Service) Search(ctx context.Context, user *identity.User, p Params) (Re
 		for i, id := range ids {
 			fused[i] = ranked{ID: id}
 		}
-		return s.respond(ctx, fused, "off", true)
+		return s.respond(ctx, p, fused, total, "off", true)
 	}
 
-	ft, err := fullText(ctx, s.db, f, p.Q, candidates)
-	if err != nil {
-		return Response{}, err
-	}
+	// Semantic first: the full-text query needs its ids to return their exact full-text ranks.
 	state, sem := "off", []uuid.UUID(nil)
 	if s.ix != nil {
 		state = "used"
@@ -130,7 +129,15 @@ func (s *Service) Search(ctx context.Context, user *identity.User, p Params) (Re
 			}
 		}
 	}
-	return s.respond(ctx, fuse(ft, sem, p.Limit), state, false)
+	ft, matches, err := fullText(ctx, s.db, f, p.Q, p.Offset+p.Limit, sem)
+	if err != nil {
+		return Response{}, err
+	}
+	fused := fuse(ft, positions(sem))
+	// Every semantic candidate that is a full-text match is in ft, so the rest are the extra ones.
+	total := matches + len(fused) - len(ft)
+	fused = fused[min(p.Offset, len(fused)):min(p.Offset+p.Limit, len(fused))]
+	return s.respond(ctx, p, fused, total, state, false)
 }
 
 // resolve turns Params into a filter: owner id and the forMe exclusion list.
@@ -192,8 +199,10 @@ func (s *Service) semantic(ctx context.Context, f filter, q string) ([]uuid.UUID
 	return out, nil
 }
 
-// respond loads the summaries and builds the results in fused order, skipping ids that are gone.
-func (s *Service) respond(ctx context.Context, fused []ranked, state string, byFilter bool) (Response, error) {
+// respond loads the summaries and builds the results in fused order (one page), skipping ids that
+// are gone. nextOffset follows from the requested limit, not len(results): a skipped kata must not
+// make the next page repeat one.
+func (s *Service) respond(ctx context.Context, p Params, fused []ranked, total int, state string, byFilter bool) (Response, error) {
 	ids := make([]uuid.UUID, len(fused))
 	for i, r := range fused {
 		ids[i] = r.ID
@@ -202,7 +211,8 @@ func (s *Service) respond(ctx context.Context, fused []ranked, state string, byF
 	if err != nil {
 		return Response{}, err
 	}
-	resp := Response{Results: []Result{}, Semantic: state}
+	resp := Response{Results: []Result{}, Semantic: state, Total: total}
+	resp.NextOffset = nextOffset(p.Offset, p.Limit, total)
 	for _, r := range fused {
 		sum, ok := sums[r.ID]
 		if !ok {
@@ -215,6 +225,14 @@ func (s *Service) respond(ctx context.Context, fused []ranked, state string, byF
 		resp.Results = append(resp.Results, res)
 	}
 	return resp, nil
+}
+
+// nextOffset is offset+limit when that is below total and still a valid offset, else nil.
+func nextOffset(offset, limit, total int) *int {
+	if next := offset + limit; next < total && next <= maxOffset {
+		return &next
+	}
+	return nil
 }
 
 // Reindex drops the collection and every kata_embeddings row and wakes the indexer (Decision 11).

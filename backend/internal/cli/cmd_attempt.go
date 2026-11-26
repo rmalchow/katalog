@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -103,6 +104,8 @@ func runSearch(c *ctx, args []string) error {
 		{"max-minutes", "maxMinutes", "only katas estimated at most this many `minutes`"},
 		{"owner", "owner", "only katas of this `owner`"},
 		{"limit", "limit", "at most this many `results` (default 20)"},
+		{"offset", "offset", "skip this many `results` (0–500)"},
+		{"sort", "sort", "without search words: newest (default), title or popular"},
 	} {
 		params[f.param] = fs.String(f.flag, "", f.help)
 	}
@@ -142,13 +145,19 @@ func runSearch(c *ctx, args []string) error {
 				LatestVersion                  *struct{ Version string }
 			}
 		}
-		Semantic string
+		Semantic   string
+		Total      int
+		NextOffset *int
 	}
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return unreachableErr("unexpected search answer: %s", err)
 	}
+	offset, _ := strconv.Atoi(q.Get("offset")) // the api validated it
 	if len(res.Results) == 0 {
 		fmt.Fprintln(c.Stdout, "no katas found")
+		if res.Total > 0 {
+			fmt.Fprintf(c.Stdout, "0 of %d katas at offset %d\n", res.Total, offset)
+		}
 		return nil
 	}
 	rows := make([][]string, 0, len(res.Results))
@@ -164,7 +173,13 @@ func runSearch(c *ctx, args []string) error {
 		rows = append(rows, []string{k.Owner + "/" + k.Name, version, orDash(k.Difficulty), minutes, k.Title})
 	}
 	c.table([]string{"KATA", "VERSION", "DIFFICULTY", "TIME", "TITLE"}, rows)
-	fmt.Fprintf(c.Stdout, "%s (semantic search: %s)\n", plural(len(rows), "kata"), res.Semantic)
+	fmt.Fprintf(c.Stdout, "katas %d–%d of %d (semantic search: %s)\n", offset+1, offset+len(rows), res.Total, res.Semantic)
+	switch {
+	case res.NextOffset != nil:
+		fmt.Fprintf(c.Stdout, "more results: --offset %d\n", *res.NextOffset)
+	case offset+len(rows) < res.Total:
+		fmt.Fprintln(c.Stdout, "no further pages; narrow the search to see the rest")
+	}
 	return nil
 }
 

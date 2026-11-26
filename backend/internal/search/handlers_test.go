@@ -119,8 +119,10 @@ type searchBody struct {
 		MatchedBy string          `json:"matchedBy"`
 		Ranks     map[string]int  `json:"ranks"`
 	} `json:"results"`
-	Semantic string `json:"semantic"`
-	Error    struct{ Code, Message string }
+	Semantic   string `json:"semantic"`
+	Total      int    `json:"total"`
+	NextOffset *int   `json:"nextOffset"`
+	Error      struct{ Code, Message string }
 }
 
 func (e *searchEnv) do(t *testing.T, u *identity.User, method, path string) (int, searchBody, string) {
@@ -292,7 +294,8 @@ func TestSearchBadRequest(t *testing.T) {
 	e := newSearchEnv(t, false)
 	for _, q := range []string{
 		"q=" + strings.Repeat("x", 501), "difficulty=easy", "maxMinutes=0", "maxMinutes=x",
-		"forMe=yes", "limit=51", "limit=0",
+		"forMe=yes", "limit=51", "limit=0", "offset=501", "offset=-1", "offset=x", "sort=rating",
+		"sort=title&q=x",
 	} {
 		if code, b, _ := e.do(t, nil, "GET", "/api/v1/search/katas?"+q); code != 400 || b.Error.Code != "bad_request" || b.Error.Message == "" {
 			t.Errorf("%s: %d %+v", q[:min(len(q), 20)], code, b.Error)
@@ -342,3 +345,50 @@ func TestReindex(t *testing.T) {
 			e.svc.ix.ensured.Load(), len(e.svc.ix.poke))
 	}
 }
+
+func TestSearchPagingWithSemantic(t *testing.T) {
+	e := newSearchEnv(t, true)
+	_, whole, raw := e.do(t, nil, "GET", erikQ+"&limit=6")
+	// Full text matches 4 katas; the semantic list adds goroutines-for-asyncio-users.
+	if whole.Total != 5 || len(whole.Results) != 5 || !strings.HasSuffix(strings.TrimSpace(raw), `"total":5,"nextOffset":null}`) {
+		t.Fatalf("unpaged: %s", raw)
+	}
+	var paged []string
+	for _, c := range []struct {
+		offset string
+		next   *int
+	}{{"0", ptr(2)}, {"2", ptr(4)}, {"4", nil}, {"6", nil}} {
+		code, b, raw := e.do(t, nil, "GET", erikQ+"&limit=2&offset="+c.offset)
+		if code != 200 || b.Total != 5 || !intPtrEq(b.NextOffset, c.next) {
+			t.Fatalf("offset %s: %d %s", c.offset, code, raw)
+		}
+		paged = append(paged, e.lines(t, b)...)
+	}
+	if want := e.lines(t, whole); !slices.Equal(paged, want) {
+		t.Errorf("pages\n got %q\nwant %q", paged, want)
+	}
+
+	// Semantic unavailable: total is the full-text count.
+	e.prov.fail = 500
+	if _, b, raw := e.do(t, nil, "GET", erikQ+"&limit=2"); b.Semantic != "unavailable" || b.Total != 4 || !intPtrEq(b.NextOffset, ptr(2)) {
+		t.Errorf("unavailable: %s", raw)
+	}
+}
+
+func TestNextOffset(t *testing.T) {
+	for _, c := range []struct {
+		offset, limit, total int
+		want                 *int
+	}{
+		{0, 20, 61, ptr(20)}, {40, 20, 61, ptr(60)}, {60, 20, 61, nil}, {200, 20, 61, nil},
+		{480, 20, 700, ptr(500)}, {500, 50, 700, nil}, {460, 50, 700, nil}, {0, 5, 5, nil},
+	} {
+		if got := nextOffset(c.offset, c.limit, c.total); !intPtrEq(got, c.want) {
+			t.Errorf("%+v: got %v", c, got)
+		}
+	}
+}
+
+func ptr(n int) *int { return &n }
+
+func intPtrEq(a, b *int) bool { return a == b || a != nil && b != nil && *a == *b }

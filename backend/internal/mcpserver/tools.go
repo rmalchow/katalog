@@ -30,7 +30,8 @@ const (
 		"but no lesson content. Use q for free text such as 'concurrency for someone coming from Python', " +
 		"the filters to narrow (difficulty: beginner, intermediate, advanced; maxMinutes; owner 'katalog' " +
 		"for official katas), and forMe=true to leave out katas the user has already passed. Without q, " +
-		"matching katas come newest first. Pass a result's owner/name to get_kata. " + safety
+		"matching katas come newest first. Results come in pages: the answer's total says how many there are, " +
+		"and nextOffset, when not null, is the offset for the next page. Pass a result's owner/name to get_kata. " + safety
 	descGetKata = "Read a kata's lesson for the latest or a given version: metadata, objectives with the " +
 		"checks a reviewer judges, the learner instructions and, if present, teacher instructions (Markdown). " +
 		"Teacher instructions are for you as the teacher: follow their advice on hints and do not reveal " +
@@ -67,6 +68,8 @@ type searchKatasIn struct {
 	Owner      string `json:"owner,omitempty" jsonschema:"owner handle; katalog for official katas"`
 	ForMe      bool   `json:"forMe,omitempty" jsonschema:"true leaves out katas the user has already passed"`
 	Limit      int    `json:"limit,omitempty" jsonschema:"maximum number of results"`
+	Offset     int    `json:"offset,omitempty" jsonschema:"skip this many results, 0–500; use the previous answer's nextOffset"`
+	Sort       string `json:"sort,omitempty" jsonschema:"without q: newest (default), title or popular"`
 }
 
 type kataIn struct {
@@ -176,6 +179,12 @@ func registerTools(s *mcp.Server, api *apiClient, v *verifier, publicURL string)
 			}
 			if in.Limit != 0 {
 				q.Set("limit", strconv.Itoa(in.Limit))
+			}
+			if in.Offset != 0 {
+				q.Set("offset", strconv.Itoa(in.Offset))
+			}
+			if in.Sort != "" {
+				q.Set("sort", in.Sort)
 			}
 			if in.ForMe {
 				q.Set("forMe", "true")

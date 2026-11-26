@@ -1,6 +1,6 @@
 <kt-page heading="Katas" lede="Search the catalogue">
-  <kt-list label="Katas" [state]="state()" [error]="error()" [busy]="loading() && !!response()"
-           [count]="response()?.results?.length ?? null" emptyText="No katas match." [filtered]="active()"
+  <kt-list label="Katas" [state]="state()" [error]="error()" [busy]="loading() && !!last()"
+           [count]="last() ? rows().length : null" emptyText="No katas match." [filtered]="active()"
            (retry)="retry()" (clear)="clear()">
     <kt-filter-bar band [formGroup]="form" [active]="active()" (clear)="clear()">
       <kt-search-input label="Search katas" placeholder="e.g. concurrency for someone coming from python"
@@ -16,22 +16,41 @@
         <button ktToggle [pressed]="form.controls.forMe.value"
                 (pressedChange)="form.controls.forMe.setValue($event); submit()">Not passed yet</button>
       }
+      @if (!q()?.trim()) {
+        <kt-segmented label="Sort" [options]="orders" [value]="order()" (valueChange)="sortBy($event)" />
+      }
     </kt-filter-bar>
-    @if (response()?.semantic === 'unavailable') {
+    @if (unavailable()) {
       <kt-notice band class="semantic-off" icon="info">Semantic search is unavailable right now; results match words only.</kt-notice>
     }
 
-    @for (r of response()?.results ?? []; track r.kata.id) {
+    @for (r of rows(); track r.kata.id) {
       <li ktRow [link]="['/katas', r.kata.owner, r.kata.name]">
         @if (lead(r.kata); as t) { <kt-tech-icon media decorative [value]="t" /> } @else { <kt-icon media name="kata" /> }
-        {{ r.kata.title || r.kata.name }}
+        <span class="head">
+          <span>{{ r.kata.title || r.kata.name }}</span>
+          <span class="by">{{ r.kata.owner }}@if (r.kata.latestVersion; as v) { · {{ v.version }}}</span>
+        </span>
         @if (r.kata.summary) { <div secondary>{{ r.kata.summary }}</div> }
-        <div secondary>
-          {{ r.kata.owner }}@if (r.kata.latestVersion; as v) { · {{ v.version }}}@if (facts(r.kata); as f) { · {{ f }}}
-        </div>
-        @if (r.kata.draft) { <kt-badge end>Draft</kt-badge> }
+        @if (r.kata.difficulty; as d) { <kt-badge end>{{ d }}</kt-badge> }
         @if (r.kata.estimatedMinutes; as m) { <span end class="kit-num">{{ m }} min</span> }
+        @if (r.kata.draft) { <kt-badge end>Draft</kt-badge> }
       </li>
+    }
+
+    @if (moreError(); as e) {
+      <div foot class="more-error">
+        <kt-error-alert [error]="e" />
+        <button ktAction type="button" (click)="loadMore()">Retry</button>
+      </div>
+    }
+    <!-- One @if with one root element: only then is the block projected into kt-list's [foot] slot. -->
+    @if (rows().length ? last() : null; as l) {
+      <div foot class="foot">
+        <kt-more [class.capped]="capped(l)" [shown]="rows().length" [total]="l.total" [hasMore]="l.nextOffset !== null"
+                 [busy]="loadingMore()" (more)="loadMore()" />
+        @if (capped(l)) { <span class="muted">— narrow the search to see more</span> }
+      </div>
     }
   </kt-list>
 </kt-page>

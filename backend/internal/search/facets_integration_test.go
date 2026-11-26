@@ -147,12 +147,12 @@ func TestFacetsCountEqualsResults(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				ids, err := byFilters(t.Context(), e.svc.db, f, 50)
+				ids, total, err := byFilters(t.Context(), e.svc.db, f, "newest", 0, 50)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if len(ids) != v.Count {
-					t.Errorf("%s=%s%s: count %d, byFilters %d", field, v.Value, ctx, v.Count, len(ids))
+				if len(ids) != v.Count || total != v.Count {
+					t.Errorf("%s=%s%s: count %d, byFilters %d, total %d", field, v.Value, ctx, v.Count, len(ids), total)
 				}
 			}
 		}

@@ -155,3 +155,65 @@ func TestE2E(t *testing.T) {
 		t.Errorf("kata create helper config %q", got)
 	}
 }
+
+// TestSearchPaging covers design.md Decision 8 against the fake api's 61 katas.
+func TestSearchPaging(t *testing.T) {
+	gitCtx(t) // newFakeAPI commits a seed: hermetic git config and identity
+	f := newFakeAPI(t)
+	t.Setenv("KATALOG_CONFIG_DIR", t.TempDir())
+	search := func(args ...string) string {
+		t.Helper()
+		out, errOut, code := run(t, Env{Dir: t.TempDir()}, append([]string{"search", "--instance", f.URL}, args...)...)
+		if code != 0 {
+			t.Fatalf("search %v: exit %d\n%s%s", args, code, out, errOut)
+		}
+		return out
+	}
+	cases := []struct {
+		args       []string
+		want, deny []string
+	}{
+		{[]string{"--language", "go"}, []string{"katas 1–20 of 61 (semantic search: off)", "more results: --offset 20"}, []string{"no further"}},
+		{[]string{"--offset", "60"}, []string{"katas 61–61 of 61"}, []string{"more results", "no further"}},
+		{[]string{"--offset", "480"}, []string{"katas 481–500 of 700", "no further pages; narrow the search to see the rest"}, []string{"more results"}},
+		{[]string{"--offset", "200"}, []string{"no katas found", "0 of 61 katas at offset 200"}, []string{"more results"}},
+	}
+	for _, tc := range cases {
+		out := search(tc.args...)
+		for _, w := range tc.want {
+			if !strings.Contains(out, w) {
+				t.Errorf("%v: missing %q in\n%s", tc.args, w, out)
+			}
+		}
+		for _, d := range tc.deny {
+			if strings.Contains(out, d) {
+				t.Errorf("%v: unexpected %q in\n%s", tc.args, d, out)
+			}
+		}
+	}
+
+	search("--language", "go", "--offset", "20", "--sort", "title")
+	if q := f.searchQuery; q.Get("language") != "go" || q.Get("offset") != "20" || q.Get("sort") != "title" {
+		t.Errorf("forwarded %v", q)
+	}
+	search()
+	if q := f.searchQuery; q.Has("offset") || q.Has("sort") {
+		t.Errorf("unset flags sent: %v", q)
+	}
+
+	var res struct {
+		Total      int
+		NextOffset *int
+	}
+	if err := json.Unmarshal([]byte(search("--json", "go")), &res); err != nil || res.Total != 61 || res.NextOffset == nil || *res.NextOffset != 20 {
+		t.Errorf("--json: %+v %v", res, err)
+	}
+
+	helpOut, helpErr, _ := run(t, Env{Dir: t.TempDir()}, "search", "--help")
+	helpErr += helpOut
+	for _, w := range []string{"-offset results", "skip this many results (0–500)", "-sort string", "newest (default), title or popular"} {
+		if !strings.Contains(helpErr, w) {
+			t.Errorf("--help lacks %q:\n%s", w, helpErr)
+		}
+	}
+}

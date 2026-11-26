@@ -6,8 +6,21 @@ import { Session, type Me, type SearchResponse } from '@katalog/shared';
 import { afterEach, vi } from 'vitest';
 import { KatasPage } from './katas';
 
+/** `count` results with ids `k<start>`…, as one api page. */
+function results(start: number, count: number, total: number, nextOffset: number | null): SearchResponse {
+  const base = response('off').results[0];
+  return {
+    semantic: 'off', total, nextOffset,
+    results: Array.from({ length: count }, (_, i) => ({
+      ...base, kata: { ...base.kata, id: `k${start + i}`, name: `kata-${start + i}`, title: `Kata ${start + i}` },
+    })),
+  };
+}
+
 const response = (semantic: SearchResponse['semantic']): SearchResponse => ({
   semantic,
+  total: 1,
+  nextOffset: null,
   results: [
     {
       score: 1,
@@ -61,13 +74,16 @@ describe('KatasPage', () => {
     const req = http.expectOne((r) => r.url === '/api/v1/search/katas');
     expect(req.request.params.get('q')).toBe('channels');
     expect(req.request.params.get('language')).toBe('go');
-    expect(req.request.params.get('limit')).toBe('50');
+    expect(req.request.params.get('limit')).toBe('20');
     expect(req.request.params.has('forMe')).toBe(false); // signed out: never sent
     req.flush(response('used'));
     await settle(fixture);
     expect(el.textContent).toContain('Worker pool with channels');
-    expect(el.textContent).toContain('alice · v1.2.0 · go · concurrency · beginner · MIT');
+    expect(el.textContent).toContain('alice · v1.2.0');
+    expect(el.querySelector('li kt-badge')?.textContent).toContain('beginner');
     expect(el.textContent).toContain('45 min');
+    expect(el.textContent).toContain('Bounded concurrency.');
+    expect(el.textContent).not.toContain('MIT'); // licence, languages and topics leave the row
     expect(el.querySelector('a[href="/katas/alice/go-worker-pool"]')).not.toBeNull();
     expect(el.textContent).not.toContain('words only');
   });
@@ -93,6 +109,132 @@ describe('KatasPage', () => {
     http.expectOne((r) => r.url === '/api/v1/search/katas').flush(response('unavailable'));
     await settle(fixture);
     expect(el.textContent).toContain('results match words only');
+  });
+
+  describe('paging and order', () => {
+    const search = (r: { url: string }) => r.url === '/api/v1/search/katas';
+
+    it('asks for 20 first, shows the total, loads more by offset and keeps n in the URL', async () => {
+      const { fixture, http, el } = await open({ language: 'go' }, null);
+      const first = http.expectOne(search);
+      expect(first.request.params.get('limit')).toBe('20');
+      expect(first.request.params.has('offset')).toBe(false);
+      expect(first.request.params.has('sort')).toBe(false);
+      first.flush(results(0, 20, 61, 20));
+      await settle(fixture);
+      expect(el.querySelector('kt-more')?.textContent).toContain('Showing 20 of 61');
+      // Projected into kt-list's padded foot, not into the <ul> of rows.
+      expect(el.querySelector('.kt-list-foot kt-more')).not.toBeNull();
+      const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+      el.querySelector<HTMLButtonElement>('kt-more button')!.click();
+      const more = http.expectOne(search);
+      expect(more.request.params.get('offset')).toBe('20');
+      expect(more.request.params.get('limit')).toBe('20');
+      expect(more.request.params.get('language')).toBe('go');
+      more.flush(results(19, 20, 61, 40)); // k19 shifted onto page 2: shown once
+      await settle(fixture);
+      expect(el.querySelectorAll('li').length).toBe(39);
+      expect(el.querySelector('kt-more')?.textContent).toContain('Showing 39 of 61');
+      expect(nav).toHaveBeenCalledWith(['/katas'], { queryParams: { language: 'go', n: 40 }, replaceUrl: true, scroll: 'manual' });
+
+      fixture.componentRef.setInput('n', '40'); // the router binds the new URL: no reload
+      await settle(fixture);
+      http.expectNone(search);
+      expect(el.querySelectorAll('li').length).toBe(39);
+    });
+
+    it('restores n=120 in requests of 50, 50 and 20', async () => {
+      const { fixture, http, el } = await open({ language: 'go', n: '120' }, null);
+      for (const [offset, limit, next] of [[0, 50, 50], [50, 50, 100], [100, 20, 120]]) {
+        const req = http.expectOne(search);
+        expect(req.request.params.get('limit')).toBe(String(limit));
+        expect(req.request.params.get('offset') ?? '0').toBe(String(offset));
+        req.flush(results(offset, limit, 200, next));
+        await settle(fixture);
+      }
+      expect(el.querySelectorAll('li').length).toBe(120);
+      expect(el.querySelector('kt-more')?.textContent).toContain('Showing 120 of 200');
+    });
+
+    it('ignores an n that is not a multiple of 20 from 40 to 520', async () => {
+      const { http } = await open({ n: '30' }, null);
+      expect(http.expectOne(search).request.params.get('limit')).toBe('20');
+    });
+
+    it('stops restoring when the results end early', async () => {
+      const { fixture, http, el } = await open({ n: '120' }, null);
+      http.expectOne(search).flush(results(0, 30, 30, null));
+      await settle(fixture);
+      http.expectNone(search);
+      expect(el.querySelectorAll('li').length).toBe(30);
+      expect(el.querySelector('kt-more button')).toBeNull();
+      expect(el.textContent).not.toContain('narrow the search');
+    });
+
+    it('sends the order without text and navigates on an order choice without n', async () => {
+      const { fixture, http, el } = await open({ topic: 'concurrency', sort: 'title', n: '40' }, null);
+      expect(http.expectOne(search).request.params.get('sort')).toBe('title');
+      await settle(fixture);
+      const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      const radios = [...el.querySelectorAll<HTMLButtonElement>('kt-segmented[aria-label="Sort"] button')];
+      expect(radios.map((b) => b.textContent?.trim())).toEqual(['Newest', 'Title', 'Popular']);
+      expect(radios[1].getAttribute('aria-checked')).toBe('true');
+      radios[2].click();
+      expect(nav).toHaveBeenCalledWith(['/katas'], { queryParams: { topic: 'concurrency', sort: 'popular' } });
+      radios[0].click();
+      expect(nav).toHaveBeenCalledWith(['/katas'], { queryParams: { topic: 'concurrency' } });
+    });
+
+    it('offers no order and sends no sort while there is text', async () => {
+      const { fixture, http, el } = await open({ q: 'channels', sort: 'title' }, null);
+      const req = http.expectOne(search);
+      expect(req.request.params.get('q')).toBe('channels');
+      expect(req.request.params.has('sort')).toBe(false);
+      req.flush(response('used'));
+      await settle(fixture);
+      expect(el.querySelector('kt-segmented')).toBeNull();
+    });
+
+    it('starts over from 20 on a filter change and keeps the order', async () => {
+      const { fixture, http, el } = await open({ language: 'go', topic: 'concurrency', sort: 'title', n: '40' }, null);
+      http.expectOne(search).flush(results(0, 40, 61, 40));
+      await settle(fixture);
+      const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      el.querySelector<HTMLButtonElement>('button[aria-label="Remove Language filter"]')!.click();
+      expect(nav).toHaveBeenCalledWith(['/katas'], { queryParams: { topic: 'concurrency', sort: 'title' } });
+      el.querySelector<HTMLButtonElement>('.kt-filter-clear')!.click();
+      expect(nav).toHaveBeenLastCalledWith(['/katas'], { queryParams: { sort: 'title' } });
+    });
+
+    it('asks to narrow the search when results lie beyond the offset cap', async () => {
+      const { fixture, http, el } = await open({}, null);
+      http.expectOne(search).flush(results(0, 20, 734, null));
+      await settle(fixture);
+      expect(el.querySelector('kt-more button')).toBeNull();
+      expect(el.textContent).toContain('Showing 20 of 734');
+      expect(el.textContent).toContain('narrow the search to see more');
+    });
+
+    it('keeps the rows when loading more fails and retries the same offset', async () => {
+      const { fixture, http, el } = await open({}, null);
+      http.expectOne(search).flush(results(0, 20, 61, 20));
+      await settle(fixture);
+      el.querySelector<HTMLButtonElement>('kt-more button')!.click();
+      http.expectOne(search).flush({ error: 'boom' }, { status: 500, statusText: 'Server Error' });
+      await settle(fixture);
+      expect(el.querySelectorAll('li').length).toBe(20);
+      expect(el.querySelector('kt-error-alert')).not.toBeNull();
+      const retry = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Retry')!;
+      vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      retry.click();
+      const again = http.expectOne(search);
+      expect(again.request.params.get('offset')).toBe('20');
+      again.flush(results(20, 20, 61, 40));
+      await settle(fixture);
+      expect(el.querySelectorAll('li').length).toBe(40);
+      expect(el.querySelector('kt-error-alert')).toBeNull();
+    });
   });
 
   describe('filter comboboxes', () => {
@@ -133,6 +275,13 @@ describe('KatasPage', () => {
       expect(req.request.params.has('q')).toBe(false);
       expect(req.request.params.has('language')).toBe(false);
       expect(req.request.params.has('forMe')).toBe(false);
+    });
+
+    it('asks for suggestions without order or paging', async () => {
+      const { http, type } = await filters({ sort: 'popular', n: '40' });
+      await type('Language', 'g');
+      const params = http.expectOne((r) => r.url === '/api/v1/search/katas/facets').request.params;
+      for (const k of ['sort', 'n', 'offset']) expect(params.has(k)).toBe(false);
     });
 
     it('never sends forMe from an anonymous visitor', async () => {

@@ -161,7 +161,11 @@ export interface SearchResult {
 export interface SearchResponse {
   results: SearchResult[];
   semantic: 'used' | 'off' | 'unavailable';
+  total: number;
+  nextOffset: number | null;
 }
+
+export type SearchSort = 'newest' | 'title' | 'popular';
 
 /** Item of GET /api/v1/search/katas/facets → {values: FacetValue[]}. */
 export interface FacetValue {

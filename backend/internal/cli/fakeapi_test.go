@@ -6,10 +6,12 @@ import (
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -38,6 +40,7 @@ type fakeAPI struct {
 	workspaces  []map[string]any // GET /api/v1/workspaces entries (addWorkspace)
 	cliVersion  string           // GET /api/v1/instance cliVersion; "" is null
 	deviceAuths int              // POST /oauth/device_authorization calls
+	searchQuery url.Values       // the last GET /api/v1/search/katas query
 }
 
 type fakeAttempt struct {
@@ -103,11 +106,7 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		writeJSON(w, 200, map[string]any{"kind": "oauth", "user": map[string]string{"id": "0193b000-0000-7000-8000-0000000000b0", "handle": "bob"},
 			"scopes": []string{"katalog", "git:write"}, "resource": f.URL + "/api", "clientId": "katalog-cli", "expiresAt": time.Now().Add(time.Hour).UTC()})
 	}))
-	mux.HandleFunc("GET /api/v1/search/katas", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, 200, map[string]any{"semantic": "off", "results": []any{map[string]any{"kata": map[string]any{
-			"owner": "katalog", "name": "go-worker-pool", "title": "Worker pool with channels", "difficulty": "intermediate",
-			"estimatedMinutes": 45, "latestVersion": map[string]string{"version": "v1.0.0"}}}}})
-	})
+	mux.HandleFunc("GET /api/v1/search/katas", f.search)
 	mux.HandleFunc("POST /api/v1/katas", f.authed(f.createKata))
 	mux.HandleFunc("POST /api/v1/attempts", f.authed(f.startAttempt))
 	mux.HandleFunc("GET /api/v1/attempts", f.authed(func(w http.ResponseWriter, _ *http.Request) {
@@ -339,4 +338,36 @@ func (f *fakeAPI) state(fn func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	fn()
+}
+
+// search answers a catalogue of 61 katas, 20 per page; offset 480 is the 500 cap (total 700, no
+// nextOffset); offset 200 and up is past the end.
+func (f *fakeAPI) search(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	f.searchQuery = r.URL.Query()
+	f.mu.Unlock()
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	total := 61
+	if offset == 480 {
+		total = 700
+	}
+	n := max(0, min(20, total-offset))
+	if offset >= 200 && total == 61 {
+		n = 0
+	}
+	results := []any{}
+	for i := 0; i < n; i++ {
+		name := "go-worker-pool"
+		if offset+i > 0 {
+			name = fmt.Sprintf("kata-%d", offset+i+1)
+		}
+		results = append(results, map[string]any{"kata": map[string]any{
+			"owner": "katalog", "name": name, "title": "Worker pool with channels", "difficulty": "intermediate",
+			"estimatedMinutes": 45, "latestVersion": map[string]string{"version": "v1.0.0"}}})
+	}
+	var next any
+	if offset+n < total && offset+n <= 500 && n > 0 && offset != 480 {
+		next = offset + n
+	}
+	writeJSON(w, 200, map[string]any{"semantic": "off", "results": results, "total": total, "nextOffset": next})
 }

@@ -63,7 +63,7 @@ func parseFacetParams(v url.Values) (facetParams, error) {
 	}
 	ctx := url.Values{}
 	for k, vs := range v {
-		if k != "q" && k != "limit" {
+		if k != "q" && k != "limit" && k != "offset" && k != "sort" {
 			ctx[k] = vs
 		}
 	}

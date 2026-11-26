@@ -6,6 +6,7 @@ import { DangerOp, DangerZone } from './danger-zone';
 import { Dialog } from './dialog';
 import { Field } from './field';
 import { SearchInput } from './filter-bar';
+import { More } from './more';
 import { List, type ListState, Row } from './list';
 
 const settle = async (f: { whenStable(): Promise<unknown> }) => {
@@ -192,4 +193,16 @@ describe('Dialog', () => {
     expect(f.componentInstance.open()).toBe(false);
     expect(document.querySelector('#dlg-name')).toBeNull();
   });
+});
+
+describe('More', () => {
+  const text = (total: number | null) => {
+    const f = TestBed.createComponent(More);
+    f.componentRef.setInput('shown', 20);
+    if (total !== null) f.componentRef.setInput('total', total);
+    f.detectChanges();
+    return (f.nativeElement.querySelector('span') as HTMLElement).textContent?.replace(/\s+/g, ' ').trim();
+  };
+  it('shows the count alone without a total', () => expect(text(null)).toBe('Showing 20'));
+  it('shows the count of the total', () => expect(text(134)).toBe('Showing 20 of 134'));
 });

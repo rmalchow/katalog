@@ -47,6 +47,15 @@ func ftNames(ids map[string]uuid.UUID, got []uuid.UUID) []string {
 	return out
 }
 
+// ftIDs drops fullText's ranks and match count.
+func ftIDs(hits []hit, _ int, err error) ([]uuid.UUID, error) {
+	out := []uuid.UUID{}
+	for _, h := range hits {
+		out = append(out, h.ID)
+	}
+	return out, err
+}
+
 func ftSorted(s []string) []string { s = slices.Clone(s); slices.Sort(s); return s }
 
 func TestFullTextWorkedExample(t *testing.T) {
@@ -62,7 +71,7 @@ func TestFullTextWorkedExample(t *testing.T) {
 	ftOlderVersion(t, gdb, ids["k8s-basics"], fixture{Title: "Python and Kubernetes", Summary: "Python everywhere.",
 		Languages: []string{"python"}, Difficulty: manifest.Beginner, Minutes: 20, Readme: "python"})
 
-	got, err := fullText(ctx, gdb, filter{}, ftErik, 50)
+	got, err := ftIDs(fullText(ctx, gdb, filter{}, ftErik, 50, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +106,7 @@ func TestFullTextWorkedExample(t *testing.T) {
 	}
 
 	// Empty q: filter matches, newest kata first.
-	got, err = byFilters(ctx, gdb, filter{}, 50)
+	got, _, err = byFilters(ctx, gdb, filter{}, "newest", 0, 50)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +114,7 @@ func TestFullTextWorkedExample(t *testing.T) {
 	if names := ftNames(ids, got); !slices.Equal(names, want) {
 		t.Errorf("byFilters = %v, want %v", names, want)
 	}
-	if got, _ := byFilters(ctx, gdb, filter{}, 2); len(got) != 2 {
+	if got, _, _ := byFilters(ctx, gdb, filter{}, "newest", 0, 2); len(got) != 2 {
 		t.Errorf("byFilters limit 2 gave %d", len(got))
 	}
 
@@ -114,11 +123,11 @@ func TestFullTextWorkedExample(t *testing.T) {
 		f filter
 		q string
 	}{{filter{}, "!!"}, {filter{}, ""}, {filter{NoMatch: true}, ftErik}} {
-		if got, err := fullText(ctx, gdb, c.f, c.q, 50); err != nil || len(got) != 0 || got == nil {
+		if got, n, err := fullText(ctx, gdb, c.f, c.q, 50, nil); err != nil || len(got) != 0 || got == nil || n != 0 {
 			t.Errorf("fullText(%+v, %q) = %v, %v; want empty", c.f, c.q, got, err)
 		}
 	}
-	if got, err := byFilters(ctx, gdb, filter{NoMatch: true}, 50); err != nil || len(got) != 0 {
+	if got, n, err := byFilters(ctx, gdb, filter{NoMatch: true}, "newest", 0, 50); err != nil || len(got) != 0 || n != 0 {
 		t.Errorf("byFilters(NoMatch) = %v, %v", got, err)
 	}
 
@@ -146,14 +155,14 @@ func TestFullTextWorkedExample(t *testing.T) {
 		{"exclude", filter{Params: Params{Language: "go", MaxMinutes: 50}, Exclude: []uuid.UUID{ids["go-worker-pool"]}},
 			[]string{"go-for-pythonistas"}, []string{"go-for-pythonistas", "goroutines-for-asyncio-users"}},
 	} {
-		got, err := fullText(ctx, gdb, c.f, ftErik, 50)
+		got, err := ftIDs(fullText(ctx, gdb, c.f, ftErik, 50, nil))
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		if names := ftSorted(ftNames(ids, got)); !slices.Equal(names, c.ft) {
 			t.Errorf("%s: fullText = %v, want %v", c.name, names, c.ft)
 		}
-		got, err = byFilters(ctx, gdb, c.f, 50)
+		got, _, err = byFilters(ctx, gdb, c.f, "newest", 0, 50)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -170,7 +179,7 @@ func TestFullTextTitleOutranksReadme(t *testing.T) {
 		Summary: "Wrap functions.", Difficulty: manifest.Beginner, Minutes: 10, Readme: "Write a timing wrapper."})
 	readme, _ := insertKata(t, gdb, fixture{Owner: "ann", Name: "readme", Title: "Shell loops",
 		Summary: "Iterate in bash.", Difficulty: manifest.Beginner, Minutes: 10, Readme: "Port it from Python later."})
-	got, err := fullText(t.Context(), gdb, filter{}, "python", 50)
+	got, err := ftIDs(fullText(t.Context(), gdb, filter{}, "python", 50, nil))
 	if err != nil {
 		t.Fatal(err)
 	}

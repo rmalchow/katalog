@@ -15,9 +15,13 @@ import (
 // Params are the validated query parameters of GET /api/v1/search/katas.
 type Params struct {
 	Q, Language, Tool, Topic, Difficulty, Owner string
-	MaxMinutes, Limit                           int
+	MaxMinutes, Limit, Offset                   int
 	ForMe                                       bool
+	Sort                                        string // newest, title or popular; only without Q
 }
+
+// maxOffset caps offset paging (design Decision 2): deeper pages re-read every skipped row.
+const maxOffset = 500
 
 func parseParams(v url.Values) (Params, error) {
 	p := Params{
@@ -27,6 +31,7 @@ func parseParams(v url.Values) (Params, error) {
 		Topic:    v.Get("topic"),
 		Owner:    v.Get("owner"),
 		Limit:    20,
+		Sort:     "newest",
 	}
 	if utf8.RuneCountInString(p.Q) > 500 {
 		return p, fmt.Errorf("q must be at most 500 characters")
@@ -59,6 +64,24 @@ func parseParams(v url.Values) (Params, error) {
 			return p, fmt.Errorf("limit must be an integer from 1 to 50")
 		}
 		p.Limit = n
+	}
+	if s := v.Get("offset"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 0 || n > maxOffset {
+			return p, fmt.Errorf("offset must be an integer from 0 to 500")
+		}
+		p.Offset = n
+	}
+	if s := v.Get("sort"); s != "" {
+		switch s {
+		case "newest", "title", "popular":
+			p.Sort = s
+		default:
+			return p, fmt.Errorf("sort must be newest, title or popular")
+		}
+		if p.Q != "" {
+			return p, fmt.Errorf("sort applies only without q")
+		}
 	}
 	return p, nil
 }

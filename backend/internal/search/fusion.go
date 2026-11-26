@@ -16,23 +16,25 @@ type ranked struct {
 	Score                      float64
 }
 
-// fuse merges two ranked id lists by RRF (k = 60), ties by id descending, at most limit entries.
+// fuse merges two ranked lists by RRF (k = 60), ties by id descending. Ranks are taken as given
+// (the full-text list has gaps: its top n plus the semantic candidates' exact ranks); the result is
+// the complete order, which callers slice for a page.
 // ponytail: fixed k and equal weights; per-list weights are the knob if semantic hits sink too far.
-func fuse(fulltext, semantic []uuid.UUID, limit int) []ranked {
+func fuse(fulltext, semantic []hit) []ranked {
 	by := map[uuid.UUID]*ranked{}
-	add := func(ids []uuid.UUID, sem bool) {
-		for i, id := range ids {
-			r := by[id]
+	add := func(hits []hit, sem bool) {
+		for _, h := range hits {
+			r := by[h.ID]
 			if r == nil {
-				r = &ranked{ID: id}
-				by[id] = r
+				r = &ranked{ID: h.ID}
+				by[h.ID] = r
 			}
 			if sem {
-				r.SemanticRank = i + 1
+				r.SemanticRank = h.Rank
 			} else {
-				r.FulltextRank = i + 1
+				r.FulltextRank = h.Rank
 			}
-			r.Score += 1 / float64(rrfK+i+1)
+			r.Score += 1 / float64(rrfK+h.Rank)
 		}
 	}
 	add(fulltext, false)
@@ -47,8 +49,14 @@ func fuse(fulltext, semantic []uuid.UUID, limit int) []ranked {
 		}
 		return bytes.Compare(out[i].ID[:], out[j].ID[:]) > 0
 	})
-	if limit >= 0 && len(out) > limit {
-		out = out[:limit]
+	return out
+}
+
+// positions ranks ids by their order: the first is rank 1.
+func positions(ids []uuid.UUID) []hit {
+	out := make([]hit, len(ids))
+	for i, id := range ids {
+		out[i] = hit{id, i + 1}
 	}
 	return out
 }
