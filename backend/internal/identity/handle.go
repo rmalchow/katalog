@@ -16,7 +16,8 @@ var reserved = func() map[string]bool {
 	for _, w := range strings.Fields(`admin api mcp git auth oauth signin signup login logout register
 		verify-email reset-password settings account me users user new explore search katas kata
 		workspaces attempts dashboard docs help about legal imprint privacy terms status support
-		security assets static www mail dex katalog root system livez readyz`) {
+		security assets static www mail dex katalog root system livez readyz
+		device install downloads`) {
 		m[w] = true
 	}
 	return m
