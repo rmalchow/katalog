@@ -102,7 +102,7 @@ type ctx struct {
 //
 // CLI codes: usage, no_instance (2); not_logged_in, session_expired, login_failed (3);
 // unreachable (4); not_in_attempt, wrong_branch, git_failed, git_missing, git_too_old,
-// invalid_manifest, exists, wrong_account, dir_exists, device_unsupported (1).
+// invalid_manifest, exists, wrong_account, dir_exists, device_unsupported, not_in_workspace (1).
 type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`

@@ -1,0 +1,29 @@
+---
+name: katalog-update
+description: Use when the user asks whether their Katalog workspace or CLI is up to date, when a workspace is reported outdated, or when the katalog CLI says the instance serves another version. Regenerates and pulls the workspace and helps update the CLI.
+---
+
+# Keep the workspace and the CLI up to date
+
+Needs a shell with the `katalog` CLI and git. Without one, the user can regenerate on the
+workspace page ({{.Instance.URL}}/workspaces) and run `git pull` themselves.
+
+## Workspace
+
+1. In the workspace: `katalog workspace status`. "Outdated: yes" means the persona, the agent
+   definition or Katalog's templates changed since the last generation.
+2. Tell the user, then `katalog workspace regenerate`. It writes a new commit on the server only
+   (generated files replaced; the user's own files are kept).
+3. Bring it in: `git status` first. Uncommitted changes to generated files (`AGENTS.md`, the
+   skills, the agent's configuration) are overwritten by the generation; ask the user before
+   discarding them, and move notes into a file of their own. Then `git pull --ff-only`. If that
+   fails because the user has own commits, ask, then `git pull --rebase`.
+4. Generated files changed, including this skill: re-read `AGENTS.md`.
+
+To change persona or agent: `katalog workspace regenerate --persona <ref>` / `--agent <ref>`.
+
+## CLI
+
+5. `katalog version --check`. If it says the instance serves another version, tell the user both
+   versions and the command it prints after "To update:". Run it only on their explicit yes;
+   installing software is their decision.

@@ -41,6 +41,7 @@ type fakeAPI struct {
 	cliVersion  string           // GET /api/v1/instance cliVersion; "" is null
 	deviceAuths int              // POST /oauth/device_authorization calls
 	searchQuery url.Values       // the last GET /api/v1/search/katas query
+	regens      []string         // bodies of POST /api/v1/workspaces/{id}/regenerate, as received
 }
 
 type fakeAttempt struct {
@@ -97,6 +98,7 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 	mux.HandleFunc("GET /api/v1/workspaces", f.authed(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, 200, map[string]any{"workspaces": append([]map[string]any{}, f.workspaces...)})
 	}))
+	mux.HandleFunc("POST /api/v1/workspaces/{id}/regenerate", f.authed(f.regenerate))
 	mux.HandleFunc("POST /oauth/token", f.token)
 	mux.HandleFunc("GET /api/v1/me", f.authed(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, 200, map[string]any{"id": "0193b000-0000-7000-8000-0000000000b0", "handle": f.handle, "displayName": "Bob Example",
@@ -328,9 +330,34 @@ func (f *fakeAPI) addWorkspace(name, agentTitle string) {
 	f.state(func() {
 		f.workspaces = append(f.workspaces, map[string]any{"id": "0193d7a2-0000-7000-8000-000000000001", "owner": "bob", "name": name,
 			"cloneUrl": f.URL + "/git/bob/" + name + ".git", "generatedCommit": "0123456789abcdef0123456789abcdef01234567",
+			"generatedAt": "2026-12-03T10:14:05Z", "outdated": true,
 			"persona": map[string]string{"owner": "katalog", "name": "mentor", "title": "Mentor"},
 			"agent":   map[string]string{"owner": "katalog", "name": "claude-code", "title": agentTitle}})
 	})
+}
+
+// regenerate records the body and answers the stored workspace: changed (outdated cleared, new
+// commit) the first time, unchanged afterwards. Called under the lock (authed).
+func (f *fakeAPI) regenerate(w http.ResponseWriter, r *http.Request) {
+	var body json.RawMessage
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	f.regens = append(f.regens, string(body))
+	for _, ws := range f.workspaces {
+		if ws["id"] != r.PathValue("id") {
+			continue
+		}
+		changed := ws["outdated"] == true
+		if changed {
+			ws["outdated"], ws["generatedCommit"] = false, "8b2e07d0000000000000000000000000000000ff"
+		}
+		out := map[string]any{"changed": changed}
+		for k, v := range ws {
+			out[k] = v
+		}
+		writeJSON(w, 200, out)
+		return
+	}
+	fakeErr(w, 404, "not_found", "no such workspace")
 }
 
 // state reads f under the lock (the race detector sees no ordering through the HTTP socket).

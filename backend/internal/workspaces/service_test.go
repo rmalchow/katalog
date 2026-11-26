@@ -242,6 +242,21 @@ func TestWorkspaceOutdated(t *testing.T) {
 	}
 }
 
+func TestWorkspaceOutdatedByTemplates(t *testing.T) {
+	s, _, alice := newWorkspaceEnv(t)
+	ctx := t.Context()
+	v := create(t, s, alice, "ws")
+	orig := CoreDigest
+	t.Cleanup(func() { CoreDigest = orig })
+	CoreDigest = func() string { return "another digest" }
+	if g, err := s.Get(ctx, alice, v.ID); err != nil || !g.Outdated {
+		t.Fatalf("not outdated after template change: %+v, %v", g, err)
+	}
+	if r, err := s.Regenerate(ctx, alice, v.ID, "", ""); err != nil || r.Changed || r.Outdated { // files identical: no commit, but the digest is refreshed
+		t.Errorf("regenerate: %+v, %v", r, err)
+	}
+}
+
 func TestWorkspaceAccess(t *testing.T) {
 	s, f, alice := newWorkspaceEnv(t)
 	ctx := t.Context()

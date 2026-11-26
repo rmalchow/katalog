@@ -68,7 +68,7 @@ func keys(m map[string]string) []string {
 }
 
 func TestRenderDefaults(t *testing.T) {
-	skills := []string{"katalog-find-kata", "katalog-resume", "katalog-review", "katalog-start", "katalog-submit"}
+	skills := []string{"katalog-contribute", "katalog-create-kata", "katalog-find-kata", "katalog-resume", "katalog-review", "katalog-start", "katalog-submit", "katalog-update"}
 	tree := func(skillsDir string, extra ...string) []string {
 		ps := append([]string{".gitignore", ".katalog/workspace.json", "AGENTS.md"}, extra...)
 		for _, s := range skills {
@@ -126,7 +126,7 @@ func TestRenderDefaults(t *testing.T) {
 				ws.FormatVersion != 1 || ws.InstanceURL != "https://www.katalog.acmealias.org" || ws.Workspace != "alice/my-go-workspace" {
 				t.Errorf(".katalog/workspace.json = %+v, %v", ws, err)
 			}
-			if m[".gitignore"] != "/attempts/\n" {
+			if m[".gitignore"] != "/attempts/\n/katas/\n" {
 				t.Errorf(".gitignore = %q", m[".gitignore"])
 			}
 
@@ -135,6 +135,10 @@ func TestRenderDefaults(t *testing.T) {
 					name := dir[strings.LastIndex(dir, "/")+1:]
 					if !strings.HasPrefix(content, "---\nname: "+name+"\ndescription: ") {
 						t.Errorf("%s: front matter does not start with name %s:\n%.120s", p, name, content)
+					} else if desc, _, _ := strings.Cut(strings.TrimPrefix(content, "---\nname: "+name+"\ndescription: "), "\n"); desc == "" || len(desc) > 1024 || !strings.HasPrefix(content[len("---\nname: "+name+"\ndescription: ")+len(desc):], "\n---\n") {
+						t.Errorf("%s: description empty, over 1024 chars or not a single line", p)
+					} else if !strings.Contains(m["AGENTS.md"], "`"+name+"`") {
+						t.Errorf("AGENTS.md does not name skill %s", name)
 					}
 				}
 				for _, secret := range []string{"katalog_at_", "katalog_rt_", "katalog_pat_"} {
@@ -268,8 +272,9 @@ func TestCore(t *testing.T) {
 	}
 	got := CorePaths(".x/skills")
 	want := []string{".gitignore", ".katalog/workspace.json", "AGENTS.md",
+		".x/skills/katalog-contribute/SKILL.md", ".x/skills/katalog-create-kata/SKILL.md",
 		".x/skills/katalog-find-kata/SKILL.md", ".x/skills/katalog-resume/SKILL.md", ".x/skills/katalog-review/SKILL.md",
-		".x/skills/katalog-start/SKILL.md", ".x/skills/katalog-submit/SKILL.md"}
+		".x/skills/katalog-start/SKILL.md", ".x/skills/katalog-submit/SKILL.md", ".x/skills/katalog-update/SKILL.md"}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

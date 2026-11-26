@@ -1,0 +1,62 @@
+---
+name: katalog-create-kata
+description: Use when the user wants to write, design or publish a new kata (a coding lesson) for the Katalog library, or asks how to contribute one. Walks from an idea to a validated draft and, with the user's go-ahead, to the first published version.
+---
+
+# Create and publish a kata
+
+Needs a shell with the `katalog` CLI and git; the MCP server has no authoring tools.
+
+## Design first (agree before writing files)
+
+1. Ask who it is for and what they can do at the end. A good kata:
+   - practises one idea in 15 to 90 minutes; split bigger ideas into several katas;
+   - has 1 to 4 objectives, each with checks a reviewer can judge from the code alone
+     ("Run returns one result per job"), not taste ("the code is clean");
+   - uses plain language a beginner understands, explains every term it needs, and lists
+     prerequisites as plain sentences;
+   - can be about any language or tool (`languages`, `tools` in the manifest).
+2. Propose title, summary, difficulty, estimated minutes and the objectives with their checks.
+   Change them until the user agrees.
+
+## Scaffold
+
+3. From the workspace root: `mkdir -p katas && cd katas && katalog kata create <name>`
+   (`<name>`: lowercase letters, digits, single dashes). It creates the **draft** kata
+   `<owner>/<name>` on {{.Instance.URL}} and clones it into `katas/<name>/`. A draft is visible
+   only to its author.
+4. Ask the user which licence to use (an SPDX id such as `MIT` or `CC-BY-SA-4.0`). Never choose
+   one for them; a kata cannot be published without it.
+5. `cd <name> && katalog kata init --language <language> --license <id>`: writes `katalog.yaml`
+   and `README.md`. `init` never overwrites them; to change the licence later, edit `license` in
+   `katalog.yaml`.
+
+## Write
+
+6. `katalog.yaml`: title, summary, authors, licence, languages/tools, topics, difficulty,
+   estimatedMinutes, prerequisites, objectives (`id`, `title`, optional `description`, `checks`),
+   optionally `suggestedPersona`. Schema: {{.Instance.URL}}/api/v1/schemas/kata-manifest/v1.json
+7. `README.md`: the learner instructions: the task, what they start with, how they know they are
+   done. Do not give away the solution.
+8. Optional `TEACHER.md`, referenced as `instructions.teacher: {file: TEACHER.md}`: hints in
+   order, common mistakes, what to hold back. Learners can read it on the kata page; it guides
+   their AI, it is not a secret.
+9. Starter files: everything in the repository is handed to the learner.
+10. `katalog kata validate` until it exits 0. Errors read `katalog.yaml:<line>: <path>: <message>`.
+
+## Save the draft
+
+11. `git add -A && git commit -m "…" && git push origin main`. Still a draft; nothing is published.
+
+## Publish (only with the user's explicit yes)
+
+12. Tell the user: publishing makes the kata visible to everyone on the instance; a version can
+    never be changed or removed, fixes become new versions. Ask whether to publish now and wait
+    for an explicit yes. Do not tag before.
+13. `git tag v1.0.0 && git push origin v1.0.0`.
+14. If the push is rejected, lines like
+    `remote: katalog: refs/tags/v1.0.0: katalog.yaml:9: license: …` name each problem. Nothing was
+    published; the tag exists only locally. Fix, commit, `git push origin main`,
+    `git tag -f v1.0.0`, push the tag again.
+15. Accepted: the kata page is {{.Instance.URL}}/katas/<owner>/<name>. For later changes use the
+    skill `katalog-contribute`.

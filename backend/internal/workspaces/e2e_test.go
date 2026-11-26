@@ -143,7 +143,7 @@ func TestWorkspacesWithGit(t *testing.T) {
 	}
 	ok("clone", "-q", remote("alice-token", "alice/my-go-workspace"), "a")
 	want := []string{".claude/settings.json", ".gitignore", ".katalog/workspace.json", ".mcp.json", "AGENTS.md", "CLAUDE.md"}
-	for _, sk := range []string{"find-kata", "resume", "review", "start", "submit"} {
+	for _, sk := range []string{"contribute", "create-kata", "find-kata", "resume", "review", "start", "submit", "update"} {
 		want = append(want, ".claude/skills/katalog-"+sk+"/SKILL.md")
 	}
 	slices.Sort(want)
@@ -166,7 +166,7 @@ func TestWorkspacesWithGit(t *testing.T) {
 	}
 	ok("-C", "a", "pull", "-q")
 	want = []string{".gitignore", ".katalog/workspace.json", "AGENTS.md", "notes.md", "opencode.json"}
-	for _, sk := range []string{"find-kata", "resume", "review", "start", "submit"} {
+	for _, sk := range []string{"contribute", "create-kata", "find-kata", "resume", "review", "start", "submit", "update"} {
 		want = append(want, ".agents/skills/katalog-"+sk+"/SKILL.md")
 	}
 	slices.Sort(want)

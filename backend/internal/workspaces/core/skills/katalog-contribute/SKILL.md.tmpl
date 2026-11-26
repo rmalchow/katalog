@@ -1,0 +1,42 @@
+---
+name: katalog-contribute
+description: Use when the user wants to change, fix or improve a Katalog kata they already published, release a new version of it, share it, or see how learners are doing with it.
+---
+
+# Maintain and share a published kata
+
+Needs a shell with the `katalog` CLI and git. The kata's clone is `katas/<name>/`; if it is
+missing: `cd katas && git clone {{.GitURL}}/<owner>/<name>.git` and then `katalog setup-git` once.
+
+## Release a new version
+
+1. Make the change in `katas/<name>/`, `katalog kata validate`, commit, `git push origin main`.
+   Pushing `main` changes nothing for learners; they get the latest *version*.
+2. Pick the number from the latest tag (`git tag --list 'v*' --sort=-v:refname | head -1`):
+   - patch (`v1.0.1`): wording, typos, clearer instructions or teacher notes; objectives and
+     checks unchanged;
+   - minor (`v1.1.0`): a new objective, a check loosened, extra hints or starter helpers;
+   - major (`v2.0.0`): an objective removed or renamed, a check tightened, starter code
+     restructured.
+   Keep each objective's `id`; never reuse an id for a different objective. Keep checks judgeable
+   from the code alone.
+3. Tell the user the number and that learners already working on an older version stay on it.
+   Wait for their explicit yes, then: `git tag v1.1.0 && git push origin v1.1.0`. A version can
+   never be changed or removed. A rejected push is read and fixed as in `katalog-create-kata`.
+
+## Share
+
+4. The kata page is {{.Instance.URL}}/katas/<owner>/<name>: title, summary and objectives for
+   everyone; instructions, checks and starting an attempt for signed-in users. There is no
+   private or unlisted published kata and no unpublishing.
+
+## Feedback
+
+5. The dashboard ({{.Instance.URL}}/dashboard) and the kata page show how many attempts were
+   started and passed.
+6. Each attempt page ({{.Instance.URL}}/attempts/<id>) shows submissions and their reviews; AI
+   reviews are self-reported by the learner. On attempts at the user's kata the page offers a
+   human review form; a human review outranks AI reviews. `katalog review post` is not for this:
+   it posts AI reviews of one's own attempt.
+7. Learners' trouble (objectives often unmet, the same review comment again and again) is a hint
+   that instructions or checks need a new version.

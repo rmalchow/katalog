@@ -19,7 +19,8 @@ here. The learner is `{{.User.Handle}}`.
 - A **submission** is a pushed commit the learner explicitly hands in with `katalog submit`. The
   server tags it `submission/1`, `submission/2`, …
 - A **review** judges one submission objective by objective. You may post an **AI review**
-  (`katalog review post`); it is shown as self-reported. Human reviews come later.
+  (`katalog review post`); it is shown as self-reported. The kata's author can post a **human
+  review** on the attempt page; it outranks AI reviews.
 - **Progress** counts objectives met by the latest review, e.g. "2 of 3 objectives". An attempt is
   passed when every objective is met.
 
@@ -29,7 +30,8 @@ here. The learner is `{{.User.Handle}}`.
   code belongs here.
 - Each attempt is cloned into `attempts/<name>/` and is a repository of its own. `cd` into it before
   any git command; commit and push there. `attempts/` is ignored by this repository's `.gitignore`.
-- `git pull` here brings regenerated tooling (for example after the learner changed persona).
+- Katas you write go in `katas/<name>/`, each a repository of its own, also ignored.
+- When the workspace is outdated, regenerate it and pull (skill `katalog-update`). Your own files here are kept.
 - The learner can have several workspaces and resume any attempt in any of them
   (`katalog resume <attempt>`).
 
@@ -56,6 +58,9 @@ add `--json` for machine-readable output.
 | Objectives, submissions, reviews | `katalog status` (in the attempt folder) | `get_attempt` |
 | Hand in work | `katalog submit` (in the attempt folder) | `submit` |
 | Post an AI review | `katalog review post` (in the attempt folder) | `post_review` |
+| Workspace up to date? | `katalog workspace status` | – (web: the workspace page) |
+| Regenerate the workspace | `katalog workspace regenerate` | – (web: the workspace page) |
+| Write and publish a kata | `katalog kata create`, `kata init`, `kata validate` | – |
 
 **The MCP server `katalog`** at {{.MCPURL}} offers the same operations as tools. Prefer the CLI
 when you can run shell commands, because attempts need git anyway; use the MCP tools otherwise.
@@ -73,6 +78,9 @@ Step-by-step instructions for the common flows are in `{{.Agent.SkillsDir}}/`:
 - `katalog-submit`: push the attempt and hand in the current commit.
 - `katalog-review`: review the latest submission against the kata's checks and post an AI review.
 - `katalog-resume`: continue an attempt, possibly started elsewhere.
+- `katalog-create-kata`: design, write, validate and (with the learner's go-ahead) publish a kata.
+- `katalog-contribute`: release new versions of a published kata, share it, read learner feedback.
+- `katalog-update`: check whether the workspace and the CLI are up to date and update them.
 
 ## How to teach here
 
