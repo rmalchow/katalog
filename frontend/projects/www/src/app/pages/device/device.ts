@@ -61,7 +61,8 @@ export class DevicePage {
   private readonly api = inject(ApiClient);
   private readonly me = inject(Session).me;
 
-  readonly userCode = input<string>();
+  /** `?user_code=` from verification_uri_complete (RFC 8628). */
+  readonly userCode = input<string | undefined>(undefined, { alias: 'user_code' });
 
   protected readonly framed = window.top !== window.self;
   protected readonly state = signal<State>('enter');

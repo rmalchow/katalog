@@ -14,6 +14,22 @@ const marked = new Marked({
   },
 });
 
-export function renderMarkdown(md: string): string {
-  return marked.parse(md) as string;
+export interface MarkdownOptions {
+  /** Added to every heading level (capped at 6): content placed under a page's h1 and h2 sections uses 2. */
+  headingOffset?: number;
+  /** A leading heading whose text equals this (trimmed, case-insensitive) is dropped: the page shows it already. */
+  dropTitle?: string | null;
+}
+
+export function renderMarkdown(md: string, opts: MarkdownOptions = {}): string {
+  const tokens = marked.lexer(md);
+  const norm = (s: string) => s.trim().toLowerCase();
+  const first = tokens.findIndex((t) => t.type !== 'space');
+  const lead = tokens[first];
+  if (opts.dropTitle && lead?.type === 'heading' && norm(lead.text) === norm(opts.dropTitle)) tokens.splice(first, 1);
+  const offset = opts.headingOffset ?? 0;
+  if (offset) marked.walkTokens(tokens, (t) => {
+    if (t.type === 'heading') t.depth = Math.min(6, t.depth + offset);
+  });
+  return marked.parser(tokens);
 }

@@ -1,14 +1,18 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Router, provideRouter } from '@angular/router';
+import { Title } from '@angular/platform-browser';
+import { Router, TitleStrategy, provideRouter } from '@angular/router';
 import { InstanceInfo, Session, type AdminUser, type Me } from '@katalog/shared';
 import { App } from '../app';
 import { routes } from '../app.routes';
+import { PageTitle } from '../title-strategy';
 
 describe('admin shell', () => {
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({
+      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting(), { provide: TitleStrategy, useExisting: PageTitle }],
+    });
     TestBed.inject(InstanceInfo).instance.set({ name: 'Acme', urls: { public: 'https://www.example.org', admin: null } } as never);
   });
 
@@ -50,5 +54,18 @@ describe('admin shell', () => {
     const { http, el } = await render({ handle: 'bob', role: 'user' } as Me, '/forbidden');
     http.expectNone(() => true);
     expect(el.querySelector('a[href="/users"]')).toBeNull();
+  });
+
+  it('/forbidden: an h1, one public-site link, and the admin title suffix', async () => {
+    const { el } = await render({ handle: 'bob', role: 'user' } as Me, '/forbidden');
+    expect(el.querySelector('main h1, h1')?.textContent).toContain('Not an admin');
+    expect(el.querySelectorAll('a[href="https://www.example.org"]').length).toBe(1);
+    expect(TestBed.inject(Title).getTitle()).toBe('Not an admin · Katalog admin');
+  });
+
+  it('titles an unknown path "Not found · Katalog admin"', async () => {
+    const { http } = await render({ handle: 'ops', role: 'admin' } as Me, '/nope');
+    http.match(() => true).forEach((r) => r.flush({ users: [] }));
+    expect(TestBed.inject(Title).getTitle()).toBe('Not found · Katalog admin');
   });
 });

@@ -30,17 +30,19 @@ const MAX = 100;
         @for (u of users(); track u.id) {
           <li ktRow class="cols" [link]="['/users', u.id]">
             <span>&#64;{{ u.handle }}</span>
-            <span>{{ u.displayName || '—' }}</span>
-            <span>{{ u.email ?? '—' }}</span>
-            <span>{{ u.role }}</span>
-            <kt-status [value]="u.status" [map]="userStatus" />
-            <kt-time [value]="u.createdAt" mode="date" />
+            <span data-label="Name">{{ u.displayName || '—' }}</span>
+            <span data-label="Email">{{ u.email ?? '—' }}</span>
+            <span data-label="Role">{{ u.role }}</span>
+            <kt-status data-label="Status" [value]="u.status" [map]="userStatus" />
+            <kt-time data-label="Joined" [value]="u.createdAt" mode="date" />
           </li>
         }
         <kt-more foot [shown]="users().length" [hasMore]="more()" [busy]="busy()" (more)="load(true)" />
       </kt-list>
     </kt-page>
   `,
+  // The search takes the free width, as on /repositories; the select keeps its own.
+  styles: `kt-search-input { flex: 1 1 12rem; }`,
 })
 export class UsersPage {
   private readonly api = inject(ApiClient);

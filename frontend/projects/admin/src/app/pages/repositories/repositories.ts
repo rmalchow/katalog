@@ -14,29 +14,31 @@ const PAGE = 50;
                [state]="error() ? 'error' : loaded() ? 'ready' : 'loading'" [error]="error()" [count]="items().length"
                [filtered]="!!(kind() || owner() || q())" emptyText="No repositories match." (clear)="clear()" (retry)="reload()">
         <kt-filter-bar band [active]="!!(kind() || owner() || q())" (clear)="clear()">
+          <kt-search-input label="Search names" placeholder="Name" [value]="q() ?? ''" (committed)="set('q', $event.trim())" />
+          <input type="text" aria-label="Owner" placeholder="Owner" [value]="owner() ?? ''" (change)="set('owner', $any($event.target).value.trim())" />
           <select aria-label="Kind" [value]="kind() ?? ''" (change)="set('kind', $any($event.target).value)">
-            <option value="">all kinds</option>
+            <option value="">All kinds</option>
             @for (x of kinds; track x) {
-              <option [value]="x" [selected]="x === kind()">{{ x }}</option>
+              <option [value]="x" [selected]="x === kind()">{{ kindLabel(x) }}</option>
             }
           </select>
-          <input type="text" aria-label="Owner" placeholder="Owner" [value]="owner() ?? ''" (change)="set('owner', $any($event.target).value.trim())" />
-          <kt-search-input label="Search names" placeholder="Name" [value]="q() ?? ''" (committed)="set('q', $event.trim())" />
         </kt-filter-bar>
         <div head><span>Owner</span><span>Name</span><span>Kind</span><span>Visibility</span><span>Created</span></div>
         @for (r of items(); track r.id) {
           <li ktRow class="cols">
-            <span>{{ r.owner }}</span>
-            <span>{{ r.name }}</span>
-            <span><kt-badge>{{ r.kind }}</kt-badge></span>
-            <span>{{ labels[r.visibility] }}</span>
-            <kt-time [value]="r.createdAt" mode="date" />
+            <span data-label="Owner">{{ r.owner }}</span>
+            <span data-label="Name">{{ r.name }}</span>
+            <span data-label="Kind"><kt-badge>{{ r.kind }}</kt-badge></span>
+            <span data-label="Visibility">{{ labels[r.visibility] }}</span>
+            <kt-time data-label="Created" [value]="r.createdAt" mode="date" />
           </li>
         }
         <kt-more foot [shown]="items().length" [hasMore]="more()" (more)="loadMore()" />
       </kt-list>
     </kt-page>
   `,
+  // Search and owner share the free width (search first, like the other list pages); the select keeps its own.
+  styles: `kt-search-input, input { flex: 1 1 12rem; width: auto; }`,
 })
 export class RepositoriesPage {
   protected readonly labels = VISIBILITY_LABEL;
@@ -46,6 +48,9 @@ export class RepositoriesPage {
   readonly owner = input<string>();
   readonly q = input<string>();
   protected readonly kinds = ['kata', 'attempt', 'persona', 'agent'];
+  protected kindLabel(k: string): string {
+    return k[0].toUpperCase() + k.slice(1);
+  }
   protected readonly items = signal<Repository[]>([]);
   protected readonly more = signal(false);
   protected readonly loaded = signal(false);

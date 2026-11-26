@@ -61,7 +61,7 @@
         <kt-section heading="Instructions" icon="book">
           <kt-error-alert [error]="contentError()" />
           @if (content()) {
-            <div class="prose" [innerHTML]="learnerHtml()"></div>
+            <div class="prose" [ktProse]="learnerHtml()"></div>
           } @else if (!latest()) {
             <p class="muted">No version is published yet.</p>
           } @else if (!contentError()) {
@@ -73,7 +73,7 @@
           <kt-section heading="Teacher instructions" icon="agent">
             <details>
               <summary>For your AI teacher</summary>
-              <div class="prose" [innerHTML]="t"></div>
+              <div class="prose" [ktProse]="t"></div>
             </details>
           </kt-section>
         }
@@ -108,6 +108,14 @@
 
       <kt-section heading="About" icon="info">
         <kt-props [items]="about()" />
+        @if (prerequisites().length) {
+          <div class="prereqs">
+            <p class="prereqs-label" id="kata-prereqs">Prerequisites</p>
+            <ul aria-labelledby="kata-prereqs">
+              @for (p of prerequisites(); track $index) { <li>{{ p }}</li> }
+            </ul>
+          </div>
+        }
         @if (meta()?.authors?.length) {
           <p class="authors">Authors:
             @for (a of meta()!.authors!; track $index) {

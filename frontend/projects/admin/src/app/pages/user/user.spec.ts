@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Title } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import type { AdminUser } from '@katalog/shared';
 import { UserPage } from './user';
@@ -49,5 +50,17 @@ describe('UserPage', () => {
     await new Promise((r) => setTimeout(r, 450));
     button(el, 'Reject and delete account').click();
     http.expectOne({ method: 'POST', url: '/api/v1/admin/users/u1/reject' }).flush(null, { status: 204, statusText: 'No Content' });
+  });
+
+  it('titles a 404 "Not found · Katalog admin"', async () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
+    const fixture = TestBed.createComponent(UserPage);
+    fixture.componentRef.setInput('id', 'u1');
+    await fixture.whenStable();
+    TestBed.inject(HttpTestingController)
+      .expectOne('/api/v1/admin/users/u1')
+      .flush({ error: { code: 'not_found', message: 'no such user' } }, { status: 404, statusText: 'Not Found' });
+    await tick(fixture);
+    expect(TestBed.inject(Title).getTitle()).toBe('Not found · Katalog admin');
   });
 });

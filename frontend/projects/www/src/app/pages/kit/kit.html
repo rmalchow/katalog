@@ -249,6 +249,39 @@
   </kt-danger-zone>
 
   <kt-section heading="Prose" icon="book">
-    <div class="prose" [innerHTML]="html"></div>
+    <div class="prose" [ktProse]="html"></div>
+  </kt-section>
+
+  <kt-section heading="Code blocks" icon="code">
+    <div class="prose" [ktProse]="codeHtml"></div>
+    <h3>Setup guide</h3>
+    <div class="prose" [ktProse]="setupHtml"></div>
+    <h3>Light and dark</h3>
+    <div class="demo-panels">
+      @for (m of modes; track m) {
+        <div class="demo-panel demo-code-panel" [attr.data-theme-scope]="m"><div class="prose" [ktProse]="goHtml"></div></div>
+      }
+    </div>
+    <h3>Contrast on surface-sunken</h3>
+    <table class="demo-table">
+      <thead>
+        <tr><th>Token</th>@for (m of modes; track m) { <th>{{ m }} value</th><th>{{ m }} ratio</th> }</tr>
+      </thead>
+      <tbody>
+        @for (r of codeRows; track r.name) {
+          <tr>
+            <td><code>--color-code-{{ r.name }}</code></td>
+            @for (t of r.themes; track t.mode) {
+              <td>{{ t.value || '–' }}</td>
+              <td>
+                @if (t.ratio === null) { – }
+                @else if (t.ratio < 4.5) { <kt-badge tone="bad">{{ t.ratio.toFixed(2) }}</kt-badge> }
+                @else { {{ t.ratio.toFixed(2) }} }
+              </td>
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
   </kt-section>
 </kt-page>

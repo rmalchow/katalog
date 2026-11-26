@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, input, output, signal, type OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, inject, input, output, signal, type OnInit } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Action, ApiClient, ErrorAlert, Field, type Verdict } from '@katalog/shared';
@@ -15,7 +15,10 @@ import { Action, ApiClient, ErrorAlert, Field, type Verdict } from '@katalog/sha
   styles: `
     .objectives { display: flex; flex-direction: column; gap: var(--space-3); }
     .objective { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2) var(--space-4); align-items: end; }
-    .check { display: flex; gap: var(--space-2); align-items: baseline; }
+    /* The box sits on the title's first line; the slug gets its own line and breaks only where it must. */
+    .check { display: flex; gap: var(--space-2); align-items: flex-start; }
+    .check input { flex: none; margin: 0.2em 0 0; }
+    .slug { display: block; color: var(--color-text-muted); font-size: var(--font-size-s); font-weight: 400; overflow-wrap: anywhere; }
     @media (max-width: 40rem) { .objective { grid-template-columns: minmax(0, 1fr); } }
   `,
 })
@@ -25,6 +28,7 @@ export class ReviewForm implements OnInit {
   readonly posted = output<void>();
 
   private readonly api = inject(ApiClient);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly fb = inject(NonNullableFormBuilder);
   protected readonly busy = signal(false);
   protected readonly error = signal<unknown>(null);
@@ -61,6 +65,7 @@ export class ReviewForm implements OnInit {
   async submit(): Promise<void> {
     if (this.form.invalid) {
       this.form.markAllAsTouched();
+      this.host.querySelector<HTMLElement>('.ng-invalid:is(input, textarea, select)')?.focus();
       return;
     }
     const v = this.form.getRawValue(); // raw: disabled (locked) checkboxes count too

@@ -8,7 +8,7 @@ import { PageLocation } from './location';
   selector: 'kt-signin-page',
   imports: [ReactiveFormsModule, RouterLink, Action, ErrorAlert, Field, Section],
   template: `
-    <kt-section [heading]="'Sign in' + (name() ? ' to ' + name() : '')">
+    <kt-section [heading]="'Sign in' + (name() ? ' to ' + name() : '')" headingLevel="1">
       <div class="kit-form">
         <kt-error-alert [error]="error()" />
         @if (failure(); as f) {
@@ -30,7 +30,7 @@ import { PageLocation } from './location';
           </form>
         }
         @if (providers().length) {
-          @if (passwordAuth()) { <p class="muted">or</p> }
+          @if (passwordAuth()) { <p class="or" role="separator">or</p> }
           @for (p of providers(); track p.id) {
             <a ktAction icon="key" [href]="startUrl(p)">Sign in with {{ p.name }}</a>
           }
@@ -40,6 +40,11 @@ import { PageLocation } from './location';
         }
       </div>
     </kt-section>
+  `,
+  styles: `
+    /* A centred rule with "or" on it, closer to its neighbours than the form's gap. */
+    .or { display: flex; align-items: center; gap: var(--space-3); margin: calc(-1 * var(--space-2)) 0; color: var(--color-text-muted); font-size: var(--font-size-s); }
+    .or::before, .or::after { content: ''; flex: 1; border-top: 1px solid var(--color-border); }
   `,
 })
 export class SigninPage {

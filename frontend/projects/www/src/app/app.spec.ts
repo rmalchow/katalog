@@ -32,4 +32,16 @@ describe('routes', () => {
     const first = fixture.nativeElement.querySelector('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])');
     expect(first?.textContent).toContain('Skip to content');
   });
+
+  it('hides the top-bar Sign in link on /signin itself', async () => {
+    const fixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+    const signin = () => fixture.nativeElement.querySelector('.top a[href="/signin"]');
+    await router.navigateByUrl('/katas');
+    await fixture.whenStable();
+    expect(signin()).not.toBeNull();
+    await router.navigateByUrl('/signin?returnTo=%2F');
+    await fixture.whenStable();
+    expect(signin()).toBeNull();
+  });
 });

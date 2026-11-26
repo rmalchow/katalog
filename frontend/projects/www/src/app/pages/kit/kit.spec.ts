@@ -33,8 +33,20 @@ describe('KitPage', () => {
       const panel = el.querySelector(`[data-theme-scope=${m}]`)!;
       expect(panel.querySelectorAll('kt-tech').length).toBe(TECH.length);
     }
-    expect(el.querySelectorAll('tbody tr').length).toBe(TECH.length);
+    expect(el.querySelectorAll('.demo-table')[0].querySelectorAll('tbody tr').length).toBe(TECH.length);
     expect(el.querySelectorAll('[data-testid=tech-fallback] kt-tech, [data-testid=tech-fallback] kt-tech-icon').length).toBe(3) // pill, its own icon, standalone icon;
+    TestBed.inject(HttpTestingController).verify();
+  });
+
+  it('renders the code blocks section without an api request', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(KitPage);
+    await fixture.whenStable();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelectorAll('kt-code-block').length).toBeGreaterThanOrEqual(13); // 9 samples + prose 1 + setup 1 + 2 theme panels
+    expect(el.querySelectorAll('.demo-table')[1].querySelectorAll('tbody tr').length).toBe(12);
     TestBed.inject(HttpTestingController).verify();
   });
 });

@@ -65,6 +65,8 @@
 }
 .name, .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub { min-width: 0; color: var(--color-text-muted); }
+// Phones: the brand keeps its room; the sub-label (instance name) is the first thing to go.
+@media (max-width: 30rem) { .sub { display: none; } }
 .spacer { flex: 1; }
 .extras { display: flex; align-items: center; gap: var(--space-2); }
 .extras:empty { display: none; }

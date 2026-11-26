@@ -15,3 +15,4 @@ export * from './statuses';
 export * from './ui/copy-command';
 export * from './ui/error-alert';
 export * from './kit';
+export * from './code';

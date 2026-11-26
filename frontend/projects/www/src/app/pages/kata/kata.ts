@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { Router, RouterLink } from '@angular/router';
 import {
   Action,
+  Prose,
   ApiClient,
   ApiError,
   ATTEMPT_STATUS,
@@ -44,13 +45,16 @@ interface PersonaHint {
 /** `/katas/:owner/:name[?version=]`, design.md Decision 8. */
 @Component({
   selector: 'kt-kata-page',
-  imports: [RouterLink, Action, Badge, CopyCommand, ErrorAlert, Icon, List, NotFound, Page, Props, Row, Section, State, Status, TechPill, Time],
+  imports: [RouterLink, Action, Prose, Badge, CopyCommand, ErrorAlert, Icon, List, NotFound, Page, Props, Row, Section, State, Status, TechPill, Time],
   templateUrl: './kata.html',
   styles: `
     .meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
     .wrap { white-space: normal; }
     .check { display: flex; align-items: baseline; gap: var(--space-1); }
     p { margin: 0; }
+    .prereqs { margin-top: var(--space-3); }
+    .prereqs-label { font-size: var(--font-size-s); color: var(--color-text-muted); }
+    .prereqs ul { margin: var(--space-1) 0 0; padding-left: var(--space-5); overflow-wrap: anywhere; }
   `,
 })
 export class KataPage {
@@ -88,11 +92,15 @@ export class KataPage {
   /** A computed, so the lookup does not repeat when the content replaces the metadata. */
   private readonly personaRef = computed(() => this.meta()?.suggestedPersona);
   protected readonly objectives = computed(() => this.meta()?.objectives ?? []);
-  protected readonly learnerHtml = computed(() => renderMarkdown(this.content()?.instructions.learner ?? ''));
+  /** Headings demoted under the page's h1 and the section h2; a leading copy of the title is dropped (UAT-7). */
+  protected readonly learnerHtml = computed(() =>
+    renderMarkdown(this.content()?.instructions.learner ?? '', { headingOffset: 2, dropTitle: this.meta()?.title }),
+  );
   protected readonly teacherHtml = computed(() => {
     const t = this.content()?.instructions.teacher;
-    return t ? renderMarkdown(t) : null;
+    return t ? renderMarkdown(t, { headingOffset: 2 }) : null;
   });
+  protected readonly prerequisites = computed(() => this.meta()?.prerequisites ?? []);
   protected readonly crumbs = computed<Crumb[]>(() => [
     { label: 'Katas', link: '/katas' },
     { label: this.owner(), link: ['/', this.owner()] },
@@ -103,7 +111,6 @@ export class KataPage {
     return [
       { label: 'Published', value: v?.publishedAt.slice(0, 10) },
       { label: 'Commit', value: v?.commit.slice(0, 7), mono: true },
-      { label: 'Prerequisites', value: this.meta()?.prerequisites?.join(' ') },
     ];
   });
   protected readonly clone = computed(() => {

@@ -48,6 +48,8 @@ const CHUNK = 50;
   imports: [ReactiveFormsModule, Action, Badge, Combobox, ErrorAlert, FilterBar, Icon, List, More, Notice, Page, Row, SearchInput, Segmented, TechIcon, Toggle],
   templateUrl: './katas.html',
   styles: `
+    /* The search box gets a row of its own, above the filters, so the placeholder shows in full. */
+    kt-search-input { flex: 1 1 100%; }
     kt-combobox { flex: 1 1 10rem; }
     .semantic-off { margin-top: var(--space-2); }
     .head { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }

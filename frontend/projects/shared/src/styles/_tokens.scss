@@ -12,6 +12,11 @@
 //          ok 6.5  warn 6.4  bad 5.3  info 7.3  neutral 6.9
 //          tooltip 14.3  nav-text/nav 12.6  nav-muted/nav 6.9
 //          border-strong/surface 3.3  border/surface 1.4
+//   Code colours on surface-sunken / surface (code-blocks design.md Decision 6):
+//   light  keyword 8.6/8.9  string 7.0/7.2  number 5.4/5.5  comment 6.7/6.9  title 7.2/7.3  type 6.9/7.1
+//          attr 6.9/7.1  meta 6.8/7.0  regexp 6.9/7.1  variable 7.5/7.7  addition 7.0/7.2  deletion 7.5/7.7
+//   dark   keyword 7.6/8.1  string 9.5/10.2  number 8.9/9.5  comment 6.4/6.9  title 8.2/8.8  type 11.2/12.0
+//          attr 9.4/10.0  meta 8.4/8.9  regexp 8.2/8.7  variable 8.2/8.7  addition 9.5/10.2  deletion 7.8/8.3
 //   The strong border is the edge of inputs and neutral buttons, so it keeps 3:1 (WCAG 1.4.11):
 //   gray-450 light, #626c79 dark. amber-600 is #985a00 so warn text keeps 4.5:1 on amber-50.
 //
@@ -59,11 +64,19 @@
   --color-nav-text: #d5dae1;
   --color-nav-muted: var(--gray-400);
   --color-nav-active-bg: rgb(255 255 255 / 12%);
-  // Code colours (.prose pre, kt-copy-command); only the monochrome block is built now.
+  // Syntax colours (.kt-code in _base.scss, kt-copy-command).
   --color-code-keyword: var(--blue-700);
   --color-code-string: var(--green-700);
   --color-code-number: var(--amber-600);
-  --color-code-comment: var(--gray-500);
+  --color-code-comment: var(--gray-600);
+  --color-code-title: #6639ba;
+  --color-code-type: #8a4600;
+  --color-code-attr: #00626e;
+  --color-code-meta: #7a3e9d;
+  --color-code-regexp: #a3245c;
+  --color-code-variable: var(--red-700);
+  --color-code-addition: var(--green-700);
+  --color-code-deletion: var(--red-700);
 
   --shadow-1: 0 1px 2px rgb(22 26 32 / 0.08);
   --shadow-2: 0 4px 16px rgb(22 26 32 / 0.16);
@@ -104,6 +117,18 @@
   --color-skeleton: #232932;
   --color-topbar-bg: #161a20;
   --color-on-solid: #0e1116;
+  --color-code-keyword: #ff8fa8;
+  --color-code-string: #8fd694;
+  --color-code-number: #f2b36b;
+  --color-code-comment: #9aa3b0;
+  --color-code-title: #c9a8ff;
+  --color-code-type: #ffcf70;
+  --color-code-attr: #6fd3e0;
+  --color-code-meta: #d6a8f0;
+  --color-code-regexp: #ff9e80;
+  --color-code-variable: #ff9e80;
+  --color-code-addition: #8fd694;
+  --color-code-deletion: #f59a9a;
   --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-2: 0 4px 16px rgb(0 0 0 / 0.5);
   --shadow-section: 0 1px 2px rgb(0 0 0 / 0.3);

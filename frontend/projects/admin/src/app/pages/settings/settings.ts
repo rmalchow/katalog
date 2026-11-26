@@ -21,18 +21,18 @@ function textFor(e: unknown): string {
       @if (loadError(); as m) { <kt-notice tone="bad" icon="alert">{{ m }}</kt-notice> }
       @if (current()) {
         <form [formGroup]="form" (ngSubmit)="save()" class="kit-form">
-          <kt-section heading="Instance">
+          <kt-section heading="Instance" icon="settings">
             <div class="kit-grid">
               <kt-field label="Name" wide><input formControlName="name" /></kt-field>
               <kt-field label="Imprint URL"><input formControlName="imprint" /></kt-field>
               <kt-field label="Privacy URL"><input formControlName="privacy" /></kt-field>
             </div>
           </kt-section>
-          <kt-section heading="Sign-in">
+          <kt-section heading="Sign-in" icon="key">
             <label><input type="checkbox" class="kit-switch" role="switch" formControlName="passwordAuth" /> Password sign-in</label>
             <label><input type="checkbox" class="kit-switch" role="switch" formControlName="selfSignup" /> Self-signup (needs password sign-in)</label>
           </kt-section>
-          <kt-section heading="Profiles">
+          <kt-section heading="Profiles" icon="user">
             <fieldset class="kit-choices">
               <legend>Default profile visibility</legend>
               <label><input type="radio" formControlName="profileVisibility" value="public" /><span>{{ labels.public }}</span></label>
@@ -47,7 +47,7 @@ function textFor(e: unknown): string {
           </div>
         </form>
       }
-      <kt-section heading="Search index">
+      <kt-section heading="Search index" icon="search">
         <p>Rebuild the semantic search index from the published katas.</p>
         <div>
           <button ktAction type="button" id="reindex" [busy]="reindexing()" (click)="reindex()">Rebuild index</button>

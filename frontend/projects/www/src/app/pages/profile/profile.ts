@@ -65,7 +65,7 @@ export class ProfilePage {
       if (handle !== this.handle()) return;
       this.profile.set(p);
       this.katas.set(k.katas);
-      this.title.set(`${p.displayName} (@${p.handle})`);
+      this.title.set(p.displayName ? `${p.displayName} (@${p.handle})` : `@${p.handle}`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) this.notFound.set(true);
       else this.error.set(e);

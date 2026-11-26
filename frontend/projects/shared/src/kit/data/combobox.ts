@@ -280,14 +280,21 @@ export class Combobox implements ControlValueAccessor, OnDestroy {
     const t = raw.trim();
     const v = t ? this.normalize()(t) : '';
     if (v === null) {
-      this.text.set(this.value());
+      this.show(this.value());
       return;
     }
-    this.text.set(v);
+    this.show(v);
     if (v === this.value()) return;
     this.value.set(v);
     this.onChange(v);
     this.committed.emit(v);
+  }
+
+  /** Sets the text and the input at once: the [value] binding skips a write when the typed text
+   * never reached it (Enter before change detection ran), which would leave rejected text behind. */
+  private show(t: string): void {
+    this.text.set(t);
+    this.box().nativeElement.value = t;
   }
 
   private edited(): boolean {

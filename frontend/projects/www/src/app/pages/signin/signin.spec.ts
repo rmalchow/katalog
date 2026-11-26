@@ -35,6 +35,11 @@ describe('SigninPage', () => {
     );
   });
 
+  it('has the page heading as h1', async () => {
+    const { el } = await setup({}, inst());
+    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Sign in to Katalog (dev)');
+  });
+
   it('shows no password fields when disabled', async () => {
     const { el } = await setup({}, inst({ passwordAuth: false }));
     expect(el.querySelector('input')).toBeNull();

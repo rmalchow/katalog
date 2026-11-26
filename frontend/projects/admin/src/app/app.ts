@@ -10,11 +10,17 @@ import { AdminNav } from './shell/nav';
     <kt-shell brand="Katalog admin" [brandSub]="nav.instanceName()" [nav]="nav.sections()" [userMenu]="nav.userMenu()" [layout]="layout()">
       <ng-container topbar>
         @if (nav.publicUrl(); as url) {
-          <a ktAction kind="text" icon="external" [href]="url">Public site</a>
+          <a ktAction kind="text" icon="external" [href]="url"><span class="public-label">Public site</span></a>
         }
       </ng-container>
       <router-outlet />
     </kt-shell>
+  `,
+  // Phones: the link keeps its icon (and its name for screen readers), so the brand fits.
+  styles: `
+    @media (max-width: 30rem) {
+      .public-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    }
   `,
 })
 export class App {

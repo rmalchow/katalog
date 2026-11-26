@@ -7,7 +7,7 @@ import { Action, ApiClient, ApiError, ErrorAlert, Field, InstanceInfo, Section, 
   selector: 'kt-signup-page',
   imports: [ReactiveFormsModule, RouterLink, Action, ErrorAlert, Field, Section],
   template: `
-    <kt-section heading="Sign up">
+    <kt-section heading="Sign up" headingLevel="1">
       @if (!open()) {
         <p>Sign-up is closed on this instance. <a routerLink="/signin">Sign in</a></p>
       } @else if (done()) {

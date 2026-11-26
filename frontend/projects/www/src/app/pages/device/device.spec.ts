@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ActivatedRouteSnapshot, Router, RouterStateSnapshot, UrlTree, provideRouter } from '@angular/router';
+import { ActivatedRouteSnapshot, Router, RouterStateSnapshot, UrlTree, provideRouter, withComponentInputBinding } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { Session, type Me } from '@katalog/shared';
 import { routes } from '../../app.routes';
 import { DevicePage } from './device';
@@ -22,7 +23,7 @@ async function open(code = 'WDJB-MJHT') {
   TestBed.inject(Session).me.set({ handle: 'bob' } as Me);
   const http = TestBed.inject(HttpTestingController);
   const f = TestBed.createComponent(DevicePage);
-  f.componentRef.setInput('userCode', code);
+  f.componentRef.setInput('user_code', code);
   f.detectChanges();
   return { http, f, el: f.nativeElement as HTMLElement };
 }
@@ -50,6 +51,19 @@ describe('DevicePage', () => {
     http.expectOne('/api/v1/auth/device/WDJB-MJHT').flush(pending);
     await settle(f);
     for (const t of ['WDJB-MJHT', 'Katalog CLI', '@bob', 'Approve', 'Deny']) expect(el.textContent).toContain(t);
+  });
+
+  it('takes the code from ?user_code= when routed', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideRouter([{ path: 'device', component: DevicePage }], withComponentInputBinding()), provideHttpClient(), provideHttpClientTesting()],
+    });
+    TestBed.inject(Session).me.set({ handle: 'bob' } as Me);
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/device?user_code=WDJB-MJHT');
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/auth/device/WDJB-MJHT').flush(pending);
+    await new Promise((r) => setTimeout(r));
+    harness.detectChanges();
+    expect(harness.routeNativeElement?.textContent).toContain('Katalog CLI');
   });
 
   it('approve posts and says the terminal is logged in', async () => {

@@ -3,7 +3,7 @@
     <legend>Objectives</legend>
     @for (o of objectives(); track o.id; let i = $index) {
       <div class="objective" [formGroupName]="i">
-        <label class="check"><input type="checkbox" formControlName="met" /> {{ o.title }} <span class="muted kit-mono">{{ o.id }}</span></label>
+        <label class="check"><input type="checkbox" formControlName="met" /><span>{{ o.title }}<span class="slug kit-mono">{{ o.id }}</span></span></label>
         <kt-field [label]="'Comment on ' + o.title">
           <input type="text" formControlName="comment" placeholder="Optional" maxlength="2000" />
         </kt-field>

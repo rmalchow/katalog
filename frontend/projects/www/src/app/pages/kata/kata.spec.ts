@@ -51,6 +51,38 @@ async function open(me: Me | null, version?: string, patch: Partial<Kata> = {}) 
 }
 
 describe('KataPage', () => {
+  it('upgrades a fenced block in the instructions to a kt-code-block', async () => {
+    const { fixture, http, el } = await open({ handle: 'bob' } as Me);
+    http.expectOne(`${base}/versions/latest`).flush({
+      ...content('v1.2.0'), instructions: { learner: '# Build it\n\n```go\nfunc main() {}\n```\n' },
+    });
+    http.expectOne(`${base}/attempts`).flush({ started: 0, passed: 0, attempts: [] });
+    http.expectOne('/api/v1/attempts').flush({ attempts: [] });
+    http.expectOne('/api/v1/personas/katalog/socratic-questioner').flush({
+      owner: 'katalog', name: 'socratic-questioner', title: 'S', summary: '', instructions: '', commit: '', cloneUrl: '',
+    });
+    await settle(fixture);
+    expect(el.querySelector('.prose kt-code-block')).toBeTruthy();
+  });
+
+  it('one h1: drops the leading title heading, demotes the rest; prerequisites as a list', async () => {
+    const { fixture, http, el } = await open({ handle: 'bob' } as Me, undefined, { prerequisites: ['Go basics', 'Channels'] });
+    http.expectOne(`${base}/versions/latest`).flush({
+      ...content('v1.2.0'), prerequisites: ['Go basics', 'Channels'],
+      instructions: { learner: '# Worker pool with channels\n\n## Your task\n\nDo it.', teacher: '# Teacher notes: pool\n\nHint.' },
+    });
+    http.expectOne(`${base}/attempts`).flush({ started: 0, passed: 0, attempts: [] });
+    http.expectOne('/api/v1/attempts').flush({ attempts: [] });
+    http.expectOne('/api/v1/personas/katalog/socratic-questioner').flush({
+      owner: 'katalog', name: 'socratic-questioner', title: 'S', summary: '', instructions: '', commit: '', cloneUrl: '',
+    });
+    await settle(fixture);
+    expect(el.querySelectorAll('h1')).toHaveLength(1);
+    expect(el.querySelector('.prose h4')?.textContent).toBe('Your task');
+    expect([...el.querySelectorAll('.prose h3')].map((h) => h.textContent)).toEqual(['Teacher notes: pool']);
+    expect([...el.querySelectorAll('.prereqs li')].map((li) => li.textContent)).toEqual(['Go basics', 'Channels']);
+  });
+
   it('shows a pill per language and tool, unknown ones as plain text', async () => {
     const { el } = await open(null, undefined, { languages: ['golang'], tools: ['cargo'] });
     const pills = [...el.querySelectorAll('kt-tech')].map((p) => p.textContent?.trim());

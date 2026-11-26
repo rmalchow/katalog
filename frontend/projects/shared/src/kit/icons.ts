@@ -3,9 +3,9 @@ import {
   CircleExclamationPoint, CircleQuestionMark, CircleUser, Clock, Copy, Database, Download, Drama, Dumbbell,
   Ellipsis, ExternalLink, Eye, EyeOff, FingerprintPattern, FolderGit, FolderGit2, GitBranch,
   GitCommitHorizontal, House, Info, KeyRound, LayoutDashboard, LoaderCircle, Lock, LockOpen, LogOut,
-  Mail, Menu, Monitor, Moon, PenLine, Pencil, Plug, Plus, RefreshCw, Search, Settings, Shield,
+  Mail, Maximize2, Menu, Monitor, Moon, PenLine, Pencil, Plug, Plus, RefreshCw, Search, Settings, Shield,
   SquareTerminal, Star, Sun, Tags, Target, Trash, TriangleExclamationPoint, Upload, User, UserCheck,
-  Users, X, type IconNode,
+  Users, WrapText, X, type IconNode,
 } from 'lucide';
 
 /**
@@ -71,6 +71,8 @@ export const ICONS = {
   star: Star,
   download: Download,
   upload: Upload,
+  expand: Maximize2,
+  wrap: WrapText,
   // Technology glyphs (kit/tech/registry.ts) for languages and tools without a usable logo.
   code: Code,
   database: Database,

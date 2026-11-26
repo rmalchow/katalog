@@ -50,7 +50,7 @@ export function routeLayout(): Signal<ShellLayout | undefined> {
 })
 export class Shell {
   readonly brand = input('Katalog');
-  /** Muted text after the brand (admin: the instance name). */
+  /** Muted text after the brand (admin: the instance name); left out when the brand already says it. */
   readonly brandSub = input<string | null | undefined>(null);
   readonly brandLink = input('/');
   readonly nav = input<NavSection[]>([]);
@@ -66,6 +66,10 @@ export class Shell {
   private readonly injector = inject(Injector);
   private readonly toggle = viewChild<ElementRef<HTMLButtonElement>>('toggle');
 
+  protected readonly sub = computed(() => {
+    const s = this.brandSub()?.trim();
+    return s && !this.brand().toLowerCase().includes(s.toLowerCase()) ? s : null;
+  });
   protected readonly hasNav = computed(() => this.layout() === 'app' && this.nav().some((s) => s.entries.length > 0));
   /** The drawer (below 52rem). */
   protected readonly open = signal(false);
@@ -78,6 +82,7 @@ export class Shell {
   protected readonly hasFooter = computed(() => !!this.legal() || this.footerLinks().length > 0);
 
   constructor() {
+    let path: string | null = null;
     inject(Router)
       .events.pipe(takeUntilDestroyed())
       .subscribe((e) => {
@@ -86,9 +91,14 @@ export class Shell {
           this.loading.set(false);
           this.open.set(false);
         }
-        // After each navigation (not the first page load) move focus to the new page's <h1>, so
-        // screen readers announce it; the main area when it has none yet.
-        if (e instanceof NavigationEnd && e.id > 1) afterNextRender(() => focusHeading(), { injector: this.injector });
+        // After each navigation to another path (not the first page load, not a query-only change
+        // such as a filter) move focus to the new page's <h1>, so screen readers announce it; the
+        // main area when it has none yet.
+        if (e instanceof NavigationEnd) {
+          const next = e.urlAfterRedirects.split(/[?#]/)[0];
+          if (path !== null && next !== path) afterNextRender(() => focusHeading(), { injector: this.injector });
+          path = next;
+        }
       });
   }
 

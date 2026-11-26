@@ -6,6 +6,7 @@ import {
   Status, USER_STATUS, formatDate, type AdminUser, type Role,
 } from '@katalog/shared';
 import { PendingCount } from '../../shell/pending-count';
+import { PageTitle } from '../../title-strategy';
 
 const TEXTS: Record<string, string> = {
   last_admin: 'This is the only active admin. Make someone else admin first.',
@@ -76,6 +77,7 @@ export class UserPage {
   private readonly session = inject(Session);
   private readonly info = inject(InstanceInfo);
   private readonly pending = inject(PendingCount);
+  private readonly title = inject(PageTitle);
 
   readonly id = input.required<string>();
 
@@ -123,6 +125,7 @@ export class UserPage {
 
   private fail(e: unknown): void {
     const err = e instanceof ApiError ? e : new ApiError(0, 'unavailable', '');
+    if (err.status === 404 && !this.user()) this.title.set('Not found');
     this.err.set(err.code in TEXTS ? new ApiError(err.status, err.code, TEXTS[err.code]) : err);
   }
 

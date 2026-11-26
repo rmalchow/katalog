@@ -142,6 +142,7 @@ describe('AttemptPage', () => {
     await fixture.whenStable();
     http.expectNone('/api/v1/submissions/s1/reviews');
     expect(el.querySelector('kt-field .error')?.textContent).toContain('Write a summary');
+    expect(document.activeElement).toBe(el.querySelector('kt-review-form textarea'));
   });
 
   it('offers admins the form on platform katas', async () => {

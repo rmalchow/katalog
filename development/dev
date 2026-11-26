@@ -154,7 +154,9 @@ check)
 	;;
 ui-check)
 	prepare
-	compose --profile ui run --rm --no-deps ui sh scripts/check.sh
+	# The one-off container inherits the ui service's Traefik labels; without this Traefik would
+	# balance live site requests onto it while the check runs (intermittent 502s).
+	compose --profile ui run --rm --no-deps --label traefik.enable=false ui sh scripts/check.sh
 	;;
 seed)
 	api="http://127.0.0.1:$(setting DEV_API_PORT 8280)"

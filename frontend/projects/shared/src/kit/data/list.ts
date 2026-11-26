@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, ViewEncapsulation, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, ViewEncapsulation, afterNextRender, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Action } from '../core/action';
 import { State } from '../core/state';
@@ -10,9 +10,12 @@ export type ListState = 'loading' | 'error' | 'ready';
 /**
  * <kt-list label="Users" [state] [error] [busy] [count] [filtered] (retry) (clear)>: the frame of
  * every list. Slots: [band] (filter bar), [head] (column head), default (the li[ktRow]s, projected
- * into the <ul>), [empty] (empty text), [foot] (pager). Multi-column rows: style="--cols: …" on the
- * list and class="cols" on the rows; [head] uses the same template.
+ * into the <ul>), [empty] (empty text), [foot] (pager; hidden while there are no rows). Multi-column rows: style="--cols: …" on the
+ * list and class="cols" on the rows; [head] uses the same template; data-label on a cell labels it once
+ * the row collapses to one column.
  * Unencapsulated so it can lay out the projected [head]; every rule is scoped under kt-list.
+ * A removed row that held focus (deleted from inside it) hands focus on: to the next row, else the
+ * previous one, else the enclosing section's heading, else the list.
  */
 @Component({
   selector: 'kt-list',
@@ -37,7 +40,7 @@ export type ListState = 'loading' | 'error' | 'ready';
     }
     <div class="kt-list-head" [hidden]="!rows()"><ng-content select="[head]" /></div>
     <ul [attr.aria-label]="label()" [attr.aria-busy]="busy() ? 'true' : null" [hidden]="!rows()"><ng-content /></ul>
-    <div class="kt-list-foot"><ng-content select="[foot]" /></div>
+    <div class="kt-list-foot" [hidden]="!rows()"><ng-content select="[foot]" /></div>
   `,
   styles: `
     kt-list {
@@ -70,11 +73,15 @@ export type ListState = 'loading' | 'error' | 'ready';
     kt-list > ul { margin: 0; padding: 0; list-style: none; }
     kt-list > ul > li + li { border-top: 1px solid var(--color-border); }
     .kt-list-foot { padding: var(--space-2) var(--space-4); border-top: 1px solid var(--color-border); }
-    @container (max-width: 48rem) { .kt-list-head { display: none; } }
+    @container (max-width: 48rem) {
+      .kt-list-head { display: none; }
+      /* Multi-column rows are one column now and the head is gone: cells with data-label="Email" say what they are. */
+      kt-list li.cols [data-label]::before { content: attr(data-label) ': '; color: var(--color-text-muted); font-size: var(--font-size-s); }
+    }
   `,
-  host: { '[attr.aria-busy]': 'state() === "loading" ? "true" : null' },
+  host: { '[attr.aria-busy]': 'state() === "loading" ? "true" : null', '(focusin)': 'focused = $any($event.target)' },
 })
-export class List {
+export class List implements OnDestroy {
   readonly label = input<string>();
   readonly state = input<ListState>('ready');
   readonly error = input<unknown>();
@@ -86,6 +93,42 @@ export class List {
   readonly filtered = input(false);
   readonly retry = output<void>();
   readonly clear = output<void>();
+
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  protected focused: Element | null = null;
+  private observer: MutationObserver | undefined;
+
+  constructor() {
+    afterNextRender(() => {
+      const ul = this.host.querySelector(':scope > ul');
+      if (!ul || typeof MutationObserver === 'undefined') return;
+      this.observer = new MutationObserver((records) => this.removed(ul, records));
+      this.observer.observe(ul, { childList: true });
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.observer?.disconnect();
+  }
+
+  private removed(ul: Element, records: MutationRecord[]): void {
+    const lost = this.focused;
+    if (!lost || lost.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
+    for (const r of records) {
+      const gone = [...r.removedNodes].some((n) => n === lost || n.contains(lost));
+      if (!gone) continue;
+      const next = r.nextSibling instanceof HTMLElement ? r.nextSibling : null;
+      const rows = [...ul.children] as HTMLElement[];
+      const row = next && rows.includes(next) ? next : rows.at(-1);
+      const target =
+        row?.querySelector<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])') ??
+        this.host.closest('kt-section')?.querySelector<HTMLElement>('h1, h2, h3') ??
+        this.host;
+      if (!target.matches('a[href], button, input, [tabindex]')) target.setAttribute('tabindex', '-1');
+      target.focus();
+      return;
+    }
+  }
 
   protected empty(): boolean {
     return this.state() === 'ready' && this.count() === 0;
@@ -140,6 +183,8 @@ export class List {
     .text { flex: 1; min-width: 0; }
     .title { font-weight: 500; overflow-wrap: anywhere; }
     .secondary { overflow: hidden; color: var(--color-text-muted); font-size: var(--font-size-s); text-overflow: ellipsis; white-space: nowrap; }
+    /* An ellipsis must not hide links: secondary text with links wraps instead. */
+    .secondary:has(a) { white-space: normal; }
     .end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
     .media:empty, .secondary:empty, .end:empty { display: none; }
     .chevron { flex: none; color: var(--color-text-muted); }
@@ -151,6 +196,15 @@ export class List {
     :host(.cols) .text, :host(.cols) .title { display: contents; font-weight: inherit; }
     :host(.cols) .chevron { position: absolute; right: var(--space-4); top: 50%; translate: 0 -50%; }
     @container (max-width: 48rem) { :host(.cols) .body { grid-template-columns: 1fr; gap: var(--space-1); } }
+    /* Narrow list (phones): the [end] slot moves below the text, so the title keeps the full width. */
+    @container (max-width: 36rem) {
+      :host(:not(.cols)) .body { flex-wrap: wrap; row-gap: var(--space-1); }
+      :host(:not(.cols)) .text { flex: 1 1 0; }
+      :host(:not(.cols)) .end { flex: 1 0 100%; justify-content: flex-start; min-width: 0; }
+      :host(:not(.cols)) .media:not(:empty) ~ .end { flex-basis: calc(100% - 2.5rem - var(--space-3)); margin-left: calc(2.5rem + var(--space-3)); }
+      :host(:not(.cols)) a.body { padding-right: calc(var(--space-4) + 1.5rem); }
+      :host(:not(.cols)) .chevron { position: absolute; right: var(--space-4); top: 50%; translate: 0 -50%; }
+    }
   `,
 })
 export class Row {

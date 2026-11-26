@@ -7,7 +7,7 @@ import { Action, ApiClient, ApiError, ErrorAlert, Field, Section } from '@katalo
   selector: 'kt-verify-email-page',
   imports: [ReactiveFormsModule, RouterLink, Action, ErrorAlert, Field, Section],
   template: `
-    <kt-section heading="Verify your email">
+    <kt-section heading="Verify your email" headingLevel="1">
       @switch (state()) {
         @case ('working') { <p role="status">Verifying…</p> }
         @case ('ok') {

@@ -17,7 +17,7 @@ class Page {}
 @Component({
   imports: [Shell, RouterOutlet],
   template: `
-    <kt-shell brand="Katalog" [nav]="nav" [layout]="layout()" [footerLinks]="footerLinks()">
+    <kt-shell brand="Katalog admin" [brandSub]="sub()" [nav]="nav" [layout]="layout()" [footerLinks]="footerLinks()">
       <a topbar href="/signin">Sign in</a>
       <router-outlet />
     </kt-shell>
@@ -25,6 +25,7 @@ class Page {}
 })
 class Host {
   readonly layout = signal<ShellLayout>('app');
+  readonly sub = signal<string | null>(null);
   readonly footerLinks = signal<{ label: string; link: string }[]>([]);
   readonly nav: NavSection[] = [
     {
@@ -107,6 +108,29 @@ describe('Shell', () => {
     const first = el.querySelector('a[href], button');
     expect(first?.classList.contains('skip-link')).toBe(true);
     (first as HTMLAnchorElement).click();
+    expect(document.activeElement?.textContent).toBe('Page');
+  });
+
+  it('shows the sub-label only when the brand does not already say it', async () => {
+    const { fixture, el } = await render();
+    fixture.componentInstance.sub.set('Katalog');
+    await fixture.whenStable();
+    expect(el.querySelector('.top .sub')).toBeNull();
+    fixture.componentInstance.sub.set('Acme School');
+    await fixture.whenStable();
+    expect(el.querySelector('.top .sub')?.textContent).toBe('Acme School');
+  });
+
+  it('moves focus to the heading when the path changes, not on a query-only change', async () => {
+    const { fixture, el } = await render('/katas');
+    const router = TestBed.inject(Router);
+    const probe = el.querySelector<HTMLAnchorElement>('.top a[href="/signin"]')!;
+    probe.focus();
+    await router.navigateByUrl('/katas?q=go');
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(probe);
+    await router.navigateByUrl('/approvals');
+    await fixture.whenStable();
     expect(document.activeElement?.textContent).toBe('Page');
   });
 

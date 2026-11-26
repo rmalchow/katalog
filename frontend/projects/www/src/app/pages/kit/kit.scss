@@ -8,3 +8,4 @@
 .demo-panel { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3); background: var(--color-bg); color: var(--color-text); border: 1px solid var(--color-border); border-radius: var(--radius-s); }
 .demo-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-s); margin-bottom: var(--space-4); display: block; overflow-x: auto; }
 .demo-table th, .demo-table td { text-align: left; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--color-border); }
+.demo-code-panel { display: block; background: var(--color-bg); }

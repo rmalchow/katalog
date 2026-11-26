@@ -10,7 +10,7 @@ const same = (g: AbstractControl): ValidationErrors | null =>
   selector: 'kt-reset-password-page',
   imports: [ReactiveFormsModule, RouterLink, Action, ErrorAlert, Field, Section],
   template: `
-    <kt-section heading="Set your password">
+    <kt-section heading="Set your password" headingLevel="1">
       @if (!token()) {
         @if (sent()) {
           <p role="status">If an account exists for this address, we sent a link.</p>

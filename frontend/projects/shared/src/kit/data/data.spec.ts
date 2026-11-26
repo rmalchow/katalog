@@ -174,6 +174,14 @@ class DialogHost {
   readonly open = signal(false);
 }
 
+@Component({
+  imports: [Dialog],
+  template: `<kt-dialog [(open)]="open" heading="Big" size="full">body</kt-dialog>`,
+})
+class FullDialogHost {
+  readonly open = signal(false);
+}
+
 describe('Dialog', () => {
   afterEach(() => TestBed.resetTestingModule());
 
@@ -192,6 +200,25 @@ describe('Dialog', () => {
     await settle(f);
     expect(f.componentInstance.open()).toBe(false);
     expect(document.querySelector('#dlg-name')).toBeNull();
+  });
+});
+
+describe('Dialog size', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('size="full" marks the panel data-size="full"; the default is "m"', async () => {
+    const f = TestBed.createComponent(FullDialogHost);
+    await f.whenStable();
+    f.componentInstance.open.set(true);
+    await settle(f);
+    expect(document.querySelector('.panel')?.getAttribute('data-size')).toBe('full');
+    f.componentInstance.open.set(false);
+    await settle(f);
+    const g = TestBed.createComponent(DialogHost);
+    await g.whenStable();
+    g.componentInstance.open.set(true);
+    await settle(g);
+    expect(document.querySelector('.panel')?.getAttribute('data-size')).toBe('m');
   });
 });
 

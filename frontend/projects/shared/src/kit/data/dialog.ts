@@ -25,7 +25,7 @@ let nextId = 0;
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ng-template #tpl>
-      <div class="panel">
+      <div class="panel" [attr.data-size]="size()">
         <h2 [id]="id">{{ heading() }}</h2>
         <div class="body"><ng-content /></div>
         <div class="actions"><ng-content select="[actions]" /></div>
@@ -47,6 +47,8 @@ let nextId = 0;
       border-radius: var(--radius-m);
       box-shadow: var(--shadow-2);
     }
+    .panel[data-size='full'] { height: 100%; max-height: none; overflow: hidden; }
+    .panel[data-size='full'] .body { flex: 1; min-height: 0; overflow: auto; }
     h2 { margin: 0; font-size: var(--font-size-l); }
     .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
     .actions:empty { display: none; }
@@ -57,6 +59,8 @@ let nextId = 0;
 export class Dialog implements OnDestroy {
   readonly open = model(false);
   readonly heading = input.required<string>();
+  /** `full` fills the viewport (code lightbox); `m` is the default form-sized dialog. */
+  readonly size = input<'m' | 'full'>('m');
 
   protected readonly id = `kt-dialog-${nextId++}`;
   private readonly tpl = viewChild.required<TemplateRef<unknown>>('tpl');
@@ -81,7 +85,9 @@ export class Dialog implements OnDestroy {
       // document order means a field in the body wins over the action buttons.
       autoFocus: 'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [href]',
       restoreFocus: true,
-      width: 'min(32rem, calc(100vw - 2rem))',
+      ...(this.size() === 'full'
+        ? { width: 'calc(100vw - 1rem)', maxWidth: '120rem', height: 'calc(100dvh - 1rem)' }
+        : { width: 'min(32rem, calc(100vw - 2rem))' }),
     });
     this.ref = ref;
     ref.closed.subscribe(() => {

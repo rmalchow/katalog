@@ -376,6 +376,16 @@ describe('Combobox', () => {
     expect(h.commits).toEqual([]);
   });
 
+  it('reverts rejected text typed and entered before change detection ran', async () => {
+    const { h, input, key } = await setup();
+    input.value = 'bad';
+    input.dispatchEvent(new Event('input'));
+    await key('Enter');
+    expect(input.value).toBe('');
+    expect(h.ctl.value).toBe('');
+    expect(h.commits).toEqual([]);
+  });
+
   it('shows the chip look with × while set; × clears and commits', async () => {
     const { h, el, input, settle } = await setup((x) => x.ctl.setValue('go'));
     expect(el.querySelector('.box')!.classList).toContain('filled');

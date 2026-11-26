@@ -73,21 +73,26 @@ h1:focus, main:focus { outline: none; }
 .prose {
   font-size: var(--font-size-l);
   line-height: 1.65;
+  overflow-wrap: break-word; // long URLs in running text
   letter-spacing: 0.01em;
   h1, h2, h3, h4 { margin: 1.5em 0 0.5em; }
   h1 { font-size: var(--font-size-2xl); }
   h2 { font-size: var(--font-size-xl); }
   h3, h4 { font-size: var(--font-size-l); }
+  h5, h6 { font-size: var(--font-size-m); }
   > :first-child { margin-top: 0; }
-  > :is(p, ul, ol, dl, blockquote, h1, h2, h3, h4, h5, h6) { max-width: 68ch; }
+  :is(p, h1, h2, h3, h4, h5, h6, dt, dd) { max-width: 68ch; }
+  li:not(:has(pre, table, kt-code-block)) { max-width: 68ch; }
   p, ul, ol, pre, table, blockquote { margin: 0 0 1em; }
   li + li { margin-top: 0.25em; }
-  code {
+  code:not(.kt-code) {
     padding: 0.1em 0.3em;
     background: var(--color-surface-sunken);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-s);
     font-size: 0.9em;
+    // Long unbreakable snippets (paths, call chains) wrap instead of widening the page (UAT-4).
+    overflow-wrap: anywhere;
     // A wrapped snippet keeps its box on every line instead of only the first and last.
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
@@ -100,13 +105,61 @@ h1:focus, main:focus { outline: none; }
     background: var(--color-surface-sunken);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-m);
-    code { padding: 0; background: none; border: 0; font-size: inherit; }
+    code:not(.kt-code) { padding: 0; background: none; border: 0; font-size: inherit; }
   }
   // Full content width; a table wider than that scrolls on its own instead of squeezing its cells.
   table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: var(--font-size-m); }
   th, td { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--color-border); text-align: left; vertical-align: top; }
-  td code { line-height: 1.9; }
+  td code:not(.kt-code) { line-height: 1.9; }
   blockquote { margin-inline: 0; padding-left: var(--space-4); border-left: 3px solid var(--color-border-strong); color: var(--color-text-muted); }
+}
+
+// Code blocks (code-blocks design.md Decisions 4, 6): global because the lightbox renders in the CDK
+// overlay and the lines are [innerHTML]. Numbers are a CSS counter: never selected or copied.
+.kt-code {
+  display: block;
+  min-width: max-content;
+  counter-reset: kt-line;
+  white-space: pre;
+  tab-size: 4;
+  font-family: var(--font-mono);
+  font-feature-settings: var(--font-mono-features);
+  &[data-wrap] { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+  .hljs-keyword, .hljs-selector-tag, .hljs-doctag, .hljs-template-tag, .hljs-name { color: var(--color-code-keyword); }
+  .hljs-string, .hljs-char.escape_ { color: var(--color-code-string); }
+  .hljs-number, .hljs-literal { color: var(--color-code-number); }
+  .hljs-comment, .hljs-quote { color: var(--color-code-comment); font-style: italic; }
+  .hljs-title, .hljs-title.function_, .hljs-section { color: var(--color-code-title); }
+  .hljs-type, .hljs-built_in, .hljs-title.class_ { color: var(--color-code-type); }
+  .hljs-attr, .hljs-attribute, .hljs-property, .hljs-selector-attr, .hljs-selector-class,
+  .hljs-selector-id, .hljs-selector-pseudo { color: var(--color-code-attr); }
+  .hljs-meta { color: var(--color-code-meta); }
+  .hljs-meta .hljs-keyword { color: var(--color-code-keyword); }
+  .hljs-regexp, .hljs-link, .hljs-symbol, .hljs-bullet { color: var(--color-code-regexp); }
+  .hljs-variable, .hljs-template-variable { color: var(--color-code-variable); }
+  .hljs-addition { color: var(--color-code-addition); }
+  .hljs-deletion { color: var(--color-code-deletion); }
+  .hljs-emphasis { font-style: italic; }
+  .hljs-strong { font-weight: 700; }
+}
+.kt-code-line {
+  display: grid;
+  grid-template-columns: calc(var(--kt-code-digits, 1) * 1ch + var(--space-3)) 1fr;
+  min-height: 1lh;
+  &::before {
+    content: counter(kt-line);
+    content: counter(kt-line) / '';
+    counter-increment: kt-line;
+    position: sticky;
+    left: 0;
+    padding-right: var(--space-3);
+    background: var(--color-surface-sunken);
+    color: var(--color-text-muted);
+    text-align: right;
+    user-select: none;
+  }
+  // The line's one content element (a grid places every child in its own cell).
+  > .kt-code-text { min-width: 0; }
 }
 
 // Motion: the only three animations.

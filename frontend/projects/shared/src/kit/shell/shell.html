@@ -10,7 +10,7 @@
     <span class="mark"><kt-icon name="kata" /></span>
     <span class="name">{{ brand() }}</span>
   </a>
-  @if (brandSub()) { <span class="sub">{{ brandSub() }}</span> }
+  @if (sub(); as sub) { <span class="sub">{{ sub }}</span> }
   <span class="spacer"></span>
   @if (events.reconnecting()) { <kt-connection-hint /> }
   <div class="extras"><ng-content select="[topbar]" /></div>

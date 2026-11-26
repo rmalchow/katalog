@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, ElementRef, Injector, afterNextRender, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Action, ApiClient, Badge, Confirm, Dialog, ErrorAlert, Field, Identifier, List, Row, Section, Time, type Token } from '@katalog/shared';
 
@@ -7,7 +7,7 @@ import { Action, ApiClient, Badge, Confirm, Dialog, ErrorAlert, Field, Identifie
   imports: [ReactiveFormsModule, ErrorAlert, Section, List, Row, Badge, Time, Confirm, Dialog, Field, Action, Identifier],
   template: `
     @if (created(); as t) {
-      <kt-section heading="Your new token" icon="key">
+      <kt-section heading="Your new token" icon="key" class="new-token">
         <p role="status"><kt-badge tone="ok" icon="ok">Created</kt-badge> Copy your new token now. It is shown only once.</p>
         <div><kt-identifier [value]="t" label="token" copy /></div>
       </kt-section>
@@ -57,6 +57,8 @@ import { Action, ApiClient, Badge, Confirm, Dialog, ErrorAlert, Field, Identifie
 })
 export class AccountTokensPage {
   private readonly api = inject(ApiClient);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly injector = inject(Injector);
   protected readonly scopes = [
     { id: 'katalog', name: 'katalog', help: 'use the api as you (CLI, scripts)' },
     { id: 'gitRead', name: 'git:read', help: 'clone and fetch' },
@@ -105,6 +107,8 @@ export class AccountTokensPage {
       const t = await this.api.post<Token>('/api/v1/me/tokens', { name: v.name.trim(), scopes, expiresInDays: v.days });
       this.created.set(t.token ?? null);
       this.open.set(false);
+      // After the dialog has handed focus back to "New token": on to the copy button of the new token.
+      afterNextRender(() => this.host.querySelector<HTMLElement>('.new-token kt-identifier button')?.focus(), { injector: this.injector });
       this.form.controls.name.reset();
       await this.load();
     } catch (e) {

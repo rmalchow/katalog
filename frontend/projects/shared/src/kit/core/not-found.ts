@@ -1,9 +1,13 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { RouterLink, TitleStrategy } from '@angular/router';
 import { Action } from './action';
 import { Page } from './page';
 
-/** <kt-not-found><a ktAction routerLink="/katas">Browse katas</a></kt-not-found>: the shared 404 body. */
+/**
+ * <kt-not-found><a ktAction routerLink="/katas">Browse katas</a></kt-not-found>: the shared 404 body.
+ * Also titles the document "Not found" through the app's TitleStrategy, when it offers `set(page)`
+ * (both apps' PageTitle do), so a page that turns into a 404 after loading needs no code for it.
+ */
 @Component({
   selector: 'kt-not-found',
   imports: [Action, Page, RouterLink],
@@ -18,4 +22,9 @@ import { Page } from './page';
   `,
   styles: `.actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }`,
 })
-export class NotFound {}
+export class NotFound {
+  constructor() {
+    const strategy = inject(TitleStrategy, { optional: true }) as (TitleStrategy & { set?: (page: string) => void }) | null;
+    strategy?.set?.('Not found');
+  }
+}

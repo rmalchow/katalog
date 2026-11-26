@@ -37,9 +37,16 @@ import { Section } from '../core/section';
     </kt-section>
   `,
   styles: `
-    :host { display: block; }
+    :host { display: block; container-type: inline-size; }
     .lock { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
     input { width: 16rem; max-width: 100%; }
+    /* Narrow: the unlock control drops below the heading instead of squeezing it. */
+    @container (max-width: 36rem) {
+      :host ::ng-deep .head { flex-wrap: wrap; }
+      :host ::ng-deep .head > .actions { flex: 1 1 100%; }
+      .lock { flex: 1 1 100%; }
+      input { flex: 1 1 12rem; width: auto; }
+    }
   `,
 })
 export class DangerZone {

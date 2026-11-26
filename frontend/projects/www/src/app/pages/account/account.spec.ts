@@ -65,6 +65,7 @@ describe('account and profile pages', () => {
     f.detectChanges();
     const text = (f.nativeElement as HTMLElement).textContent!;
     expect(text).toContain('katalog_pat_secret');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Copy token');
     const f2 = TestBed.createComponent(AccountTokensPage);
     http.expectOne('/api/v1/me/tokens').flush({ tokens: [t] });
     await f2.whenStable();

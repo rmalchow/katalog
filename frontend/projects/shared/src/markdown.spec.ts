@@ -1,15 +1,15 @@
 import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { renderMarkdown } from './markdown';
+import { type MarkdownOptions, renderMarkdown } from './markdown';
 
 @Component({ selector: 'kt-md-host', template: '<div [innerHTML]="html()"></div>' })
 class Host {
   readonly html = input.required<string>();
 }
 
-function render(md: string): HTMLElement {
+function render(md: string, opts?: MarkdownOptions): HTMLElement {
   const f = TestBed.createComponent(Host);
-  f.componentRef.setInput('html', renderMarkdown(md));
+  f.componentRef.setInput('html', renderMarkdown(md, opts));
   f.detectChanges();
   return f.nativeElement.querySelector('div');
 }
@@ -20,6 +20,23 @@ describe('renderMarkdown', () => {
     expect(el.querySelector('h1')?.textContent).toBe('Title');
     expect(el.querySelector('pre code')?.textContent).toContain('fmt.Println(1)');
     expect(el.querySelector('p code')?.textContent).toBe('x');
+  });
+
+  it('names the fence word in the code class ([ktProse] reads it)', () => {
+    expect(render('```go\nx\n```').querySelector('pre > code')?.className).toBe('language-go');
+    expect(render('```\nx\n```').querySelector('pre > code')?.hasAttribute('class')).toBe(false);
+  });
+
+  it('demotes headings by an offset, capped at h6', () => {
+    const el = render('# A\n\n## B\n\n###### F', { headingOffset: 2 });
+    expect([...el.querySelectorAll('h1, h2, h3, h4, h5, h6')].map((h) => h.tagName)).toEqual(['H3', 'H4', 'H6']);
+  });
+
+  it('drops a leading heading equal to the title, and only that', () => {
+    const el = render('\n# Worker pool \n\nText\n\n# Worker pool', { dropTitle: 'worker pool' });
+    expect(el.querySelectorAll('h1')).toHaveLength(1);
+    expect(el.firstElementChild?.tagName).toBe('P');
+    expect(render('# Other\n\nText', { dropTitle: 'Worker pool' }).querySelector('h1')?.textContent).toBe('Other');
   });
 
   it('strips onerror and script elements', () => {
