@@ -98,8 +98,12 @@ export class KitPage {
   /** Computed live from the running tokens, not from design.md: chosen colour (null = currentColor) and worst ratio per theme. */
   protected readonly techRows = TECH.map((e) => ({
     e,
-    source: e.brand ? `Simple Icons: ${e.brand.title}` : `glyph: ${e.glyph}`,
-    licence: e.brand ? (e.brand.license?.type ?? e.brand.license?.url ?? 'none recorded') : 'ISC (lucide)',
+    source: e.brand ? `Simple Icons: ${e.brand.title}` : e.art ? `vendored: ${e.art.title}` : `glyph: ${e.glyph}`,
+    licence: e.brand
+      ? (e.brand.license?.type ?? e.brand.license?.url ?? 'none recorded')
+      : e.art
+        ? e.art.licenses.map((l) => l.type).join(' + ')
+        : 'ISC (lucide)',
     themes: this.modes.map((mode) => {
       const colour = this.techColours.colour(e, mode);
       // The brand hex's worst ratio, also when it lost to currentColor (design.md Decision 2's "text (2.0)").

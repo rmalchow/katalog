@@ -84,7 +84,7 @@ let nextId = 0;
         @for (r of rows(); track $index) {
           <div class="opt" role="option" [id]="id + '-list-' + $index" [attr.aria-selected]="$index === active()"
                (click)="choose($index)">
-            <span>@if (tech()) { <kt-tech-icon decorative [value]="r.value" /> }{{ r.pre }}@if (r.hit) {<mark>{{ r.hit }}</mark>}{{ r.post }}</span>
+            <span class="lbl">@if (tech()) { <kt-tech-icon decorative [value]="r.value" /> }<span>{{ r.pre }}@if (r.hit) {<mark>{{ r.hit }}</mark>}{{ r.post }}</span></span>
             @if (r.count !== undefined) { <span class="kit-num count">{{ r.count }}</span> }
           </div>
         }
@@ -152,6 +152,7 @@ let nextId = 0;
     .opt:hover { background: var(--color-surface-hover); }
     .opt[aria-selected='true'] { background: var(--color-primary-selected); }
     .state, .count { color: var(--color-text-muted); }
+    .lbl { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
     mark { color: inherit; background: none; font-weight: 700; }
     @media (pointer: coarse) { .opt { min-height: 44px; box-sizing: border-box; } }
   `,

@@ -1,6 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { siGo } from 'simple-icons';
+import { siRust } from 'simple-icons';
 import { describe, expect, it } from 'vitest';
 import { Theme, type ThemeMode } from '../../theme';
 import { TechColours } from './tech-colours';
@@ -31,17 +31,28 @@ function render(colour: (mode: ThemeMode) => string | null = () => null) {
 }
 
 describe('kt-tech-icon', () => {
-  it('draws the logo of an alias as one path, named as an image', () => {
-    const { icon } = render();
+  it('draws the Go gopher for an alias in its own colours, named as an image', () => {
+    const { icon } = render(() => '#000000');
     expect(icon().querySelectorAll('svg').length).toBe(1);
-    const paths = icon().querySelectorAll('svg path');
-    expect(paths.length).toBe(1);
-    expect(paths[0].getAttribute('d')).toBe(siGo.path);
+    expect(icon().querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 128 128');
+    const fills = new Set(Array.from(icon().querySelectorAll('svg path'), (p) => p.getAttribute('fill')));
+    expect(fills.has('#6AD7E5')).toBe(true);
+    expect(fills.has('#000000')).toBe(false);
+    expect(icon().querySelector('kt-icon')).toBeNull();
     expect(icon().getAttribute('data-tech')).toBe('go');
     expect(icon().hasAttribute('data-known')).toBe(false);
     expect(icon().getAttribute('role')).toBe('img');
     expect(icon().getAttribute('aria-label')).toBe('Go');
     expect(icon().hasAttribute('aria-hidden')).toBe(false);
+  });
+
+  it('draws a Simple Icons logo as one path', () => {
+    const { fixture, icon } = render();
+    fixture.componentInstance.value.set('rs');
+    fixture.detectChanges();
+    const paths = icon().querySelectorAll('svg path');
+    expect(paths.length).toBe(1);
+    expect(paths[0].getAttribute('d')).toBe(siRust.path);
   });
 
   it('is hidden from assistive technology when decorative', () => {
@@ -65,6 +76,8 @@ describe('kt-tech-icon', () => {
 
   it('fills with the colour of the current theme, else currentColor', () => {
     const { fixture, icon, mode } = render((m) => (m === 'dark' ? '#00ADD8' : null));
+    fixture.componentInstance.value.set('rust');
+    fixture.detectChanges();
     const fill = () => icon().querySelector('path')?.getAttribute('fill');
     expect(fill()).toBe('currentColor');
     mode.set('dark');

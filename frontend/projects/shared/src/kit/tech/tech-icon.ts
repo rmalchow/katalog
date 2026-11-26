@@ -10,8 +10,9 @@ const SVG = 'http://www.w3.org/2000/svg';
 /**
  * <kt-tech-icon [value]="'golang'" />: a language's or tool's logo alone (design.md Decision 8), named
  * "Go" with a tooltip; `decorative` when its name is printed next to it. Logos are filled in their
- * brand colour where it has the contrast (TechColours), else currentColor; glyph entries and unknown
- * values show a kit glyph. `mode` overrides the page theme (only /_kit sets it).
+ * brand colour where it has the contrast (TechColours), else currentColor; vendored art keeps its own
+ * colours; glyph entries and unknown values show a kit glyph. The box is a fixed square, so labels next
+ * to it line up whatever the logo's aspect ratio. `mode` overrides the page theme (only /_kit sets it).
  */
 @Component({
   selector: 'kt-tech-icon',
@@ -25,9 +26,9 @@ const SVG = 'http://www.w3.org/2000/svg';
     '[attr.aria-label]': 'decorative() ? null : tech().label',
     '[attr.aria-hidden]': 'decorative() ? "true" : null',
   },
-  template: `@if (!tech().entry?.brand) { <kt-icon [name]="tech().entry?.glyph ?? 'code'" /> }`,
+  template: `@if (!tech().entry?.brand && !tech().entry?.art) { <kt-icon [name]="tech().entry?.glyph ?? 'code'" /> }`,
   styles: `
-    :host { display: inline-flex; flex: none; width: 1.1em; height: 1.1em; vertical-align: -0.15em; }
+    :host { display: inline-flex; flex: none; width: 1.25em; height: 1.25em; vertical-align: -0.25em; }
     :host ::ng-deep svg { width: 100%; height: 100%; }
   `,
 })
@@ -51,15 +52,20 @@ export class TechIcon {
       this.svg?.remove();
       this.svg = null;
       const brand = t.entry?.brand;
-      if (!brand) return;
+      const art = t.entry?.art;
+      if (!brand && !art) return;
       const svg = document.createElementNS(SVG, 'svg');
-      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('viewBox', art?.viewBox ?? '0 0 24 24');
       svg.setAttribute('aria-hidden', 'true');
       svg.setAttribute('focusable', 'false');
-      const path = document.createElementNS(SVG, 'path');
-      path.setAttribute('d', brand.path);
-      path.setAttribute('fill', this.colours.colour(t.entry, this.mode() ?? this.theme.mode()) ?? 'currentColor');
-      svg.appendChild(path);
+      if (art) {
+        svg.innerHTML = art.svg; // static, vendored and reviewed markup (registry.ts Art), never user data
+      } else if (brand) {
+        const path = document.createElementNS(SVG, 'path');
+        path.setAttribute('d', brand.path);
+        path.setAttribute('fill', this.colours.colour(t.entry, this.mode() ?? this.theme.mode()) ?? 'currentColor');
+        svg.appendChild(path);
+      }
       this.host.appendChild(svg);
       this.svg = svg;
     });

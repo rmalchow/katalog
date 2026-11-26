@@ -6,15 +6,16 @@ import { TECH, leadTech, techFor } from './registry';
 const ALLOWED = ['CC0-1.0', 'MIT', 'Apache-2.0', 'Unlicense', 'CC-BY-3.0', 'CC-BY-4.0', 'CC-BY-SA-2.5', 'CC-BY-SA-3.0', 'CC-BY-SA-4.0'];
 
 describe('tech registry', () => {
-  it('has the 99 entries of the design, 92 logos and 7 glyphs', () => {
+  it('has the 99 entries of the design, 91 Simple Icons logos, 1 vendored artwork and 7 glyphs', () => {
     expect(TECH.length).toBe(99);
-    expect(TECH.filter((e) => e.brand).length).toBe(92);
+    expect(TECH.filter((e) => e.brand).length).toBe(91);
+    expect(TECH.filter((e) => e.art).map((e) => e.key)).toEqual(['go']);
     expect(TECH.filter((e) => e.glyph).length).toBe(7);
   });
 
-  it('gives every entry exactly one of brand and glyph, glyphs from the kit', () => {
+  it('gives every entry exactly one of brand, art and glyph, glyphs from the kit', () => {
     for (const e of TECH) {
-      expect(!!e.brand !== !!e.glyph, e.key).toBe(true);
+      expect([e.brand, e.art, e.glyph].filter(Boolean).length, e.key).toBe(1);
       if (e.glyph) expect(ICONS[e.glyph], e.key).toBeDefined();
     }
   });
@@ -34,6 +35,8 @@ describe('tech registry', () => {
     for (const e of TECH) {
       const type = e.brand?.license?.type;
       if (type !== undefined) expect(ALLOWED, `${e.key}: ${type}`).toContain(type);
+      for (const l of e.art?.licenses ?? []) expect(ALLOWED, `${e.key}: ${l.type}`).toContain(l.type);
+      if (e.art) expect(e.art.licenses.length, e.key).toBeGreaterThan(0);
     }
   });
 

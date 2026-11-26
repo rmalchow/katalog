@@ -2,7 +2,7 @@ import {
   siAngular, siAnsible, siApachegroovy, siApachekafka, siApachemaven, siBun, siC, siClojure,
   siCmake, siCommonlisp, siCplusplus, siCrystal, siCss, siCurl, siCypress, siD, siDart, siDeno,
   siDjango, siDocker, siDotnet, siElixir, siElm, siErlang, siFastapi, siFlask, siFortran,
-  siFsharp, siGit, siGithub, siGithubactions, siGitlab, siGleam, siGnubash, siGo, siGradle,
+  siFsharp, siGit, siGithub, siGithubactions, siGitlab, siGleam, siGnubash, siGradle,
   siGrafana, siGraphql, siHaskell, siHelm, siHtml5, siHtmx, siJavascript, siJest, siJulia,
   siJunit5, siJupyter, siKotlin, siKubernetes, siLaravel, siLinux, siLua, siMariadb, siMongodb,
   siMysql, siNeovim, siNextdotjs, siNginx, siNim, siNodedotjs, siNpm, siOcaml,
@@ -12,6 +12,7 @@ import {
   siVim, siVitest, siWebassembly, siZig,
 } from 'simple-icons';
 import type { IconName } from '../icons';
+import { GO_GOPHER_SVG, GO_GOPHER_VIEWBOX } from './custom/go-gopher';
 
 /** A Simple Icons logo: one path on a 24×24 canvas, its suggested colour and its credits. */
 export interface Brand {
@@ -21,6 +22,20 @@ export interface Brand {
   source: string;
   guidelines?: string;
   license?: { type?: string; url: string };
+}
+
+/**
+ * Our own vendored artwork (not from Simple Icons), drawn in its own colours: never recoloured, so
+ * TechColours' contrast choice does not apply. `svg` is the reviewed inner markup (paths only).
+ */
+export interface Art {
+  title: string;
+  viewBox: string;
+  svg: string;
+  source: string;
+  /** Credit line shown on /legal/logos. */
+  credit: string;
+  licenses: readonly { type: string; url: string }[];
 }
 
 /** One recognised language or tool (tech-icons design.md Decision 2). */
@@ -33,6 +48,8 @@ export interface TechEntry {
   kind: 'language' | 'tool';
   /** A Simple Icons logo, or */
   brand?: Brand;
+  /** our own vendored artwork, or */
+  art?: Art;
   /** a lucide glyph where no usable logo exists. */
   glyph?: IconName;
   aliases?: readonly string[];
@@ -43,9 +60,21 @@ export interface TechEntry {
  * logos, and a logo removed from simple-icons fails the build. Adding a technology is one row;
  * registry.spec.ts checks aliases and licences.
  */
+const GO_GOPHER: Art = {
+  title: 'Go gopher',
+  viewBox: GO_GOPHER_VIEWBOX,
+  svg: GO_GOPHER_SVG,
+  source: 'https://github.com/devicons/devicon/blob/v2.16.0/icons/go/go-original.svg',
+  credit: 'Go gopher by Renée French, CC BY 4.0; icon from devicon (MIT)',
+  licenses: [
+    { type: 'CC-BY-4.0', url: 'https://go.dev/blog/gopher' },
+    { type: 'MIT', url: 'https://github.com/devicons/devicon/blob/v2.16.0/LICENSE' },
+  ],
+};
+
 export const TECH: readonly TechEntry[] = [
   // Languages
-  { key: 'go', label: 'Go', kind: 'language', brand: siGo, aliases: ['golang'] },
+  { key: 'go', label: 'Go', kind: 'language', art: GO_GOPHER, aliases: ['golang'] },
   { key: 'python', label: 'Python', kind: 'language', brand: siPython, aliases: ['py', 'python3'] },
   { key: 'javascript', label: 'JavaScript', kind: 'language', brand: siJavascript, aliases: ['js', 'ecmascript'] },
   { key: 'typescript', label: 'TypeScript', kind: 'language', brand: siTypescript, aliases: ['ts'] },

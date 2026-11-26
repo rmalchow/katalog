@@ -16,9 +16,9 @@ function setup(read = vi.fn((mode: 'light' | 'dark') => TOKENS[mode])) {
 describe('TechColours', () => {
   it('picks the brand colour per theme and reads each theme once', () => {
     const { colours, read } = setup();
-    const go = techFor('go').entry;
-    expect(colours.colour(go, 'light')).toBeNull();
-    expect(colours.colour(go, 'dark')).toBe('#00ADD8');
+    const groovy = techFor('groovy').entry;
+    expect(colours.colour(groovy, 'light')).toBeNull();
+    expect(colours.colour(groovy, 'dark')).toBe('#4298B8');
     for (const e of TECH) {
       colours.colour(e, 'light');
       colours.colour(e, 'dark');
@@ -27,14 +27,15 @@ describe('TechColours', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
-  it('is null for glyph entries and unknown values', () => {
+  it('is null for glyph entries, vendored art and unknown values', () => {
     const { colours } = setup();
+    expect(colours.colour(techFor('go').entry, 'dark')).toBeNull();
     expect(colours.colour(techFor('java').entry, 'dark')).toBeNull();
     expect(colours.colour(techFor('cargo').entry, 'dark')).toBeNull();
   });
 
   it('falls back to currentColor without a stylesheet (jsdom probes read empty)', () => {
     TestBed.configureTestingModule({});
-    expect(TestBed.inject(TechColours).colour(techFor('go').entry, 'dark')).toBeNull();
+    expect(TestBed.inject(TechColours).colour(techFor('rust').entry, 'dark')).toBeNull();
   });
 });

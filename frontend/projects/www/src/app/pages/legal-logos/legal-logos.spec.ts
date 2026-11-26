@@ -12,6 +12,8 @@ describe('LegalLogosPage', () => {
     const rows = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('li'));
     const rust = rows.find((li) => li.textContent?.includes('Rust'));
     expect(rust?.textContent).toContain('CC-BY-SA-4.0');
+    const go = rows.find((li) => li.textContent?.includes('Go gopher'));
+    expect(go?.textContent).toContain('Go gopher by Renée French, CC BY 4.0; icon from devicon (MIT)');
     TestBed.inject(HttpTestingController).verify();
   });
 });
