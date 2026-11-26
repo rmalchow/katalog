@@ -47,7 +47,7 @@ import { Action, ApiClient, Badge, Confirm, Dialog, ErrorAlert, Field, Identifie
         <kt-field label="Expires in (days)"><input type="number" formControlName="days" min="1" max="366" /></kt-field>
         <kt-error-alert [error]="error()" />
       </form>
-      <div actions>
+      <div actions class="kit-inline">
         <button ktAction type="button" (click)="open.set(false)">Cancel</button>
         <button ktAction tone="primary" type="submit" form="token-form" [busy]="busy()" [disabledReason]="form.invalid ? 'Enter a name and a valid expiry' : null">Create token</button>
       </div>

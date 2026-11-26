@@ -23,7 +23,9 @@ import { Action } from '../kit/core/action';
       border: 1px solid var(--color-border);
       border-radius: var(--radius-m);
     }
-    pre { flex: 1; min-width: 0; margin: 0; padding: var(--space-1) 0; overflow-x: auto; font-size: var(--font-size-m); line-height: 1.5; }
+    /* Long commands wrap (anywhere, a curl URL has no spaces) instead of scrolling; the button stays top right. */
+    pre { flex: 1; min-width: 0; margin: 0; padding: var(--space-1) 0; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-size-m); line-height: 1.5; }
+    code { white-space: inherit; }
     .prompt { padding: var(--space-1) 0; font-family: var(--font-mono); line-height: 1.5; color: var(--color-text-muted); user-select: none; }
   `,
 })

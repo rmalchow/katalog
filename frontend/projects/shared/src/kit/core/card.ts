@@ -23,7 +23,7 @@ import type { IconName } from '../icons';
     <div class="kt-card-actions"><ng-content select="[actions]" /></div>
   `,
   styles: `
-    .kit-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: var(--space-4); }
+    .kit-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: var(--space-4); }
     kt-card {
       display: flex;
       flex-direction: column;

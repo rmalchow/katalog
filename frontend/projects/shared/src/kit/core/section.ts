@@ -51,6 +51,8 @@ let nextId = 0;
     h2, h3 { flex: 1; margin: 0; font-size: var(--font-size-l); }
     .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
     .actions:empty { display: none; }
+    /* A wrapper projected as [actions] (<div actions>…</div>) lays its children out like the slot does. */
+    .actions > ::ng-deep [actions] { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
     :host > :last-child { margin-bottom: 0; }
   `,
 })

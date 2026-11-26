@@ -67,6 +67,8 @@ export interface Crumb {
     .lede.placeholder { font-style: italic; }
     .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
     .actions:empty { display: none; }
+    /* A wrapper projected as [actions] (<div actions>…</div>) lays its children out like the slot does. */
+    .actions > ::ng-deep [actions] { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
     .body { display: flex; flex-direction: column; gap: var(--space-5); }
     @media (max-width: 40rem) {
       .main { flex-wrap: wrap; }
