@@ -1,0 +1,652 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Direction A: Calm, with colour</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Mockup for docs/proposals/visual-identity. Self-contained: no app code, no build. Tokens mirror
+   frontend/projects/shared/src/styles/_tokens.scss; new ones are marked NEW. */
+:root {
+  --bg: #f6f7f9; --surface: #fff; --sunken: #fbfcfd; --hover: #eceef2; --band: #eef3fa;
+  --border: #dde1e7; --border-strong: #868f9c;
+  --text: #161a20; --muted: #525b68;
+  --primary: #0b5cad; --primary-hover: #094a8c; --primary-subtle: #eaf2fb; --on-primary: #fff;
+  /* NEW: the warm second accent ("ember"): start, streaks, the passed moment. */
+  --ember: #c2410c; --ember-hover: #9a3412; --ember-subtle: #fff1e8; --on-ember: #fff;
+  --ok: #1e7d3a; --ok-bg: #ecf7ef;
+  /* NEW: difficulty tones */
+  --beginner: #1e7d3a; --beginner-bg: #e6f4ea;
+  --intermediate: #8a5200; --intermediate-bg: #fdf3dc;
+  --advanced: #6d3fc0; --advanced-bg: #f1ebfc;
+  /* NEW: tech accents (strip, tile, tint): the brand hue, a readable ink, a tint */
+  --go: #00add8;  --go-ink: #00718d;  --go-tint: #e3f6fb;
+  --ts: #3178c6;  --ts-ink: #2563a8;  --ts-tint: #e8f0fa;
+  --java: #e76f00; --java-ink: #a34e00; --java-tint: #fdf0e3;
+  --py: #3776ab;  --py-ink: #2f6696;  --py-tint: #e9f0f7; --py-2: #ffd43b;
+  --hcl: #844fba; --hcl-ink: #6e3fa3; --hcl-tint: #f2ecf9;
+  --k8s: #326ce5; --k8s-ink: #2856bd; --k8s-tint: #e9effc;
+  --heat-0: #eceef2; --heat-1: #84b9f3; --heat-2: #338ced; --heat-3: #1b64be; --heat-4: #094a8c;
+  --shadow-1: 0 1px 2px rgb(22 26 32 / .08);
+  --shadow-2: 0 10px 30px rgb(22 26 32 / .12), 0 2px 6px rgb(22 26 32 / .06);
+  --radius: 8px; --radius-l: 14px;
+  --font: 'Roboto Condensed', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1116; --surface: #161a20; --sunken: #1b2027; --hover: #232932; --band: #121a26;
+  --border: #2c333d; --border-strong: #626c79; --text: #e6e9ee; --muted: #9aa3b0;
+  --primary: #7ab4ff; --primary-hover: #9cc7ff; --primary-subtle: #16243a; --on-primary: #0e1116;
+  --ember: #ff9a5c; --ember-hover: #ffb27f; --ember-subtle: #33200f; --on-ember: #1a0d03;
+  --ok: #5cc47a; --ok-bg: #15301f;
+  --beginner: #6fd08c; --beginner-bg: #15301f; --intermediate: #f0b45a; --intermediate-bg: #33270f;
+  --advanced: #c3a3ff; --advanced-bg: #271c3d;
+  --go-ink: #4fd2f0; --go-tint: #0d2a33; --ts-ink: #7fb0f0; --ts-tint: #14243a;
+  --java-ink: #ffa45c; --java-tint: #33210f; --py-ink: #8cb8e8; --py-tint: #142438;
+  --hcl-ink: #c09cf0; --hcl-tint: #251a36; --k8s-ink: #8fb0ff; --k8s-tint: #152242;
+  --heat-0: #232932; --heat-1: #0f4a96; --heat-2: #1b64be; --heat-3: #338ced; --heat-4: #9dc8f7;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .4); --shadow-2: 0 10px 30px rgb(0 0 0 / .45);
+  color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #0e1116; --surface: #161a20; --sunken: #1b2027; --hover: #232932; --band: #121a26;
+  --border: #2c333d; --border-strong: #626c79; --text: #e6e9ee; --muted: #9aa3b0;
+  --primary: #7ab4ff; --primary-hover: #9cc7ff; --primary-subtle: #16243a; --on-primary: #0e1116;
+  --ember: #ff9a5c; --ember-hover: #ffb27f; --ember-subtle: #33200f; --on-ember: #1a0d03;
+  --ok: #5cc47a; --ok-bg: #15301f;
+  --beginner: #6fd08c; --beginner-bg: #15301f; --intermediate: #f0b45a; --intermediate-bg: #33270f;
+  --advanced: #c3a3ff; --advanced-bg: #271c3d;
+  --go-ink: #4fd2f0; --go-tint: #0d2a33; --ts-ink: #7fb0f0; --ts-tint: #14243a;
+  --java-ink: #ffa45c; --java-tint: #33210f; --py-ink: #8cb8e8; --py-tint: #142438;
+  --hcl-ink: #c09cf0; --hcl-tint: #251a36; --k8s-ink: #8fb0ff; --k8s-tint: #152242;
+  --heat-0: #232932; --heat-1: #0f4a96; --heat-2: #1b64be; --heat-3: #338ced; --heat-4: #9dc8f7;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .4); --shadow-2: 0 10px 30px rgb(0 0 0 / .45);
+  color-scheme: dark;
+}
+.l-go   { --lang: var(--go);   --lang-ink: var(--go-ink);   --lang-tint: var(--go-tint); }
+.l-ts   { --lang: var(--ts);   --lang-ink: var(--ts-ink);   --lang-tint: var(--ts-tint); }
+.l-java { --lang: var(--java); --lang-ink: var(--java-ink); --lang-tint: var(--java-tint); }
+.l-py   { --lang: var(--py);   --lang-ink: var(--py-ink);   --lang-tint: var(--py-tint); }
+.l-hcl  { --lang: var(--hcl);  --lang-ink: var(--hcl-ink);  --lang-tint: var(--hcl-tint); }
+.l-k8s  { --lang: var(--k8s);  --lang-ink: var(--k8s-ink);  --lang-tint: var(--k8s-tint); }
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+a { color: var(--primary); text-decoration: none; }
+a:hover { text-decoration: underline; }
+h1, h2, h3, h4 { margin: 0; line-height: 1.15; }
+p { margin: 0; }
+code, .mono { font-family: var(--mono); font-feature-settings: 'liga' 0, 'calt' 0; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ---------- mockup chrome (not part of the design) ---------- */
+.mock-bar { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  padding: 8px 16px; background: #1d2330; color: #e3e6ec; font: 13px/1.3 system-ui, sans-serif; }
+.mock-bar strong { font-weight: 600; }
+.mock-bar nav { display: flex; flex-wrap: wrap; gap: 4px 12px; flex: 1; }
+.mock-bar a { color: #aecbff; }
+.mock-bar button { font: inherit; color: inherit; background: #2c3445; border: 1px solid #47526a; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.mock-label { max-width: 1200px; margin: 56px auto 14px; padding: 0 16px; font: 12px/1.4 system-ui, sans-serif; color: var(--muted);
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.mock-label b { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--text); }
+.mock-label::after { content: ''; flex: 1; border-top: 1px dashed var(--border); min-width: 40px; }
+.frame { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+.frame > .screen { border: 1px solid var(--border); border-radius: var(--radius-l); overflow: hidden; background: var(--bg); box-shadow: var(--shadow-1); }
+
+/* ---------- kit pieces ---------- */
+.btn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; border-radius: var(--radius); border: 1px solid var(--border-strong);
+  font: 600 15px/1 var(--font); color: var(--text); background: var(--surface); cursor: pointer; white-space: nowrap; }
+.btn:hover { text-decoration: none; background: var(--hover); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.btn.primary:hover { background: var(--primary-hover); }
+.btn.ember { background: var(--ember); border-color: var(--ember); color: var(--on-ember); }
+.btn.ember:hover { background: var(--ember-hover); }
+.btn.sm { height: 32px; padding: 0 12px; font-size: 14px; }
+.btn svg { width: 18px; height: 18px; flex: none; }
+.badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 13px; font-weight: 500;
+  background: var(--hover); color: var(--muted); white-space: nowrap; }
+.badge.beginner { background: var(--beginner-bg); color: var(--beginner); }
+.badge.intermediate { background: var(--intermediate-bg); color: var(--intermediate); }
+.badge.advanced { background: var(--advanced-bg); color: var(--advanced); }
+.badge .dots { display: inline-flex; gap: 2px; }
+.badge .dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .3; }
+.badge .dots i.on { opacity: 1; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px 0 4px; border-radius: 999px; font-size: 13px; font-weight: 500;
+  background: var(--lang-tint); color: var(--lang-ink); }
+.chip::before { content: ''; width: 14px; height: 14px; border-radius: 4px; background: var(--lang); }
+.topic { font-size: 13px; color: var(--muted); }
+.tile { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; background: var(--lang-tint); color: var(--lang-ink);
+  font: 700 15px/1 var(--mono); letter-spacing: -.02em; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lang) 25%, transparent); }
+.tile.lg { width: 64px; height: 64px; border-radius: 14px; font-size: 21px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-1); }
+.logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--text); }
+.logo svg { width: 30px; height: 30px; }
+
+/* ---------- top bar ---------- */
+.top { display: flex; align-items: center; gap: 20px; height: 60px; padding: 0 24px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.top nav { display: flex; gap: 20px; margin-left: 12px; }
+.top nav a { color: var(--muted); font-weight: 500; }
+.top .grow { flex: 1; }
+.top .signin { font-weight: 600; }
+
+/* ---------- 1 landing ---------- */
+.hero { display: grid; grid-template-columns: 1.05fr 1fr; gap: 48px; align-items: center; padding: 72px 56px 64px;
+  background: radial-gradient(1100px 420px at 85% 10%, var(--primary-subtle), transparent 70%), var(--surface); border-bottom: 1px solid var(--border); }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 18px; font-size: 14px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ember); }
+.eyebrow::before { content: ''; width: 22px; height: 3px; border-radius: 2px; background: var(--ember); }
+.hero h1 { font-size: clamp(34px, 4vw, 52px); letter-spacing: -.015em; max-width: 15ch; }
+.hero h1 em { font-style: normal; color: var(--primary); }
+.hero .sub { margin: 20px 0 28px; max-width: 52ch; font-size: 18px; line-height: 1.55; color: var(--muted); }
+.hero .ctas { display: flex; flex-wrap: wrap; gap: 12px; }
+.hero .langs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; align-items: center; }
+.hero .langs span.lbl { font-size: 13px; color: var(--muted); margin-right: 4px; }
+
+.live { position: relative; min-height: 520px; }
+.live .ghost { position: absolute; width: 78%; padding: 14px 16px; display: flex; gap: 12px; align-items: center; border-left: 4px solid var(--lang); }
+.live .ghost b { font-size: 15px; }
+.live .ghost small { display: block; color: var(--muted); font-size: 13px; }
+.live .g1 { top: 0; right: 0; transform: rotate(2deg); opacity: .7; }
+.live .g2 { top: 60px; right: 34px; transform: rotate(-1.5deg); opacity: .9; }
+.attempt { position: absolute; left: 0; right: 0; top: 124px; margin: 0 auto; max-width: 470px; padding: 0; overflow: hidden; box-shadow: var(--shadow-2); }
+.attempt .head { display: flex; gap: 14px; align-items: center; padding: 16px 18px; border-left: 4px solid var(--lang); }
+.attempt .head h3 { font-size: 18px; }
+.attempt .head small { color: var(--muted); font-size: 13px; }
+.attempt .bar { height: 6px; background: var(--hover); }
+.attempt .bar i { display: block; height: 100%; width: 25%; background: linear-gradient(90deg, var(--primary), var(--ember)); animation: fill 7s ease-in-out infinite; }
+.attempt ul { list-style: none; margin: 0; padding: 12px 18px 4px; display: grid; gap: 8px; }
+.attempt li { display: flex; gap: 10px; align-items: center; font-size: 15px; }
+.attempt li .ck { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--border-strong); display: grid; place-items: center; }
+.attempt li .ck svg { width: 12px; height: 12px; opacity: 0; }
+.attempt li.done .ck { background: var(--ok); border-color: var(--ok); }
+.attempt li.done .ck svg { opacity: 1; }
+.attempt li.tick .ck { animation: tick 7s infinite; }
+.attempt li.tick .ck svg { animation: tickmark 7s infinite; }
+.attempt li.t2 .ck, .attempt li.t2 .ck svg { animation-delay: 1.4s; }
+.attempt li.t3 .ck, .attempt li.t3 .ck svg { animation-delay: 2.8s; }
+.attempt .agent { margin: 10px 18px 16px; padding: 10px 12px; border-radius: var(--radius); background: var(--sunken); border: 1px solid var(--border); font-size: 14px; color: var(--muted); display: flex; gap: 10px; }
+.attempt .agent b { color: var(--text); }
+.attempt .agent .av { flex: none; width: 24px; height: 24px; border-radius: 6px; background: var(--primary); display: grid; place-items: center; }
+.attempt .agent .av svg { width: 16px; height: 16px; }
+.attempt .foot { display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+.attempt .foot code { color: var(--ok); font-weight: 600; }
+.streak-pill { position: absolute; right: 0; bottom: 0; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px 8px 10px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-2); font-weight: 600; font-size: 14px; }
+.streak-pill .fl { width: 26px; height: 26px; border-radius: 50%; background: var(--ember-subtle); display: grid; place-items: center; color: var(--ember); }
+.streak-pill .fl svg { width: 16px; height: 16px; }
+@keyframes fill { 0%, 10% { width: 25%; } 30% { width: 50%; } 50% { width: 75%; } 70%, 100% { width: 100%; } }
+@keyframes tick { 0%, 18% { background: transparent; border-color: var(--border-strong); } 22%, 100% { background: var(--ok); border-color: var(--ok); } }
+@keyframes tickmark { 0%, 18% { opacity: 0; } 22%, 100% { opacity: 1; } }
+
+.how { padding: 56px; background: var(--band); border-bottom: 1px solid var(--border); }
+.how h2, .strip h2 { font-size: 28px; letter-spacing: -.01em; }
+.how .lede, .strip .lede { margin-top: 8px; color: var(--muted); font-size: 16px; max-width: 60ch; }
+.steps { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin: 36px 0 0; padding: 0; list-style: none; }
+.steps::before { content: ''; position: absolute; top: 19px; left: 40px; right: 40px; height: 2px; background: repeating-linear-gradient(90deg, var(--border-strong) 0 6px, transparent 6px 12px); opacity: .5; }
+.steps li { position: relative; }
+.steps .n { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; font-weight: 700; font-size: 17px;
+  background: var(--surface); border: 2px solid var(--primary); color: var(--primary); margin-bottom: 16px; }
+.steps li:last-child .n { border-color: var(--ok); color: var(--ok); }
+.steps h3 { font-size: 19px; margin-bottom: 6px; }
+.steps p { color: var(--muted); font-size: 15px; max-width: 34ch; }
+.steps .vis { margin-top: 16px; padding: 12px 14px; font-size: 14px; }
+.steps .vis.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.steps .vis code { font-size: 13px; }
+.steps .vis .ok { color: var(--ok); font-weight: 600; }
+
+.strip { padding: 56px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.strip .hd { display: flex; justify-content: space-between; align-items: end; gap: 16px; flex-wrap: wrap; }
+.kgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 28px; }
+.kcard { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 18px 18px 16px; border-top: 4px solid var(--lang); transition: transform .15s, box-shadow .15s; }
+.kcard:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
+.kcard .top-row { display: flex; gap: 12px; align-items: center; }
+.kcard h3 { font-size: 18px; }
+.kcard h3 a { color: var(--text); }
+.kcard h3 a::after { content: ''; position: absolute; inset: 0; }
+.kcard .by { font-size: 13px; color: var(--muted); }
+.kcard p.sum { color: var(--muted); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.kcard .meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: auto; }
+.kcard .meta .time { font-size: 13px; color: var(--muted); margin-left: auto; }
+
+.numbers { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--surface); border-bottom: 1px solid var(--border); }
+.numbers div { padding: 28px 24px; border-right: 1px solid var(--border); text-align: center; }
+.numbers div:last-child { border-right: 0; }
+.numbers b { display: block; font-size: 40px; font-weight: 700; letter-spacing: -.02em; }
+.numbers span { color: var(--muted); font-size: 15px; }
+.numbers div:nth-child(1) b { color: var(--primary); }
+.numbers div:nth-child(2) b { color: var(--hcl-ink); }
+.numbers div:nth-child(3) b { color: var(--go-ink); }
+.numbers div:nth-child(4) b { color: var(--ember); }
+
+.closing { display: grid; grid-template-columns: 1.2fr 1fr; gap: 40px; align-items: center; padding: 56px; background: linear-gradient(120deg, #0b5cad, #0a3f7a 60%, #3b2a6e); color: #fff; }
+.closing h2 { font-size: 32px; letter-spacing: -.01em; }
+.closing p { margin-top: 10px; color: #d6e4f5; font-size: 16px; max-width: 48ch; }
+.closing .cmd { display: flex; align-items: center; gap: 12px; margin-top: 22px; padding: 12px 14px; background: rgb(0 0 0 / .28); border: 1px solid rgb(255 255 255 / .15);
+  border-radius: var(--radius); font: 14px/1.4 var(--mono); color: #fff; max-width: 560px; }
+.closing .cmd span.p { color: #8fb8ea; user-select: none; }
+.closing .cmd code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.closing .cmd button { flex: none; background: rgb(255 255 255 / .12); border: 1px solid rgb(255 255 255 / .2); color: #fff; border-radius: 6px; padding: 6px 10px; font: 600 13px var(--font); cursor: pointer; }
+.closing .signup { background: #fff; color: #161a20; border-radius: var(--radius-l); padding: 24px; box-shadow: var(--shadow-2); }
+.closing .signup h3 { font-size: 20px; }
+.closing .signup p { color: #525b68; margin: 6px 0 16px; font-size: 15px; }
+.closing .signup .btn { width: 100%; justify-content: center; }
+.closing .signup .alt { margin-top: 12px; font-size: 14px; text-align: center; color: #525b68; }
+.closing .signup .alt a { color: #0b5cad; font-weight: 600; }
+.foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 18px 24px; font-size: 13px; color: var(--muted); background: var(--bg); }
+
+/* ---------- 2 list ---------- */
+.listwrap { display: grid; grid-template-columns: 1.6fr 1fr; gap: 24px; padding: 24px; align-items: start; }
+.list { list-style: none; margin: 0; padding: 0; overflow: hidden; }
+.row { position: relative; display: flex; gap: 14px; align-items: flex-start; padding: 14px 18px 14px 16px; border-left: 4px solid var(--lang); border-bottom: 1px solid var(--border); }
+.row:last-child { border-bottom: 0; }
+.row:hover { background: var(--hover); }
+.row .body { flex: 1; min-width: 0; }
+.row .t { font-weight: 600; font-size: 17px; color: var(--text); }
+.row .t::after { content: ''; position: absolute; inset: 0; }
+.row .by { font-size: 13px; color: var(--muted); margin: 2px 0 4px; }
+.row .sum { font-size: 14px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.row .tags { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 8px; }
+.row .end { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-size: 13px; color: var(--muted); }
+.row .end .stars { color: var(--text); font-weight: 600; }
+.row .end .pass-n { color: var(--ok); font-weight: 600; }
+.row.yours { background: linear-gradient(90deg, var(--ember-subtle), transparent 50%); }
+.row .prog { display: flex; align-items: center; gap: 6px; color: var(--ember); font-weight: 600; }
+.row .prog i { width: 60px; height: 5px; border-radius: 3px; background: var(--hover); overflow: hidden; }
+.row .prog i::before { content: ''; display: block; width: 50%; height: 100%; background: var(--ember); }
+.note { font-size: 13px; color: var(--muted); padding: 0 2px; margin-bottom: 10px; }
+
+/* ---------- 3 kata header ---------- */
+.khead { padding: 28px 32px 0; background: linear-gradient(180deg, var(--lang-tint), var(--surface) 92%); border-bottom: 1px solid var(--border); position: relative; overflow: hidden; }
+.khead::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--lang); }
+.khead .crumbs { font-size: 14px; color: var(--muted); }
+.khead .crumbs a { color: var(--muted); }
+.khead .main { display: flex; gap: 20px; align-items: flex-start; margin-top: 14px; }
+.khead .main .txt { flex: 1; min-width: 0; }
+.khead h1 { font-size: 34px; letter-spacing: -.01em; }
+.khead .meta { margin-top: 6px; font-size: 14px; color: var(--muted); }
+.khead .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+.khead .acts { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.khead select { height: 40px; padding: 0 10px; border-radius: var(--radius); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: 15px var(--font); }
+.tabs { display: flex; gap: 4px; margin-top: 22px; overflow-x: auto; }
+.tabs a { padding: 10px 14px; color: var(--muted); font-weight: 600; border-bottom: 3px solid transparent; white-space: nowrap; }
+.tabs a.on { color: var(--text); border-bottom-color: var(--lang); }
+.tabs a .c { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; background: var(--hover); font-size: 12px; color: var(--muted); }
+.kbody { display: grid; grid-template-columns: 1fr 280px; gap: 24px; padding: 24px 32px 32px; }
+.kbody h2 { font-size: 20px; margin-bottom: 10px; }
+.kbody .obj { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.kbody .obj li { display: flex; gap: 12px; padding: 12px 14px; }
+.kbody .obj li .i { flex: none; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; background: var(--lang-tint); color: var(--lang-ink); font: 700 13px var(--mono); }
+.kbody .obj li b { display: block; }
+.kbody .obj li span { font-size: 14px; color: var(--muted); }
+.side { display: grid; gap: 16px; align-content: start; }
+.side .card { padding: 16px; }
+.side h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; margin-bottom: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.side .stats3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+.side .stats3 b { display: block; font-size: 24px; }
+.side .stats3 span { font-size: 12px; color: var(--muted); }
+.side .rate { margin-top: 14px; height: 8px; border-radius: 4px; background: var(--hover); overflow: hidden; }
+.side .rate i { display: block; height: 100%; width: 64%; background: var(--ok); }
+.side .ratel { display: flex; justify-content: space-between; margin-top: 6px; font-size: 13px; color: var(--muted); }
+.side .row2 { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.side p { font-size: 14px; }
+
+/* ---------- 4 dashboard ---------- */
+.dash { padding: 28px 32px 32px; display: grid; gap: 20px; }
+.dash .hello { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.dash .hello h1 { font-size: 28px; }
+.dash .hello p { color: var(--muted); margin-top: 4px; }
+.tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+.tile-s { padding: 16px; position: relative; overflow: hidden; }
+.tile-s .k { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+.tile-s b { display: block; font-size: 34px; letter-spacing: -.02em; margin-top: 2px; }
+.tile-s small { color: var(--muted); font-size: 13px; }
+.tile-s::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--acc, var(--primary)); }
+.tile-s.streak { background: linear-gradient(160deg, var(--ember-subtle), var(--surface) 70%); --acc: var(--ember); }
+.tile-s.streak b { color: var(--ember); display: flex; align-items: center; gap: 6px; }
+.tile-s.streak b svg { width: 26px; height: 26px; }
+.week { display: flex; gap: 4px; margin-top: 8px; }
+.week i { width: 18px; height: 6px; border-radius: 3px; background: var(--ember); }
+.week i.off { background: var(--hover); }
+.heat { padding: 18px; }
+.heat .hd { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.heat h3 { font-size: 16px; }
+.heat .legend { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.heat .legend i { width: 11px; height: 11px; border-radius: 2px; }
+.heatgrid { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, auto); grid-auto-columns: minmax(12px, 1fr); gap: 4px; overflow-x: auto; padding-bottom: 4px; }
+.heatgrid i { aspect-ratio: 1; min-width: 12px; border-radius: 3px; background: var(--heat-0); }
+
+/* ---------- 5 moments ---------- */
+.moments { display: grid; grid-template-columns: 1.3fr 1fr; gap: 24px; padding: 24px; }
+.passed { position: relative; overflow: hidden; padding: 28px; text-align: center; border-top: 4px solid var(--ok); }
+.passed .medal { position: relative; width: 92px; height: 92px; margin: 6px auto 16px; }
+.passed .medal svg { width: 100%; height: 100%; }
+.passed h2 { font-size: 30px; }
+.passed h2 span { color: var(--ok); }
+.passed p.s { color: var(--muted); margin-top: 6px; }
+.passed .facts { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin: 18px 0; }
+.passed .fact { padding: 8px 14px; border-radius: var(--radius); background: var(--sunken); border: 1px solid var(--border); font-size: 14px; }
+.passed .fact b { display: block; font-size: 20px; }
+.passed .fact.e b { color: var(--ember); }
+.passed .covered { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; margin-bottom: 20px; }
+.passed .covered span { padding: 3px 10px; border-radius: 999px; background: var(--go-tint); color: var(--go-ink); font-size: 13px; font-weight: 500; }
+.passed .acts { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.spark { position: absolute; width: 8px; height: 8px; border-radius: 2px; opacity: .9; animation: drift 3.5s ease-in-out infinite alternate; }
+@keyframes drift { from { transform: translateY(0) rotate(0); } to { transform: translateY(-10px) rotate(40deg); } }
+.empty { padding: 32px 28px; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.empty .ill { width: 150px; height: 110px; }
+.empty h3 { font-size: 20px; }
+.empty p { color: var(--muted); max-width: 36ch; }
+.empty .sugg { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin: 6px 0 10px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .attempt .bar i { width: 75%; }
+  .attempt li.tick .ck { background: var(--ok); border-color: var(--ok); }
+  .attempt li.tick .ck svg { opacity: 1; }
+  .attempt li.t3 .ck { background: transparent; border-color: var(--border-strong); }
+  .attempt li.t3 .ck svg { opacity: 0; }
+}
+
+/* ---------- responsive ---------- */
+@media (max-width: 1000px) {
+  .hero { grid-template-columns: 1fr; padding: 48px 32px; }
+  .kgrid { grid-template-columns: repeat(2, 1fr); }
+  .tiles { grid-template-columns: repeat(3, 1fr); }
+  .listwrap, .moments { grid-template-columns: 1fr; }
+  .closing { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .top { padding: 0 16px; gap: 12px; }
+  .top nav { display: none; }
+  .hero { padding: 36px 16px 32px; gap: 28px; }
+  .hero .sub { font-size: 16px; }
+  .live { min-height: 0; }
+  .live .ghost { display: none; }
+  .attempt { position: relative; top: 0; }
+  .streak-pill { position: relative; margin-top: 14px; }
+  .how, .strip, .closing { padding: 36px 16px; }
+  .steps { grid-template-columns: 1fr; gap: 28px; }
+  .steps::before { top: 20px; bottom: 20px; left: 19px; right: auto; width: 2px; height: auto; background: repeating-linear-gradient(180deg, var(--border-strong) 0 6px, transparent 6px 12px); }
+  .steps li { padding-left: 56px; }
+  .steps .n { position: absolute; left: 0; top: 0; }
+  .kgrid { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; margin: 24px -16px 0; padding: 0 16px 8px; }
+  .kgrid .kcard { flex: 0 0 82%; scroll-snap-align: start; }
+  .numbers { grid-template-columns: repeat(2, 1fr); }
+  .numbers div:nth-child(2) { border-right: 0; }
+  .numbers div:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
+  .numbers b { font-size: 32px; }
+  .closing h2 { font-size: 26px; }
+  .listwrap, .moments { padding: 12px; }
+  .row { flex-wrap: wrap; padding: 12px 14px 12px 12px; }
+  .row .end { flex-direction: row; flex-wrap: wrap; flex-basis: 100%; padding-left: 58px; align-items: center; gap: 10px; }
+  .khead { padding: 20px 16px 0; }
+  .khead .main { flex-wrap: wrap; }
+  .khead h1 { font-size: 26px; }
+  .khead .acts { width: 100%; }
+  .kbody { grid-template-columns: 1fr; padding: 16px; }
+  .dash { padding: 20px 16px; }
+  .tiles { grid-template-columns: repeat(2, 1fr); }
+  .tile-s.streak { grid-column: span 2; }
+  .tile-s b { font-size: 28px; }
+}
+@media (max-width: 720px) { .mock-bar nav { flex-basis: 100%; order: 3; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-dumbbell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.596 12.768a2 2 0 1 0 2.829-2.829l-1.768-1.767a2 2 0 0 0 2.828-2.829l-2.828-2.828a2 2 0 0 0-2.829 2.828l-1.767-1.768a2 2 0 1 0-2.829 2.829z"/><path d="m2.5 21.5 1.4-1.4"/><path d="m20.1 3.9 1.4-1.4"/><path d="M5.343 21.485a2 2 0 1 0 2.829-2.828l1.767 1.768a2 2 0 1 0 2.829-2.829l-6.364-6.364a2 2 0 1 0-2.829 2.829l1.768 1.767a2 2 0 0 0-2.828 2.829z"/><path d="m9.6 14.4 4.8-4.8"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-flame" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c1 3.5-1.6 5.3-2.9 7.3C7.8 11.3 7 12.8 7 14.6 7 18 9.3 21 12.3 21S18 18.6 18 15.2c0-2.4-1.2-4.3-2.3-5.6-.2 1.4-.9 2.6-2 3.1.5-3.5-.1-7.6-1.7-10.7Z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></symbol>
+    <symbol id="i-bot" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24" fill="currentColor"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9Z"/></symbol>
+  </defs>
+</svg>
+
+<div class="mock-bar">
+  <strong>Direction A · Calm, with colour</strong>
+  <nav><a href="#s1">1 Landing</a><a href="#s2">2 Kata rows</a><a href="#s3">3 Kata page</a><a href="#s4">4 Dashboard</a><a href="#s5">5 Passed &amp; empty</a><a href="index.html">← Proposal</a></nav>
+  <button type="button" id="theme">Toggle light / dark</button>
+</div>
+
+<!-- ======================= 1 ======================= -->
+<div class="mock-label" id="s1"><b>1 · Landing page, signed out</b> today's structure, told as one story: hero → how it works → real katas → numbers → install</div>
+<div class="frame"><div class="screen">
+  <header class="top">
+    <a class="logo" href="#"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#0b5cad"/><use href="#i-dumbbell" x="5" y="5" width="22" height="22" color="#fff"/></svg>Katalog</a>
+    <nav><a href="#">Katas</a><a href="#">How it works</a><a href="#">CLI</a></nav>
+    <span class="grow"></span>
+    <a class="signin" href="#">Sign in</a>
+    <a class="btn primary sm" href="#">Create account</a>
+  </header>
+
+  <section class="hero">
+    <div>
+      <p class="eyebrow">Coding katas · with your AI</p>
+      <h1>Learn to code by doing, with <em>your AI</em> at your side.</h1>
+      <p class="sub">Small, hands-on lessons you work through with the AI coding tool you already use. It explains as you go; real tests tell you when you're done.</p>
+      <div class="ctas">
+        <a class="btn primary" href="#"><svg><use href="#i-dumbbell"/></svg>Browse katas</a>
+        <a class="btn" href="#"><svg><use href="#i-user"/></svg>Create an account</a>
+      </div>
+      <div class="langs"><span class="lbl">Katas in</span>
+        <span class="chip l-go">Go</span><span class="chip l-java">Java</span><span class="chip l-py">Python</span><span class="chip l-ts">TypeScript</span><span class="chip l-hcl">Terraform</span><span class="chip l-k8s">Kubernetes</span>
+      </div>
+    </div>
+    <div class="live" aria-label="An attempt in progress">
+      <div class="card ghost g1 l-java"><span class="tile l-java">Jv</span><div><b>The Night Shift Count</b><small>Java · virtual threads</small></div></div>
+      <div class="card ghost g2 l-py"><span class="tile l-py">Py</span><div><b>Three Carriers, One Deadline</b><small>Python · asyncio</small></div></div>
+      <div class="card attempt l-go">
+        <div class="head"><span class="tile l-go">Go</span><div><h3>Worker pool with channels</h3><small>Your attempt · 1.0.0 · started 40 min ago</small></div></div>
+        <div class="bar"><i></i></div>
+        <ul>
+          <li class="done"><span class="ck"><svg color="#fff"><use href="#i-check"/></svg></span>At most N jobs run at the same time</li>
+          <li class="tick t1"><span class="ck"><svg color="#fff"><use href="#i-check"/></svg></span>Every job produces exactly one result</li>
+          <li class="tick t2"><span class="ck"><svg color="#fff"><use href="#i-check"/></svg></span>Errors are reported, not swallowed</li>
+          <li class="tick t3"><span class="ck"><svg color="#fff"><use href="#i-check"/></svg></span>Run stops when the context is cancelled</li>
+        </ul>
+        <div class="agent"><span class="av"><svg><use href="#i-bot"/></svg></span><span><b>Your agent:</b> the workers block on a full results channel. Let's close it after <code>wg.Wait()</code> instead.</span></div>
+        <div class="foot"><span class="mono">go test ./...</span><code>ok · 3 of 4 objectives</code></div>
+      </div>
+      <div class="streak-pill"><span class="fl"><svg><use href="#i-flame"/></svg></span>6-day streak</div>
+    </div>
+  </section>
+
+  <section class="how">
+    <h2>How it works</h2>
+    <p class="lede">Three steps, in your terminal and your editor. No new IDE, no browser sandbox.</p>
+    <ol class="steps">
+      <li><span class="n">1</span><h3>Pick a kata</h3><p>A small, focused lesson: a language feature, a tool, a pattern. Or write your own and share it.</p>
+        <div class="card vis chips"><span class="chip l-go">concurrency</span><span class="chip l-hcl">modules</span><span class="chip l-ts">testing</span></div></li>
+      <li><span class="n">2</span><h3>Work through it with your AI</h3><p>Katalog sets up a workspace for your attempt; your AI coding tool guides you and explains as it goes.</p>
+        <div class="card vis"><code>$ katalog start go-worker-pool</code></div></li>
+      <li><span class="n">3</span><h3>Submit, get reviewed</h3><p>Tests decide when you pass. An AI or a human reviews your code; your progress adds up.</p>
+        <div class="card vis"><span class="ok">✓ Passed</span> · 4/4 objectives · reviewed by @bea</div></li>
+    </ol>
+  </section>
+
+  <section class="strip">
+    <div class="hd"><div><h2>Fresh in the catalogue</h2><p class="lede">Every kata is a story from a real codebase, with tests that decide when you're done.</p></div><a href="#">All 68 katas →</a></div>
+    <div class="kgrid">
+      <article class="card kcard l-go"><div class="top-row"><span class="tile l-go">Go</span><div><h3><a href="#">Worker pool with channels</a></h3><div class="by">@katalog · 1.0.0</div></div></div>
+        <p class="sum">Process a batch of jobs with a fixed number of goroutines, keep every result, and stop cleanly when the context is cancelled.</p>
+        <div class="meta"><span class="badge intermediate"><span class="dots"><i class="on"></i><i class="on"></i><i></i></span>Intermediate</span><span class="topic">#concurrency</span><span class="time">~60 min</span></div></article>
+      <article class="card kcard l-ts"><div class="top-row"><span class="tile l-ts">TS</span><div><h3><a href="#">The Tests That Said OK</a></h3><div class="by">@smoke · 1.0.0</div></div></div>
+        <p class="sum">An Angular workspace whose test runner reports green while nothing runs. Find out why, and set testing up properly.</p>
+        <div class="meta"><span class="badge beginner"><span class="dots"><i class="on"></i><i></i><i></i></span>Beginner</span><span class="topic">#testing</span><span class="time">~45 min</span></div></article>
+      <article class="card kcard l-hcl"><div class="top-row"><span class="tile l-hcl">tf</span><div><h3><a href="#">Three Copies of Rohrpost</a></h3><div class="by">@smoke · 1.0.0</div></div></div>
+        <p class="sum">Three environments, three copy-pasted stacks. Turn them into one Terraform module without destroying anything.</p>
+        <div class="meta"><span class="badge intermediate"><span class="dots"><i class="on"></i><i class="on"></i><i></i></span>Intermediate</span><span class="topic">#modules</span><span class="time">~75 min</span></div></article>
+      <article class="card kcard l-java"><div class="top-row"><span class="tile l-java">Jv</span><div><h3><a href="#">The Night Shift Count</a></h3><div class="by">@smoke · 1.0.2</div></div></div>
+        <p class="sum">A stocktake that needs ten thousand blocking calls before the morning shift. Virtual threads, done right.</p>
+        <div class="meta"><span class="badge advanced"><span class="dots"><i class="on"></i><i class="on"></i><i class="on"></i></span>Advanced</span><span class="topic">#virtual-threads</span><span class="time">~90 min</span></div></article>
+      <article class="card kcard l-py"><div class="top-row"><span class="tile l-py">Py</span><div><h3><a href="#">Three Carriers, One Deadline</a></h3><div class="by">@smoke · 1.0.2</div></div></div>
+        <p class="sum">Ask three carrier APIs for a quote, take what arrives in time, cancel the rest: asyncio task groups.</p>
+        <div class="meta"><span class="badge intermediate"><span class="dots"><i class="on"></i><i class="on"></i><i></i></span>Intermediate</span><span class="topic">#asyncio</span><span class="time">~60 min</span></div></article>
+      <article class="card kcard l-k8s"><div class="top-row"><span class="tile l-k8s">k8s</span><div><h3><a href="#">The Gateway That Was Never Ready</a></h3><div class="by">@smoke · 1.0.0</div></div></div>
+        <p class="sum">A gateway restarts all night. Probes, requests and limits until the rollout goes through.</p>
+        <div class="meta"><span class="badge beginner"><span class="dots"><i class="on"></i><i></i><i></i></span>Beginner</span><span class="topic">#probes</span><span class="time">~40 min</span></div></article>
+    </div>
+  </section>
+
+  <section class="numbers" aria-label="Katalog in numbers">
+    <div><b class="num">68</b><span>katas</span></div>
+    <div><b class="num">6</b><span>languages &amp; tools</span></div>
+    <div><b class="num">142</b><span>learners</span></div>
+    <div><b class="num">1,904</b><span>attempts passed</span></div>
+  </section>
+
+  <section class="closing">
+    <div>
+      <h2>Your first kata is ten minutes away.</h2>
+      <p>Install the CLI, sign in, and start an attempt. Your AI coding tool takes it from there, with whatever language you want to learn.</p>
+      <div class="cmd"><span class="p">$</span><code>curl -fsSL https://www.ktlg.dev/install.sh | sh</code><button type="button">Copy</button></div>
+    </div>
+    <div class="signup">
+      <h3>Create your account</h3>
+      <p>Free. Track attempts, keep a streak, get reviews.</p>
+      <a class="btn ember" href="#">Create an account</a>
+      <p class="alt">Know something worth teaching? <a href="#">Write a kata</a></p>
+    </div>
+  </section>
+  <footer class="foot"><span>Katalog · learn by doing</span><span><a href="#">Imprint</a> · <a href="#">Privacy</a> · <a href="#">Logo credits</a></span></footer>
+</div></div>
+
+<!-- ======================= 2 ======================= -->
+<div class="mock-label" id="s2"><b>2 · Kata rows and cards</b> language strip + icon tile, coloured difficulty, your own attempt in ember</div>
+<div class="frame"><div class="screen"><div class="listwrap">
+  <div>
+    <p class="note">Catalogue list (kt-kata-row): 4px strip in the lead language's colour, tile instead of the bare logo.</p>
+    <ul class="card list">
+      <li class="row l-go"><span class="tile l-go">Go</span><div class="body"><a class="t" href="#">Worker pool with channels</a><div class="by">@katalog · 1.0.0 · published 4 days ago</div>
+        <p class="sum">Process a batch of jobs with a fixed number of goroutines, keep every result, and stop cleanly when the context is cancelled.</p>
+        <div class="tags"><span class="badge intermediate"><span class="dots"><i class="on"></i><i class="on"></i><i></i></span>Intermediate</span><span class="badge">~60 min</span><span class="topic">#concurrency #channels #context</span></div></div>
+        <div class="end"><span class="stars">★ 24</span><span>131 started</span><span class="pass-n">84 passed</span></div></li>
+      <li class="row l-ts yours"><span class="tile l-ts">TS</span><div class="body"><a class="t" href="#">The Tests That Said OK</a><div class="by">@smoke · 1.0.0 · published 2 weeks ago</div>
+        <p class="sum">An Angular workspace whose test runner reports green while nothing runs. Find out why, and set testing up properly.</p>
+        <div class="tags"><span class="badge beginner"><span class="dots"><i class="on"></i><i></i><i></i></span>Beginner</span><span class="badge">~45 min</span><span class="topic">#testing #angular</span></div></div>
+        <div class="end"><span class="prog">Your attempt <i></i> 2/4</span><span>★ 9 · 40 started</span></div></li>
+      <li class="row l-hcl"><span class="tile l-hcl">tf</span><div class="body"><a class="t" href="#">Two Applies and a Vanished Webhook</a><div class="by">@smoke · 1.0.0 · published 3 weeks ago</div>
+        <p class="sum">Two engineers apply at once and a webhook disappears. Remote state and locking, before it happens again.</p>
+        <div class="tags"><span class="badge advanced"><span class="dots"><i class="on"></i><i class="on"></i><i class="on"></i></span>Advanced</span><span class="badge">~80 min</span><span class="topic">#state #locking</span></div></div>
+        <div class="end"><span class="stars">★ 12</span><span>37 started</span><span class="pass-n">19 passed</span></div></li>
+    </ul>
+  </div>
+  <div>
+    <p class="note">Card (landing strip, profile "Top katas"): top border in the language colour.</p>
+    <article class="card kcard l-java"><div class="top-row"><span class="tile l-java">Jv</span><div><h3><a href="#">The Booking That Waited Forever</a></h3><div class="by">@smoke · 1.0.2</div></div></div>
+      <p class="sum">A booking service that blocks on three remote calls in a row. CompletableFuture, timeouts, and composing results.</p>
+      <div class="meta"><span class="badge intermediate"><span class="dots"><i class="on"></i><i class="on"></i><i></i></span>Intermediate</span><span class="topic">#async</span><span class="time">~70 min</span></div></article>
+  </div>
+</div></div></div>
+
+<!-- ======================= 3 ======================= -->
+<div class="mock-label" id="s3"><b>3 · Kata page header</b> header tinted in the lead language, ember "Start attempt", sidebar cards</div>
+<div class="frame"><div class="screen">
+  <div class="khead l-go">
+    <div class="crumbs"><a href="#">Katas</a> / <a href="#">@katalog</a> / go-worker-pool</div>
+    <div class="main">
+      <span class="tile lg l-go">Go</span>
+      <div class="txt">
+        <h1>Worker pool with channels</h1>
+        <p class="meta">1.0.0 · published <span class="num">2026-11-24</span> · commit <span class="mono">3f9c2a1</span></p>
+        <div class="tags"><span class="chip l-go">Go</span><span class="badge intermediate"><span class="dots"><i class="on"></i><i class="on"></i><i></i></span>Intermediate</span><span class="badge">~60 min</span><span class="topic">#concurrency #channels #goroutines #context</span></div>
+      </div>
+      <div class="acts"><select aria-label="Version"><option>1.0.0 (latest)</option></select><a class="btn ember" href="#"><svg><use href="#i-play"/></svg>Start attempt</a></div>
+    </div>
+    <nav class="tabs"><a class="on" href="#">Overview</a><a href="#">Files</a><a href="#">Reviews<span class="c">3</span></a><a href="#">Settings</a></nav>
+  </div>
+  <div class="kbody l-go">
+    <div>
+      <h2>What you'll be able to do</h2>
+      <ul class="obj">
+        <li class="card"><span class="i">1</span><div><b>At most N jobs run at the same time</b><span>Start a fixed number of workers and feed them jobs over a channel, instead of one goroutine per job.</span></div></li>
+        <li class="card"><span class="i">2</span><div><b>Every job produces exactly one result</b><span>No result lost, none duplicated, whatever order the workers finish in.</span></div></li>
+        <li class="card"><span class="i">3</span><div><b>Run stops when the context is cancelled</b><span>Workers return promptly and nothing leaks.</span></div></li>
+      </ul>
+    </div>
+    <aside class="side">
+      <div class="card"><h3>Stats</h3>
+        <div class="stats3"><div><b class="num">131</b><span>attempts</span></div><div><b class="num" style="color:var(--ok)">84</b><span>passed</span></div><div><b class="num">24</b><span>stars</span></div></div>
+        <div class="rate"><i></i></div><div class="ratel"><span>64 % pass rate</span><a href="#">3 open reviews</a></div>
+      </div>
+      <div class="card"><h3>About</h3>
+        <p>by <a href="#">@katalog</a> · Alice Example</p><p style="color:var(--muted)">MIT</p>
+        <div class="row2"><span class="chip l-go">Go</span><span class="topic">#concurrency</span><span class="topic">#channels</span></div>
+        <p style="margin-top:10px;color:var(--muted)"><a class="mono" href="#">k/7QX2</a></p>
+      </div>
+    </aside>
+  </div>
+</div></div>
+
+<!-- ======================= 4 ======================= -->
+<div class="mock-label" id="s4"><b>4 · Dashboard snippet</b> stat tiles with accent bars; the streak gets the warm accent</div>
+<div class="frame"><div class="screen"><div class="dash">
+  <div class="hello"><div><h1>Welcome back, @alice</h1><p>How and how much you practise</p></div><a class="btn primary" href="#">Browse katas</a></div>
+  <div class="tiles">
+    <div class="card tile-s"><div class="k">Katas passed</div><b class="num">12</b><small>3 this month</small></div>
+    <div class="card tile-s" style="--acc:var(--go)"><div class="k">Open attempts</div><b class="num">2</b><small>Go, TypeScript</small></div>
+    <div class="card tile-s" style="--acc:var(--hcl)"><div class="k">Submissions</div><b class="num">31</b><small>last 2 days ago</small></div>
+    <div class="card tile-s" style="--acc:var(--ok)"><div class="k">Practice</div><b class="num">14 h</b><small>estimated</small></div>
+    <div class="card tile-s streak"><div class="k">Streak</div><b class="num"><svg><use href="#i-flame"/></svg>6 days</b><small>longest 14</small>
+      <div class="week" aria-label="Last 7 days"><i></i><i></i><i></i><i></i><i></i><i></i><i class="off"></i></div></div>
+  </div>
+  <div class="card heat"><div class="hd"><h3>214 activities in the last year</h3><span class="legend">Less <i style="background:var(--heat-0)"></i><i style="background:var(--heat-1)"></i><i style="background:var(--heat-2)"></i><i style="background:var(--heat-3)"></i><i style="background:var(--heat-4)"></i> More</span></div>
+    <div class="heatgrid" id="heat" aria-label="Activity heatmap"></div></div>
+</div></div></div>
+
+<!-- ======================= 5 ======================= -->
+<div class="mock-label" id="s5"><b>5 · Kata passed, and an empty state</b> the one loud moment; empty states point somewhere</div>
+<div class="frame"><div class="screen"><div class="moments">
+  <div class="card passed">
+    <span class="spark" style="left:12%;top:18%;background:var(--ember)"></span><span class="spark" style="left:22%;top:60%;background:var(--go);animation-delay:.6s"></span>
+    <span class="spark" style="right:14%;top:22%;background:var(--primary);animation-delay:.3s"></span><span class="spark" style="right:20%;top:66%;background:var(--hcl);animation-delay:1s"></span>
+    <span class="spark" style="left:30%;top:10%;background:var(--ok);animation-delay:1.4s;border-radius:50%"></span><span class="spark" style="right:32%;top:8%;background:var(--java);animation-delay:.9s;border-radius:50%"></span>
+    <div class="medal"><svg viewBox="0 0 92 92"><circle cx="46" cy="46" r="44" fill="var(--ok-bg)"/><circle cx="46" cy="46" r="34" fill="var(--ok)"/><path d="M31 47l10 10 20-22" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <h2><span>Passed.</span> Worker pool with channels</h2>
+    <p class="s">All four objectives met on your second submission.</p>
+    <div class="facts"><div class="fact"><b class="num">4/4</b>objectives</div><div class="fact"><b class="num">52 min</b>practice</div><div class="fact e"><b class="num">7 days</b>streak, +1</div></div>
+    <div class="covered"><span>#concurrency</span><span>#channels</span><span>#goroutines</span><span>#context</span></div>
+    <div class="acts"><a class="btn primary" href="#">Request a review</a><a class="btn" href="#">Next: The Lookup That Never Hung Up</a></div>
+  </div>
+  <div class="card empty">
+    <svg class="ill" viewBox="0 0 150 110" aria-hidden="true">
+      <rect x="18" y="26" width="84" height="62" rx="8" fill="var(--sunken)" stroke="var(--border-strong)" stroke-width="2" stroke-dasharray="5 5"/>
+      <rect x="48" y="14" width="84" height="62" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="2"/>
+      <rect x="48" y="14" width="84" height="6" rx="3" fill="var(--go)"/>
+      <rect x="60" y="32" width="44" height="6" rx="3" fill="var(--hover)"/><rect x="60" y="44" width="60" height="5" rx="2.5" fill="var(--hover)"/><rect x="60" y="54" width="36" height="5" rx="2.5" fill="var(--hover)"/>
+      <circle cx="122" cy="80" r="16" fill="var(--ember)"/><path d="M116 80h12M122 74v12" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+    <h3>No open attempts</h3>
+    <p>Pick something you want to get better at. Most katas take under an hour.</p>
+    <div class="sugg"><span class="chip l-go">Go</span><span class="chip l-py">Python</span><span class="chip l-ts">TypeScript</span></div>
+    <a class="btn primary" href="#">Find a kata</a>
+  </div>
+</div></div></div>
+<div style="height:64px"></div>
+
+<script>
+// Theme toggle (mockup only).
+document.getElementById('theme').addEventListener('click', () => {
+  const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  r.dataset.theme = dark ? 'light' : 'dark';
+});
+// Deterministic heatmap: 26 weeks.
+(function () {
+  let s = 7; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  const g = document.getElementById('heat'); let html = '';
+  for (let w = 0; w < 52; w++) for (let d = 0; d < 7; d++) {
+    const r = rnd(), recent = w > 40 ? .25 : 0, lvl = r < .45 - recent ? 0 : r < .7 ? 1 : r < .85 ? 2 : r < .95 ? 3 : 4;
+    html += `<i style="background:var(--heat-${lvl})"></i>`;
+  }
+  g.innerHTML = html; g.scrollLeft = g.scrollWidth;
+})();
+</script>
+</body>
+</html>

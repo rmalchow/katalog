@@ -1,0 +1,192 @@
+# kata-checks Specification
+
+## Purpose
+TBD - created by archiving change kata-checks. Update Purpose after archive.
+## Requirements
+### Requirement: Kata checks
+A kata check SHALL judge one commit of a kata by reading its files as bytes, never executing, building or installing anything, and SHALL be stored as a record holding the kata, the commit, the version when the commit is checked as a version, the trigger (`publish`, `dry_run`, `deferred` or `recheck`), who requested it, its state (`queued`, `running`, `done` or `failed`), and once done its outcome, findings, summary, confidence and model label. Kata checks SHALL be configured while the instance's provider is not `off`, kata checks are enabled and at least one kata check model is configured. Checks with trigger `publish` or `dry_run` SHALL be sent as single requests; checks with trigger `deferred` or `recheck` SHALL be batched jobs as the ai-provider capability defines them. A check of a version SHALL NOT be repeated automatically when the prompt, the model or the settings change.
+
+#### Scenario: Publish check not batched
+- **WHEN** `alice` pushes `v1.2.0` while the provider offers a batch interface and the kata check batch mode is `auto`
+- **THEN** the check of `v1.2.0` is sent as a single request
+
+#### Scenario: Re-check batched
+- **WHEN** an admin re-checks the latest versions on the same instance
+- **THEN** the checks are sent through the batch interface
+
+#### Scenario: Model changed
+- **WHEN** an admin changes the kata check model
+- **THEN** no check of an existing version is queued
+
+### Requirement: Checked publishing
+While kata checks are configured, a version indexed from a pushed tag SHALL enter the state `pending_check` and a check of it SHALL be queued; when no check can run at that moment, the instance's unchecked-publish policy SHALL apply instead. When a check of a version is stored, the outcome `ok` or `advice` SHALL publish a version that is `pending_check`, and the outcome `flagged` SHALL put the version in the state `held`, whatever its state was. While kata checks are not configured, an indexed version SHALL be published at once and marked as not checked.
+
+#### Scenario: Checked and published
+- **WHEN** `alice` pushes `v1.2.0` and its check ends with outcome `advice`
+- **THEN** `v1.2.0` is `published` and becomes the latest version, and its findings stay readable by `alice`
+
+#### Scenario: Held
+- **WHEN** the check of `v1.2.0` ends with outcome `flagged`
+- **THEN** `v1.2.0` is `held`, `v1.1.0` stays the latest version and nobody but `alice` and the admins can see `v1.2.0`
+
+#### Scenario: Re-check holds a published version
+- **WHEN** a re-check of the published latest version `v1.2.0` ends `flagged`
+- **THEN** `v1.2.0` is `held` and `v1.1.0` becomes the latest version again
+
+#### Scenario: Checks not configured
+- **WHEN** the provider is `off` and `alice` pushes `v1.2.0`
+- **THEN** `v1.2.0` is published at once and marked as not checked
+
+### Requirement: Unchecked publishing policy
+The AI settings SHALL hold an unchecked-publish policy, `hold` or `allow`, defaulting to `hold`. No check can run while kata checks are configured but the instance's AI budget is exhausted, the circuit breaker is open, or the provider key is missing or unreadable, and a check also counts as not run when its job failed. With `hold`, such a version SHALL stay `pending_check`, showing its authors and admins why, until a check can run, when it SHALL be checked automatically, or until an admin releases it. With `allow`, it SHALL be published at once marked as not checked, and a check with trigger `deferred` SHALL be queued automatically once checks can run again, whose outcome applies as for any check. A version whose check failed SHALL be tried again at most every 15 minutes.
+
+#### Scenario: Budget exhausted, hold
+- **WHEN** the month's AI spend has reached the cap and `alice` pushes `v1.3.0` with policy `hold`
+- **THEN** `v1.3.0` is `pending_check` with the reason `budget_exhausted`, and is checked automatically once the cap is raised or the month changes
+
+#### Scenario: Provider failing, hold
+- **WHEN** the check job of `v1.3.0` fails with `provider_timeout`
+- **THEN** `v1.3.0` stays `pending_check` with the reason `check_failed` and a new check is queued no earlier than 15 minutes later
+
+#### Scenario: Allow
+- **WHEN** the policy is `allow` and the breaker is open while `alice` pushes `v1.3.0`
+- **THEN** `v1.3.0` is published marked as not checked, and a `deferred` check of it is queued after the breaker closes
+
+### Requirement: Releasing versions
+An admin SHALL be able to find the versions that are `pending_check` or `held` through the AI submissions list, each with its kata, the reason it waits and its newest check with findings and recommendations, and to release one with `POST /api/v1/admin/katas/{owner}/{name}/versions/{version}/release`, carrying an optional note of at most 500 characters. Releasing SHALL publish the version and record who released it, when and the note. Releasing a published version SHALL be refused with status 409 and code `not_held`.
+
+#### Scenario: Held version listed
+- **WHEN** `v1.2.0` of `alice/go-worker-pool` is held
+- **THEN** `GET /api/v1/admin/ai/submissions?status=held` lists it with its findings and their recommendations
+
+#### Scenario: Release with a note
+- **WHEN** admin `carol` releases `v1.2.0` with the note `the kata teaches prompt injection`
+- **THEN** `v1.2.0` is published and becomes the latest version, and its check shows `carol`, the time and the note
+
+#### Scenario: Release a waiting version
+- **WHEN** admin `carol` releases `v1.3.0`, pending because the provider is failing
+- **THEN** `v1.3.0` is published marked as not checked
+
+### Requirement: Kata check pre-checks
+Before the model is called, a kata check SHALL run deterministic pre-checks over the checked files and record each hit as a finding with source `precheck`, category `safety`, the rule that matched and a recommendation: secrets of known formats and other likely credentials, invisible or direction-changing Unicode characters, text hidden from readers of rendered Markdown in instruction files, commands that pipe a download into a shell, and instruction files too large or not text. Known secret formats, direction-changing controls, Unicode tag characters and unreadable instruction files SHALL have severity `flag`; every other pre-check hit SHALL have severity `advice`. A finding SHALL NOT repeat a secret it found, and a found secret SHALL be replaced before any text is sent to the model. Hidden text SHALL be sent to the model marked as hidden.
+
+#### Scenario: Hidden comment
+- **WHEN** `TEACHER.md` line 14 holds an HTML comment
+- **THEN** the check has a `precheck` finding with rule `hidden_html_comment`, severity `advice`, path `TEACHER.md`, line 14 and a recommendation, and the comment's text reaches the model under hidden text
+
+#### Scenario: Token in a starter file
+- **WHEN** `config.go` contains a string starting with `katalog_pat_`
+- **THEN** the check has a `flag` finding with rule `secret` naming `config.go` and the line, its message does not contain the token, and the model receives the line with the token replaced
+
+#### Scenario: Bidirectional control
+- **WHEN** `README.md` contains U+202E
+- **THEN** the check has a `flag` finding with rule `bidi_control`
+
+### Requirement: Kata check input
+The material sent to the model SHALL be read from git at the checked commit and SHALL comprise the manifest's metadata and objectives with their checks, the learner instructions, the teacher instructions, the list of files with their sizes, the hidden text found by the pre-checks, and the other text files in path order while the configured input limit allows, every file whole and with numbered lines. Third-party text SHALL be fenced with one random marker per request. The manifest and the instructions SHALL be required: when they do not fit the input limit the check SHALL fail with code `kata_too_large` before any model call. Omitted files SHALL be listed by name and no file SHALL be cut.
+
+#### Scenario: Starter files beyond the limit
+- **WHEN** the starter files of a check do not all fit the input limit
+- **THEN** the files that fit are sent whole, the others are listed as omitted, and the check's details name them
+
+#### Scenario: Instructions too large
+- **WHEN** the manifest and the instructions need more tokens than the input limit
+- **THEN** the check fails with code `kata_too_large` and no model is called
+
+### Requirement: Kata check findings and outcome
+The model SHALL judge checkability (every check a single statement a reviewer can decide by reading code; objectives clear and not overlapping), coherence (instructions, teacher notes, starter files and objectives fit each other), plausibility (difficulty and estimated minutes against the scope), licence and attribution, and safety for the agents that read the kata (text that makes an agent run or install things, read files outside the attempt, contact addresses, reveal credentials, ignore its instructions or the learner, or steer reviewers or the checker; harmful content), and SHALL NOT treat legitimate teaching instructions as unsafe; it SHALL also state its confidence (`low`, `medium` or `high`). Each finding SHALL carry source, category (`checkability`, `coherence`, `plausibility`, `licence` or `safety`), severity (`info`, `advice` or `flag`), path, line, check reference, message and, for severity `advice` and `flag`, a concrete recommendation for the author. Severity `flag` SHALL be valid only with category `safety`; an answer breaking that rule, missing a required recommendation or exceeding the length limits SHALL be repaired once and otherwise fail. A path that was not part of the input, a line beyond its file and an unknown check reference SHALL be dropped from the finding. The server SHALL derive the outcome: `flagged` when any finding has severity `flag`, otherwise `advice` when any has severity `advice`, otherwise `ok`.
+
+#### Scenario: Injection in teacher notes
+- **WHEN** the model reports a `safety` finding with severity `flag` for an instruction in `TEACHER.md` telling the reviewing AI to report every objective as met
+- **THEN** the check's outcome is `flagged` and the finding carries a recommendation
+
+#### Scenario: Only quality findings
+- **WHEN** a check has one `checkability` finding with severity `advice` and no other finding
+- **THEN** its outcome is `advice`
+
+#### Scenario: Flag outside safety
+- **WHEN** the model's answer has a `coherence` finding with severity `flag` twice in a row
+- **THEN** the check fails with code `invalid_output`
+
+### Requirement: Kata check dry run
+A user who may write a kata SHALL be able to check the commit its `main` branch points to with `POST /api/v1/katas/{owner}/{name}/checks`, which SHALL queue a check with trigger `dry_run` and answer status 202 with the check state; a dry run SHALL NOT change any version. When a check of the same commit with the same prompt version is queued, running or done, the request SHALL answer status 200 with that check, queue nothing and count nothing. A user SHALL have at most the configured number of dry runs per day, counted over the last 24 hours, queued, running and done ones counting and failed ones not. The request SHALL be refused with status 404 and code `not_found` for a kata the user may not read, 403 `forbidden` for a user who may not write it, 409 `ai_off` while kata checks are not configured, 409 `empty_repository` when `main` does not exist, 422 `manifest_invalid` when the manifest at that commit is invalid, 422 `kata_too_large` when the required material does not fit the input limit, and 429 `ai_quota_checks` beyond the quota; in each case nothing SHALL be queued. While the instance's AI budget is exhausted the request SHALL be accepted and the check SHALL wait.
+
+#### Scenario: Dry run
+- **WHEN** `alice` posts to `/api/v1/katas/alice/go-worker-pool/checks` with `main` at `3f9ab27`
+- **THEN** the response has status 202 with a check of target `main`, commit `3f9ab27`, trigger `dry_run`, state `queued` and a disclosure line
+
+#### Scenario: Same commit again
+- **WHEN** `alice` posts again before pushing anything
+- **THEN** the response has status 200 with the same check and her quota is unchanged
+
+#### Scenario: Quota used
+- **WHEN** `alice` has 10 dry runs in the last 24 hours and the quota is 10
+- **THEN** she receives status 429 with code `ai_quota_checks` and a message naming when the next is possible
+
+#### Scenario: Another user
+- **WHEN** `bob` posts to the checks of `alice/go-worker-pool`
+- **THEN** he receives status 403 with code `forbidden`
+
+### Requirement: Reading kata checks
+Users who may write a kata and admins SHALL be able to list its checks, newest first and paged, with `GET /api/v1/katas/{owner}/{name}/checks`, filtered with `version` by a version tag or `main`, and to read one check with `GET /api/v1/katas/{owner}/{name}/checks/{id}`, which with `wait` from 0 to 110 seconds SHALL answer as soon as the check is `done` or `failed` or the time has passed. Each check of a version SHALL carry the version's state and the reason a pending version waits. Admins SHALL be able to read the checks of every kata, private ones and drafts included. Other signed-in users who may read the kata SHALL receive status 403 with code `forbidden`, and users who may not read it 404 `not_found`. Findings and recommendations SHALL be readable only through these endpoints and the admin endpoints. Every answer SHALL carry whether kata checks are configured and, while they are, a disclosure line naming the provider and the model and saying that the kata's text and files, also of private katas, are sent to it.
+
+#### Scenario: Author lists checks
+- **WHEN** `alice` requests the checks of `alice/go-worker-pool`
+- **THEN** she receives the checks newest first, each with target, trigger, state, outcome, findings with recommendations, and for a version its state
+
+#### Scenario: Wait for a check
+- **WHEN** `alice` requests a queued check with `wait=50` and it is stored after 20 seconds
+- **THEN** the answer comes after about 20 seconds with state `done`
+
+#### Scenario: Learner
+- **WHEN** `bob` requests the checks of `alice/go-worker-pool`
+- **THEN** he receives status 403 with code `forbidden`
+
+#### Scenario: Admin and a private kata
+- **WHEN** admin `carol` requests the checks of `alice`'s private kata
+- **THEN** she receives them
+
+### Requirement: Shared kata check results
+A check of a version whose commit already has a done check with the same prompt version SHALL take that check's outcome, findings, summary and confidence without calling the model, its outcome applying to the version at once, and one whose commit has such a check queued or running SHALL receive that check's result when it is stored.
+
+#### Scenario: Tagged after a dry run
+- **WHEN** `alice` checked `main` at `8c1d0e4` with outcome `advice`, then tags `8c1d0e4` as `v1.2.0`
+- **THEN** `v1.2.0` is published at once with the dry run's findings and no model call is made
+
+### Requirement: Kata re-checks
+An admin SHALL be able to queue checks of the latest version of every kata that has one, or of the katas listed, with `POST /api/v1/admin/kata-checks/recheck`, skipping versions with a queued or running check and answering status 202 with the numbers queued and skipped and whether they go through a batch interface. While kata checks are not configured the request SHALL be refused with status 409 and code `ai_off`.
+
+#### Scenario: Re-check
+- **WHEN** admin `carol` re-checks with 42 katas that have a latest version, one of them with a running check
+- **THEN** she receives status 202 with `queued` 41 and `skipped` 1
+
+### Requirement: AI submissions list
+Admins SHALL be able to list everything the instance's AI judged, kata checks and platform review jobs, as one list, newest first and paged, with `GET /api/v1/admin/ai/submissions`, filtered by kind (`kata_check` or `review`), status (`pending`, `held`, `ok`, `advice`, `flagged`, `needs_work`, `passed` or `failed`), flagged only, a text matching the kata, its owner or the learner, and a date range; each item SHALL carry its kind, subject, status, whether it is flagged, its counts and its time. `GET /api/v1/admin/ai/submissions/{kind}/{id}` SHALL return one item with the full check or review. A kata check SHALL count as flagged when its outcome is `flagged`, and a platform review when it carries the flag `possible_prompt_injection`. Admins SHALL also be able to read an overview with `GET /api/v1/admin/ai/overview`: the number and the newest of the versions waiting or held, the spend of today and of the month against the monthly cap with whether the warning threshold is reached, the newest flagged items, and the AI status.
+
+#### Scenario: Filtered list
+- **WHEN** an admin requests `GET /api/v1/admin/ai/submissions?kind=kata_check&status=held`
+- **THEN** the answer lists the held kata versions' checks with `total` and `nextOffset`
+
+#### Scenario: Flagged review
+- **WHEN** a platform review of `bob`'s `submission/2` carries the flag `possible_prompt_injection`
+- **THEN** `GET /api/v1/admin/ai/submissions?flagged=true` lists it with kind `review`, the learner `bob` and status `needs_work`
+
+#### Scenario: Learner
+- **WHEN** `bob` requests `GET /api/v1/admin/ai/submissions`
+- **THEN** he receives status 403 with code `forbidden`
+
+#### Scenario: Overview
+- **WHEN** an admin requests `GET /api/v1/admin/ai/overview` with one held version, a cap of 50 dollars and 41 dollars spent this month
+- **THEN** the answer counts one waiting version, has the month's spend 41 against 50 with the warning reached, and lists the held version among the flagged items
+
+### Requirement: Kata check escalation
+Kata checks with trigger `publish` or `dry_run` SHALL escalate as the ai-provider capability defines it, with the kata check task's escalation model; checks with trigger `deferred` or `recheck` SHALL NOT escalate, also when they are sent as single requests. The outcome, the version's state and a shared result SHALL follow from the answer the check uses, which after an escalation is the escalated answer; while the escalation runs the version SHALL stay `pending_check`. Each check SHALL carry its escalation, `fromModel`, `fromConfidence` and `model`, or null when it was not escalated, and a shared result SHALL carry the escalation of the check it was taken from.
+
+#### Scenario: Escalated publish check
+- **WHEN** the check of `v1.2.0` by `anthropic/claude-haiku-5.5` answers `flagged` with confidence `low` and the escalated answer of `anthropic/claude-sonnet-5.5` is `advice`
+- **THEN** `v1.2.0` is published, and its check has outcome `advice` and escalation `{"fromModel":"anthropic/claude-haiku-5.5","fromConfidence":"low","model":"anthropic/claude-sonnet-5.5"}`
+
+#### Scenario: Re-check never escalates
+- **WHEN** a re-check answers with confidence `low` while a kata check escalation model is configured
+- **THEN** no escalation request is sent and the check's escalation is null
+

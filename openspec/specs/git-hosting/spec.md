@@ -172,7 +172,7 @@ The git service SHALL refuse a push whose pack exceeds `KATALOG_GIT_MAX_PUSH_MB`
 - **THEN** the push fails and no ref changes
 
 ### Requirement: Admin repository listing
-Admins SHALL be able to list repositories with `GET /api/v1/admin/repositories`, each with id, owner, name, kind, visibility, clone URL and creation time, filtered by kind, by owner (a handle or `katalog`) and by a substring of the name, combined with AND, and paged by `after` and `limit` (1 to 100, default 50). Repositories of kind `workspace` SHALL never be listed, and filtering by that kind or any unknown kind SHALL be rejected with status 400 and code `bad_request`. An unknown owner SHALL yield an empty list.
+Admins SHALL be able to list repositories with `GET /api/v1/admin/repositories`, each with id, owner, name, kind, visibility, clone URL and creation time, filtered by kind, by owner (a handle or `katalog`) and by a substring of the name, combined with AND, and paged by `after` (the id of the last repository of the previous page) or by `offset` (0 or more), not both, and by `limit` (1 to 100, default 50). When `offset` is given, the answer SHALL contain `total`, the number of repositories the same request would yield without `offset` and `limit`, and `nextOffset`, which SHALL be `offset + limit` when that is less than `total` and `null` otherwise. Repositories of kind `workspace` SHALL never be listed, and filtering by that kind or any unknown kind SHALL be rejected with status 400 and code `bad_request`. An unknown owner SHALL yield an empty list.
 
 #### Scenario: Platform personas
 - **WHEN** an admin requests `GET /api/v1/admin/repositories?kind=persona&owner=katalog`
@@ -189,4 +189,46 @@ Admins SHALL be able to list repositories with `GET /api/v1/admin/repositories`,
 #### Scenario: Non-admin
 - **WHEN** a user without the admin role requests `GET /api/v1/admin/repositories`
 - **THEN** it receives status 403 with code `forbidden`
+
+#### Scenario: Repositories by offset
+- **WHEN** 25 repositories of kind `kata` exist and an admin requests `GET /api/v1/admin/repositories?kind=kata&offset=20&limit=10`
+- **THEN** the answer holds 5 repositories with `total` 25 and `nextOffset` `null`
+
+### Requirement: Repository redirects
+Renaming a repository SHALL change only its record's name; its id and storage SHALL stay. Its previous owner and name SHALL be recorded as a redirect to the repository, which SHALL follow the repository through later renames. A redirect SHALL be keyed by the owner, not the owner's handle, SHALL lapse when a repository with the same owner and name is created or renamed to it, and SHALL be removed with its repository. The git endpoint SHALL answer an authenticated ref listing request (`info/refs`) for a redirected name with status 302 to the same request under the repository's current address when the user may read the repository, and SHALL serve the protocol's follow-up requests (`git-upload-pack`, `git-receive-pack`) for a redirected name as for the repository's current address, with the same authentication and authorization; every other request for a redirected name SHALL be answered as for a missing repository.
+
+#### Scenario: Clone through the old URL
+- **WHEN** `bob` clones `/git/alice/go-worker-pool.git` after `alice` renamed the kata to `go-bounded-workers`
+- **THEN** the clone succeeds with the kata's history
+
+#### Scenario: Push through the old URL
+- **WHEN** `alice` pushes to a clone whose `origin` is still the old URL
+- **THEN** the push lands in the renamed repository
+
+#### Scenario: Renamed twice
+- **WHEN** a repository is renamed from `a` to `b` and then to `c`
+- **THEN** both `/git/alice/a.git` and `/git/alice/b.git` redirect to `/git/alice/c.git`
+
+#### Scenario: Name reused
+- **WHEN** `alice` renamed `go-worker-pool` and later creates a new kata named `go-worker-pool`
+- **THEN** `/git/alice/go-worker-pool.git` serves the new repository and no longer redirects
+
+#### Scenario: Handle changed
+- **WHEN** `alice` renamed `go-worker-pool` to `go-bounded-workers` and then changed her handle to `alicia`
+- **THEN** `/git/alicia/go-worker-pool.git` redirects to `/git/alicia/go-bounded-workers.git` and `/git/alice/go-worker-pool.git` answers 404
+
+#### Scenario: Unreadable target
+- **WHEN** `bob` requests the old URL of `alice`'s renamed draft
+- **THEN** he receives status 404, as for a repository that does not exist
+
+### Requirement: Repository deletion
+Deleting a repository SHALL remove its record and have the git service remove its storage. When the git service cannot be reached, the deletion SHALL fail with status 503 and code `git_unavailable` and leave the record in place. Removing the storage of an id that has none SHALL succeed.
+
+#### Scenario: Storage removed
+- **WHEN** a repository is deleted
+- **THEN** its record is gone and the git service holds no repository for its id
+
+#### Scenario: Repeated removal
+- **WHEN** the git service is asked twice to remove the same id
+- **THEN** both requests succeed
 

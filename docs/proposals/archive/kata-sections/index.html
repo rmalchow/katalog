@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kata Sections</title>
+<link rel="stylesheet" href="../../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="../../index.html">← Proposals in shaping</a></p>
+<h1>Kata sections: tabs, review requests, stars and a sidebar</h1>
+<p class="status">Shaping · started 2026-11-28 · <a href="changes.html">split into five changes</a></p>
+<div class="banner">
+  Shaping proposal. It has no authority. Keep it brief: only <em>Proposed solution</em> may grow.
+  Once the shape is clear, split it into OpenSpec changes, then move it to
+  <code>docs/proposals/archive/</code>.
+</div>
+
+<h2>Goal</h2>
+<ul>
+  <li>Make the kata page the home of everything about a kata, not only its content: one row of tabs
+    (<strong>Overview · Files · Reviews</strong>, later <strong>Discussion</strong>) and a sidebar of cards.</li>
+  <li><strong>Review requests</strong>: a learner asks the kata's author for a human review of a submission. Today
+    authors can post human reviews, but nobody can ask for one, and authors have no list of what is waiting
+    for them. Learners ask from the web, the CLI and their agent (MCP).</li>
+  <li><strong>Stars</strong>, and a stats card with how many attempts were made and passed, so a kata's popularity and
+    difficulty in practice can be seen at a glance.</li>
+</ul>
+
+<h2>Affected services</h2>
+<ul>
+  <li><strong>Components:</strong> api (katas, attempts/reviews, live events), web (kata page layout, tabs, sidebar,
+    attempt page, account inbox and notification settings), CLI (<code>review request</code>, <code>review requests</code>,
+    <code>kata star</code>), MCP (request tool), outbound email (notifications), workspace guides (the take-a-kata and review skills mention requesting a human review).</li>
+  <li><strong>Outside this repo:</strong> none.</li>
+</ul>
+
+<h2>New entities and API surfaces</h2>
+<ul>
+  <li><code>kata_stars</code> (user, kata, time). <code>PUT</code>/<code>DELETE /api/v1/katas/{owner}/{name}/star</code>.
+    Kata responses carry <code>stars</code> and, for the requester, <code>starred</code>.</li>
+  <li><code>review_requests</code> (submission, requester, message, created, state <code>open</code> /
+    <code>answered</code> / <code>withdrawn</code>, closed time).
+    <ul>
+      <li><code>POST /api/v1/submissions/{id}/review-requests</code> (the attempt's learner, optional message),
+        <code>DELETE …/review-requests/{id}</code> (withdraw).</li>
+      <li><code>GET /api/v1/katas/{owner}/{name}/review-requests?state=open</code> (anyone signed in who can read
+        the kata; the queue is public like attempts are).</li>
+      <li><code>GET /api/v1/review-requests?for=me</code>: open requests across every kata the user may write (the
+        author's inbox).</li>
+    </ul></li>
+  <li>Kata stats on the kata response: stars, attempts started, attempts passed, open review requests.
+    (Started and passed already exist on <code>GET …/attempts</code>; they move onto the kata.)</li>
+  <li>Live event <code>review.requested</code> (to the kata's writers and the learner); a request becoming
+    <code>answered</code> rides on the existing <code>review.posted</code>.</li>
+  <li>CLI: <code>katalog review request [&lt;attempt&gt;] [--message …]</code>, <code>katalog review requests</code> (the
+    author's inbox), <code>katalog kata star|unstar &lt;owner&gt;/&lt;name&gt;</code>.</li>
+  <li>MCP: <code>request_human_review</code> (learner side). No tool for posting human reviews (MCP stays
+    "AI reviews only").</li>
+  <li>Web: tab <code>/katas/&lt;o&gt;/&lt;n&gt;/reviews</code>; the sidebar; a "Request a human review" control and the
+    request's state on the attempt page.</li>
+  <li><strong>Notifications</strong> (the author's inbox, and more):
+    <ul>
+      <li>Tables <code>notifications</code> (user, type, subject reference, payload, created, read, email state) and
+        <code>notification_preferences</code> (user, type, inbox, email; defaults when a row is missing).</li>
+      <li><code>GET /api/v1/me/notifications</code> (filter all/unread, unread count), <code>GET</code>/<code>PATCH
+        /api/v1/me/notifications/{id}</code> (read/unread), <code>PATCH /api/v1/me/notifications</code> (mark all read);
+        <code>GET</code>/<code>PUT /api/v1/me/notification-preferences</code>.</li>
+      <li>Live event <code>notification.created</code> (and <code>notification.read</code>, so other tabs' unread counts
+        follow), to the notification's user only.</li>
+      <li>Web: <code>/account/inbox</code> (split panel, list left, detail right), <code>/account/notifications</code>
+        (settings), an unread count on the account menu in the top bar.</li>
+      <li>Types: <code>review_requested</code>, <code>review_posted</code>, <code>request_withdrawn</code>,
+        <code>attempt_started</code>, <code>kata_starred</code>, and the weekly <code>attempt_reminder</code>.</li>
+      <li>CLI <code>katalog notifications</code>: optional; deferred (see the split).</li>
+    </ul></li>
+</ul>
+
+<h2>Additional deployments</h2>
+<ul>
+  <li>None.</li>
+</ul>
+
+<h2>Integration tasks</h2>
+<ul>
+  <li>Migrations for <code>kata_stars</code>, <code>notifications</code> + <code>notification_preferences</code>, and
+    <code>review_requests</code>.</li>
+  <li>A periodic job in the api for the weekly open-attempts reminder (safe with several api replicas), and a
+    background sender for notification emails.</li>
+</ul>
+
+<h2>Proposed solution</h2>
+<h3>Page layout</h3>
+<pre>
+alice/go-worker-pool  [Draft|Private badges]                     [v1.1.0 ▾] [Start attempt]
+Overview | Files | Reviews (3)                                    ← one row; Discussion joins later
+┌──────────────────────────────────────────────┬──────────────────────────┐
+│ the tab's content                            │ ┌ Stats ───────────────┐ │
+│                                              │ │ [★ Star] 12           │ │
+│                                              │ │ 47 attempts · 19 pass │ │
+│                                              │ │ 3 open review requests│ │
+│                                              │ └───────────────────────┘ │
+│                                              │ ┌ About ───────────────┐ │
+│                                              │ │ by @alice · MIT       │ │
+│                                              │ │ Go · #concurrency     │ │
+│                                              │ │ intermediate · ~45 min│ │
+│                                              │ │ k/tb46b38j [copy]     │ │
+│                                              │ │ git clone … [copy]    │ │
+│                                              │ └───────────────────────┘ │
+└──────────────────────────────────────────────┴──────────────────────────┘
+</pre>
+<ul>
+  <li><strong>One row of tabs</strong> (owner decision). The version picker belongs to the versioned tabs
+    (Overview, Files). On Reviews (and later Discussion) it stays where it is but is <strong>disabled</strong>, so the
+    header does not move between tabs. "Start attempt" stays enabled everywhere.</li>
+  <li><strong>The sidebar</strong> is the same on every tab. The metadata badges move from the header into the About card,
+    and so do the short link and the clone command. On phones the sidebar drops below the tab content,
+    Stats first.</li>
+  <li><strong>Files</strong> keeps its fixed-height pane in the content column, which gets narrower by the sidebar's width.
+    The tree may need to collapse earlier.</li>
+</ul>
+<h3>Review requests</h3>
+<ul>
+  <li>One open request per submission. Requesting again on the same submission returns the existing one.
+    A request on a later submission of the same attempt closes the earlier open one as <code>withdrawn</code>.</li>
+  <li>A <code>human</code> review posted on the submission marks its request <code>answered</code>. A human review
+    already outranks AI reviews (reviews spec "Deciding review"), so the answer decides the submission.</li>
+  <li>Who answers: <strong>the kata's writers only</strong>, which is today's rule for human reviews (owner decision;
+    opening reviewing to others is a later proposal).</li>
+  <li>The Reviews tab lists open requests (newest first: learner, attempt, submission number, message, age), then the
+    answered ones. Each links to the attempt page, where the human review form already is.</li>
+  <li>The learner's agent requests through MCP after its own AI review, for example when the learner wants a second
+    opinion. The guides tell the agent to ask the learner first: a human review costs the author's time.</li>
+</ul>
+<h3>Stars and stats</h3>
+<ul>
+  <li>Stars: any signed-in user who can read the kata may star it, once; the kata owner too. A private kata's stars
+    stay, and nobody else can see them.</li>
+  <li>Attempts started/passed count every version, as <code>GET …/attempts</code> does today. A pass rate is shown only
+    from 5 attempts on, so that "1 of 1 passed" does not read as "100%".</li>
+  <li>Catalogue sort by stars: cheap once stars exist.</li>
+</ul>
+
+<h3>Notifications</h3>
+<ul>
+  <li>A user-level <strong>inbox</strong> under Account (<code>/account/inbox</code>): the usual split panel with the
+    notification list on the left (unread marked, newest first, filter all/unread) and the selected notification on
+    the right, with a link to what it concerns (attempt, kata Reviews tab). Opening one marks it read; "mark all
+    read". The top bar shows an unread count on the account menu.</li>
+  <li>A second tab, <strong>Notification settings</strong> (<code>/account/notifications</code>): per notification type
+    a choice of channels, <em>inbox</em> and <em>email</em>.</li>
+  <li>Types to start with: <code>review_requested</code> (to the kata's writers), <code>review_posted</code> (a human review
+    on your submission), <code>request_withdrawn</code> (to writers). Defaults: inbox on for all; email on for
+    <code>review_requested</code> and <code>review_posted</code>.</li>
+  <li>More types (owner, 2026-11-28): <code>attempt_started</code> (someone else starts an attempt at a kata you may
+    write; never for your own attempts) and <code>kata_starred</code> (someone else stars your kata; unstarring removes
+    and sends nothing), both inbox on, email off.</li>
+  <li><strong>Open-attempts reminder</strong> (<code>attempt_reminder</code>): once a week, at a fixed weekday and hour in
+    UTC, a summary of your open attempts, sent only when you have open attempts and at least one of them has had no
+    activity for 7 days; it lists those attempts with links. One per user and ISO week (an idempotency key, so several
+    api replicas send it once). Defaults: inbox on, email on; each channel can be turned off in the settings.</li>
+  <li><strong>Email</strong> goes through the existing outbound mail (identity spec "Outbound email"; locally Mailpit,
+    which already catches the sign-up verification and password-reset mails). One email per notification, with a
+    link to it and to the settings; no digests yet.</li>
+  <li>Notifications are stored rows (<code>notifications</code>: user, type, subject reference, payload, created, read)
+    and arrive live through a <code>notification.created</code> event. Preferences are rows per user and type, with
+    defaults applying when a row is missing.</li>
+</ul>
+
+<div class="open">
+<h2>Settled (owner, 2026-11-28)</h2>
+<ul>
+  <li>One row of tabs; the version picker is disabled, not hidden, on non-versioned tabs.</li>
+  <li>Review requests are answered by kata writers only, for now.</li>
+  <li>Stars, plus attempts made and passed, in a sidebar card. The catalogue can sort by stars.</li>
+  <li>Discussion is out of scope; its tab arrives with its own proposal.</li>
+  <li>Author's inbox: a notifications inbox under Account (list left, detail right) with a second tab for
+    notification settings (inbox/email per type). Email is needed now, through the existing mail setup.</li>
+  <li>Split: <code>kata-page-layout</code> → <code>kata-stars</code> → <code>notifications</code> → <code>review-requests</code>
+    (the last uses the inbox and email of the third).</li>
+  <li>Further notification types: <code>attempt_started</code> and <code>kata_starred</code> (inbox on, email off), carried
+    by <code>notifications</code>; the weekly open-attempts reminder (inbox and email on, only when an open attempt has
+    been idle 7 days, one per user and ISO week), carried by a fifth change <code>attempt-reminders</code> after
+    <code>notifications</code>.</li>
+</ul>
+</div>
+</main>
+</body>
+</html>

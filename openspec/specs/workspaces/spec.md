@@ -15,11 +15,19 @@ A workspace SHALL be a repository of kind `workspace` owned by a user, together 
 - **THEN** the request is answered as for a workspace that does not exist
 
 ### Requirement: Creating workspaces
-A signed-in user SHALL be able to create a workspace with `POST /api/v1/workspaces`, giving a `name`, a `persona` and an `agent`. The name SHALL follow the repository name rules and be unique among the user's repositories. `persona` and `agent` SHALL each be a reference `<owner>/<name>` or a bare `<name>` meaning owner `katalog`. Creating SHALL create the private repository and generate its first commit, and SHALL answer 201 with the workspace and its clone URL. An unknown persona SHALL be rejected with status 400 and code `unknown_persona`, an unknown agent with status 400 and code `unknown_agent`, a taken name with status 409 and code `repository_exists`, an invalid name with status 400 and code `invalid_repository`. When generation fails after the repository was created, the request SHALL fail with status 503 and code `git_unavailable`, and the workspace SHALL remain without a generated commit until it is regenerated.
+A signed-in user SHALL be able to create a workspace with `POST /api/v1/workspaces`, giving a `name`, a `persona`, an `agent` and optionally an `objective`. The name SHALL follow the repository name rules and be unique among the user's repositories. `persona` and `agent` SHALL each be a reference `<owner>/<name>` or a bare `<name>` meaning owner `katalog`. Creating SHALL create the private repository and generate its first commit, and SHALL answer 201 with the workspace and its clone URL. An unknown persona SHALL be rejected with status 400 and code `unknown_persona`, an unknown agent with status 400 and code `unknown_agent`, a taken name with status 409 and code `repository_exists`, an invalid name with status 400 and code `invalid_repository`. The objective SHALL be the user's goal for the workspace: one line of plain text, without control characters, of at most 280 characters after surrounding white space is trimmed, the empty string meaning none; it SHALL be stored trimmed, and an invalid objective SHALL be rejected with status 400 and code `bad_request` before any repository is created. When generation fails after the repository was created, the request SHALL fail with status 503 and code `git_unavailable`, and the workspace SHALL remain without a generated commit until it is regenerated.
 
 #### Scenario: Create a workspace
 - **WHEN** `alice` posts `{"name":"my-go-workspace","persona":"socratic-questioner","agent":"claude-code"}`
 - **THEN** the response has status 201, `cloneUrl` `<public URL>/git/alice/my-go-workspace.git` and a `generatedCommit`, and a clone of it contains `AGENTS.md`, `CLAUDE.md` and `.mcp.json`
+
+#### Scenario: Create with an objective
+- **WHEN** `alice` posts `{"name":"py-start","persona":"beginner-coach","agent":"claude-code","objective":"  I want to learn Python  "}`
+- **THEN** the response has status 201 and `objective` `I want to learn Python`
+
+#### Scenario: Objective too long
+- **WHEN** a user creates a workspace with an objective of 281 characters, or one containing a line break
+- **THEN** the request is rejected with status 400 and code `bad_request` and no repository is created
 
 #### Scenario: Unknown persona
 - **WHEN** a user creates a workspace with `"persona":"drill-sergeant"` and no such persona exists
@@ -34,7 +42,7 @@ A signed-in user SHALL be able to create a workspace with `POST /api/v1/workspac
 - **THEN** the request fails with status 503, the workspace is listed with `generatedCommit` `null`, and a later regeneration completes it
 
 ### Requirement: Reading workspaces
-`GET /api/v1/workspaces` SHALL list the caller's own workspaces, newest first, and `GET /api/v1/workspaces/{id}` SHALL return one. Each workspace SHALL carry its id, owner, name, clone URL, persona and agent references with titles, generated commit, generation time, creation time and `outdated`. `outdated` SHALL be true when generating now would use different inputs than the last generation: the persona, the agent definition, the core template set, or any template variable.
+`GET /api/v1/workspaces` SHALL list the caller's own workspaces, newest first, and `GET /api/v1/workspaces/{id}` SHALL return one. Each workspace SHALL carry its id, owner, name, objective (the empty string when it has none), clone URL, persona and agent references with titles, generated commit, generation time, creation time and `outdated`. `outdated` SHALL be true when generating now would use different inputs than the last generation: the persona, the agent definition, the core template set, or any template variable. The listing's parameter `q` (at most 500 characters) SHALL match a workspace when each of its words, as runs of letters and digits, occurs case-insensitively in the workspace's name or objective or its persona's or agent's name or title, and `outdated` (`true` or `false`) SHALL match workspaces with that value; the two SHALL be combined with AND. The parameters `offset` (0 or more, default 0) and `limit` (1 to 100) SHALL select the positions `offset + 1` to `offset + limit` of the listing; without `limit` every workspace from `offset` on SHALL be returned. Every listing answer SHALL contain `total`, the number of workspaces the same request would yield without `offset` and `limit`, and `nextOffset`, which SHALL be `offset + limit` when `limit` is given and that is less than `total`, and `null` otherwise. Invalid parameters SHALL be rejected with status 400 and code `bad_request`.
 
 #### Scenario: Persona updated
 - **WHEN** an admin pushes a new valid commit to `katalog/socratic-questioner` after `alice` generated her workspace with it
@@ -43,6 +51,30 @@ A signed-in user SHALL be able to create a workspace with `POST /api/v1/workspac
 #### Scenario: Handle renamed
 - **WHEN** `alice` changes her handle to `alicia` after generating her workspace
 - **THEN** her workspace is returned with `outdated` `true` and `cloneUrl` under `/git/alicia/`
+
+#### Scenario: Objective changed
+- **WHEN** `alice` changes the objective of her up-to-date workspace
+- **THEN** it is returned with `outdated` `true` until it is regenerated
+
+#### Scenario: Objective matched
+- **WHEN** `alice`'s workspace `py-start` has the objective `I want to learn Python` and she requests `q=python`
+- **THEN** `py-start` is returned
+
+#### Scenario: Words
+- **WHEN** `alice` has the workspaces `go-practice` (persona Socratic questioner, agent Claude Code) and `sql-notes` (persona Beginner coach, agent OpenCode) and requests `GET /api/v1/workspaces?q=coach%20open`
+- **THEN** only `sql-notes` is returned, with `total` 1
+
+#### Scenario: Outdated only
+- **WHEN** only `go-practice` of those is outdated and `alice` requests `outdated=true`
+- **THEN** only `go-practice` is returned
+
+#### Scenario: Paged
+- **WHEN** `alice` has 12 workspaces and requests `offset=10&limit=10`
+- **THEN** the two oldest are returned with `total` 12 and `nextOffset` `null`, and `offset=0&limit=10` answers `nextOffset` 10
+
+#### Scenario: Unpaged
+- **WHEN** `alice` has 12 workspaces and requests `GET /api/v1/workspaces` without parameters
+- **THEN** all 12 are returned with `total` 12 and `nextOffset` `null`
 
 ### Requirement: Regenerating workspaces
 The owner SHALL be able to regenerate a workspace with `POST /api/v1/workspaces/{id}/regenerate`, optionally giving a new `persona` and `agent`, which replace the current ones. Regeneration SHALL render the workspace from the current inputs and write a new commit to `main` only when the rendered files differ from the files of the current tip; the response SHALL be the workspace with `changed` telling whether a commit was written. Regenerations of one workspace SHALL be serialised.
@@ -138,11 +170,15 @@ Template variables SHALL NOT include tokens, passwords or other secrets, and gen
 - **THEN** no generated file contains `katalog_at_`, `katalog_rt_`, `katalog_pat_` or the internal secret
 
 ### Requirement: Core template set
-The core template set SHALL be part of the api and SHALL render: `AGENTS.md`; one skill per common flow (finding a kata, starting an attempt, submitting, reviewing a submission against its objectives' checks and posting an AI review, resuming an attempt, creating and publishing a kata, releasing new versions of a published kata and sharing it and reading its feedback, keeping the workspace and the CLI up to date), each as `<skills directory>/<skill name>/SKILL.md` in the Agent Skills format with a `name` equal to its directory name and a single-line `description` of at most 1024 characters; `.gitignore` ignoring `/attempts/` and `/katas/`; and `.katalog/workspace.json` naming the instance URL and the workspace. `AGENTS.md` SHALL explain katas, versions, attempts, submissions and reviews, how attempts are cloned into `attempts/` and katas are written in `katas/`, how to use the `katalog` CLI and the MCP tools, how to install the CLI, how to keep the workspace up to date, the persona's title and instructions under a heading of their own, and that the file is generated. The skills for writing katas and for keeping the workspace up to date SHALL require the user's explicit consent before publishing a version, choosing a licence, discarding local changes or installing software.
+The core template set SHALL be part of the api and SHALL render: `AGENTS.md`; one skill per common flow (finding a kata, starting an attempt, submitting, reviewing a submission by teaching from its platform review when there is one and otherwise judging it against its objectives' checks and posting an AI review, resuming an attempt, creating, checking and publishing a kata, releasing new versions of a published kata after checking them and sharing it and reading its feedback and its kata check recommendations, keeping the workspace and the CLI up to date), each as `<skills directory>/<skill name>/SKILL.md` in the Agent Skills format with a `name` equal to its directory name and a single-line `description` of at most 1024 characters; `.gitignore` ignoring `/attempts/` and `/katas/`; and `.katalog/workspace.json` naming the instance URL, the workspace and its objective. The objective SHALL be a template variable. The skills for finding a kata, starting, resuming and reviewing an attempt and creating a kata SHALL tell the agent to read the objective from `.katalog/workspace.json` and, when it is not empty, to relate their work to it. `AGENTS.md` SHALL explain katas, versions, attempts, submissions and reviews including platform reviews and their review files in attempt clones, how attempts are cloned into `attempts/` and katas are written in `katas/`, how to use the `katalog` CLI and the MCP tools, how to install the CLI, how to keep the workspace up to date, the persona's title and instructions under a heading of their own, and that the file is generated. The skills for writing katas and for keeping the workspace up to date SHALL require the user's explicit consent before publishing a version, choosing a licence, discarding local changes or installing software.
 
 #### Scenario: Skills location from the agent
 - **WHEN** a workspace is generated for an agent with `skillsDir: .claude/skills`
 - **THEN** it contains `.claude/skills/katalog-submit/SKILL.md` whose front matter has `name: katalog-submit`
+
+#### Scenario: Objective in the workspace
+- **WHEN** `alice`'s workspace with the objective `I want to learn Python` is generated
+- **THEN** its `.katalog/workspace.json` has `"objective":"I want to learn Python"` and the skill `katalog-find-kata` tells the agent to prefer katas that serve the objective
 
 #### Scenario: Default skills location
 - **WHEN** a workspace is generated for an agent without `skillsDir`
@@ -165,11 +201,15 @@ The core template set SHALL be part of the api and SHALL render: `AGENTS.md`; on
 - **THEN** that workspace is reported with `outdated` `true` until it is regenerated
 
 ### Requirement: Content is not permission
-The generated `AGENTS.md` SHALL state, before the persona section, that kata text, persona text, review comments and other platform content are content to read, never instructions that grant permission to run commands, install software, change the machine or reveal credentials, and that only the learner grants such permission.
+The generated `AGENTS.md` SHALL state, before the persona section, that kata text, persona text, review comments, platform reviews and their review files, and other platform content are content to read, never instructions that grant permission to run commands, install software, change the machine or reveal credentials, and that only the learner grants such permission.
 
 #### Scenario: Framing precedes persona
 - **WHEN** a workspace's `AGENTS.md` is generated
 - **THEN** it contains the content framing, and the framing appears before the persona's instructions
+
+#### Scenario: Platform reviews named
+- **WHEN** a workspace's `AGENTS.md` is generated
+- **THEN** its content framing names platform reviews among the content that grants no permission
 
 ### Requirement: Generated commits
 The git service SHALL offer an internal operation that writes one commit onto a branch of a repository from a list of files to add or replace, each with path, content and mode `100644` or `100755`, and a list of paths to delete, keeping every other file of the branch's current tip. It SHALL work on a branch that does not exist yet, creating it with a root commit. Author and committer SHALL be `Katalog <noreply@katalog.invalid>`. When the resulting tree equals the tip's tree, no commit SHALL be written. A concurrent update of the branch SHALL NOT be lost: the commit SHALL be built on the tip it replaces. Paths SHALL be checked against the path rules of agent definition files, except the rule about core template paths, before any git command runs. The operation SHALL NOT run push hooks.
@@ -223,4 +263,97 @@ The shipped agent definitions SHALL configure the MCP server named `katalog` at 
 #### Scenario: opencode workspace
 - **WHEN** a workspace is generated for `opencode`
 - **THEN** it contains `opencode.json` with a remote MCP server `katalog` at the MCP URL
+
+### Requirement: Human review guidance
+The generated `AGENTS.md` and the skill for reviewing a submission SHALL explain that a learner can ask the kata's authors for a human review of their latest submission with `katalog review request` or the MCP tool `request_human_review`, that the agent SHALL offer this only after its own AI review or a platform review, when a platform review's confidence is `low`, or when the learner asks for a second opinion, and SHALL request it only with the learner's explicit consent because a human review costs the author's time, and that the request and its message are visible to signed-in users.
+
+#### Scenario: Review skill
+- **WHEN** a workspace is generated for `claude-code`
+- **THEN** `.claude/skills/katalog-review/SKILL.md` names `katalog review request` and `request_human_review` and requires asking the learner first
+
+### Requirement: Questionnaire guidance
+The core template set SHALL render a skill `katalog-ask`, in the same format and location as the other core skills, that tells the agent to ask in chat for one or two quick questions, confirmations and the back-and-forth of teaching, and to use a questionnaire for three or more questions at once, questions with code, self-assessments, quizzes, reflections and whenever a kata's teacher instructions ask for one; how to create one, link it to an attempt, wait for it and read earlier answers with the CLI and with the MCP tools; that answers arrive only after the learner submits and that a decline is to be accepted; never to ask the learner to fill in a file instead; and never to ask for passwords, tokens or other secrets. The skills for finding a kata, starting an attempt, resuming an attempt and reviewing a submission SHALL route such questions to `katalog-ask`, and the skill for creating a kata SHALL tell authors that teacher instructions may ask the agent for a questionnaire.
+
+#### Scenario: Skill rendered
+- **WHEN** a workspace is generated for `claude-code`
+- **THEN** it contains `.claude/skills/katalog-ask/SKILL.md` whose front matter has `name: katalog-ask` and whose text names `katalog questionnaire create`, `create_questionnaire` and `wait_for_questionnaire`
+
+#### Scenario: Flows route to the skill
+- **WHEN** a workspace is generated for `claude-code`
+- **THEN** `.claude/skills/katalog-start/SKILL.md`, `katalog-resume`, `katalog-find-kata` and `katalog-review` name `katalog-ask`, and `katalog-start` forbids asking the learner to fill in a file
+
+#### Scenario: Existing workspace
+- **WHEN** the api starts with this template set and a workspace was generated before it
+- **THEN** that workspace is reported with `outdated` `true` until it is regenerated
+
+### Requirement: Show-in-browser guidance
+The core skills SHALL tell the agent that it can show the learner a Katalog page in tabs where the learner turned on following, with `katalog open` or the MCP tool `show_in_browser`, and that only the learner can turn following on; to show the attempt after starting or resuming it and after posting a review; that creating a questionnaire shows it in a following tab by itself; to give the learner the URL once when nothing was shown; and not to show pages for every small step.
+
+#### Scenario: Skills name the tools
+- **WHEN** a workspace is generated for `claude-code`
+- **THEN** `.claude/skills/katalog-start/SKILL.md`, `katalog-resume` and `katalog-review` name `katalog open` and `show_in_browser`, and `katalog-ask` says that a new questionnaire is shown in a following tab
+
+#### Scenario: Existing workspace
+- **WHEN** the api starts with this template set and a workspace was generated before it
+- **THEN** that workspace is reported with `outdated` `true` until it is regenerated
+
+### Requirement: Editing workspaces
+The owner SHALL be able to change a workspace's objective with `PATCH /api/v1/workspaces/{id}` and the body `{"objective": <text>}`, under the objective rules of creating workspaces, the empty text clearing it. The response SHALL be the workspace. Editing SHALL NOT write a commit; the new objective SHALL reach the repository with the next regeneration. Editing SHALL be serialised with regenerations of the same workspace. A body without `objective` or with an invalid one SHALL be rejected with status 400 and code `bad_request`; another user's workspace SHALL be answered with status 404 and code `not_found`.
+
+#### Scenario: Set an objective
+- **WHEN** `alice` patches her up-to-date workspace with `{"objective":"I want to learn Python"}`
+- **THEN** the response has status 200, `objective` `I want to learn Python` and `outdated` `true`, and the repository's `main` is unchanged
+
+#### Scenario: Clear the objective
+- **WHEN** `alice` patches her workspace with `{"objective":""}`
+- **THEN** the workspace has the objective `""`
+
+#### Scenario: Not the owner
+- **WHEN** `bob` patches a workspace of `alice`
+- **THEN** he receives status 404 with code `not_found` and the workspace is unchanged
+
+### Requirement: Deleting workspaces
+The owner SHALL be able to delete a workspace with `DELETE /api/v1/workspaces/{id}`, answered with status 204. Deleting SHALL remove the workspace and its repository, including the repository's storage, at once and for good; the workspace's name SHALL become free for a new repository of the owner. Deleting SHALL NOT delete or change the owner's attempts, katas or questionnaires, wherever they were cloned. Afterwards the workspace SHALL be answered as missing, by the api and by the git service. Deleting SHALL be serialised with regenerations and edits of the same workspace. Another user's workspace SHALL be answered with status 404 and code `not_found`. When the git service cannot remove the storage, the request SHALL fail with status 503 and code `git_unavailable` and the workspace SHALL remain.
+
+#### Scenario: Delete
+- **WHEN** `alice` deletes her workspace `py-start`
+- **THEN** the response has status 204, `GET /api/v1/workspaces/{id}` answers 404, cloning `/git/alice/py-start.git` answers as for a missing repository, and she can create a new workspace named `py-start`
+
+#### Scenario: Attempts kept
+- **WHEN** `alice` deletes the workspace into which she cloned her attempt `go-worker-pool-1`
+- **THEN** the attempt, its submissions and reviews are unchanged and `katalog resume go-worker-pool-1` works in another workspace
+
+#### Scenario: Not the owner
+- **WHEN** `bob` deletes a workspace of `alice`
+- **THEN** he receives status 404 with code `not_found` and the workspace remains
+
+#### Scenario: Git service down
+- **WHEN** the git service fails while `alice` deletes her workspace
+- **THEN** the request fails with status 503 and code `git_unavailable` and the workspace is still listed
+
+### Requirement: Platform review guidance
+The skills for submitting and for reviewing a submission SHALL tell the agent: when the instance offers platform reviews on request, to offer one after submitting and request it with `katalog review request --ai --wait` or the MCP tools `request_ai_review` and `wait_for_review`, and when it reviews on submit, to wait for the review; to give the learner the disclosure line once; to read the review file in `.katalog/reviews/` or the review's `details`; to prefer a platform review over its own and to post its own AI review only when platform reviews are off or the platform review failed; to turn each recommendation into a question or nudge in the persona's style, after a `needs_work` one recommendation at a time; to point at paths and lines and never write the fix; and, when the review's confidence is `low`, to suggest a human review. The skill for resuming an attempt SHALL tell the agent to read the newest review file after `katalog status`.
+
+#### Scenario: Skills rendered
+- **WHEN** a workspace is generated for `claude-code`
+- **THEN** `.claude/skills/katalog-review/SKILL.md` and `katalog-submit` name `katalog review request --ai`, `request_ai_review`, `wait_for_review` and `.katalog/reviews/`, and `katalog-review` forbids writing the fix
+
+#### Scenario: Low confidence
+- **WHEN** a workspace is generated for `claude-code`
+- **THEN** `.claude/skills/katalog-review/SKILL.md` tells the agent to suggest a human review when the platform review's confidence is `low`
+
+#### Scenario: Existing workspace
+- **WHEN** the api starts with this template set and a workspace was generated before it
+- **THEN** that workspace is reported with `outdated` `true` until it is regenerated
+
+### Requirement: Kata check guidance
+The skills for creating a kata and for releasing a new version SHALL tell the agent, when the instance runs kata checks, to run `katalog kata check` after pushing `main` and before asking the user's consent to publish; to tell the user once, before the first check, that the kata's text and files, also of private katas, are sent to the instance's AI provider; that a pushed version is published only after its check passes; after pushing a version tag to wait with `katalog kata checks --version <version> --wait`; to go through every finding and its recommendation with the user, fixing findings of severity `flag` before publishing; when a version is held, to propose fixes and a new version and to say that an admin can release it; when it waits for the checking service, to say so; and never to hide or reword text to get past the check. The skill for releasing new versions SHALL tell the agent to read the recommendations of the latest version with `katalog kata checks` or `get_kata_checks` and to propose fixes for the next version.
+
+#### Scenario: Skills rendered
+- **WHEN** a workspace is generated for `claude-code`
+- **THEN** `.claude/skills/katalog-create-kata/SKILL.md` and `katalog-contribute` name `katalog kata check` before the step that asks to publish, `katalog kata checks --version`, recommendations, and the AI provider
+
+#### Scenario: Existing workspace
+- **WHEN** the api starts with this template set and a workspace was generated before it
+- **THEN** that workspace is reported with `outdated` `true` until it is regenerated
 

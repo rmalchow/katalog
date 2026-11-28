@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foundation Changes</title>
+<link rel="stylesheet" href="../../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="index.html">← Foundation</a></p>
+<h1>OpenSpec changes</h1>
+<p class="status">Split of <a href="index.html">Foundation</a> · 2026-11-24</p>
+<div class="banner">
+  Shaping proposal. It has no authority. Where this page and the <a href="index.html">index</a> disagree,
+  the index wins.
+</div>
+
+<h2>What this page is</h2>
+<ul>
+  <li>The split of the foundation proposal into OpenSpec changes, as far as the MVP needs it. Parts not needed for
+    the MVP were left uncarried at first; on 2026-11-28 those that had landed since were marked with their
+    change, the rest moved to <a href="../../post-mvp-backlog/index.html">post-mvp-backlog</a>, and this proposal
+    was archived.</li>
+  <li>The MVP spans three proposals. The overall order (below) is shared with
+    <a href="../kata-format/changes.html">kata-format</a> and <a href="../kata-library/changes.html">kata-library</a>.</li>
+</ul>
+
+<h2>Recommended order (whole MVP)</h2>
+<pre>
+ F1 platform-core ─► F2 identity ─► F3 oauth-authorization-server
+                                         │
+ K1 kata-manifest ──────────────┐        │
+                                ▼        ▼
+                   L1 git-hosting ─► L2 kata-catalogue ─► L3 attempts-and-reviews
+                                         │                        │
+                                         ├─► L4 kata-search       │
+                                         └─► L5 workspaces ◄──────┘
+                                                  │
+                                                  ▼
+                                   L6 cli ─► F4 mcp-server ─► F5 web-app ─► F6 admin-app
+</pre>
+<table>
+  <tr><th>Wave</th><th>Changes</th><th>Notes</th></tr>
+  <tr><td>1</td><td>F1, K1</td><td>K1 is a pure Go package; independent.</td></tr>
+  <tr><td>2</td><td>F2</td><td></td></tr>
+  <tr><td>3</td><td>F3</td><td>Tokens for git, CLI and MCP all come from here.</td></tr>
+  <tr><td>4</td><td>L1</td><td></td></tr>
+  <tr><td>5</td><td>L2</td><td></td></tr>
+  <tr><td>6</td><td>L3, L4</td><td></td></tr>
+  <tr><td>7</td><td>L5</td><td></td></tr>
+  <tr><td>8</td><td>L6</td><td></td></tr>
+  <tr><td>9</td><td>F4</td><td></td></tr>
+  <tr><td>10</td><td>F5</td><td>The web app comes last on purpose: every api it shows exists by then.</td></tr>
+  <tr><td>11</td><td>F6</td><td></td></tr>
+</table>
+<ul>
+  <li>Implemented in series, one at a time, in this order (AGENTS.md).</li>
+</ul>
+
+<div class="chg">
+<h3>F1 · <code>platform-core</code></h3>
+<dl>
+  <dt>Why</dt><dd>Every feature needs configuration, a database layer, migrations and a consistent api shape first.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>Config from env, validated at startup; GORM on PostgreSQL with UUID primary keys; SQL migrations embedded and
+      applied at start.</li>
+    <li>Instance settings (name, auth switches, legal links); api versioning under <code>/api/v1</code>; one JSON
+      error format; health endpoints.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>platform</code></dd>
+  <dt>Depends on</dt><dd>none</dd>
+  <dt>Carries</dt><dd>Plumbing: configuration, persistence, observability; instance settings; modular monolith.</dd>
+  <dt>Settles</dt><dd>—</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>F2 · <code>identity</code></h3>
+<dl>
+  <dt>Why</dt><dd>Users, login and the SaaS/self-hosted auth switches.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>Users with handles, password identities, OIDC identities (any number of IdPs), browser sessions.</li>
+    <li>Independent switches: password auth, self-signup (needs password), OIDC with provisioning off / on / on with
+      approval; pending accounts; roles (admin, user); first-admin bootstrap; email verification via SMTP.</li>
+    <li>Public profiles with a per-user visibility and an instance default.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>identity</code>, <code>profiles</code></dd>
+  <dt>Depends on</dt><dd>F1</dd>
+  <dt>Carries</dt><dd>Identity, visibility, privacy basics, the profile table rows for auth.</dd>
+  <dt>Settles</dt><dd>—</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>F3 · <code>oauth-authorization-server</code></h3>
+<dl>
+  <dt>Why</dt><dd>MCP clients, the CLI and git need tokens obtained through a browser login, not copy-paste.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>OAuth 2.1 authorization server in the api: authorization code + PKCE, dynamic client registration, server
+      metadata, protected-resource metadata, consent screen, refresh tokens.</li>
+    <li>Personal access tokens (for git over HTTPS and scripts).</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>oauth</code></dd>
+  <dt>Depends on</dt><dd>F2</dd>
+  <dt>Carries</dt><dd>Client auth; "we build the OAuth server".</dd>
+  <dt>Settles</dt><dd>—</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>F4 · <code>mcp-server</code></h3>
+<dl>
+  <dt>Why</dt><dd>AI tools reach Katalog through MCP.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>Remote MCP over streamable HTTP at <code>/mcp</code>, OAuth-protected; tools for search, katas, attempts,
+      submissions and reviews, all through the api.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>mcp</code></dd>
+  <dt>Depends on</dt><dd>F3, L3, L4</dd>
+  <dt>Carries</dt><dd>MCP and CLI § (MCP half).</dd>
+  <dt>Settles</dt><dd>—</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>F5 · <code>web-app</code></h3>
+<dl>
+  <dt>Why</dt><dd>The public site: sign in, profiles, catalogue, workspaces, dashboard.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>Angular workspace <code>frontend/</code> with app <code>www</code>: sign-in/sign-up, OAuth consent, public
+      profile, account and tokens, catalogue and search, kata page, attempt history, workspace creation, dashboard.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>web-app</code></dd>
+  <dt>Depends on</dt><dd>F4 (and everything before it)</dd>
+  <dt>Carries</dt><dd>UI entities of foundation and kata-library.</dd>
+  <dt>Settles</dt><dd>—</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>F6 · <code>admin-app</code></h3>
+<dl>
+  <dt>Why</dt><dd>Operators need a small admin interface.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>App <code>admin</code> on <code>admin.&lt;domain&gt;</code>: users, pending approvals, instance settings, OIDC
+      providers, personas and agent definitions.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>admin-app</code></dd>
+  <dt>Depends on</dt><dd>F5</dd>
+  <dt>Carries</dt><dd>Admin interface.</dd>
+  <dt>Settles</dt><dd>—</dd>
+</dl>
+</div>
+
+<h2>Coverage check</h2>
+<table>
+  <tr><th>Proposal part</th><th>Carried by</th></tr>
+  <tr><td>Goal: one code base, profiles as configuration</td><td>F1, F2</td></tr>
+  <tr><td>Configuration, persistence (GORM, UUIDs, migrations)</td><td>F1</td></tr>
+  <tr><td>Identity switches, pending accounts, roles, visibility, privacy</td><td>F2</td></tr>
+  <tr><td>OAuth authorization server, client auth</td><td>F3</td></tr>
+  <tr><td>MCP</td><td>F4</td></tr>
+  <tr><td>CLI</td><td>L6 (kata-library)</td></tr>
+  <tr><td>UI pages</td><td>F5</td></tr>
+  <tr><td>Admin interface</td><td>F6</td></tr>
+  <tr><td>Qdrant, embedding provider</td><td>L4 (kata-library)</td></tr>
+  <tr><td>Teacher personas</td><td>L5 (kata-library)</td></tr>
+  <tr><td>Stars</td><td><code>kata-stars</code> (via the kata-sections proposal)</td></tr>
+  <tr><td>Follows (and whether following shows a feed)</td><td>moved to <a href="../../post-mvp-backlog/index.html">post-mvp-backlog</a></td></tr>
+  <tr><td>Data export</td><td>moved to <a href="../../post-mvp-backlog/index.html">post-mvp-backlog</a> (kata half drafted as change <code>kata-export</code>, not built)</td></tr>
+  <tr><td>Account deletion, abuse protection, legal pages content</td><td>moved to <a href="../../post-mvp-backlog/index.html">post-mvp-backlog</a></td></tr>
+  <tr><td>Packaging: production images, production compose</td><td><code>production-deployment</code></td></tr>
+  <tr><td>Packaging: documented self-host compose and config reference, CI publishing</td><td>moved to <a href="../../post-mvp-backlog/index.html">post-mvp-backlog</a></td></tr>
+  <tr><td>Later: server-side perks</td><td>moved to <a href="../../post-mvp-backlog/index.html">post-mvp-backlog</a> (still explicitly later)</td></tr>
+</table>
+
+<div class="open">
+<h2>Open, and who settles it</h2>
+<table>
+  <tr><th>Open question</th><th>Settled by</th></tr>
+  <tr><td>Does following show a feed?</td><td>moved to <a href="../../post-mvp-backlog/index.html">post-mvp-backlog</a> (social group)</td></tr>
+</table>
+</div>
+</main>
+</body>
+</html>

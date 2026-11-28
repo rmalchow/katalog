@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenSpec Changes</title>
+<link rel="stylesheet" href="../../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="index.html">← Visual identity</a></p>
+<h1>OpenSpec changes</h1>
+<p class="status">Split of <a href="index.html">Visual identity</a> · 2026-11-28 · direction: A + B's line art (<a href="direction-ab-chosen.html">mockup</a>)</p>
+<div class="banner">
+  Shaping proposal. It has no authority. Where this page and the <a href="index.html">index</a> disagree,
+  the index wins.
+</div>
+
+<h2>What this page is</h2>
+<ul>
+  <li>The proposed split of this proposal into OpenSpec changes, each as <code>/opsx:propose</code> would
+    name it, with a very brief proposal, its spec deltas, dependencies and what it carries.</li>
+  <li>The proposal transitions <strong>completely</strong>: every section and decision must be carried by
+    one of these changes (coverage check below). Only then does the folder move to
+    <code>docs/proposals/archive/</code>.</li>
+  <li>Open questions stay attached to the change that has to settle them before it is archived.</li>
+  <li>External prerequisites: none. The passed moment uses the existing live attempt events (<em>Live updates</em>).</li>
+</ul>
+
+<h2>Recommended order</h2>
+<pre><code>colour-accents ──▶ line-art-illustrations ──┬──▶ landing-story
+                                             └──▶ passed-moment</code></pre>
+<table>
+  <tr><th>Wave</th><th>Changes</th><th>Notes</th></tr>
+  <tr><td>1</td><td>V1 <code>colour-accents</code></td><td>No dependency inside this proposal. Visible everywhere on its own.</td></tr>
+  <tr><td>2</td><td>V2 <code>line-art-illustrations</code></td><td>Uses V1's tints for its fills.</td></tr>
+  <tr><td>3</td><td>V3 <code>landing-story</code>, V4 <code>passed-moment</code></td><td>Independent of each other; both use V1's tokens and V2's drawings.</td></tr>
+</table>
+<ul>
+  <li>Propose in wave order too: a change is only proposed once the specs it MODIFIES exist, i.e. its
+    predecessors are archived.</li>
+</ul>
+
+<div class="chg">
+<h3>V1 · <code>colour-accents</code></h3>
+<dl>
+  <dt>Why</dt><dd>The app has one hue; language and difficulty, the two things a learner scans for, are gray.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>Tokens: a warm second accent ("ember", with subtle and on-colour variants), three difficulty tones, and per tech entry a
+      tint and a readable ink derived per theme from the brand colour, contrast-checked like <code>TechColours</code>.</li>
+    <li><code>kt-tech-tile</code>: the lead technology as a tinted tile (logo, glyph or monogram).</li>
+    <li>Kata rows: a strip in the lead technology's colour and the tile in the media column; difficulty as a toned badge with a
+      dot meter everywhere difficulty is shown; your own open attempt marked in ember with its progress.</li>
+    <li>Kata page: header tinted in the lead technology, the active tab underlined in it; "Start attempt" in ember (if settled so).</li>
+    <li>Dashboard: accent bar per stat tile, the streak tile in ember with the last seven days.</li>
+    <li>Contrast probes in <code>ui-check</code> extended to the new tokens; text ≥ 4.5:1 in both themes.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>MODIFIED <code>web-app</code>: <em>Theme and accessibility</em>, <em>Technology icons</em>,
+    <em>Kata rows</em>, <em>Kata page layout</em>, <em>Dashboard</em></dd>
+  <dt>Depends on</dt><dd>none</dd>
+  <dt>Carries</dt><dd>Goal (colour); Proposed solution: diagnosis bullets "one hue", "tech colours hardly used", "difficulty is
+    gray", "flat surfaces"; the A part of the decision; comparison row "Contrast" for A; new entities <code>kt-tech-tile</code>,
+    difficulty badge tones.</dd>
+  <dt>Settles</dt><dd>Does "Start attempt" use ember or stay blue?</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>V2 · <code>line-art-illustrations</code></h3>
+<dl>
+  <dt>Why</dt><dd>Empty states are a sentence and a link, and the product has no drawn voice; a small, consistent set of line
+    drawings gives it one without changing the calm kit.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>Line tokens (<code>--la-line</code>, <code>--la-soft</code>) and a style rule: one stroke width, fills only from existing
+      tints, at most one accent per drawing, decorative (<code>aria-hidden</code>).</li>
+    <li><code>kt-illustration name="…"</code> with six inline SVG drawings: <code>desk</code>, <code>pick</code>,
+      <code>work</code>, <code>pass</code>, <code>empty</code> (and room for more); shown on <code>/_kit</code>.</li>
+    <li><code>kt-state kind="empty"</code> gains an illustration; the empty lists of the dashboard (Continue), attempts, own
+      katas and a catalogue search without results use it.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD to <code>web-app</code>: <em>Illustrations</em> (requirement) · MODIFIED <code>web-app</code>:
+    <em>Component demo page</em>; empty states of <em>Dashboard</em>, <em>Attempts page</em>, <em>Own katas page</em>,
+    <em>Catalogue and search page</em></dd>
+  <dt>Depends on</dt><dd>V1 (tint tokens)</dd>
+  <dt>Carries</dt><dd>The B part of the decision (line art); diagnosis bullet "no moments" for empty states; new entity
+    <code>kt-illustration</code> and illustrated <code>kt-state</code>; integration task "illustrations as SVG in the repo".</dd>
+  <dt>Settles</dt><dd>none</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>V3 · <code>landing-story</code></h3>
+<dl>
+  <dt>Why</dt><dd>The signed-out home tells its story twice (steps, then cards that repeat them), shows nothing real and has an
+    empty half.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>The home page as one story: hero with the claim, the CTAs and the languages, and on the right a live element (the
+      attempt card ticking off objectives) in front of the <code>desk</code> drawing; one "How it works" band with the
+      <code>pick</code> / <code>work</code> / <code>pass</code> drawings; the newest katas as cards; numbers; a closing band
+      with the install command and sign-up (or, while sign-up is closed, sign-in and "How it works").</li>
+    <li><code>kt-kata-card</code> (also usable on profiles).</li>
+    <li>Numbers from existing reads (katas: <code>total</code> of <code>GET /api/v1/katas</code>; languages: language facet); learners
+      and passed attempts only if a public count is added.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD to <code>web-app</code>: <em>Home page</em> (there is no requirement for it yet) · if learner counts are
+    shown: MODIFIED <code>platform</code>: <em>Instance settings</em> (public counts on <code>GET /api/v1/instance</code>)</dd>
+  <dt>Depends on</dt><dd>V1, V2</dd>
+  <dt>Carries</dt><dd>Goal (landing as one story); diagnosis bullet "tells the story twice"; affected component <code>api</code>
+    (optional counts); new entities: public counts, <code>kt-kata-card</code>.</dd>
+  <dt>Settles</dt><dd>Public learner count (and a threshold); top bar on the landing page (keep <em>Application layout</em> as is,
+    or extend it); hero live element (attempt card now, terminal later).</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>V4 · <code>passed-moment</code></h3>
+<dl>
+  <dt>Why</dt><dd>Passing a kata, the moment the product exists for, is a status badge changing.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li><code>kt-passed</code> on the attempt page when the attempt's status becomes passed (live, or on the first visit after):
+      the <code>pass</code> rosette, the kata title, objectives met, practice time, the streak with its increment in ember, the
+      topics covered, and "Request a review" / a next kata.</li>
+    <li>A few sparks drift once; nothing moves under <code>prefers-reduced-motion</code>. Shown expanded once per attempt, then
+      as a compact passed banner.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>MODIFIED <code>web-app</code>: <em>Attempt page</em></dd>
+  <dt>Depends on</dt><dd>V1, V2</dd>
+  <dt>Carries</dt><dd>Diagnosis bullet "no moments" for passing; new entity <code>kt-passed</code>; comparison row "Motion".</dd>
+  <dt>Settles</dt><dd>Where "seen once" is remembered (per browser is enough, or on the attempt).</dd>
+</dl>
+</div>
+
+<h2>Coverage check</h2>
+<table>
+  <tr><th>Proposal part</th><th>Carried by</th></tr>
+  <tr><td>Goal: colour and a recognisable look</td><td>V1, V2</td></tr>
+  <tr><td>Goal: landing page as one story</td><td>V3</td></tr>
+  <tr><td>Affected components: <code>www</code>, <code>shared</code> kit</td><td>V1–V4</td></tr>
+  <tr><td>Affected components: <code>api</code> (public counts, optional)</td><td>V3</td></tr>
+  <tr><td>Affected components: <code>admin</code> inherits tokens only</td><td>V1</td></tr>
+  <tr><td>New entities: <code>kt-tech-tile</code>, difficulty tones</td><td>V1</td></tr>
+  <tr><td>New entities: <code>kt-illustration</code>, illustrated <code>kt-state</code></td><td>V2</td></tr>
+  <tr><td>New entities: <code>kt-kata-card</code>, public counts</td><td>V3</td></tr>
+  <tr><td>New entities: <code>kt-passed</code></td><td>V4</td></tr>
+  <tr><td>Additional deployments</td><td>none</td></tr>
+  <tr><td>Integration tasks: contrast probes</td><td>V1</td></tr>
+  <tr><td>Integration tasks: illustrations in the repo</td><td>V2</td></tr>
+  <tr><td>Integration tasks: fonts</td><td>none: no new fonts in the chosen direction</td></tr>
+  <tr><td>Proposed solution: diagnosis</td><td>V1 (hue, tech colours, difficulty, surfaces), V2 + V4 (moments), V3 (landing); typography: not taken</td></tr>
+  <tr><td>Proposed solution: decision A + line art</td><td>V1 (A), V2 (line art)</td></tr>
+  <tr><td>Directions B and C, comparison, earlier recommendation</td><td>none: archived with the proposal (V3's design notes the terminal as a later hero option)</td></tr>
+</table>
+
+<div class="open">
+<h2>Open, and who settles it</h2>
+<table>
+  <tr><th>Open question (index Open list)</th><th>Settled by</th></tr>
+  <tr><td>"Start attempt" in ember or blue</td><td>V1</td></tr>
+  <tr><td>Public learner count, threshold</td><td>V3</td></tr>
+  <tr><td>Landing top bar vs. <em>Application layout</em></td><td>V3</td></tr>
+  <tr><td>Hero live element: attempt card or terminal</td><td>V3</td></tr>
+  <tr><td>Passed moment: where "seen once" is remembered</td><td>V4 (raised here)</td></tr>
+</table>
+</div>
+</main>
+</body>
+</html>

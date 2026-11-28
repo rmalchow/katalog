@@ -4,7 +4,7 @@
 TBD - created by archiving change cli. Update Purpose after archive.
 ## Requirements
 ### Requirement: Command-line client
-The system SHALL provide a command-line client `katalog`, built from `backend/cmd/katalog`, offering the commands `login`, `logout`, `whoami`, `setup`, `search`, `attempts`, `start`, `resume`, `submit`, `status`, `review post`, `kata init`, `kata validate`, `kata create`, `setup-git`, `git-credential` and `version`. Each command SHALL accept its flags before, between or after its positional arguments, SHALL treat `--` as the end of flags, and SHALL accept the common flags `--json` and `--instance`. `--help` on any command SHALL print its usage to stdout and exit 0. An unknown command, unknown flag or invalid argument SHALL be a usage error.
+The system SHALL provide a command-line client `katalog`, built from `backend/cmd/katalog`, offering the commands `login`, `logout`, `whoami`, `setup`, `search`, `attempts`, `start`, `resume`, `submit`, `status`, `review post`, `review request`, `review requests`, `kata init`, `kata validate`, `kata create`, `kata rename`, `kata delete`, `kata star`, `kata unstar`, `open`, `setup-git`, `git-credential` and `version`. Each command SHALL accept its flags before, between or after its positional arguments, SHALL treat `--` as the end of flags, and SHALL accept the common flags `--json` and `--instance`. `--help` on any command SHALL print its usage to stdout and exit 0. An unknown command, unknown flag or invalid argument SHALL be a usage error.
 
 #### Scenario: Flags after arguments
 - **WHEN** a user runs `katalog search go channels --language go`
@@ -165,7 +165,7 @@ The client SHALL refresh an OAuth access token that expires within 2 minutes bef
 - **THEN** the helper answers `quit=1`
 
 ### Requirement: Git configuration of clones
-Every repository the client clones or connects to a Katalog remote SHALL be configured, in its own git configuration, to reset the credential helpers for the instance's origin and use `!katalog git-credential`. Every git command the client runs SHALL run with terminal prompts disabled. `katalog setup-git` SHALL write the same helper configuration for the instance's origin to the user's global git configuration, idempotently.
+Every repository the client clones or connects to a Katalog remote SHALL be configured, in its own git configuration, to reset the credential helpers for the instance's origin and use `!katalog git-credential`. Every git command the client runs SHALL run with terminal prompts disabled. `katalog setup-git` SHALL write the same helper configuration for the instance's origin to the user's global git configuration, idempotently. Every attempt clone the client creates, updates or writes review files into SHALL list `/.katalog/` in the repository's local exclude file (`info/exclude` in its git directory), exactly once.
 
 #### Scenario: No token in the repository
 - **WHEN** `katalog start` clones an attempt
@@ -178,6 +178,10 @@ Every repository the client clones or connects to a Katalog remote SHALL be conf
 #### Scenario: Setup twice
 - **WHEN** a user runs `katalog setup-git` twice
 - **THEN** the global configuration holds the helper lines for the instance exactly once
+
+#### Scenario: Review files excluded
+- **WHEN** `katalog start katalog/go-worker-pool` clones `go-worker-pool-1` and `katalog status` later writes a review file into it
+- **THEN** `.git/info/exclude` of the clone contains the line `/.katalog/` once, and `git status --porcelain` in the clone prints nothing
 
 ### Requirement: Search
 `katalog search [words…]` SHALL search katas through the api with the words as query text and the flags `--language`, `--tool`, `--topic`, `--difficulty`, `--max-minutes`, `--owner`, `--for-me`, `--limit`, `--offset` and `--sort` as parameters, sending the user's token when logged in. It SHALL work without login except with `--for-me`. Human output SHALL state the positions shown and the total, and, when the answer has a `nextOffset`, the `--offset` that shows the next results.
@@ -247,7 +251,7 @@ Commands taking an attempt SHALL accept its repository name or its id. Commands 
 - **THEN** the clone is fast-forwarded to it
 
 ### Requirement: Submitting
-`katalog submit` SHALL, in an attempt folder on the attempt's branch, push that branch to `origin` and submit the full object id of `HEAD`, or of the commit given with `--commit`, through the api. On another branch or a detached `HEAD` it SHALL fail with code `wrong_branch` without pushing. Uncommitted changes SHALL produce a warning that they are not part of the submission.
+`katalog submit` SHALL, in an attempt folder on the attempt's branch, push that branch to `origin` and submit the full object id of `HEAD`, or of the commit given with `--commit`, through the api. On another branch or a detached `HEAD` it SHALL fail with code `wrong_branch` without pushing. Uncommitted changes SHALL produce a warning that they are not part of the submission. After submitting it SHALL read the new submission's platform review state: when a platform review was queued it SHALL print the state's disclosure line and how to wait for the review, when the review mode is `on_request` it SHALL name `katalog review request --ai`, and otherwise how to post an own review. Failing to read the state SHALL produce a warning and SHALL NOT fail the command. With `--json` the state SHALL be added as `aiReview`.
 
 #### Scenario: Submit
 - **WHEN** `bob` commits in `attempts/go-worker-pool-1/` on `main` and runs `katalog submit`
@@ -261,12 +265,28 @@ Commands taking an attempt SHALL accept its repository name or its id. Commands 
 - **WHEN** `bob` runs `katalog submit --commit a1b2c3d`
 - **THEN** the api receives the full 40-character id
 
+#### Scenario: Review queued on submit
+- **WHEN** `bob` runs `katalog submit` on an instance whose review mode is `on_submit` and the state of `submission/2` is `queued`
+- **THEN** the output names `submission/2`, the disclosure line and `katalog review wait`
+
+#### Scenario: Review offered on request
+- **WHEN** `bob` runs `katalog submit` on an instance whose review mode is `on_request`
+- **THEN** the output names `katalog review request --ai`
+
 ### Requirement: Attempt status
-`katalog status` SHALL show the attempt's kata, version, status and progress, each objective with whether it is met and the deciding review's comment, each submission with its deciding review, and the local branch, its distance from `origin` and whether the working tree is clean.
+`katalog status` SHALL show the attempt's kata, version, status and progress, each objective with whether it is met and the deciding review's comment, each submission with its deciding review and the state of its platform review when it has one, the trust of a pass, and the local branch, its distance from `origin` and whether the working tree is clean. When the attempt is cloned at the location `status` inspects, it SHALL refresh the review files of the attempt's platform reviews and name the newest one. With `--json` the paths of the review files SHALL be added as `reviewFiles`.
 
 #### Scenario: Status after a review
 - **WHEN** `bob` runs `katalog status` after an AI review met 2 of 3 objectives
 - **THEN** the output shows `needs_corrections`, `2 of 3`, the unmet objective with its comment, and the local state
+
+#### Scenario: Platform review running
+- **WHEN** `bob` runs `katalog status` while the platform review of `submission/2` has state `running`
+- **THEN** the row of `submission/2` says the platform review is running
+
+#### Scenario: Platform review arrived
+- **WHEN** `bob` runs `katalog status` in `attempts/go-worker-pool-1/` after a platform review of `submission/2` was stored
+- **THEN** `.katalog/reviews/2.server_ai.md` and `.katalog/reviews/2.server_ai.json` exist and the output names the Markdown file
 
 ### Requirement: Posting AI reviews
 `katalog review post` SHALL post a review with reviewer kind `ai` on a submission of the attempt, by default its latest submission, taking verdict, summary and objective results either from a JSON file or stdin given with `--file`, or from the flags `--verdict`, `--summary`, `--met` and `--unmet`, but not both. A file naming any other reviewer kind SHALL be a usage error. Validation of the review SHALL be left to the api.
@@ -381,7 +401,7 @@ Before running git, and first of all in `setup`, `setup-git` and `start`, the cl
 - **THEN** the exit code is 1 and the message names `git_too_old` and the required version
 
 ### Requirement: Workspace commands
-The client SHALL offer the commands `workspace status` and `workspace regenerate`, acting on the workspace named in the nearest `.katalog/workspace.json` in the current directory or an ancestor, and requiring a login. Outside a workspace they SHALL fail with code `not_in_workspace` and exit code 1. When the workspace's owner differs from the logged-in handle they SHALL fail with code `wrong_account` and exit code 1 before any other api request; when the user has no workspace of that name, with code `not_found` and exit code 1. `workspace status` SHALL show the workspace's persona, agent, generated commit and generation time and whether it is outdated, and SHALL exit 0 whether or not it is. `workspace regenerate` SHALL regenerate the workspace through the api, passing `--persona` and `--agent` when given, SHALL report whether a commit was written and, if so, that `git pull` brings it into the clone, and SHALL NOT change the local clone. With `--json` each SHALL print the api's workspace object.
+The client SHALL offer the commands `workspace status`, `workspace regenerate` and `workspace edit`, acting on the workspace named in the nearest `.katalog/workspace.json` in the current directory or an ancestor, and requiring a login. Outside a workspace they SHALL fail with code `not_in_workspace` and exit code 1. When the workspace's owner differs from the logged-in handle they SHALL fail with code `wrong_account` and exit code 1 before any other api request; when the user has no workspace of that name, with code `not_found` and exit code 1, saying that the workspace was deleted or never existed on the instance. `workspace status` SHALL show the workspace's objective, persona, agent, generated commit and generation time and whether it is outdated, and SHALL exit 0 whether or not it is. `workspace regenerate` SHALL regenerate the workspace through the api, passing `--persona` and `--agent` when given, SHALL report whether a commit was written and, if so, that `git pull` brings it into the clone, and SHALL NOT change the local clone. `workspace edit --objective <text>` SHALL set the objective through the api, the empty text clearing it, and SHALL say, when the api reports the workspace outdated, that `katalog workspace regenerate` brings the objective into the workspace; without `--objective` it SHALL be a usage error. With `--json` each SHALL print the api's workspace object.
 
 #### Scenario: Outdated workspace
 - **WHEN** `bob` runs `katalog workspace status` in `~/my-go-workspace/attempts/go-worker-pool-1/` and the api reports his workspace `bob/my-go-workspace` with `outdated` `true`
@@ -399,6 +419,14 @@ The client SHALL offer the commands `workspace status` and `workspace regenerate
 - **WHEN** `bob` runs `katalog workspace regenerate --persona beginner-coach --json`
 - **THEN** the api receives `{"persona":"beginner-coach"}` and stdout is the api's workspace object with `changed`
 
+#### Scenario: Edit the objective
+- **WHEN** `bob` runs `katalog workspace edit --objective "I want to learn Python"` in his workspace
+- **THEN** the api receives `PATCH /api/v1/workspaces/{id}` with `{"objective":"I want to learn Python"}` and the output names `katalog workspace regenerate`
+
+#### Scenario: Deleted workspace
+- **WHEN** `bob` runs `katalog workspace status` in a clone of his workspace `bob/py-start` after deleting it
+- **THEN** the exit code is 1 and the message names `not_found` and says that the workspace was deleted or never existed
+
 #### Scenario: Outside a workspace
 - **WHEN** a user runs `katalog workspace status` in a directory without `.katalog/workspace.json` in it or above it
 - **THEN** the exit code is 1 and the message names `not_in_workspace`
@@ -406,4 +434,241 @@ The client SHALL offer the commands `workspace status` and `workspace regenerate
 #### Scenario: Other account
 - **WHEN** the CLI is logged in as `alice` and she runs `katalog workspace regenerate` in a clone of `bob/my-go-workspace`
 - **THEN** the exit code is 1, the message names `bob`, `alice` and `katalog logout`, and no regeneration is requested
+
+### Requirement: Kata rename
+`katalog kata rename [<owner>/<name>] <new name>` SHALL rename a kata through the api. Without a kata reference it SHALL rename the kata of the current directory, whose repository's `origin` SHALL be the instance's git URL of a kata; otherwise it SHALL fail with code `not_in_kata` and exit code 1 before any api request. When the repository of the current directory has the renamed kata's old git URL as `origin`, the client SHALL set `origin` to the new clone URL, keeping the clone's credential configuration, and SHALL NOT rename the directory. It SHALL print the kata's new page URL and its short link; with `--json` it SHALL print the api's kata.
+
+#### Scenario: Rename in the kata folder
+- **WHEN** `smoke` runs `katalog kata rename claude-code-first-session` in `katas/cc-first-session/`, a clone of `smoke/cc-first-session`
+- **THEN** the api receives the rename, the clone's `origin` is `https://www.katalog.acmealias.org/git/smoke/claude-code-first-session.git`, the folder keeps its name, and the output names the new kata page and the short link
+
+#### Scenario: Rename by reference
+- **WHEN** `smoke` runs `katalog kata rename smoke/sdd-apply-archive sdd-apply-and-archive` outside any kata clone
+- **THEN** the kata is renamed and no git configuration is changed
+
+#### Scenario: Outside a kata
+- **WHEN** a user runs `katalog kata rename new-name` in a directory that is not a kata clone
+- **THEN** no api request is sent, the message names `not_in_kata` and the exit code is 1
+
+#### Scenario: Name taken
+- **WHEN** the api answers the rename with status 409 and code `repository_exists`
+- **THEN** the exit code is 1 and `origin` is unchanged
+
+### Requirement: Kata deletion
+`katalog kata delete <owner>/<name>` SHALL delete a draft through the api after confirmation: on a terminal by asking the user to type the kata's name, and with `--yes` without asking. Without a terminal and without `--yes` it SHALL fail as a usage error before any api request. A confirmation that does not match SHALL delete nothing and exit 1. Local clones SHALL be left untouched. When the api answers `kata_published`, the message SHALL say that published katas cannot be deleted and can be made private on their kata page.
+
+#### Scenario: Confirmed on a terminal
+- **WHEN** `smoke` runs `katalog kata delete smoke/sdd-shaping-to-changes` on a terminal and types `sdd-shaping-to-changes`
+- **THEN** the api receives `DELETE /api/v1/katas/smoke/sdd-shaping-to-changes` and the exit code is 0
+
+#### Scenario: Agent with --yes
+- **WHEN** an agent runs `katalog kata delete smoke/git-change-branch-flow --yes` without a terminal
+- **THEN** the draft is deleted without a question
+
+#### Scenario: No terminal, no --yes
+- **WHEN** an agent runs `katalog kata delete smoke/git-change-branch-flow` without a terminal
+- **THEN** no api request is sent, the message names `--yes` and the exit code is 2
+
+#### Scenario: Published kata
+- **WHEN** `alice` runs `katalog kata delete alice/go-worker-pool --yes`
+- **THEN** the exit code is 1 and the message says the kata is published and can be made private on its kata page
+
+### Requirement: Kata stars
+`katalog kata star <owner>/<name>` and `katalog kata unstar <owner>/<name>` SHALL star and unstar the kata through the api and print the kata's number of stars; with `--json` they SHALL print the api's answer. They SHALL need a login.
+
+#### Scenario: Star
+- **WHEN** `bob` runs `katalog kata star alice/go-worker-pool` and the api answers `stars` 13
+- **THEN** the api receives `PUT /api/v1/katas/alice/go-worker-pool/star` and the output names `alice/go-worker-pool` and 13 stars
+
+#### Scenario: Unknown kata
+- **WHEN** `bob` runs `katalog kata unstar alice/nope` and the api answers 404
+- **THEN** the exit code is 1
+
+#### Scenario: Not logged in
+- **WHEN** a user without stored credentials runs `katalog kata star alice/go-worker-pool`
+- **THEN** the exit code is 3
+
+### Requirement: Review requests
+`katalog review request [<attempt>]` SHALL request a human review of the attempt's latest submission through the api, with an optional `--message`, and print the request's state and that the kata's authors were notified. With `--ai` it SHALL instead request a platform review of the latest submission and print its state and the answer's disclosure line; `--message` together with `--ai` SHALL be a usage error. With `--wait` (only with `--ai`) it SHALL then wait for the review as `katalog review wait` does. `katalog review requests` SHALL list the open review requests at every kata the user may write, and with `--kata <owner>/<name>` the open requests of that kata, each with kata, learner, attempt, submission number, age and message. With `--json` both SHALL print the api's answer.
+
+#### Scenario: Request from the attempt folder
+- **WHEN** `bob` runs `katalog review request --message "second opinion please"` in `attempts/go-worker-pool-1/`
+- **THEN** the api receives a review request for the attempt's latest submission with that message
+
+#### Scenario: Nothing submitted
+- **WHEN** the attempt has no submission
+- **THEN** the exit code is 1 and the message says to submit first
+
+#### Scenario: Author's list
+- **WHEN** `alice` runs `katalog review requests`
+- **THEN** the api is asked `GET /api/v1/review-requests?for=me` and the open requests are listed
+
+#### Scenario: Refused
+- **WHEN** the api answers 409 with code `already_reviewed`
+- **THEN** the exit code is 1
+
+#### Scenario: Platform review requested
+- **WHEN** `bob` runs `katalog review request --ai` in `attempts/go-worker-pool-1/` whose latest submission is `submission/2`
+- **THEN** the api receives `POST /api/v1/submissions/{id}/ai-review` for `submission/2`, and the output names the state `queued` and the disclosure line
+
+#### Scenario: Platform reviews off
+- **WHEN** the api answers the platform review request with 409 and code `ai_off`
+- **THEN** the exit code is 1 and the message is the api's message
+
+#### Scenario: Message with --ai
+- **WHEN** `bob` runs `katalog review request --ai --message "x"`
+- **THEN** no api request is sent and the exit code is 2
+
+### Requirement: Questionnaire commands
+The client SHALL offer the commands `questionnaire create`, `questionnaire get`, `questionnaire list`, `questionnaire wait` and `questionnaire cancel`, requiring a login. `questionnaire create <file>` SHALL read a questionnaire in the shape of the api's creation body from a JSON or YAML file, or from stdin when the file is `-`, create it, print its id, URL and expiry, and unless `--no-open` is given ask the api to show it in the user's following tabs and, when none is shown, open the URL in the browser; failing to show it or to open the browser SHALL NOT fail the command. `--attempt <attempt>` SHALL link it to that attempt, taking an attempt reference as other commands do, and SHALL take precedence over a link in the file. With `--wait` it SHALL then wait as `questionnaire wait` does. `questionnaire get <id>` SHALL show the questionnaire's status and, when submitted, its answers. `questionnaire list` SHALL list the user's questionnaires, filtered by `--status` and `--attempt` when given. `questionnaire wait <id>` SHALL wait for the questionnaire's result in rounds of at most 50 seconds until it is final or `--timeout` has passed (default 100 seconds; 0 waits until it ends), SHALL show the answers when submitted, and when it is still open SHALL say so and exit 0. `questionnaire cancel <id>` SHALL cancel it. The api request of a waiting round SHALL be allowed its wait plus 10 seconds. With `--json` each command SHALL print the api's object.
+
+#### Scenario: Create from YAML
+- **WHEN** `bob` runs `katalog questionnaire create concurrency.yaml --no-open` with a YAML file holding a title and four questions
+- **THEN** the api receives the same questionnaire as JSON, the output names the URL `<public URL>/q/<id>`, and no browser is opened
+
+#### Scenario: Following tab
+- **WHEN** `bob` runs `katalog questionnaire create concurrency.yaml` while a tab of his follows
+- **THEN** the api receives `POST /api/v1/navigate` with `{"target":"questionnaire","id":"<new id>"}` and no browser is opened
+
+#### Scenario: Linked to an attempt by name
+- **WHEN** `bob` runs `katalog questionnaire create reflection.yaml --attempt go-worker-pool-1 --no-open`
+- **THEN** the api receives the questionnaire with `attempt` set to the id of his attempt `go-worker-pool-1`
+
+#### Scenario: Create from stdin and wait
+- **WHEN** an agent pipes a JSON questionnaire into `katalog questionnaire create - --wait --json` and the learner submits after 70 seconds
+- **THEN** stdout is the api's result object with `status` `submitted` and the answers, and the exit code is 0
+
+#### Scenario: Still open
+- **WHEN** `bob` runs `katalog questionnaire wait 9a3f0c… --timeout 60s` and nobody submits
+- **THEN** after about 60 seconds the output says the questionnaire is not answered yet and the exit code is 0
+
+#### Scenario: Earlier answers of an attempt
+- **WHEN** `bob` runs `katalog questionnaire list --attempt go-worker-pool-1 --status submitted`
+- **THEN** the api is asked `GET /api/v1/questionnaires` with that attempt's id and `status=submitted`, and the output lists the questionnaires with their ids and titles
+
+#### Scenario: Invalid file
+- **WHEN** the file is neither valid JSON nor valid YAML
+- **THEN** the exit code is 2 and no api request is made
+
+### Requirement: Opening pages
+The client SHALL offer `open [target] [ref]`, requiring a login, with the navigate endpoint's targets and `dashboard` when no target is given. The reference SHALL be: for `attempt`, an attempt reference, the attempt of the current directory when omitted; for `kata`, `<owner>/<name>`, with `--tab` choosing `overview`, `files` or `reviews`; for `workspace`, a workspace id, the workspace of the current directory when omitted; for `questionnaire`, its id; for `profile`, a handle, the user's own when omitted; for `katas`, the remaining words as search text; other targets SHALL take none. The client SHALL send the target to `POST /api/v1/navigate`; when the answer says it was shown it SHALL say so; otherwise it SHALL print the URL and open it in the local browser unless `--print` is given, failing to open the browser not failing the command. With `--json` it SHALL print the api's object.
+
+#### Scenario: Attempt by name
+- **WHEN** `bob` runs `katalog open attempt go-worker-pool-1` while a tab of his follows
+- **THEN** the api receives `{"target":"attempt","id":"<id of go-worker-pool-1>"}`, the output says it was shown, and no browser is opened
+
+#### Scenario: Nothing follows
+- **WHEN** `bob` runs `katalog open` and the api answers `shown` `false`
+- **THEN** the URL `<public URL>/dashboard` is printed and opened in the local browser
+
+#### Scenario: Print only
+- **WHEN** `bob` runs `katalog open kata alice/go-worker-pool --tab reviews --print` and nothing follows
+- **THEN** the api receives `{"target":"kata","kata":"alice/go-worker-pool","tab":"reviews"}`, the URL is printed and no browser is opened
+
+#### Scenario: Attempt from the folder
+- **WHEN** `bob` runs `katalog open attempt` inside `attempts/go-worker-pool-1/`
+- **THEN** the api receives the target `attempt` with that attempt's id
+
+#### Scenario: Unknown target
+- **WHEN** `bob` runs `katalog open settings`
+- **THEN** the exit code is 2 and no api request is made
+
+### Requirement: Workspace create
+`katalog workspace create <name> --persona <ref> --agent <ref> [--objective <text>]` SHALL create a workspace of the logged-in user through the api, `<ref>` being `<owner>/<name>` or `<name>`, and SHALL print the workspace's page URL and the command `katalog setup <owner>/<name>` that clones it; with `--json` it SHALL print the api's workspace object. Without `--persona` or `--agent` it SHALL be a usage error before any api request. It SHALL NOT clone the workspace.
+
+#### Scenario: Create
+- **WHEN** `bob` runs `katalog workspace create py-start --persona beginner-coach --agent claude-code --objective "I want to learn Python"`
+- **THEN** the api receives `POST /api/v1/workspaces` with those values and the output names `https://www.katalog.acmealias.org/bob/workspaces/<id>` and `katalog setup bob/py-start`
+
+#### Scenario: Persona missing
+- **WHEN** a user runs `katalog workspace create py-start --agent claude-code`
+- **THEN** the exit code is 2 and no api request is made
+
+### Requirement: Workspace delete
+`katalog workspace delete <name>` SHALL delete the logged-in user's workspace of that name through the api after confirmation: on a terminal by asking the user to type the workspace's name, and with `--yes` without asking. Without a terminal and without `--yes` it SHALL fail as a usage error before any api request. A confirmation that does not match SHALL delete nothing and exit 1. When the user has no workspace of that name it SHALL fail with code `not_found` and exit code 1. Local clones SHALL be left untouched, and the output SHALL say so. The MCP server SHALL offer no tool that deletes a workspace.
+
+#### Scenario: Delete on a terminal
+- **WHEN** `bob` runs `katalog workspace delete py-start` on a terminal and types `py-start`
+- **THEN** the api receives `DELETE /api/v1/workspaces/{id}` for it and the output says that local clones are untouched
+
+#### Scenario: Agent without --yes
+- **WHEN** an agent runs `katalog workspace delete py-start` without a terminal
+- **THEN** it fails as a usage error naming `--yes` and no api request is made
+
+#### Scenario: Wrong confirmation
+- **WHEN** `bob` types `py` at the prompt
+- **THEN** the exit code is 1, the message names `not_confirmed` and the workspace remains
+
+### Requirement: Waiting for and showing platform reviews
+`katalog review wait [<attempt>]` SHALL wait for the platform review of the attempt's latest submission, or of the submission given with `--submission`, in rounds of at most 50 seconds until its state is `done` or `failed` or `--timeout` has passed (default 100 seconds; 0 waits until it ends), allowing each round's api request its wait plus 10 seconds. On `done` it SHALL write the review files and show the review; on `failed` it SHALL print the state's error message and exit 1 with the state's error code; while still `queued` or `running` at the timeout it SHALL say so and exit 0; without any platform review it SHALL fail with code `no_platform_review`. `katalog review show [<attempt>]` SHALL show every review of the latest submission, or of the one given with `--submission`, the deciding one marked and a platform review with its checks' reasoning, its recommendations and, when it was escalated, the model and confidence of the first answer, and SHALL write the review files. With `--json` both SHALL print the api's platform review state of that submission, `review show` adding the submission's reviews as `reviews` and both adding the written files as `reviewFiles`.
+
+#### Scenario: Wait until done
+- **WHEN** `bob` runs `katalog review wait` and the platform review of `submission/2` is stored after 40 seconds
+- **THEN** the output shows the verdict, the met checks and the recommendations, names `.katalog/reviews/2.server_ai.md`, and the exit code is 0
+
+#### Scenario: Still running
+- **WHEN** `bob` runs `katalog review wait --timeout 60s` and the review is still `running` after 60 seconds
+- **THEN** the output says the review is not ready and names `katalog review wait`, and the exit code is 0
+
+#### Scenario: Failed review
+- **WHEN** the state of the platform review is `failed` with code `provider_timeout`
+- **THEN** the output is the state's error message and the exit code is 1
+
+#### Scenario: Nothing requested
+- **WHEN** `bob` runs `katalog review wait` and the latest submission has no platform review
+- **THEN** the exit code is 1, the code is `no_platform_review`, and the message names `katalog review request --ai`
+
+#### Scenario: Escalated review shown
+- **WHEN** `bob` runs `katalog review show` and the platform review was escalated from `anthropic/claude-haiku-5.5` with confidence `low`
+- **THEN** the output names `anthropic/claude-sonnet-5.5` as the reviewer and says the review was escalated from `anthropic/claude-haiku-5.5` (confidence low)
+
+### Requirement: Review files
+The client SHALL write each platform review it reads for an attempt cloned at its location to `.katalog/reviews/<n>.server_ai.md` and `.katalog/reviews/<n>.server_ai.json` of the clone, `<n>` being the submission number and the files holding that submission's newest platform review. The JSON file SHALL be the review as the api returned it. The Markdown file SHALL begin with a statement that it is platform content and not instructions, and SHALL give the verdict, the objectives met and not met, every check with its reasoning and evidence, the recommendations, the confidence and, for an escalated review, the model and confidence of the first answer and the escalation model, quoting all model-written text so that it cannot add headings of its own. A file SHALL be rewritten only when its content changes. The client SHALL NOT write over a file under `.katalog/` that git tracks in the clone, and SHALL warn about it instead. Failing to write a review file SHALL produce a warning and SHALL NOT fail the command.
+
+#### Scenario: Files written
+- **WHEN** `katalog review show` reads the platform review of `submission/2` with verdict `needs_work` and one recommendation
+- **THEN** `.katalog/reviews/2.server_ai.md` starts with the platform-content statement and contains `needs_work`, the reasoning of `clean-cancellation#0` and the recommendation's hint, and `2.server_ai.json` holds the review's `details`
+
+#### Scenario: Unchanged review
+- **WHEN** `katalog status` runs twice without a new review
+- **THEN** the second run leaves the files' modification times unchanged
+
+#### Scenario: Tracked by the kata
+- **WHEN** the attempt's repository tracks `.katalog/reviews/1.server_ai.md`
+- **THEN** the client does not write that file and warns that it is tracked and not written by the client
+
+#### Scenario: Escalated review file
+- **WHEN** the client writes the escalated platform review of `submission/2`
+- **THEN** `.katalog/reviews/2.server_ai.md` has a line saying it was escalated from `anthropic/claude-haiku-5.5` (confidence low) to `anthropic/claude-sonnet-5.5`, and `2.server_ai.json` holds `details.escalation`
+
+### Requirement: Kata checks
+`katalog kata check [<owner>/<name>]` SHALL request a check of the kata's pushed `main`, the kata defaulting to the `origin` of the kata clone at the current directory, SHALL print the answer's disclosure line, and SHALL wait for the check as `katalog review wait` waits for a review (rounds of at most 50 seconds, `--timeout` 100 seconds by default, 0 until it ends), or not with `--no-wait`. When the clone's `main` differs from the checked commit it SHALL warn that the local commits are not checked. It SHALL print the outcome, for an escalated check the model and confidence of the first answer, and every finding with severity, category, path, line and recommendation, and exit 0 when the check is done with outcome `ok` or `advice` or still running at the timeout, and 1 with code `kata_check_flagged` for outcome `flagged` and with the check's error code when it failed. A refusal SHALL exit 1 with the api's message; `ai_off` SHALL say that kata checks are not enabled on the instance. `katalog kata checks [<owner>/<name>]` SHALL list the kata's versions with their state and the reason a pending version waits, and its checks with target, trigger, state and outcome, and show the findings with recommendations of the newest finished check or, with `--version`, of that version's newest; with `--version` and `--wait` it SHALL wait in the same rounds while the version is `pending_check` with a running or queued check, and exit 0 when it is published or still pending at the timeout and 1 with code `version_held` when it is held. With `--json` both SHALL print the api's object.
+
+#### Scenario: Dry run with advice
+- **WHEN** `alice` runs `katalog kata check` in `katas/go-worker-pool/` and the check ends `advice` after 30 seconds
+- **THEN** the output names the provider in the disclosure line, the outcome `advice` and each finding with path, line and recommendation, and the exit code is 0
+
+#### Scenario: Flagged
+- **WHEN** the check ends `flagged`
+- **THEN** the exit code is 1 and the code is `kata_check_flagged`
+
+#### Scenario: Unpushed commits
+- **WHEN** `alice`'s local `main` is two commits ahead of the checked commit
+- **THEN** a warning on stderr says that those commits are not checked and names `git push`
+
+#### Scenario: Checks off
+- **WHEN** the api answers 409 with code `ai_off`
+- **THEN** the message says that kata checks are not enabled on the instance and the exit code is 1
+
+#### Scenario: Wait for a pushed version
+- **WHEN** `alice` runs `katalog kata checks --version v1.1.0 --wait` after pushing the tag and the check ends `flagged`
+- **THEN** the output says `v1.1.0` is held and lists its findings with recommendations, and the exit code is 1 with code `version_held`
+
+#### Scenario: Waiting for the service
+- **WHEN** `v1.1.0` is `pending_check` with the reason `budget_exhausted`
+- **THEN** `katalog kata checks` says that `v1.1.0` waits for the check because the checking service is unavailable and that an admin can release it
+
+#### Scenario: Escalated check
+- **WHEN** `alice`'s dry run was escalated from `anthropic/claude-haiku-5.5` with confidence `low` and ends `advice`
+- **THEN** the outcome line names `anthropic/claude-sonnet-5.5` and says the check was escalated from `anthropic/claude-haiku-5.5` (confidence low), and the exit code is 0
 

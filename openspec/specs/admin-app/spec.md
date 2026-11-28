@@ -4,37 +4,49 @@
 TBD - created by archiving change admin-app. Update Purpose after archive.
 ## Requirements
 ### Requirement: Admin application
-The `admin` application SHALL be served on the admin host, SHALL call the api only by paths on its own origin with the session cookie, and SHALL obtain the public and admin URLs from the public instance information.
+The `admin` application SHALL be served below the path `/admin` of every origin the public site is served on, SHALL call the api only by paths on its own origin with the session cookie, and SHALL link to the public application by paths on its own origin. A request to the former admin host SHALL be redirected to the same path and query below `/admin` of the public site. Page paths of the admin application in this specification are relative to `/admin`.
 
 #### Scenario: Same-origin call
-- **WHEN** an admin opens `https://admin.<domain>/users`
-- **THEN** the user list is requested from `https://admin.<domain>/api/v1/admin/users` with the session cookie and without an `Authorization` header
+- **WHEN** an admin opens `https://www.<domain>/admin/users`
+- **THEN** the user list is requested from `https://www.<domain>/api/v1/admin/users` with the session cookie and without an `Authorization` header
+
+#### Scenario: Extra origin
+- **WHEN** an admin signed in on the extra origin `https://www.katalog.localhost` opens `https://www.katalog.localhost/admin/users`
+- **THEN** the user list is shown without another sign-in
+
+#### Scenario: Former admin host
+- **WHEN** a browser opens `https://admin.<domain>/users?status=pending`
+- **THEN** it is redirected to `https://www.<domain>/admin/users?status=pending`
 
 ### Requirement: Admin access
-Every page except the forbidden page SHALL require a signed-in admin. A signed-out visitor SHALL be sent to the public app's sign-in page with the requested admin URL as `returnTo`, and SHALL return to it after signing in. A signed-in user without the admin role SHALL see a page stating so, offering sign-out, and the application SHALL call no admin endpoint for them. When the instance reports no admin URL, the application SHALL state which configuration is missing instead of offering sign-in.
+Every page except the forbidden page SHALL require a signed-in admin. A signed-out visitor SHALL be sent to the public app's sign-in page on the same origin with the requested admin path as `returnTo`, and SHALL return to it after signing in. A signed-in user without the admin role SHALL see a page stating so, offering sign-out, and the application SHALL call no admin endpoint for them.
 
 #### Scenario: Signed out
-- **WHEN** a signed-out visitor opens `https://admin.<domain>/approvals`
-- **THEN** the browser is sent to `https://www.<domain>/signin?returnTo=https://admin.<domain>/approvals`
+- **WHEN** a signed-out visitor opens `https://www.<domain>/admin/approvals`
+- **THEN** the browser is sent to `https://www.<domain>/signin?returnTo=%2Fadmin%2Fapprovals`
 
 #### Scenario: Round trip
 - **WHEN** that visitor signs in as an admin with a password or an OIDC provider
-- **THEN** the browser ends on `https://admin.<domain>/approvals` showing the pending users
+- **THEN** the browser ends on `https://www.<domain>/admin/approvals` showing the pending users
 
 #### Scenario: Not an admin
-- **WHEN** a signed-in user with role `user` opens `https://admin.<domain>/users`
+- **WHEN** a signed-in user with role `user` opens `https://www.<domain>/admin/users`
 - **THEN** the page states that the user is not an admin and no `/api/v1/admin/` request is made
 
-#### Scenario: Admin URL not configured
-- **WHEN** the instance reports `urls.admin` `null` and a signed-out visitor opens the admin app
-- **THEN** the page names `KATALOG_ADMIN_URL` and `KATALOG_COOKIE_DOMAIN` and no sign-in redirect happens
-
 ### Requirement: User administration pages
-The application SHALL list users with a search text and a status filter kept in the page URL and load further pages on request; show a user's details and sign-in methods; change a user's role; disable and re-enable a user after confirmation; approve a pending user; and reject a pending user after a confirmation stating that the account is deleted. It SHALL show the number of pending users in its navigation and list them on an approvals page with approve and reject actions. It SHALL offer inviting a user by handle, email and role only while password authentication is enabled. The pending count, the approvals page and the user list SHALL refresh on `admin.users.changed`, the list keeping its search, filter and the rows loaded on request.
+The application SHALL list users with a search text, a status filter and a role filter kept in the page URL, paged as the List paging requirement of the public application defines, showing per user the handle, display name, email and whether it is verified, role, status, number of katas owned, number of attempts, when last seen and when joined; show a user's details and sign-in methods; change a user's role; disable and re-enable a user after confirmation; approve a pending user; and reject a pending user after a confirmation stating that the account is deleted. It SHALL show the number of pending users in its navigation and list them on an approvals page with approve and reject actions. It SHALL offer inviting a user by handle, email and role only while password authentication is enabled. The pending count, the approvals page and the user list SHALL refresh on `admin.users.changed`, the list keeping its search, filters and page.
 
 #### Scenario: Search in the URL
 - **WHEN** an admin opens `/users?q=ali&status=pending`
 - **THEN** the api is asked for users with `q=ali` and `status=pending`
+
+#### Scenario: Role filter
+- **WHEN** an admin opens `/users?role=admin`
+- **THEN** the api is asked for users with `role=admin`
+
+#### Scenario: Row content
+- **WHEN** the api lists `alice` with email `alice@example.com` verified, 1 kata, 2 attempts and last seen two days ago
+- **THEN** her row shows `@alice`, the email marked verified, 1, 2, "2 days ago" and her joining date
 
 #### Scenario: Approve from the approvals page
 - **WHEN** an admin approves `carol` on `/approvals`
@@ -60,8 +72,12 @@ The application SHALL list users with a search text and a status filter kept in 
 - **WHEN** two admins have `/approvals` open and one approves `carol`
 - **THEN** `carol` disappears from the other admin's list without a reload
 
+#### Scenario: Users paged
+- **WHEN** 23 users match and an admin activates page 3 on `/users?status=active`
+- **THEN** the api is asked for users with `status=active`, `offset=20` and `limit=10`, the page shows "Showing 21–23 of 23" and the address becomes `/users?status=active&page=3`
+
 ### Requirement: Instance settings page
-The application SHALL let admins edit the instance name, password authentication, self-signup, legal links and default profile visibility, sending only changed fields, and SHALL make self-signup unavailable in the form while password authentication is off. It SHALL offer rebuilding the search index and report the number of katas queued, or that semantic search is not configured or not reachable.
+The application SHALL let admins edit the instance name, password authentication, self-signup, legal links and default profile visibility, sending only changed fields, and SHALL make self-signup unavailable in the form while password authentication is off. It SHALL offer rebuilding the search index and report the number of katas queued, or that semantic search is not configured or not reachable. It SHALL show the last 20 entries of the instance settings history outside the AI area, each with time, admin, field and old and new value, refreshed after saving.
 
 #### Scenario: Password off clears self-signup
 - **WHEN** an admin unticks password authentication
@@ -78,6 +94,10 @@ The application SHALL let admins edit the instance name, password authentication
 #### Scenario: Semantic search off
 - **WHEN** the reindex answers 409 with code `semantic_search_off`
 - **THEN** the page states that semantic search is not configured
+
+#### Scenario: History after saving
+- **WHEN** an admin renames the instance from `Katalog` to `Dojo`
+- **THEN** the history section's first entry names the admin and shows name `Katalog` → `Dojo`
 
 ### Requirement: OIDC providers page
 The application SHALL show the configured OIDC providers read-only with name, id, issuer, client id, provisioning mode with its meaning, and the redirect URI with a copy control, and SHALL state that providers are configured through the environment.
@@ -98,35 +118,129 @@ The application SHALL list platform personas and platform agent definitions with
 - **THEN** the api receives owner `katalog`, name `cursor`, kind `agent` and visibility `signed_in`, and the page shows the new clone URL
 
 ### Requirement: Repositories page
-The application SHALL list repositories read-only with owner, name, kind, visibility, creation time and clone URL, filtered by kind, owner and name kept in the page URL, and SHALL state that workspaces are not listed.
+The application SHALL list repositories read-only with owner, name, kind, visibility, creation time and clone URL, filtered by kind, owner and name kept in the page URL, paged as the List paging requirement of the public application defines, and SHALL state that workspaces are not listed.
 
 #### Scenario: Filter by kind
 - **WHEN** an admin opens `/repositories?kind=kata`
 - **THEN** the api is asked for repositories of kind `kata`
 
+#### Scenario: Repositories paged
+- **WHEN** an admin opens `/repositories?kind=kata&page=2&size=20`
+- **THEN** the api is asked for repositories of kind `kata` with `offset=20` and `limit=20`
+
 ### Requirement: Admin link in the public app
-The public application SHALL show signed-in admins a link to the admin URL in its navigation when the instance reports one, and SHALL show it to no one else.
+The public application SHALL offer signed-in admins an Admin entry in the user menu and an Administration tab, last in the settings' row of tabs, at `/<handle>/settings/administration`, both linking to `/admin`, and SHALL show neither to anyone else, for whom that address SHALL redirect to `/<handle>/settings/profile`.
 
 #### Scenario: Admin sees the link
-- **WHEN** an admin is signed in on `www` and the instance reports an admin URL
-- **THEN** the navigation links to the admin URL
+- **WHEN** an admin `root-admin` opens the user menu and `/root-admin/settings/administration`
+- **THEN** the user menu has an entry Admin linking to `/admin`, and the settings have a tab Administration whose section links to `/admin`
 
 #### Scenario: User does not
-- **WHEN** a user with role `user` is signed in on `www`
-- **THEN** the navigation has no admin link
+- **WHEN** a user with role `user` opens the user menu and their settings page
+- **THEN** the user menu has no Admin entry, the settings have no tab Administration, and `/<handle>/settings/administration` redirects to `/<handle>/settings/profile`
 
 ### Requirement: Admin layout
-Admin pages SHALL use the same application shell as the public application: a top bar with the application and instance names, a link to the public site, the theme control and a user menu offering sign-out, and a side navigation grouped into People (users, approvals with the number of pending users), Content (personas, agent definitions, repositories) and Instance (settings, OIDC providers) that marks the entry of the current page. The forbidden and not-configured pages SHALL show no side navigation.
+Admin pages SHALL use the application shell of the public application, with its top bar showing the application and instance names, a link to the public site and a user menu offering the theme choice and sign-out, and SHALL add a side navigation grouped into People (users, approvals with the number of pending users), Content (personas, agent definitions, repositories) and Instance (settings, AI, OIDC providers) that marks the entry of the current page. On narrow viewports the side navigation SHALL be hidden behind a button that states whether it is expanded. The forbidden page SHALL show no side navigation.
 
-#### Scenario: Same shell as the public application
-- **WHEN** an admin opens `/users` and then `https://www.<domain>/dashboard`
-- **THEN** both pages show the same top bar, theme control, user menu and side navigation layout, differing only in their entries
+#### Scenario: Shared shell with its own navigation
+- **WHEN** an admin opens `/users` and then `/dashboard` of the public application
+- **THEN** both pages show the same top bar layout, the theme choice in the user menu and the skip link, and only the admin page shows a side navigation
 
 #### Scenario: Pending count in the navigation
 - **WHEN** an admin opens `/users` while 3 users are pending
 - **THEN** the Approvals entry of the side navigation shows 3
 
+#### Scenario: Narrow viewport
+- **WHEN** an admin on a narrow viewport activates the navigation button
+- **THEN** the side navigation is shown and the button reports itself as expanded
+
 #### Scenario: Not an admin
 - **WHEN** a signed-in user with role `user` opens the admin app
 - **THEN** the page has no side navigation
+
+#### Scenario: AI entry
+- **WHEN** an admin opens `/ai`
+- **THEN** the Instance group of the side navigation lists Settings, AI and OIDC providers, with AI marked current
+
+### Requirement: AI settings page
+The application SHALL offer an AI area with tabs under the page heading, each a link with its own address, in this order: Overview at `/ai`, the default; Usage at `/ai/usage`; Submissions at `/ai/submissions`; and Settings at `/ai/settings`. The Overview tab SHALL show the versions waiting for a check or held, each linked and with a release control; the spend of today against the daily cap and of the month against the monthly cap, each with its warning and exhausted state, or the spend alone where no cap is set; the newest flagged items, linked to their detail; and the AI status: whether AI is on, whether the provider is ready, and the breaker state. The Submissions tab SHALL list the AI submissions with a filter bar for kind, status, flagged only, a search by kata, owner or learner and a date range, and a numbered pager, each row linking to its detail at `/ai/submissions/<kind>/<id>`, which SHALL show the findings and recommendations or the review's per-check results, for an escalated check or review the model and confidence of the first answer and the escalation model, a release control with an optional note for a held or waiting version, after confirmation, and a control that re-checks its kata; the Submissions tab SHALL also offer re-checking the latest version of every kata that has one after a confirmation stating their number, showing how many checks were queued and whether they go through a batch interface. The Settings tab SHALL show the AI settings in sections Provider, Models, Features, Limits, Status and History, sending only changed fields. A field set by environment SHALL be shown disabled and labelled "Set by environment". The API key SHALL be entered in an empty password field that is never pre-filled and cleared after saving; once a key is stored the page SHALL show only that it is set, its last four characters, when and by whom, with Replace and, after confirmation, Remove; a key from the environment SHALL be shown as set by environment without actions; without the server key the field SHALL be disabled with a note naming `KATALOG_SECRETS_KEY`; an undecryptable key SHALL be reported with a request to enter it again. Model lists SHALL be ordered and editable, the first entry being used and the rest fallbacks; under each list a field SHALL set the task's escalation model for answers of low confidence, empty meaning off; each listed model and each escalation model SHALL have prices, including optional batch input and output prices. The Limits section SHALL offer the optional monthly and daily budget caps, the warning threshold for both, the calls per minute and the calls per job. The Features section SHALL offer the kata check batch mode `auto` or `off`, noting which providers offer a batch interface, and the unchecked-publish policy `hold` or `allow`. Test connection SHALL send the form's current values, including unsaved ones, and show the result per model. The Status section SHALL show the day's and the month's spend against their caps, naming an exhausted cap, the job counts of the last 24 hours, the breaker state, the last error, the problems and the last 20 jobs, and the History section the last 20 entries of the AI area; both SHALL refresh on `ai.job.updated` and after saving. An `invalid_settings` answer SHALL mark the fields it names. The Overview and Submissions tabs SHALL refresh on `ai.job.updated` and `kata.version.updated` and after each action.
+
+#### Scenario: Key shown write-only
+- **WHEN** the api reports the key set, stored, ending `4f2a`, updated by `alice`
+- **THEN** the page shows "ends in …4f2a" with `alice` and the time, Replace and Remove, and no input holds a key
+
+#### Scenario: Locked by environment
+- **WHEN** `locked` contains `baseUrl`
+- **THEN** the base URL input is disabled and labelled "Set by environment"
+
+#### Scenario: No server key
+- **WHEN** the api reports `secretsKey` false
+- **THEN** the key field is disabled with a note to set `KATALOG_SECRETS_KEY`
+
+#### Scenario: Remove needs confirmation
+- **WHEN** an admin presses Remove
+- **THEN** nothing is sent until the admin confirms, and then `DELETE /api/v1/admin/ai/key` is sent
+
+#### Scenario: Test unsaved values
+- **WHEN** an admin changes the base URL to `http://ollama:11434/v1` without saving and presses Test connection
+- **THEN** `POST /api/v1/admin/ai/test` carries that base URL and the page lists the result per model
+
+#### Scenario: Invalid settings
+- **WHEN** saving answers 400 `invalid_settings` with `fields` `["baseUrl"]`
+- **THEN** the base URL field is marked invalid with the message
+
+#### Scenario: Tabs
+- **WHEN** an admin opens `/admin/ai`
+- **THEN** the Overview tab is current and the tabs Overview, Usage, Submissions and Settings are shown under the heading
+
+#### Scenario: Held version on the overview
+- **WHEN** `v1.2.0` of `alice/go-worker-pool` is held
+- **THEN** the Overview lists it among the checks waiting and among the flagged items, with a release control
+
+#### Scenario: Release
+- **WHEN** an admin releases that version from its detail with the note `false positive: the kata teaches prompt injection` and confirms
+- **THEN** `POST /api/v1/admin/katas/alice/go-worker-pool/versions/v1.2.0/release` is sent with the note and the version leaves the checks waiting
+
+#### Scenario: Filter submissions
+- **WHEN** an admin chooses kind Review and Flagged only on the Submissions tab
+- **THEN** `GET /api/v1/admin/ai/submissions?kind=review&flagged=true` is requested and the pager shows the pages of its `total`
+
+#### Scenario: Re-check latest versions
+- **WHEN** an admin presses Re-check latest versions with 42 katas that have a latest version and confirms
+- **THEN** `POST /api/v1/admin/kata-checks/recheck` is sent and the page shows the number of queued checks
+
+#### Scenario: Daily cap field
+- **WHEN** an admin enters 9 in Daily budget (USD) on the Settings tab and saves
+- **THEN** `PATCH /api/v1/admin/ai` carries `{"budget":{"dailyUsd":9}}` and nothing else
+
+#### Scenario: Today against the daily cap
+- **WHEN** the daily cap is 9 dollars and today's spend is 7.40 dollars with threshold 80 %
+- **THEN** the Overview tab shows today's spend of $7.40 of $9.00 in the warning state
+
+#### Scenario: Escalation field
+- **WHEN** an admin enters `anthropic/claude-sonnet-5.5` under the review models as the escalation model and saves
+- **THEN** `PATCH /api/v1/admin/ai` carries `{"escalation":{"review":"anthropic/claude-sonnet-5.5"}}` and nothing else
+
+#### Scenario: Escalated review in the submissions detail
+- **WHEN** an admin opens the detail of a platform review escalated from `anthropic/claude-haiku-5.5`
+- **THEN** the detail says that the first answer of `anthropic/claude-haiku-5.5` had confidence `low` and the review was made by `anthropic/claude-sonnet-5.5`
+
+### Requirement: AI usage tab
+The admin application SHALL offer at `/ai/usage`, the AI area's tab after Overview, the calls, tokens and cost of today, of the last 7 days and of this month; each set cap with the spend against it, the warning threshold and an exhausted cap named; a filter bar for task, model, outcome and range (Today, Last 7 days, Last 30 days, This month) kept in the URL; charts of cost and of tokens over the range per hour or per day, stacked by task, drawn as SVG in the kit's chart colours with a table of the same numbers as text alternative; a table of the range by model and task; and the matching calls, newest first, with the numbered pager, each with time, task, job kind, model, tokens, cost, latency and outcome. Times SHALL be labelled UTC. The tab SHALL refresh on `ai.job.updated`, at most once every 5 seconds.
+
+#### Scenario: Range filter
+- **WHEN** an admin chooses Today in the range filter
+- **THEN** the URL carries `range=today`, `GET /api/v1/admin/ai/usage?range=today` and `GET /api/v1/admin/ai/calls?range=today&offset=0&limit=20` are sent, and both charts show 24 hourly bars
+
+#### Scenario: Task filter
+- **WHEN** an admin chooses the task Repairs
+- **THEN** the charts, the breakdown and the calls show only repair calls, and the totals of today, the last 7 days and the month stay unfiltered
+
+#### Scenario: No cap set
+- **WHEN** neither cap is set
+- **THEN** the tab shows the spend of today and of the month and says that no cap is set
+
+#### Scenario: Calls paging
+- **WHEN** an admin goes to page 2 of the calls with 20 per page
+- **THEN** `GET /api/v1/admin/ai/calls` is sent with `offset=20` and the current filters
 

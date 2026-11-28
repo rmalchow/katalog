@@ -83,7 +83,7 @@ The system SHALL sign a user in with email and password only while password auth
 - **THEN** it receives status 403 with code `password_auth_disabled`
 
 ### Requirement: Browser sessions
-A sign-in SHALL create a server-side session identified by an unguessable random token, of which only a hash is stored. The token SHALL be sent in a cookie that is `HttpOnly`, `SameSite=Lax`, and `Secure` when the public URL uses https. The cookie SHALL be host-only unless a cookie domain is configured, in which case it SHALL carry that domain. The configured cookie domain SHALL be a domain name containing a dot that equals the public URL's host or is a parent of it; otherwise the api SHALL refuse to start. A request carrying several session cookies SHALL be authenticated by any one of them that belongs to a live session, and clearing the session cookie SHALL remove both the domain-scoped and the host-only cookie. Sessions SHALL expire after the configured lifetime of inactivity. Only active users SHALL have sessions. Signing out SHALL delete the session. Changing a password SHALL delete the user's other sessions; resetting a password or disabling the user SHALL delete all of them.
+A sign-in SHALL create a server-side session identified by an unguessable random token, of which only a hash is stored. The token SHALL be sent in a cookie that is `HttpOnly`, `SameSite=Lax`, and `Secure` when the public URL uses https. The cookie SHALL carry the configured cookie domain when the request's host is that domain or a subdomain of it, and SHALL be host-only otherwise. The configured cookie domain SHALL be a domain name containing a dot that equals the public URL's host or is a parent of it; otherwise the api SHALL refuse to start. A request carrying several session cookies SHALL be authenticated by any one of them that belongs to a live session, and clearing the session cookie SHALL remove both the domain-scoped and the host-only cookie. Sessions SHALL expire after the configured lifetime of inactivity. Only active users SHALL have sessions. Signing out SHALL delete the session. Changing a password SHALL delete the user's other sessions; resetting a password or disabling the user SHALL delete all of them.
 
 #### Scenario: Authenticated request
 - **WHEN** a request carries the cookie of a live session of an active user
@@ -107,7 +107,7 @@ A sign-in SHALL create a server-side session identified by an unguessable random
 
 #### Scenario: Cookie domain configured
 - **WHEN** `KATALOG_COOKIE_DOMAIN=katalog.acmealias.org` is set and a user signs in at `https://www.katalog.acmealias.org`
-- **THEN** the session cookie carries `Domain=katalog.acmealias.org` and a request to `https://admin.katalog.acmealias.org/api/v1/me` with it is handled as that user
+- **THEN** the session cookie carries `Domain=katalog.acmealias.org` and a request to `https://katalog.acmealias.org/api/v1/me` with it is handled as that user
 
 #### Scenario: Cookie domain outside the public host
 - **WHEN** the public URL is `https://www.katalog.acmealias.org` and `KATALOG_COOKIE_DOMAIN=example.org`
@@ -120,6 +120,10 @@ A sign-in SHALL create a server-side session identified by an unguessable random
 #### Scenario: Sign-out clears both cookies
 - **WHEN** a cookie domain is configured and a signed-in client signs out
 - **THEN** the response clears the session cookie both with and without the `Domain` attribute
+
+#### Scenario: Host outside the cookie domain
+- **WHEN** `KATALOG_COOKIE_DOMAIN=katalog.acmealias.org` is set and a user signs in at `https://www.katalog.localhost`
+- **THEN** the session cookie has no `Domain` attribute and a request to `https://www.katalog.localhost/api/v1/me` with it is handled as that user
 
 ### Requirement: Cross-origin protection
 The api SHALL refuse requests with an unsafe method whose browser-supplied fetch metadata or origin shows they come from another origin, and SHALL NOT change state on safe methods except where an explicit per-flow binding protects the request.
@@ -148,7 +152,7 @@ The system SHALL support any number of OpenID Connect identity providers configu
 - **THEN** the browser is redirected to the sign-in page with error `idp_unavailable`, and a later attempt retries discovery
 
 ### Requirement: OIDC sign-in
-The api SHALL run the OIDC authorization code flow with PKCE, a per-flow state bound to the browser and a nonce checked against the ID token. It SHALL identify the person by the provider id and the token's subject. The post-login destination SHALL be a local path or, when an admin URL is configured, a URL whose scheme, host and port equal the admin URL's and which has no user information; any other value SHALL be replaced by `/`. The admin URL SHALL require a configured cookie domain covering its host and the public URL's scheme, and SHALL have no path, query or fragment; otherwise the api SHALL refuse to start. Outcomes SHALL be redirects: to the destination on success, otherwise to the sign-in page with an error code.
+The api SHALL run the OIDC authorization code flow with PKCE, a per-flow state bound to the browser and a nonce checked against the ID token. It SHALL identify the person by the provider id and the token's subject. The post-login destination SHALL be a local path or a URL whose scheme, host and port equal those of one of the configured extra origins and which has no user information; any other value SHALL be replaced by `/`. Extra origins SHALL be absolute http(s) origins without user information, path, query or fragment; otherwise the api SHALL refuse to start. Extra origins SHALL NOT change the public URL used in links. Outcomes SHALL be redirects: to the destination on success, otherwise to the sign-in page with an error code.
 
 #### Scenario: Known identity
 - **WHEN** the callback presents a valid code for a subject linked to an active user
@@ -163,16 +167,20 @@ The api SHALL run the OIDC authorization code flow with PKCE, a per-flow state b
 - **THEN** the destination used after sign-in is `/`
 
 #### Scenario: Return to the admin app
-- **WHEN** `KATALOG_ADMIN_URL=https://admin.katalog.acmealias.org` is configured and a sign-in starts with destination `https://admin.katalog.acmealias.org/approvals`
-- **THEN** after a successful callback the browser is redirected to `https://admin.katalog.acmealias.org/approvals`
+- **WHEN** a sign-in starts with destination `/admin/approvals`
+- **THEN** after a successful callback the browser is redirected to `/admin/approvals` on the public URL
 
-#### Scenario: Look-alike admin host
-- **WHEN** the admin URL is `https://admin.katalog.acmealias.org` and a sign-in starts with destination `https://admin.katalog.acmealias.org.evil.example/`
+#### Scenario: Look-alike extra origin
+- **WHEN** the extra origin is `https://www.katalog.localhost` and a sign-in starts with destination `https://www.katalog.localhost.evil.example/`
 - **THEN** the destination used after sign-in is `/`
 
-#### Scenario: Admin URL without cookie domain
-- **WHEN** `KATALOG_ADMIN_URL` is set and `KATALOG_COOKIE_DOMAIN` is not
-- **THEN** the api refuses to start with an error naming `KATALOG_COOKIE_DOMAIN`
+#### Scenario: Return to an extra origin
+- **WHEN** `KATALOG_EXTRA_ORIGINS=https://www.katalog.localhost` is configured and a sign-in starts with destination `https://www.katalog.localhost/katas/mine`
+- **THEN** after a successful callback the browser is redirected to `https://www.katalog.localhost/katas/mine`
+
+#### Scenario: Extra origin with a path
+- **WHEN** `KATALOG_EXTRA_ORIGINS=https://www.katalog.localhost/app` is set
+- **THEN** the api refuses to start with an error naming `KATALOG_EXTRA_ORIGINS`
 
 ### Requirement: OIDC provisioning
 When an OIDC sign-in presents a subject with no linked user, the system SHALL act on the provider's provisioning mode: `off` SHALL refuse; `on` SHALL create an active user; `approval` SHALL create a pending user without a session. A created user SHALL receive a handle derived from the provider's claims, made valid and unique. The user's email SHALL be taken from the provider only when the provider marks it verified, and it SHALL then count as verified. Provisioning SHALL refuse when that verified email belongs to another user.
@@ -224,11 +232,35 @@ The system SHALL let a user set a new password through a single-use link token s
 - **THEN** the client receives status 202 and no email is sent
 
 ### Requirement: Account self-service
-A signed-in user SHALL be able to read their account, change their handle, display name and profile visibility, set or change their password, and see their linked identities. Changing an existing password SHALL require the current password. Setting a first password SHALL require password authentication to be enabled and an email on the account.
+A signed-in user SHALL be able to read their account, change their handle, display name, tagline, profile visibility and whether their activity is shared on their profile, set or change their password, and see their linked identities. A tagline SHALL be one line of plain text of at most 80 characters after surrounding whitespace is trimmed; an empty tagline clears it, and a longer one, or one containing control characters including line breaks, SHALL be rejected with status 400 and code `bad_request`. Activity sharing SHALL be the boolean `showActivity`, `true` for every user who has not changed it; any other value SHALL be rejected with status 400 and code `bad_request`. Changing an existing password SHALL require the current password. Setting a first password SHALL require password authentication to be enabled and an email on the account.
 
 #### Scenario: Read own account
 - **WHEN** a signed-in user requests their account
-- **THEN** the response contains id, handle, display name, email, whether it is verified, role, whether a password is set and the linked identities
+- **THEN** the response contains id, handle, display name, tagline, email, whether it is verified, role, whether a password is set, whether their activity is shared and the linked identities
+
+#### Scenario: Set tagline
+- **WHEN** a user patches their account with tagline `  I like trains  `
+- **THEN** the account and the public profile carry the tagline `I like trains`
+
+#### Scenario: Clear tagline
+- **WHEN** a user patches their account with tagline `   `
+- **THEN** the tagline is the empty string
+
+#### Scenario: Invalid tagline
+- **WHEN** a user patches their account with a tagline of 81 characters, or one containing a line break
+- **THEN** it receives status 400 with code `bad_request` and the tagline is unchanged
+
+#### Scenario: Activity shared by default
+- **WHEN** `carol` has just signed up and requests her account
+- **THEN** `showActivity` is `true`
+
+#### Scenario: Stop sharing activity
+- **WHEN** `bob` patches his account with `showActivity` `false`
+- **THEN** his account carries `showActivity` `false` and his activity is no longer served to others
+
+#### Scenario: Invalid activity sharing
+- **WHEN** a user patches their account with `showActivity` `null` or `"no"`
+- **THEN** it receives status 400 with code `bad_request` and the setting is unchanged
 
 #### Scenario: Change password with wrong current password
 - **WHEN** a user with a password posts a password change with a wrong current password
@@ -239,7 +271,7 @@ A signed-in user SHALL be able to read their account, change their handle, displ
 - **THEN** all of their sessions except the current one are deleted
 
 ### Requirement: Roles and administration
-Admin endpoints SHALL require a signed-in user with role `admin`. Admins SHALL be able to list users filtered by status and by a search text matched case-insensitively as a substring of handle, email or display name, read a single user, approve or reject pending users, invite users by email, change a user's role, disable or re-enable a user, and list the configured OIDC providers with their id, name, issuer, client id, provisioning mode and redirect URI but never their secret. Approving SHALL activate a pending user and notify them by email when they have one; rejecting SHALL delete a pending user. Inviting SHALL require password authentication and SHALL create an active user without a password who receives a link, valid for 7 days, to set one. No change SHALL leave the instance without an active admin.
+Admin endpoints SHALL require a signed-in user with role `admin`. Admins SHALL be able to list users filtered by status, by role and by a search text matched case-insensitively as a substring of handle, email or display name, each entry stating the number of katas the user owns, the number of their attempts and the latest use of a live session, OAuth grant or access token of theirs, or none, paged by `after` (the id of the last user of the previous page) or by `offset` (0 or more), not both, and by `limit` (1 to 100, default 50), read a single user, approve or reject pending users, invite users by email, change a user's role, disable or re-enable a user, and list the configured OIDC providers with their id, name, issuer, client id, provisioning mode and redirect URI but never their secret. Approving SHALL activate a pending user and notify them by email when they have one; rejecting SHALL delete a pending user. Inviting SHALL require password authentication and SHALL create an active user without a password who receives a link, valid for 7 days, to set one. No change SHALL leave the instance without an active admin. When `offset` is given, the answer SHALL contain `total`, the number of users the same request would yield without `offset` and `limit`, and `nextOffset`, which SHALL be `offset + limit` when that is less than `total` and `null` otherwise.
 
 #### Scenario: Non-admin
 - **WHEN** a signed-in user with role `user` requests an admin endpoint
@@ -269,6 +301,14 @@ Admin endpoints SHALL require a signed-in user with role `admin`. Admins SHALL b
 - **WHEN** an admin requests `GET /api/v1/admin/users?q=ALI&status=active`
 - **THEN** the response lists the active users whose handle, email or display name contains `ali` in any case, and no others
 
+#### Scenario: Filter by role
+- **WHEN** an admin requests `GET /api/v1/admin/users?role=admin`
+- **THEN** the response lists only users with role `admin`, and `role=root` is rejected with status 400 and code `bad_request`
+
+#### Scenario: Counts and last seen
+- **WHEN** `bob` owns one kata, has two attempts and a live session, and `carol` has none of these
+- **THEN** `bob`'s entry has `katas` 1, `attempts` 2 and a `lastSeenAt` time, and `carol`'s has 0, 0 and `null`
+
 #### Scenario: Wildcard characters are literal
 - **WHEN** an admin searches with `q=a%b`
 - **THEN** only users whose handle, email or display name contains `a%b` are listed
@@ -284,6 +324,10 @@ Admin endpoints SHALL require a signed-in user with role `admin`. Admins SHALL b
 #### Scenario: OIDC provider overview
 - **WHEN** an admin requests `GET /api/v1/admin/oidc-providers` on an instance with provider `dex`
 - **THEN** the entry has id, name, issuer, client id, provisioning mode and the redirect URI `<public URL>/api/v1/auth/oidc/dex/callback`, and the response contains no client secret
+
+#### Scenario: Users by offset
+- **WHEN** 12 users exist and an admin requests `GET /api/v1/admin/users?offset=10&limit=10`
+- **THEN** the answer holds 2 users with `total` 12 and `nextOffset` `null`, and `offset` together with `after` is rejected with status 400 and code `bad_request`
 
 ### Requirement: First-admin bootstrap
 While no active admin exists, a user whose verified email is listed in `KATALOG_BOOTSTRAP_ADMINS` SHALL become admin when signing in. While no active admin exists, a listed email SHALL also be admitted to password signup when self-signup is disabled, and SHALL be provisioned active rather than pending by a provider with provisioning `approval`. Once an active admin exists, the list SHALL have no effect.

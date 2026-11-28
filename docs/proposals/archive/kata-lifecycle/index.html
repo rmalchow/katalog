@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kata Lifecycle</title>
+<link rel="stylesheet" href="../../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="../../index.html">← Proposals in shaping</a></p>
+<h1>Kata lifecycle: rename, delete, short ids</h1>
+<p class="status">Shaping · started 2026-11-28 · <a href="changes.html">OpenSpec changes</a></p>
+<div class="banner">
+  Shaping proposal. It has no authority. Keep it brief: only <em>Proposed solution</em> may grow.
+  Once the shape is clear, split it into OpenSpec changes, then move it to
+  <code>docs/proposals/archive/</code>.
+</div>
+
+<h2>Goal</h2>
+<ul>
+  <li>An author can <strong>rename</strong> a kata and <strong>delete</strong> a draft. Today neither exists in
+    the api, CLI, MCP or web. The trigger: an agent in a workspace created five drafts
+    (<code>smoke/cc-first-session</code>, <code>smoke/sdd-first-change</code>, <code>smoke/sdd-apply-archive</code>,
+    <code>smoke/git-change-branch-flow</code>, <code>smoke/sdd-shaping-to-changes</code>). The owner then wanted other
+    slugs, so the agent created new drafts and left the old ones orphaned.</li>
+  <li>Every kata gets a <strong>short id</strong> that never changes, and <code>/k/&lt;shortid&gt;</code> redirects to the
+    kata page. That gives a link which survives renames (of the kata and of the owner's handle; today a handle
+    change makes old paths answer 404, katas spec "Katas").</li>
+</ul>
+
+<h2>Affected services</h2>
+<ul>
+  <li><strong>Components:</strong> api (katas, repos), git service (none if storage stays by id), web (kata page
+    danger zone, <code>/k/…</code>), CLI (<code>kata rename</code>, <code>kata delete</code>), MCP (open: see below),
+    workspace guides (the create-kata skill should mention rename).</li>
+  <li><strong>Outside this repo:</strong> a Traefik route for <code>/k/</code> on the www host.</li>
+</ul>
+
+<h2>New entities and API surfaces</h2>
+<ul>
+  <li><code>katas.short_id</code>: 8 characters of Crockford base32 (digits and letters without I, L, O, U), random,
+    unique, assigned on creation and back-filled for existing katas.</li>
+  <li><code>repository_redirects</code> (owner, old name → repository id): written on rename.</li>
+  <li><code>PATCH /api/v1/katas/{owner}/{name}</code> <code>{"name": "…"}</code>: rename.
+    <code>DELETE /api/v1/katas/{owner}/{name}</code>: delete a draft.</li>
+  <li><code>GET /k/{shortid}[/…]</code>: 302 to <code>/katas/{owner}/{name}[/…]</code>. Kata responses carry
+    <code>shortId</code> and <code>shortUrl</code>.</li>
+  <li>CLI: <code>katalog kata rename [&lt;owner&gt;/&lt;old&gt;] &lt;new&gt;</code> (in a kata folder it defaults to that kata and
+    updates <code>origin</code>), <code>katalog kata delete &lt;owner&gt;/&lt;name&gt; [--yes]</code> (asks on a terminal, needs
+    <code>--yes</code> otherwise).</li>
+  <li>Web: a danger zone on the owner's kata page (the existing <code>kt-danger-zone</code>) with rename and delete;
+    the short link with a copy control in the kata header.</li>
+</ul>
+
+<h2>Additional deployments</h2>
+<ul>
+  <li>None.</li>
+</ul>
+
+<h2>Integration tasks</h2>
+<ul>
+  <li>Traefik: <code>PathPrefix(`/k/`)</code> on <code>www</code> to the api (dev compose and the deployment notes).</li>
+  <li>Migration: <code>short_id</code> column with back-fill, <code>repository_redirects</code> table.</li>
+</ul>
+
+<h2>Proposed solution</h2>
+<h3>Rename</h3>
+<ul>
+  <li>Repositories are stored by id (git-hosting "Repository storage"), so a rename only changes the record's
+    name: no git operation, nothing moves on disk.</li>
+  <li>The old name is recorded in <code>repository_redirects</code>. The api answers the old kata path with a redirect, and
+    the git endpoint answers the old clone URL with one too (git follows redirects on the initial
+    <code>info/refs</code> request). The redirect lapses when the owner later creates a repository with the old name,
+    as on GitHub.</li>
+  <li>Attempts reference the kata by id, so they are unaffected. Their repository names (<code>go-worker-pool-2</code>)
+    keep the old slug; that is cosmetic and stays.</li>
+  <li>Published katas can be renamed too: versions are tied to the kata id, and the redirect keeps learners'
+    <code>upstream</code> remotes working. Search re-indexes the name.</li>
+</ul>
+<h3>Delete</h3>
+<ul>
+  <li>Drafts: deleted outright (record, repository, search entries). No attempts can exist, since drafts can't be
+    attempted.</li>
+  <li>Published katas: delete refused with 409 <code>kata_published</code>. Versions are immutable and attempts reference
+    them. The way out is <em>setting the kata to private</em> (see Settled).</li>
+</ul>
+<h3>Short ids</h3>
+<ul>
+  <li>8 base32 characters = 40 bits: collisions are negligible at this scale, and a collision on insert simply
+    draws again. Case-insensitive on input, shown in lowercase. Not derived from the UUID, so they reveal
+    nothing.</li>
+  <li><code>/k/7m3q9xk2</code> → <code>/katas/alice/go-worker-pool</code>; anything after the id is carried over
+    (<code>/k/7m3q9xk2/files/pool.go</code>). The redirect needs no sign-in, like the public kata page; for a draft
+    the requester must be able to read it, otherwise 404.</li>
+  <li>The same scheme could later cover attempts (<code>/a/…</code>); not part of this proposal.</li>
+</ul>
+
+<div class="open">
+<h2>Settled (owner, 2026-11-28)</h2>
+<ul>
+  <li><strong>Published katas:</strong> not deleted, but the owner can <em>set them to private</em> (and back): the
+    repository's visibility becomes <code>private</code>, so the kata, its page and its clone URL answer 404 to everyone else
+    and it leaves the catalogue and search. Existing attempts stay.</li>
+  <li><strong>MCP:</strong> <code>rename_kata</code> yes, no delete tool.</li>
+  <li><strong>Handle renames:</strong> no redirects; old paths keep answering 404 (katas spec "Owner renamed" stands).
+    Redirects exist only for kata renames.</li>
+  <li><strong>Split:</strong> <code>kata-short-ids</code>, then <code>kata-rename-delete</code>, see <a href="changes.html">changes.html</a>.</li>
+</ul>
+</div>
+</main>
+</body>
+</html>

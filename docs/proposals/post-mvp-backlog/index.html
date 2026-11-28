@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Post-MVP Backlog</title>
+<link rel="stylesheet" href="../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="../index.html">← Proposals in shaping</a></p>
+<h1>Post-MVP backlog</h1>
+<p class="status">Parking · started 2026-11-28 · no <code>changes.html</code> yet</p>
+<div class="banner">
+  Shaping proposal. It has no authority. This is a <strong>parking proposal</strong>: it collects the parts of
+  the archived proposals <a href="../archive/foundation/index.html">foundation</a>,
+  <a href="../archive/kata-library/index.html">kata-library</a> and
+  <a href="../archive/kata-format/index.html">kata-format</a> that no change has carried yet. It has no split.
+  When an item is picked up, it gets shaped (here or in its own proposal) and split into OpenSpec changes in a
+  <code>changes.html</code>; the proposal archives once every item is carried or dropped.
+</div>
+
+<h2>Goal</h2>
+<ul>
+  <li>Keep every leftover from the MVP-era proposals visible in one place, so those proposals could archive
+    without losing anything.</li>
+  <li>Give each item enough context (origin, size, dependencies) to pick it up without reading the archive.</li>
+</ul>
+
+<h2>Affected services</h2>
+<ul>
+  <li><strong>Components (backend binaries, ui, cli, mcp):</strong> depends on the item; most touch api + www,
+    some cli/mcp; trust &amp; safety also the admin app; self-hosting touches <code>deployment/</code>.</li>
+  <li><strong>Outside this repo (hosting, DNS, registries, package indexes):</strong> CI runner and
+    <code>harbor.rand0m.me/public/</code> (CI publishing); legal texts for <code>ktlg.dev</code>.</li>
+</ul>
+
+<h2>New entities and API surfaces</h2>
+<ul>
+  <li>Sketched per item below; nothing decided. Likely tables: follows, reports, export jobs; flags for hidden
+    and official content.</li>
+</ul>
+
+<h2>Additional deployments</h2>
+<ul>
+  <li>None expected, except a CI pipeline (self-hosting group).</li>
+</ul>
+
+<h2>Integration tasks</h2>
+<ul>
+  <li>CI pipeline calling <code>deployment/build.sh</code> with <code>PUSH=1</code>; registry credentials as CI
+    secrets.</li>
+  <li>Legal page content and links in the instance settings of the SaaS.</li>
+</ul>
+
+<h2>Proposed solution</h2>
+<p>Items grouped by theme. Size: S (one small change), M (one change), L (several changes, needs its own
+  shaping first). "From" names the archived proposal and the part of it.</p>
+
+<h3>Social</h3>
+<table>
+  <tr><th>Item</th><th>What / why</th><th>From</th><th>Size</th><th>Depends on</th></tr>
+  <tr><td>Follows</td><td>Users follow users, shown on profiles. Open: lists only, or a feed of followed
+    users' activity (the <code>activity</code> spec could feed it)?</td><td>foundation: Community; open
+    question "Does following show a feed?"</td><td>M (lists), L (feed)</td><td>profiles, activity,
+    notifications</td></tr>
+</table>
+
+<h3>Account</h3>
+<table>
+  <tr><th>Item</th><th>What / why</th><th>From</th><th>Size</th><th>Depends on</th></tr>
+  <tr><td>Data export</td><td>A user downloads everything the instance holds about them (privacy promise).
+    The kata half is drafted as change <code>openspec/changes/kata-export</code> (zip per version, bundle of
+    all own katas; not built); attempts, reviews, profile and questionnaires remain.</td><td>foundation:
+    Privacy</td><td>M (kata-export) + M (rest)</td><td>—</td></tr>
+  <tr><td>Account deletion</td><td>Users delete their own account, really (today only admins can). Needs a
+    rule for what happens to published katas others have attempted.</td><td>foundation: Privacy</td><td>M</td>
+    <td>data export first (offer it before deleting)</td></tr>
+</table>
+
+<h3>Trust &amp; safety</h3>
+<table>
+  <tr><th>Item</th><th>What / why</th><th>From</th><th>Size</th><th>Depends on</th></tr>
+  <tr><td>Abuse protection</td><td>Rate limits and quotas for the SaaS (sign-up, pushes, api, MCP);
+    mostly off for self-hosted. Today only email resends are throttled.</td><td>foundation: SaaS vs
+    self-hosted</td><td>M</td><td>—</td></tr>
+  <tr><td>Reports and moderation</td><td>Users report katas (and later personas); admins see reports in the
+    admin app and hide or remove content. Maybe later a community review step.</td><td>kata-library:
+    Safety</td><td>L</td><td>community personas (to cover personas)</td></tr>
+  <tr><td>Official mark</td><td>A visible mark on platform and operator content so beginners can stick to it;
+    a search filter "official".</td><td>kata-library: Safety, Search filters</td><td>S</td><td>—</td></tr>
+</table>
+
+<h3>Legal pages</h3>
+<table>
+  <tr><th>Item</th><th>What / why</th><th>From</th><th>Size</th><th>Depends on</th></tr>
+  <tr><td>Legal pages content</td><td>Imprint, privacy and terms for the SaaS. The instance setting for legal
+    links exists; the texts (and maybe hosting them on the instance) do not.</td><td>foundation: SaaS vs
+    self-hosted</td><td>S</td><td>account deletion and data export (privacy text should name them)</td></tr>
+</table>
+
+<h3>Library growth</h3>
+<table>
+  <tr><th>Item</th><th>What / why</th><th>From</th><th>Size</th><th>Depends on</th></tr>
+  <tr><td>Forks</td><td>Fork a kata (or persona) with a recorded relation, for credit; "forks" counted apart
+    from attempts.</td><td>kata-library: Library, Dashboard</td><td>M</td><td>—</td></tr>
+  <tr><td>Change requests</td><td>Propose changes from a fork back to the original. Open: own lightweight flow
+    or rely on plain git?</td><td>kata-library: Library, open questions</td><td>L</td><td>forks</td></tr>
+  <tr><td>Federation</td><td>A self-hosted instance imports or mirrors katas from the public library. Open:
+    one-off import, ongoing mirror, or both directions?</td><td>kata-library: Licensing and federation</td>
+    <td>L</td><td>kata-export (bundle format), self-hosting</td></tr>
+  <tr><td>Community personas</td><td>User-owned personas listed and usable for workspaces; today only platform
+    personas (<code>katalog/…</code>) are.</td><td>kata-library: Personas</td><td>M</td><td>reports and
+    moderation (user text in the learner's agent)</td></tr>
+  <tr><td>Fixed questionnaires in the manifest</td><td>Revisit only if authors ask: the <code>questionnaires</code>
+    change settled on agent-created questionnaires and no manifest section.</td><td>kata-format:
+    Questionnaires area</td><td>M</td><td>—</td></tr>
+</table>
+<p>Persona <em>suggestion</em> is not here: it landed with the manifest's <code>suggestedPersona</code> and the
+  kata page.</p>
+
+<h3>Self-hosting</h3>
+<table>
+  <tr><th>Item</th><th>What / why</th><th>From</th><th>Size</th><th>Depends on</th></tr>
+  <tr><td>Self-host compose and config reference</td><td>A documented reference compose file for operators,
+    with optional services (e.g. Qdrant) and a config reference. <code>deployment/docker-compose.yml</code>
+    runs the SaaS today and is the starting point.</td><td>foundation: Packaging</td><td>M</td><td>—</td></tr>
+  <tr><td>CI publishing</td><td>A pipeline that runs <code>backend/scripts/*.sh</code>, builds and pushes images
+    with <code>deployment/build.sh</code> and publishes the CLI. <strong>Carried</strong> by change
+    <code>ci-publishing</code> (archived as <code>openspec/changes/archive/2026-11-28-ci-publishing</code>):
+    checks on every push, images from the default branch, <code>mvp</code> and release tags; the CLI ships
+    inside the api image.</td><td>foundation: Integration tasks</td>
+    <td>M</td><td>—</td></tr>
+</table>
+
+<h3>Achievements</h3>
+<ul>
+  <li>The manifest's achievements area (kata-level badges) belongs to scoring, which stays deferred: see
+    <a href="../scoring/index.html">scoring</a>. Picked up only with it. (From kata-format.)</li>
+</ul>
+
+<h3>Server-side perks</h3>
+<ul>
+  <li>Explicitly later: if plans ever come, extra server-side features such as server-side AI reviews (the
+    reviewer kind <code>server_ai</code> already exists in the reviews spec). No billing. Size L. (From
+    foundation: Later.)</li>
+</ul>
+
+<div class="open">
+<h2>Open</h2>
+<ul>
+  <li>Order of pick-up; a natural first wave is <code>kata-export</code> (already drafted), CI publishing (carried) and the
+    self-host compose.</li>
+  <li>Open questions carried over: follows feed; change-request flow; federation direction; who handles reports.</li>
+</ul>
+</div>
+</main>
+</body>
+</html>

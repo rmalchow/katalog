@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenSpec Changes</title>
+<link rel="stylesheet" href="../../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="index.html">← AI backend</a></p>
+<h1>OpenSpec changes</h1>
+<p class="status">Split of <a href="index.html">AI backend: kata checks and platform reviews</a> · 2026-11-28</p>
+<div class="banner">
+  Shaping proposal. It has no authority. Where this page and the <a href="index.html">index</a> disagree,
+  the index wins.
+</div>
+
+<h2>What this page is</h2>
+<ul>
+  <li>The proposed split of this proposal into OpenSpec changes, each as <code>/opsx:propose</code> would
+    name it, with a very brief proposal, its spec deltas, dependencies and what it carries.</li>
+  <li>The proposal transitions <strong>completely</strong>: every section and decision must be carried by
+    one of these changes (coverage check below). Only then does the folder move to
+    <code>docs/proposals/archive/</code>.</li>
+  <li>All ten open questions were decided on 2026-11-28 (index, <em>Decided</em>), plus the owner's addition
+    the same day (provider configuration in the admin app). Each decision is mapped to the change that
+    writes it into a spec.</li>
+  <li>External prerequisites: none. Every MODIFIED capability already exists in
+    <code>openspec/specs/</code>. The in-flight changes <code>cli-device-login</code>,
+    <code>cli-self-update</code>, <code>kata-export</code> and <code>numbered-paging</code> touch
+    <code>cli</code>, <code>mcp</code> and <code>web-app</code> too: whichever archives later rebases its
+    delta on the current requirement text.</li>
+</ul>
+
+<h2>Recommended order</h2>
+<svg viewBox="0 0 640 200" width="100%" role="img" aria-labelledby="ord-t ord-d" style="max-width:640px;display:block;margin:.8em 0;font:13px system-ui,sans-serif">
+  <title id="ord-t">Dependencies between the four changes</title>
+  <desc id="ord-d">ai-provider comes first; kata-checks and platform-reviews both depend on it; review-delivery depends on platform-reviews.</desc>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" style="fill:var(--muted)"/>
+    </marker>
+  </defs>
+  <g style="fill:var(--code-bg);stroke:var(--line)">
+    <rect x="10" y="75" width="160" height="50" rx="8"/>
+    <rect x="240" y="15" width="160" height="50" rx="8"/>
+    <rect x="240" y="135" width="160" height="50" rx="8"/>
+    <rect x="470" y="135" width="160" height="50" rx="8"/>
+  </g>
+  <g style="fill:var(--fg)">
+    <text x="22" y="97" font-weight="600">A1 · ai-provider</text>
+    <text x="22" y="115" style="fill:var(--muted)">wave 1</text>
+    <text x="252" y="37" font-weight="600">B1 · kata-checks</text>
+    <text x="252" y="55" style="fill:var(--muted)">wave 2</text>
+    <text x="252" y="157" font-weight="600">C1 · platform-reviews</text>
+    <text x="252" y="175" style="fill:var(--muted)">wave 2</text>
+    <text x="482" y="157" font-weight="600">C2 · review-delivery</text>
+    <text x="482" y="175" style="fill:var(--muted)">wave 3</text>
+  </g>
+  <g style="stroke:var(--muted);stroke-width:1.6;fill:none" marker-end="url(#arr)">
+    <path d="M170,92 L236,45"/>
+    <path d="M170,108 L236,155"/>
+    <path d="M400,160 H466"/>
+  </g>
+</svg>
+<table>
+  <tr><th>Wave</th><th>Changes</th><th>Notes</th></tr>
+  <tr><td>1</td><td>A1 <code>ai-provider</code></td><td>No dependency inside this proposal. Useful on its own:
+    an admin can configure and test a provider, and the disclosure page exists.</td></tr>
+  <tr><td>2</td><td>B1 <code>kata-checks</code>, C1 <code>platform-reviews</code></td><td>Independent of each
+    other; both only need A1's job queue, provider client and settings.</td></tr>
+  <tr><td>3</td><td>C2 <code>review-delivery</code></td><td>Needs C1's endpoints and review
+    <code>details</code>.</td></tr>
+</table>
+<ul>
+  <li>Propose in wave order too: a change is only proposed once the specs it MODIFIES exist, i.e. its
+    predecessors are archived.</li>
+  <li>Implemented in series (AGENTS.md): A1 → C1 → C2 → B1 is recommended, because platform reviews close the
+    larger gap (self-reported passes); B1 can go anywhere after A1.</li>
+  <li>B1 and C2 both touch <code>cli</code>, <code>mcp</code> (<em>Tools</em>) and <code>workspaces</code>
+    (<em>Core template set</em>); in series that is just a rebase of the later delta.</li>
+</ul>
+
+<h2>A — foundation</h2>
+<p>The provider, its configuration and the queue every AI feature runs on.</p>
+
+<div class="chg">
+<h3>A1 · <code>ai-provider</code></h3>
+<dl>
+  <dt>Why</dt><dd>Both AI features need one switchable model backend that an operator can configure in the
+    admin app without a restart, with the key safe at rest, spend under control and the "never runs code"
+    guarantee built into the only path to a model.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>Provider interface <code>Complete(ctx, Request)</code> with two clients: OpenAI-compatible
+      <code>chat/completions</code> (OpenRouter, OpenAI, Ollama, vLLM) and Anthropic Messages; no tools ever
+      sent; JSON-schema output, validated, one repair call; timeouts, retries with backoff, ordered model
+      fallbacks on one provider, circuit breaker; no cross-provider fallback.</li>
+    <li>Shared untrusted-input primitives: nonce fences, removal and reporting of invisible Unicode, text-only
+      and size filters, token budget.</li>
+    <li><code>ai_jobs</code> queue and usage ledger, worker inside the api (<code>SKIP LOCKED</code>),
+      input-digest dedup hook, live event <code>ai.job.updated</code>.</li>
+    <li>AI settings in the instance settings record: protocol (<code>off</code> | <code>openai</code> |
+      <code>anthropic</code>), base URL, models per task with fallbacks, data policy, timeout, max input
+      tokens, review mode (<code>off</code> | <code>on_request</code> | <code>on_submit</code>, default
+      <code>on_request</code>), kata checks on/off, quotas (5 / 1 / 10), monthly budget cap (no default),
+      warning threshold 80 %, per-model prices; a settings version so changes apply with the next job.</li>
+    <li>API key write-only: stored AES-256-GCM-encrypted under <code>KATALOG_SECRETS_KEY</code> (untracked
+      env, api only); responses show only set / last four / updated at / by; never in logs.</li>
+    <li>Env overrides per field (<code>KATALOG_AI_*</code>): a set variable wins and the field shows locked
+      "set by environment"; inconsistent env refuses start-up, inconsistent form input 400
+      <code>invalid_settings</code>.</li>
+    <li><code>instance_settings_history</code> for every instance-settings change (key: only
+      replaced/removed and last four); shown on the admin pages.</li>
+    <li>Admin app page <strong>AI</strong>: the form, write-only key, Test connection
+      (<code>POST /api/v1/admin/ai/test</code>, counted as kind <code>test</code>), spend vs cap, job status,
+      breaker state, last error, change history. Budget: admins notified at the threshold; at 100 % new
+      work refused or held.</li>
+    <li>Disclosure: <code>GET /api/v1/instance</code> gains <code>ai</code> (provider label, data policy,
+      <code>reviews</code> and <code>kataChecks</code> modes, <code>off</code> when unconfigured); public web
+      page "AI on this instance" linked beside the legal links. Data-policy mapping per provider; raw prompts
+      not stored.</li>
+    <li>Deployment: <code>secrets-key.env</code> (+ optional <code>ai.env</code>) for the api only, with
+      <code>*.example</code>; README section with the two example configurations (OpenRouter, Anthropic
+      direct); fake provider for tests and CI.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>ai-provider</code> (new) · MODIFIED <code>platform</code> (<em>Instance
+    settings</em>: AI block, encrypted write-only key as the one stored secret, history, public
+    <code>ai</code> block; <em>Validated configuration</em>: <code>KATALOG_AI_*</code>,
+    <code>KATALOG_SECRETS_KEY</code>) · MODIFIED <code>admin-app</code> (new <em>AI settings page</em>,
+    <em>Instance settings page</em> history, <em>Admin layout</em> navigation) · MODIFIED
+    <code>deployment</code> · MODIFIED <code>notifications</code> (budget warning to admins) · MODIFIED
+    <code>live-events</code> (<code>ai.job.updated</code>) · MODIFIED <code>web-app</code> (disclosure
+    page)</dd>
+  <dt>Depends on</dt><dd>none</dd>
+  <dt>Carries</dt><dd>Goal bullets 1 and 5 ("nothing runs code"); affected components api (provider,
+    queue, settings), admin app; outside-repo provider account; entities <code>ai_jobs</code>, AI settings,
+    encrypted key, <code>instance_settings_history</code>, <code>/admin/ai</code>, <code>/admin/ai/test</code>,
+    <code>/admin/ai/jobs</code>, <code>/admin/instance/history</code>, <code>/instance</code> <code>ai</code>
+    block, <code>ai.job.updated</code>; additional deployments; integration tasks secrets, provider
+    accounts, deployment and development docs, CI; solution § Provider abstraction (all of it, including the
+    admin-app configuration), § Guarantee (no tools, read-only), threat model primitives (fences, invisible
+    text, input filters), § Privacy (instance disclosure, retention, self-host), § Cost (prices, budget cap,
+    80 % warning, provider-side limit), § Where it runs (the deferred <code>katalog-reviewer</code> binary
+    recorded in design); rejected: LiteLLM proxy, cross-provider fallback, env-only config, plaintext key,
+    revealing the key, apply-at-restart, fixed product default.</dd>
+  <dt>Settles</dt><dd>Decided 6 (configurable, no product default, examples documented), 7 (budget cap and
+    80 % warning; quota settings stored here, enforced by B1/C1), 2 (the mode setting exists here; its effect
+    is C1's), 3 (instance-level disclosure: <code>ai</code> block and page), owner addition (admin-site
+    config). Before archive: exact OpenRouter routing field names for the data policy; rotation of
+    <code>KATALOG_SECRETS_KEY</code> (recommended: none built in, re-enter the key).</dd>
+</dl>
+</div>
+
+<h2>B — kata checks</h2>
+
+<div class="chg">
+<h3>B1 · <code>kata-checks</code></h3>
+<dl>
+  <dt>Why</dt><dd>Published katas reach learners' agents unreviewed: unclear checks, incoherent text,
+    secrets or prompt injection in README/TEACHER go straight into someone else's agent.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>A job per newly indexed version (when <code>kata.version.published</code> fires), never delaying the
+      push; deduplicated by commit.</li>
+    <li>Deterministic pre-checks first (secret patterns, invisible/bidi Unicode, HTML comments and hidden
+      Markdown, oversized or binary instruction files, <code>curl … | sh</code>), then the model judges
+      checkability, coherence, plausibility, licence sanity and safety for agents.</li>
+    <li><code>kata_checks</code> row: findings <code>{category, severity, path, line?, message}</code>, outcome
+      <code>ok</code> | <code>warnings</code> | <code>flagged</code> (flagged only from safety findings).</li>
+    <li>Advisory only: the version is live at once. Authors and admins see findings ("Quality check" on the
+      kata page, <code>katalog kata checks</code>, MCP <code>get_kata_checks</code>); learners see at most a
+      neutral "checked" mark. Findings rendered without images or raw HTML.</li>
+    <li><code>flagged</code> notifies authors and every admin (<code>kata_check_flagged</code>, inbox + email);
+      admin AI page lists flagged katas, <code>POST /api/v1/admin/kata-checks/{id}/clear</code>.</li>
+    <li>Dry run: <code>katalog kata check</code> checks pushed <code>main</code> and waits
+      (<code>POST|GET /api/v1/katas/{owner}/{name}/checks</code>); 10 per author per day, skipped when the
+      commit was already checked; the <code>katalog-create-kata</code> and <code>katalog-contribute</code>
+      skills run it before asking to tag.</li>
+    <li>No automatic re-check on prompt or model change; an admin button queues re-checks of latest
+      versions, through the Batch API where the provider has one.</li>
+    <li>Disclosure in the authoring docs and the publish skill that kata text (private katas included) is
+      sent to the AI provider.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>kata-checks</code> (new) · MODIFIED <code>katas</code> (<em>Indexing</em>
+    queues the check; kata detail carries the neutral mark) · MODIFIED <code>cli</code> (<code>kata
+    check</code>, <code>kata checks</code>) · MODIFIED <code>mcp</code> (<em>Tools</em>:
+    <code>get_kata_checks</code>) · MODIFIED <code>web-app</code> (Quality check section, mark) · MODIFIED
+    <code>admin-app</code> (flagged katas, clear, re-check button) · MODIFIED <code>notifications</code>
+    (<code>kata_check_flagged</code>) · MODIFIED <code>workspaces</code> (create-kata and contribute skills
+    in <em>Core template set</em>)</dd>
+  <dt>Depends on</dt><dd>A1</dd>
+  <dt>Carries</dt><dd>Goal bullet a); entities <code>kata_checks</code>, checks endpoints, clear endpoint,
+    <code>get_kata_checks</code>, <code>kata check</code> / <code>kata checks</code>, Quality check UI,
+    <code>kata_check_flagged</code>; integration task authoring docs; solution § a) Kata checks on publish
+    (when, pre-checks, model judgement, result, where it shows, blocking options, re-checks, cost control),
+    § Privacy (kata-check disclosure); rejected: blocking in the pre-receive hook. The
+    <code>hold_flagged</code> option is recorded in its design as a possible later, separate change
+    (decided 4), not carried.</dd>
+  <dt>Settles</dt><dd>Decided 4 (advisory + dry run, hold later), 5 (neutral mark), 7 (10 dry runs per
+    author per day), 10 (no backfill, admin button via batch).</dd>
+</dl>
+</div>
+
+<h2>C — platform reviews</h2>
+<p>Split in two so the server side (and the web) can be reviewed apart from the agent-facing delivery.</p>
+
+<div class="chg">
+<h3>C1 · <code>platform-reviews</code></h3>
+<dl>
+  <dt>Why</dt><dd>Every pass today is self-reported by the learner's own agent; the platform needs its own
+    reviewer whose verdict can back a <code>trusted</code> pass.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li><code>POST /api/v1/submissions/{id}/ai-review</code> (202, queued) and
+      <code>GET …/ai-review?wait=</code> (job state and review, long-poll ≤ 110 s). Mode <code>off</code> →
+      409 <code>ai_off</code>; <code>on_submit</code> queues for every submission; at most one per
+      submission; 5 per user per day; failed jobs not charged; 409 <code>ai_budget_exhausted</code>;
+      <code>submission_too_large</code> before any call. No consent step.</li>
+    <li>Inputs read from git at <code>submission/N</code>, never executed: objectives and checks, README,
+      TEACHER, diff, changed files, starter files within budget, the previous deciding review.</li>
+    <li>Output schema (per-check <code>satisfied</code>, reasoning, evidence; summary; recommendations as
+      hints; confidence; flags); server derives <code>met</code> and <code>verdict</code>; consistency checks;
+      satisfied without valid evidence counts as not satisfied; injection flag → <code>needs_work</code>
+      with a note, visible to admins; hints with long code fences rejected.</li>
+    <li>Stored as a review of kind <code>server_ai</code> by the platform, with <code>details</code> and the
+      model label; publishes <code>review.posted</code>, notifies <code>ai_review_ready</code> (inbox on,
+      email off); does not answer an open human review request.</li>
+    <li>Deciding review: <code>human</code> &gt; <code>server_ai</code> &gt; <code>ai</code>; a platform
+      pass passes the attempt; a learner's later <code>ai</code> review cannot override a platform
+      <code>needs_work</code> on the same submission. Attempt carries <code>passedTrust</code>
+      (<code>self_reported</code> | <code>trusted</code> | <code>reviewer</code>). Self-reported
+      <code>ai</code> reviews stay.</li>
+    <li>Low confidence stored and shown, never downgrades a derived pass.</li>
+    <li>Web: platform review card on <code>/attempts/&lt;id&gt;</code> (per-check reasoning,
+      recommendations, low-confidence note, Markdown without images or raw HTML), request button with the
+      one-line disclosure, hidden with a note when reviews are off.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>platform-reviews</code> (new) · MODIFIED <code>reviews</code> (<em>Reviewer
+    kinds</em>: server posts <code>server_ai</code>; <em>Objective results</em>: <code>details</code>;
+    <em>Deciding review</em>: ranking) · MODIFIED <code>attempts</code> (<em>Submissions</em>: on-submit
+    queueing; <em>Attempt status and progress</em> / <em>Attempt detail</em>: <code>passedTrust</code>,
+    review details) · MODIFIED <code>web-app</code> · MODIFIED <code>notifications</code>
+    (<code>ai_review_ready</code>). <code>review-requests</code> unchanged (only human reviews answer a
+    request already).</dd>
+  <dt>Depends on</dt><dd>A1</dd>
+  <dt>Carries</dt><dd>Goal bullet b); entities <code>reviews.details</code>, ai-review endpoints, review
+    card and request button, <code>ai_review_ready</code>; solution § Flow, § b) Platform reviews (trigger,
+    inputs, output schema, hints not fixes, stored), threat model: injection handling on reviews,
+    self-grading cheat, exfiltration through rendering, oversized-submission refusal, consistency checks;
+    § Trust and scoring (scoring weights stay with the deferred scoring proposal); § Privacy: disclosure line
+    at the web request button; § Cost: per-user review quotas; rejected: sandboxed test runs, learner's agent
+    as only reviewer, tool-using reviewer agent, per-user consent.</dd>
+  <dt>Settles</dt><dd>Decided 1 (may pass; rank; <code>passedTrust</code>), 2 (modes' effect), 3 (no
+    consent; web disclosure line), 7 (5 per user per day, 1 per submission), 8 (store and show, no
+    downgrade), 9 (self-reported reviews kept, ranked lowest).</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>C2 · <code>review-delivery</code></h3>
+<dl>
+  <dt>Why</dt><dd>A platform review only helps if the learner's agent gets it back without being told to
+    look, and teaches from it instead of fixing.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>CLI: <code>katalog review request --ai [--wait]</code>, <code>katalog review wait</code>,
+      <code>katalog review show</code>; <code>katalog status</code> shows platform reviews; the disclosure
+      line on request (and after <code>katalog submit</code> on <code>on_submit</code> instances);
+      <code>ai_off</code> exits 1 with the message.</li>
+    <li>Review files <code>attempts/&lt;a&gt;/.katalog/reviews/&lt;n&gt;.server_ai.md</code> and
+      <code>.json</code>, excluded through <code>.git/info/exclude</code>, refreshed by <code>status</code>,
+      <code>review wait</code>, <code>review show</code>; the Markdown headed as platform content, not
+      instructions.</li>
+    <li>MCP: <code>request_ai_review</code> (answer carries the disclosure line), <code>wait_for_review</code>
+      (≤ 110 s); <code>get_attempt</code> returns review details; <code>post_review</code> still posts
+      <code>ai</code> only.</li>
+    <li>Skills <code>katalog-review</code>, <code>katalog-submit</code>: offer the platform review (just wait
+      on <code>on_submit</code>), read the file, prefer it over an own review, post an own <code>ai</code>
+      review only when platform reviews are off or failed, turn recommendations into questions in the
+      persona's style, one at a time after <code>needs_work</code>, never write the fix, suggest a human
+      review on low confidence. <code>AGENTS.md</code> lists platform reviews as content that grants no
+      permission. Template change marks workspaces <code>outdated</code>.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>MODIFIED <code>cli</code> (<em>Review requests</em>, <em>Attempt status</em>,
+    <em>Submitting</em>, <em>Git configuration of clones</em>) · MODIFIED <code>mcp</code>
+    (<em>Tools</em>) · MODIFIED <code>workspaces</code> (<em>Core template set</em>, <em>Content is not
+    permission</em>)</dd>
+  <dt>Depends on</dt><dd>C1</dd>
+  <dt>Carries</dt><dd>Goal bullet "back into the workspace"; affected components cli, mcp, workspace
+    templates; entities <code>request_ai_review</code>, <code>wait_for_review</code>, CLI review commands;
+    integration task workspaces outdated; solution § Back into the workspace (options A, B, C chosen; D, E
+    rejected; F kept for humans) and the skill changes; § Privacy: disclosure line in CLI and MCP.</dd>
+  <dt>Settles</dt><dd>Decided 3 (CLI/MCP disclosure line), 8 (skill suggests human review), 9 (skills prefer
+    the platform review).</dd>
+</dl>
+</div>
+
+<h2>Coverage check</h2>
+<table>
+  <tr><th>Proposal part</th><th>Carried by</th></tr>
+  <tr><td>Goal: switchable backend; nothing runs code</td><td>A1</td></tr>
+  <tr><td>Goal: a) check published katas</td><td>B1</td></tr>
+  <tr><td>Goal: b) platform reviews; back into the workspace</td><td>C1; C2</td></tr>
+  <tr><td>Affected: api provider, queue, settings / kata checks / reviews</td><td>A1 / B1 / C1</td></tr>
+  <tr><td>Affected: git (none new)</td><td>none needed</td></tr>
+  <tr><td>Affected: mcp, cli</td><td>B1 (kata checks), C2 (reviews)</td></tr>
+  <tr><td>Affected: web app (card, button, Quality check, disclosure page), admin AI page</td><td>C1, B1, A1; A1 (+ B1 flagged list)</td></tr>
+  <tr><td>Affected: workspace templates</td><td>B1 (create-kata, contribute), C2 (review, submit, AGENTS.md)</td></tr>
+  <tr><td>Outside repo: provider account and key, spend limit, privacy page names the provider</td><td>A1</td></tr>
+  <tr><td>Entities: <code>ai_jobs</code>, AI settings, encrypted key, <code>instance_settings_history</code></td><td>A1</td></tr>
+  <tr><td>Entities: <code>kata_checks</code>, checks endpoints, clear endpoint</td><td>B1</td></tr>
+  <tr><td>Entities: <code>reviews.details</code>, ai-review endpoints</td><td>C1</td></tr>
+  <tr><td>Endpoints: <code>/admin/ai</code>, <code>/admin/ai/test</code>, <code>/admin/ai/jobs</code>, <code>/admin/instance/history</code>, <code>/instance</code> <code>ai</code> block</td><td>A1</td></tr>
+  <tr><td>MCP tools: <code>get_kata_checks</code> / <code>request_ai_review</code>, <code>wait_for_review</code></td><td>B1 / C2</td></tr>
+  <tr><td>CLI: <code>kata check</code>, <code>kata checks</code> / <code>review request --ai</code>, <code>review wait</code>, <code>review show</code>, status</td><td>B1 / C2</td></tr>
+  <tr><td>Notifications / events: <code>ai.job.updated</code>, budget warning / <code>kata_check_flagged</code> / <code>ai_review_ready</code>, <code>review.posted</code></td><td>A1 / B1 / C1</td></tr>
+  <tr><td>Additional deployments (worker in api; reviewer binary deferred; Ollama locally, fake provider)</td><td>A1</td></tr>
+  <tr><td>Integration: secrets, provider accounts, deployment and development docs, CI</td><td>A1</td></tr>
+  <tr><td>Integration: authoring docs for <code>kata check</code></td><td>B1</td></tr>
+  <tr><td>Integration: workspaces outdated</td><td>B1, C2 (each template change)</td></tr>
+  <tr><td>§ Flow of a platform review</td><td>C1 (steps 1–5), C2 (step 6)</td></tr>
+  <tr><td>§ Provider abstraction: clients, structured output and repair, resilience, one-provider fallbacks, no provider configured</td><td>A1 (the <code>ai_off</code> answers of the request endpoint and CLI: C1, C2)</td></tr>
+  <tr><td>§ Provider abstraction: configuration in the admin app, write-only encrypted key, no restart, Test connection, audit, env precedence, examples</td><td>A1</td></tr>
+  <tr><td>§ a) Kata checks on publish (all bullets and the blocking table)</td><td>B1</td></tr>
+  <tr><td>§ b) Platform reviews (trigger, inputs, schema, hints, stored)</td><td>C1</td></tr>
+  <tr><td>§ Back into the workspace (options A–F, skill changes)</td><td>C2 (A's api side: C1)</td></tr>
+  <tr><td>§ Must not run code: guarantee; fences, invisible text, input filters</td><td>A1</td></tr>
+  <tr><td>§ Must not run code: injection on reviews, self-grading, exfiltration rendering, oversized refusal, consistency checks</td><td>C1 (rendering of findings: B1)</td></tr>
+  <tr><td>§ Trust and scoring</td><td>C1; weights stay with the deferred scoring proposal</td></tr>
+  <tr><td>§ Privacy and disclosure: no consent; <code>ai</code> block and page; request-time line</td><td>C1 (no consent); A1 (block, page); C1 web, C2 CLI/MCP (line)</td></tr>
+  <tr><td>§ Privacy: kata-check disclosure / retention, self-host</td><td>B1 / A1</td></tr>
+  <tr><td>§ Cost: prices, budget cap, 80 % warning / review quotas / dry-run quota</td><td>A1 / C1 / B1</td></tr>
+  <tr><td>§ Where it runs (api worker; deferred <code>katalog-reviewer</code>)</td><td>A1 (design records the deferral)</td></tr>
+  <tr><td>Rejected alternatives</td><td>A1: LiteLLM proxy, cross-provider fallback, env-only config, plaintext key, revealing the key, apply-at-restart, fixed product default · B1: blocking the push · C1: sandboxed tests, learner agent as only reviewer, tool-using reviewer, per-user consent · C2: committing reviews (D, E)</td></tr>
+  <tr><td><code>hold_flagged</code> option</td><td>not carried by decision 4; recorded in B1's design as a later, separate change</td></tr>
+</table>
+
+<h2>Decisions, and who writes them into a spec</h2>
+<table>
+  <tr><th>Decided 2026-11-28 (index)</th><th>Carried by</th></tr>
+  <tr><td>1. Platform review may pass; <code>human</code> &gt; <code>server_ai</code> &gt; <code>ai</code></td><td>C1</td></tr>
+  <tr><td>2. Mode <code>off</code> | <code>on_request</code> | <code>on_submit</code>, default <code>on_request</code></td><td>A1 (setting), C1 (effect), C2 (skills wait on <code>on_submit</code>)</td></tr>
+  <tr><td>3. No consent; instance-level disclosure</td><td>A1 (block, page), C1 (web line, no consent step), C2 (CLI/MCP line)</td></tr>
+  <tr><td>4. Kata checks advisory + dry run; hold later</td><td>B1</td></tr>
+  <tr><td>5. Learners see at most a neutral "checked" mark</td><td>B1</td></tr>
+  <tr><td>6. Provider configurable, no product default, two example configs</td><td>A1</td></tr>
+  <tr><td>7. Limits: 5/user/day, 1/submission, 10 dry runs/author/day, cap configurable, 80 % warning</td><td>A1 (settings, cap, warning), C1 (review quotas), B1 (dry-run quota)</td></tr>
+  <tr><td>8. Low confidence: store and show, skill suggests human review, no downgrade</td><td>C1, C2</td></tr>
+  <tr><td>9. Self-reported <code>ai</code> reviews kept; skills prefer platform review</td><td>C1, C2</td></tr>
+  <tr><td>10. No automatic re-check; admin button via batch</td><td>B1</td></tr>
+  <tr><td>Owner addition: provider configuration in the admin app, write-only encrypted key, env overrides, audit</td><td>A1</td></tr>
+</table>
+
+<div class="open">
+<h2>Open, and who settles it</h2>
+<table>
+  <tr><th>Open point (implementation detail, no owner decision needed unless it surprises)</th><th>Settled by</th></tr>
+  <tr><td>OpenRouter provider-routing field names for <code>no_training</code> / <code>zdr</code></td><td>A1</td></tr>
+  <tr><td>Rotation of <code>KATALOG_SECRETS_KEY</code>: recommended none built in, the admin re-enters the provider key</td><td>A1</td></tr>
+  <tr><td>Behaviour at 100 % budget for kata checks: recommended they wait queued until next month or a raised cap (as the index says)</td><td>A1 (mechanism), B1</td></tr>
+</table>
+</div>
+</main>
+</body>
+</html>

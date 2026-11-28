@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visual Identity</title>
+<link rel="stylesheet" href="../../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="../../index.html">← Proposals in shaping</a></p>
+<h1>Visual identity</h1>
+<p class="status">Shaping · started 2026-11-28 · direction decided 2026-11-28 · <a href="changes.html">OpenSpec changes</a></p>
+<div class="banner">
+  Shaping proposal. It has no authority. Keep it brief: only <em>Proposed solution</em> may grow.
+  Once the shape is clear, split it into OpenSpec changes, then move it to
+  <code>docs/proposals/archive/</code>.
+</div>
+
+<h2>Goal</h2>
+<ul>
+  <li>Owner feedback (2026-11-28): the signed-out home is messy (a 1-2-3 row, then cards that repeat it), and Katalog as a whole
+    looks plain: "very functional without a lot of color or excitement".</li>
+  <li>Give Katalog a recognisable look with colour and a few moments of delight, without losing the calm, dense, accessible kit
+    it has now.</li>
+  <li>Rebuild the signed-out landing page as one story: what it is → how it works → real katas → numbers → install / sign up.</li>
+  <li><strong>Decided (owner, 2026-11-28): Direction A as the base, plus line-art illustrations from B</strong>, used sparingly:
+    landing hero, the three "how it works" steps, the passed moment, empty states. B's display font, mascot and warm-everything
+    palette are not taken; C is not taken. Mockup: <a href="direction-ab-chosen.html">direction-ab-chosen.html</a>.</li>
+</ul>
+
+<h2>Affected components</h2>
+<ul>
+  <li><strong>Components (backend binaries, ui, cli, mcp):</strong> <code>www</code> (the landing page, kata rows and cards, kata
+    page header, dashboard, attempt page, empty states); <code>shared</code> kit (tokens, new components); <code>api</code> only
+    if the landing numbers need a public count of learners. <code>admin</code> keeps the calm look; it only inherits tokens.
+    CLI and MCP are not affected.</li>
+  <li><strong>Outside this repo (hosting, DNS, registries, package indexes):</strong> none. Fonts are self-hosted through
+    <code>@fontsource</code> like Roboto Condensed and JetBrains Mono today; no Google Fonts request at runtime.</li>
+</ul>
+
+<h2>New entities and API surfaces</h2>
+<ul>
+  <li>No tables. Possibly one public read: counts for the landing page (katas, languages, learners, attempts passed), either a
+    <code>stats</code> object on <code>GET /api/v1/instance</code> or <code>GET /api/v1/stats</code>. Katas and languages can
+    already be had from <code>GET /api/v1/katas</code> (<code>total</code>) and <code>/katas/facets?field=language</code>;
+    learners and passed attempts cannot.</li>
+  <li>UI: kit components <code>kt-tech-tile</code> (language tile), a kata card (<code>kt-kata-card</code>), difficulty
+    badge tones, a line-art illustration set (<code>kt-illustration name="…"</code>), a celebration panel
+    (<code>kt-passed</code>), illustrated <code>kt-state kind="empty"</code>.</li>
+</ul>
+
+<h2>Additional deployments</h2>
+<ul>
+  <li>None.</li>
+</ul>
+
+<h2>Integration tasks</h2>
+<ul>
+  <li>No new fonts in the chosen direction. (B would have needed Bricolage Grotesque and DM Sans, C IBM Plex Sans; all OFL.)</li>
+  <li>Line-art illustrations drawn for Katalog as SVG in the repo; nothing to license.</li>
+  <li>The <code>ui-check</code> contrast probes and the e2e screenshots get the new tokens.</li>
+</ul>
+
+<h2>Proposed solution</h2>
+
+<h3>What makes it plain today</h3>
+<p>Measured against <code style="overflow-wrap:anywhere">frontend/projects/shared/src/styles/_tokens.scss</code> and the www pages:</p>
+<ul>
+  <li><strong>One hue.</strong> <code>--blue-600</code> (#0b5cad) is the only colour that carries meaning on the page; everything
+    else is <code>--gray-25…900</code>. Green, amber and red exist only as status tones. The dashboard's tag cloud and the chart
+    palette (<code>--chart-1…5</code>) are the only other colour in the app.</li>
+  <li><strong>Tech colours are there and hardly used.</strong> <code>kit/tech/</code> knows brand colours and logos for 70+
+    languages and tools, and checks their contrast (<code>TechColours</code>). A kata row shows them as a 1.5rem logo in a
+    2.5rem column; the kata page header and the cards do not use them at all.</li>
+  <li><strong>Difficulty is gray.</strong> <code>beginner / intermediate / advanced</code> is a neutral <code>kt-badge</code>, so
+    the one thing a learner scans for does not stand out.</li>
+  <li><strong>The landing page tells the story twice and shows nothing real.</strong> <code>pages/home/home.ts</code>: hero card
+    with the right half empty, a "How it works" row (Pick / Work through / Submit), then three <code>kt-card</code>s (Take a
+    kata / Write a kata / Use the CLI) that repeat the steps; the CLI card is taller than the others. No katas, no numbers, no
+    closing call to action; the install command sits in the third card.</li>
+  <li><strong>One typeface, one weight of voice.</strong> Roboto Condensed for headlines and body: dense and readable, but it
+    reads like an admin tool. Headlines have no voice of their own.</li>
+  <li><strong>No moments.</strong> Passing a kata changes a status badge. Empty states are a sentence and a link
+    (<code>kt-state kind="empty"</code>). The streak is a number in a <code>kt-stat</code>.</li>
+  <li><strong>Flat surfaces.</strong> Every card is white, 1px <code>--color-border</code>, <code>--shadow-section</code>;
+    nothing is in front of anything else.</li>
+</ul>
+
+<h3>Decided: A + line art</h3>
+<p><a href="direction-ab-chosen.html">Open the mockup</a></p>
+<div style="position:relative;height:440px;overflow:hidden;border:1px solid var(--line);border-radius:6px">
+  <iframe src="direction-ab-chosen.html" title="Chosen direction mockup" style="width:1440px;height:760px;border:0;transform:scale(.575);transform-origin:0 0"></iframe>
+</div>
+<ul>
+  <li><strong>Everything from A</strong>: Roboto Condensed, the blue primary, the warm second accent "ember" (#c2410c light,
+    #ff9a5c dark) for starting, your own attempts and streaks, language strip and tile on every kata, three difficulty tones,
+    the header tinted in the kata's lead language, accent bars on the stat tiles.</li>
+  <li><strong>From B, line art only</strong>, redrawn in A's register: one 2.5px stroke colour per theme (<code>--la-line</code>
+    #3b434e / #c6ccd5, a softer <code>--la-soft</code> for secondary strokes), fills only from existing tints
+    (<code>--color-primary-subtle</code>, ember, ok, tech tints), at most one accent stroke per drawing. Six drawings: hero desk
+    (laptop with a prompt, chat bubble, mug), pick (fanned kata cards and a magnifier), work (laptop and chat bubble), pass
+    (rosette with a check, also the passed moment), empty (dashed kata card, magnifier, plant).</li>
+  <li>The hero keeps A's live element (the attempt card ticking off objectives) in front of the desk drawing.</li>
+  <li>Not taken: B's chunky outlines and offset shadows, pill buttons, cream background, Bricolage Grotesque, the mascot;
+    C's dark-first theme and mono headlines. C's animated terminal stays a candidate for a later iteration of the hero.</li>
+  <li>Contrast: unchanged from A (all text ≥ 4.5:1 in both themes). Illustrations are decorative (<code>aria-hidden</code>);
+    the line colour reaches 3:1 against surface and band in both themes (#3b434e on #eef3fa 9.0, #c6ccd5 on #161a20 10.8).</li>
+</ul>
+
+<h3>The three directions that were offered</h3>
+<p>Each mockup is one self-contained page with five labelled sections: (1) the landing page, (2) kata rows and a card, (3) the
+kata page header with tabs and sidebar, (4) a dashboard snippet, (5) the "kata passed" moment and an empty state. All three
+work at phone width and have a light/dark toggle. Content is real where it exists (the Go worker pool kata, kata titles from the
+local catalogue); other summaries and all numbers are placeholders.</p>
+
+<h3>A · Calm, with colour</h3>
+<p><a href="direction-a-calm-colour.html">Open the mockup</a></p>
+<div style="position:relative;height:440px;overflow:hidden;border:1px solid var(--line);border-radius:6px">
+  <iframe src="direction-a-calm-colour.html" title="Direction A mockup" style="width:1440px;height:760px;border:0;transform:scale(.575);transform-origin:0 0"></iframe>
+</div>
+<ul>
+  <li>Today's structure and typeface, plus a real palette: every kata carries its lead language as a 4px strip and a tinted
+    tile; difficulty gets three tones with a dot meter; a warm second accent ("ember", #c2410c) marks starting, your own
+    attempts, streaks; the kata page header is tinted in the language colour.</li>
+  <li>Landing hero: an attempt card ticking off objectives, with two other katas stacked behind it and a streak pill.</li>
+  <li>Kit: new tokens (ember, difficulty, a tint and an ink per tech colour, derived and contrast-checked like
+    <code>TechColours</code>), <code>kt-tech-tile</code>, <code>kt-kata-card</code>, header tint on <code>kt-page</code>. No new
+    font, no illustrations.</li>
+</ul>
+
+<h3>B · Playful</h3>
+<p><a href="direction-b-playful.html">Open the mockup</a></p>
+<div style="position:relative;height:440px;overflow:hidden;border:1px solid var(--line);border-radius:6px">
+  <iframe src="direction-b-playful.html" title="Direction B mockup" style="width:1440px;height:760px;border:0;transform:scale(.575);transform-origin:0 0"></iframe>
+</div>
+<ul>
+  <li>Warm cream background, chunky 2px ink outlines with a hard offset shadow (a "sticker" look), pill buttons that press
+    down. Headlines in <strong>Bricolage Grotesque</strong> (Google Fonts, OFL; 800 weight), body in <strong>DM Sans</strong>.</li>
+  <li>A mascot: <strong>Rep</strong>, the logo's dumbbell with a face (katas are reps). He sits on the hero chat, cheers on the
+    passed screen, naps in empty states. Line-art illustrations for the three steps.</li>
+  <li>Landing hero: a learner/agent chat that plays itself and ends on "4 of 4 objectives". Colour-blocked number tiles. The
+    passed moment: confetti, "Nice reps!", the streak tile in tangerine.</li>
+  <li>Kit: new type scale and fonts, new button and card styles (outline + offset shadow), mascot and illustration SVGs,
+    <code>kt-passed</code> with confetti. The biggest change of the three; touches nearly every component's look.</li>
+</ul>
+
+<h3>C · Terminal</h3>
+<p><a href="direction-c-terminal.html">Open the mockup</a></p>
+<div style="position:relative;height:440px;overflow:hidden;border:1px solid var(--line);border-radius:6px">
+  <iframe src="direction-c-terminal.html" title="Direction C mockup" style="width:1440px;height:760px;border:0;transform:scale(.575);transform-origin:0 0"></iframe>
+</div>
+<ul>
+  <li>Dark first (a "paper" light theme exists), headlines in <strong>JetBrains Mono</strong> (already in the kit), body in
+    <strong>IBM Plex Sans</strong>. Neon tech colours on near-black, a green "phosphor" primary for go actions, amber for
+    streaks, faint grid in the hero.</li>
+  <li>Landing hero: an animated terminal that types <code>katalog start go-worker-pool</code>, shows the agent and the learner
+    talking, runs <code>go test</code> and <code>katalog submit</code>. "How it works" is three commands. Katas as
+    <code>owner/slug</code> in their language colour, difficulty as a 3-bar meter.</li>
+  <li>Kit: dark-first theme (inverts today's default), new primary, mono headings, <code>kt-terminal-demo</code>. Moderate
+    effort; the main risk is tone, not code.</li>
+</ul>
+
+<h3>Comparison</h3>
+<div style="overflow-x:auto">
+<table>
+  <tr><th></th><th>A · Calm, with colour</th><th>B · Playful</th><th>C · Terminal</th></tr>
+  <tr><td>Effort</td><td>S–M: tokens, 2–3 components, landing rebuild</td><td>L: type, buttons, cards everywhere; mascot and illustrations to draw and keep consistent</td><td>M: theme inversion, fonts, terminal demo, landing rebuild</td></tr>
+  <tr><td>Risk</td><td>Low. Could still read as "nicer admin tool"</td><td>Childish or off-brand for experienced developers; illustration upkeep; mascot fatigue</td><td>Intimidating for beginners ("any language, beginners included"); dark-first fights today's light default and screenshots</td></tr>
+  <tr><td>What changes in the kit</td><td>New tokens (ember, difficulty, tech tint/ink), <code>kt-tech-tile</code>, <code>kt-kata-card</code>, header tint</td><td>Fonts, type scale, button/card style, radius, shadows, palette, SVG assets, <code>kt-passed</code></td><td>Default theme, primary colour, heading font, panels, <code>kt-terminal-demo</code></td></tr>
+  <tr><td>Applies to admin</td><td>Yes, harmlessly</td><td>Should not; needs a split between www and admin styles</td><td>Only tokens</td></tr>
+  <tr><td>Contrast (WCAG AA, text ≥ 4.5:1; checked)</td><td>All text pairs ≥ 4.5 in both themes: ember on white 5.2, white on ember 5.2, difficulty 4.6–5.8, tech inks on tints 5.0–6.3; dark 6.9–9.1</td><td>Body/muted 6.6, tangerine ink 5.5, ink on number tiles 5.9–11.4. White on the Go and Java colours fails (2.6, 3.2), so their tiles use dark text (6.3, 5.6)</td><td>Muted 6.4–6.8; the dimmest text was raised to 4.7–5.0 (#7a8696); neon tech colours 6.1–10.1 on dark. Light theme tech colours are darkened (4.8–6.3)</td></tr>
+  <tr><td>Motion</td><td>Objective ticks, progress bar</td><td>Chat bubbles, confetti</td><td>Typing terminal, blinking cursor, scan line</td></tr>
+</table>
+</div>
+<p>Every animation stops under <code>prefers-reduced-motion</code> and shows its end state. The tech colours are decoration
+(strip, tile, dot); a kata's language is always also written out, so nothing relies on colour alone.</p>
+
+<h3>Recommendation before the decision (kept for the record)</h3>
+<ul>
+  <li><strong>A everywhere.</strong> It is what is missing in the app day to day (colour that carries meaning: language,
+    difficulty, your own work), it builds on the tokens, <code>TechColours</code> and the contrast checks that exist, and it
+    keeps admin and dense lists calm.</li>
+  <li><strong>From C, the animated terminal as the landing hero</strong> (in A's light frame, the terminal itself dark). It
+    explains the product (CLI + your own agent + real tests) in eight seconds better than any illustration, and it is
+    true to how Katalog is used.</li>
+  <li><strong>From B, the moments</strong>: a celebratory passed panel (confetti once, the streak in the warm accent) and
+    illustrated empty states. Without the mascot at first; Rep can come later if the owner likes him.</li>
+  <li><strong>Optionally from B, a display face for headlines on public pages only</strong> (landing, kata page title).
+    Roboto Condensed stays for UI and body.</li>
+  <li>Rejected as a whole: B (too much surface, too big a tone shift for a tool that also serves experienced developers);
+    C (dark-first and monospace-forward put off the beginners the product invites).</li>
+</ul>
+
+<h3>Split into OpenSpec changes</h3>
+<p>See <a href="changes.html">changes.html</a>: <code>colour-accents</code> → <code>line-art-illustrations</code> →
+<code>landing-story</code> and <code>passed-moment</code>.</p>
+
+<div class="open">
+<h2>Open</h2>
+<ul>
+  <li><span class="rejected">Which direction? Decided: A + B's line art.</span></li>
+  <li><span class="rejected">Display font, mascot, dark-first: not taken with the decision.</span></li>
+  <li>Should "Start attempt" use the ember accent (as in the mockup) or stay blue?</li>
+  <li>Landing numbers: is a public learner count wanted? Small numbers look sad early on; show only above a threshold?</li>
+  <li>Landing top bar: the mockup shows nav links and "Create account"; the spec (<em>Application layout</em>) allows only logo,
+    search, sign-in and theme for signed-out visitors. Keep the spec, or extend it on the landing page?</li>
+  <li>Hero live element: the attempt card (as mocked) or C's animated terminal later?</li>
+</ul>
+</div>
+</main>
+</body>
+</html>

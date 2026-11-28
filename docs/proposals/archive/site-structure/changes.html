@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenSpec Changes</title>
+<link rel="stylesheet" href="../../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="index.html">← Site structure</a></p>
+<h1>OpenSpec changes</h1>
+<p class="status">Split of <a href="index.html">Site structure</a> · 2026-11-28</p>
+<div class="banner">
+  Shaping proposal. It has no authority. Where this page and the <a href="index.html">index</a> disagree,
+  the index wins.
+</div>
+
+<h2>What this page is</h2>
+<ul>
+  <li>The proposed split of this proposal into OpenSpec changes, each with a very brief proposal, its spec
+    deltas, dependencies and what it carries.</li>
+  <li>The proposal transitions <strong>completely</strong>: every section and decision must be carried by one of
+    these changes (coverage check below). Only then does the folder move to <code>docs/proposals/archive/</code>.</li>
+  <li>External prerequisites, not split here: <code>notifications</code> and <code>review-requests</code> (archived);
+    <code>attempt-reminders</code> (in flight; it only adds a <code>notifications</code> requirement, and its link
+    <code>/attempts?state=open</code> keeps working through a redirect, so it needs no edit).</li>
+</ul>
+
+<h2>Recommended order</h2>
+<pre>
+kata-lists (revised) ──┐
+                       ├──▶ profile-hub ──┐
+profile-tagline ───────┘                  ├──▶ top-bar
+global-search ────────────────────────────┘
+</pre>
+<table>
+  <tr><th>Wave</th><th>Changes</th><th>Notes</th></tr>
+  <tr><td>1</td><td><code>kata-lists</code>, <code>profile-tagline</code>, <code>global-search</code></td><td>Independent of each
+    other: no requirement is modified by two of them.</td></tr>
+  <tr><td>2</td><td><code>profile-hub</code></td><td>Reuses the rows, <code>PagedList</code> and attempts list of
+    <code>kata-lists</code>. Its MODIFIED blocks of "Public profile page", "Account pages" and "Public profile" carry
+    <code>profile-tagline</code>'s text.</td></tr>
+  <tr><td>3</td><td><code>top-bar</code></td><td>Last: the side navigation goes only once every destination has another
+    way in (Katas tabs, profile tabs, search, avatar menu).</td></tr>
+</table>
+<ul>
+  <li>Implement in series (AGENTS.md): <code>kata-lists</code> → <code>profile-tagline</code> → <code>profile-hub</code> →
+    <code>global-search</code> → <code>top-bar</code>. <code>global-search</code> may move earlier; it touches nothing the others modify.</li>
+  <li>All four are proposed now, ahead of their predecessors' archive, because the owner wants the whole shape
+    reviewable at once. Each tasks.md ends with a re-check of its MODIFIED blocks against the then-current specs.</li>
+</ul>
+
+<h2>A — site structure</h2>
+
+<div class="chg">
+<h3>A1 · <code>kata-lists</code> (revised, existing change)</h3>
+<dl>
+  <dt>Why</dt><dd>Three unrelated lists of "my" katas and attempts become one Katas page with tabs and one rich row.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>Tabs All <code>/katas</code>, My katas <code>/katas/mine</code>, My attempts <code>/katas/attempts</code>. <code>/attempts</code>
+      redirects, keeping the query.</li>
+    <li>Rich kata and attempt rows, 10 per page, <code>stats</code> in the kata listing, offset paging for attempts
+      (unchanged from the first draft).</li>
+    <li><strong>Revision:</strong> no side-navigation work any more (only the Attempts entry's link). The Dashboard's link
+      to all attempts points at <code>/katas/attempts</code>.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADDED web-app "Katas page", "Kata rows" · MODIFIED web-app "Catalogue paging and order",
+    "Attempts page", "Own katas page", "Dashboard"; katas "Catalogue listing", "Kata stats"; attempts "Listing own
+    attempts". (No longer "Application layout".)</dd>
+  <dt>Depends on</dt><dd>none (notifications, review-requests archived).</dd>
+  <dt>Carries</dt><dd>Goal: Katas page tabs; § 5 rows <code>/katas*</code>, <code>/attempts</code>.</dd>
+  <dt>Settles</dt><dd>—</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>A2 · <code>profile-tagline</code> (existing change, unchanged)</h3>
+<dl>
+  <dt>Why</dt><dd>A one-line tagline and a shorter "Joined Dec 2019" in the profile header.</dd>
+  <dt>Specs</dt><dd>MODIFIED profiles "Public profile"; identity "Account self-service"; web-app "Public profile page",
+    "Account pages".</dd>
+  <dt>Depends on</dt><dd>none.</dd>
+  <dt>Carries</dt><dd>§ 3: the tagline line in the profile header.</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>A3 · <code>profile-hub</code> (new)</h3>
+<dl>
+  <dt>Why</dt><dd>One profile page for everyone, with own-only tabs that collect everything personal; Account and
+    Workspaces stop being separate areas.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li><code>/&lt;handle&gt;</code> with tabs Overview and Katas, plus Inbox, Attempts, Workspaces and Settings on your own
+      profile.</li>
+    <li>Settings is one page with sections and anchors. Inbox, workspaces and notification settings move under the
+      profile.</li>
+    <li>Others' own-only tabs answer as not-found; signed out, they go to sign-in first.</li>
+    <li>Redirects from <code>/account/*</code> and <code>/workspaces/*</code>. The profile api gains <code>stats</code>.</li>
+    <li>A test guards that no route's first segment could be a handle.</li>
+    <li>Interim: the side navigation's and user menu's links point to the new addresses.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>
+    RENAMED + MODIFIED web-app "Public profile page" → "Profile page", "Account pages" → "Profile settings",
+    "Account inbox" → "Profile inbox", "Notification settings page" → "Notification settings" ·
+    MODIFIED web-app "Workspace pages", "Kata page", "Application layout" ·
+    ADDED web-app "Own profile tabs", "Handle-free addresses" ·
+    MODIFIED profiles "Public profile".</dd>
+  <dt>Depends on</dt><dd><code>kata-lists</code>, <code>profile-tagline</code>.</dd>
+  <dt>Carries</dt><dd>Goal: profile page, everything personal on my profile; § 3, § 4, § 5 rows
+    <code>/&lt;handle&gt;…</code>, <code>/account/*</code>, <code>/workspaces/*</code>; integration: router redirects, reserved-handle test.</dd>
+  <dt>Settles</dt><dd>Settings sub-tabs (rejected for now, in design.md).</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>A4 · <code>global-search</code> (new)</h3>
+<dl>
+  <dt>Why</dt><dd>Without the side navigation, search is the fast way to any kata or person.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li><code>GET /api/v1/search?q=&amp;limit=</code>: grouped katas and users, 5 per group by default.</li>
+    <li>A search box in the (current) top bar: kit combobox with groups, "/" shortcut, Enter → <code>/katas?q=</code>.
+      Enter in the empty box → <code>/katas</code>. On phones it collapses to an icon.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADDED search "Quick search" · ADDED web-app "Top bar search"; MODIFIED web-app "Autocomplete control"
+    (option groups).</dd>
+  <dt>Depends on</dt><dd>none (user results link to <code>/&lt;handle&gt;</code>, which exists today).</dd>
+  <dt>Carries</dt><dd>§ 2; Goal: search for katas and users; new API surface.</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>A5 · <code>top-bar</code> (new)</h3>
+<dl>
+  <dt>Why</dt><dd>The owner's slim top bar replaces the side navigation.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>The bar holds logo, search, inbox icon and avatar menu (exactly Profile, Account, Sign out).
+      Signed out: logo, search, Sign in.</li>
+    <li>No side navigation and no drawer button in <code>www</code>. The theme control moves to the footer for everyone
+      (both apps).</li>
+    <li>The dashboard gets a prominent "Browse katas" link. Admins get an Administration section on the settings
+      page.</li>
+    <li>The admin app keeps its side navigation.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>MODIFIED web-app "Application layout", "Theme and accessibility", "Dashboard" (after
+    <code>kata-lists</code>); admin-app "Admin layout", "Admin link in the public app".</dd>
+  <dt>Depends on</dt><dd><code>kata-lists</code>, <code>profile-hub</code>, <code>global-search</code>.</dd>
+  <dt>Carries</dt><dd>§ 1; Goal: lose the left nav; the settled avatar menu, theme, Katas and Admin placement.</dd>
+</dl>
+</div>
+
+<h2>Coverage check</h2>
+<table>
+  <tr><th>Proposal part</th><th>Carried by</th></tr>
+  <tr><td>Goal: pages with tabs: Katas</td><td>kata-lists</td></tr>
+  <tr><td>Goal: Kata page tabs unchanged</td><td>none needed (no change)</td></tr>
+  <tr><td>Goal: Profile, own tabs, everything personal there</td><td>profile-hub (tagline line: profile-tagline)</td></tr>
+  <tr><td>Goal: lose the side nav; top bar</td><td>top-bar</td></tr>
+  <tr><td>Goal: search for katas and users</td><td>global-search</td></tr>
+  <tr><td>Goal: no link breaks</td><td>kata-lists (<code>/attempts</code>), profile-hub (<code>/account/*</code>, <code>/workspaces/*</code>)</td></tr>
+  <tr><td>Affected components: www routes, pages</td><td>kata-lists, profile-hub</td></tr>
+  <tr><td>Affected components: kit shell, user menu, theme; admin app</td><td>top-bar</td></tr>
+  <tr><td>Affected components: kit combobox groups</td><td>global-search</td></tr>
+  <tr><td>Affected components: CLI/MCP unchanged</td><td>profile-hub (alias decision)</td></tr>
+  <tr><td>New entities: <code>GET /api/v1/search</code></td><td>global-search</td></tr>
+  <tr><td>New entities: profile <code>stats</code>, <code>tagline</code></td><td>profile-hub, profile-tagline</td></tr>
+  <tr><td>New entities: listing <code>stats</code>, attempts paging</td><td>kata-lists</td></tr>
+  <tr><td>New entities: UI pages</td><td>kata-lists (<code>/katas/attempts</code>), profile-hub (<code>/&lt;handle&gt;/…</code>)</td></tr>
+  <tr><td>Additional deployments</td><td>none</td></tr>
+  <tr><td>Integration: router redirects</td><td>kata-lists, profile-hub</td></tr>
+  <tr><td>Integration: reserved-handle guard</td><td>profile-hub</td></tr>
+  <tr><td>Integration: e2e</td><td>every change's tasks</td></tr>
+  <tr><td>§ 1 Top bar (desktop, signed out, phone sketches)</td><td>top-bar; the search box's phone form: global-search</td></tr>
+  <tr><td>§ 2 Global search</td><td>global-search</td></tr>
+  <tr><td>§ 3 Profile (sketches, own-only, overview, katas, attempts, settings)</td><td>profile-hub</td></tr>
+  <tr><td>§ 4 Profile path and reserved segments</td><td>profile-hub (design.md + test)</td></tr>
+  <tr><td>§ 5 Site map</td><td>kata-lists, profile-hub</td></tr>
+  <tr><td>Settled by owner / by recommendation</td><td>the change named on each item above; recorded in its design.md</td></tr>
+  <tr><td>Rejected alternatives (<code>/u/&lt;handle&gt;</code>, settings sub-tabs, semantic quick search, Dashboard/Katas links
+    in the bar, keeping the nav regrouping)</td><td>profile-hub, global-search, top-bar, kata-lists design.md</td></tr>
+</table>
+
+<div class="open">
+<h2>Open, and who settles it</h2>
+<table>
+  <tr><th>Open question</th><th>Settled by</th></tr>
+  <tr><td>Settings sub-tabs if the page grows</td><td>profile-hub records it as rejected for now; a later change</td></tr>
+  <tr><td>Redirects for a renamed handle's old profile address</td><td>deferred; not in this proposal</td></tr>
+</table>
+</div>
+</main>
+</body>
+</html>

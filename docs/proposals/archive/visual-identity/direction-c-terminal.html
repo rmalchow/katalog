@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en" data-default-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Direction C: Terminal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Mockup for docs/proposals/visual-identity, Direction C. Dark first: dark unless data-theme="light". */
+:root {
+  --bg: #0a0d12; --surface: #10151c; --raised: #151b24; --hover: #1a212c; --border: #232c38; --border-strong: #3a4656;
+  --text: #e6edf3; --muted: #8d9aab; --dim: #7a8696;
+  --primary: #5aa9ff; --primary-ink: #5aa9ff; --on-primary: #06101c;
+  --green: #3ee08f; --green-dim: #0f2a1d; --amber: #ffb547; --amber-dim: #2e2210; --pink: #ff6fae; --pink-dim: #2e1422;
+  --go: #22d3ee; --ts: #60a5fa; --java: #fb923c; --py: #facc15; --hcl: #a78bfa; --k8s: #818cf8;
+  --heat-0: #161c25; --heat-1: #0f3b26; --heat-2: #16653f; --heat-3: #22a564; --heat-4: #3ee08f;
+  --glow: 0 0 0 1px rgb(62 224 143 / .25), 0 0 24px rgb(62 224 143 / .18);
+  --shadow: 0 20px 60px rgb(0 0 0 / .55);
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+  --sans: 'IBM Plex Sans', system-ui, sans-serif;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #f6f5f1; --surface: #ffffff; --raised: #fbfaf7; --hover: #efede7; --border: #e1ded5; --border-strong: #b7b2a6;
+  --text: #14171c; --muted: #545c68; --dim: #636a76;
+  --primary: #0b5cad; --primary-ink: #0b5cad; --on-primary: #fff;
+  --green: #137a43; --green-dim: #e3f3ea; --amber: #8a5800; --amber-dim: #fbf0dc; --pink: #b0246a; --pink-dim: #fbe6f0;
+  --go: #007d9c; --ts: #2563a8; --java: #b35500; --py: #8a6d00; --hcl: #6e3fa3; --k8s: #3f55c9;
+  --heat-0: #ebe8e0; --heat-1: #b5e3c8; --heat-2: #6cc493; --heat-3: #2a9a5c; --heat-4: #137a43;
+  --glow: 0 0 0 1px rgb(19 122 67 / .25);
+  --shadow: 0 18px 50px rgb(40 35 20 / .14);
+  color-scheme: light;
+}
+.l-go { --lang: var(--go); } .l-ts { --lang: var(--ts); } .l-java { --lang: var(--java); } .l-py { --lang: var(--py); } .l-hcl { --lang: var(--hcl); } .l-k8s { --lang: var(--k8s); }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+a { color: var(--primary-ink); text-decoration: none; }
+a:hover { text-decoration: underline; text-underline-offset: 3px; }
+h1, h2, h3 { margin: 0; font-family: var(--mono); font-weight: 700; line-height: 1.15; letter-spacing: -.02em; }
+p { margin: 0; }
+code, .mono, pre { font-family: var(--mono); font-feature-settings: 'liga' 0, 'calt' 0; }
+.c { color: var(--dim); }
+
+/* mockup chrome */
+.mock-bar { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 16px; background: #1d2330; color: #e3e6ec; font: 13px/1.3 system-ui, sans-serif; border-bottom: 1px solid #000; }
+.mock-bar strong { font-weight: 600; }
+.mock-bar nav { display: flex; flex-wrap: wrap; gap: 4px 12px; flex: 1; }
+.mock-bar a { color: #aecbff; }
+.mock-bar button { font: inherit; color: inherit; background: #2c3445; border: 1px solid #47526a; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.mock-label { max-width: 1200px; margin: 56px auto 14px; padding: 0 16px; font: 12px/1.4 system-ui, sans-serif; color: var(--muted); display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.mock-label b { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--text); }
+.mock-label::after { content: ''; flex: 1; border-top: 1px dashed var(--border-strong); min-width: 40px; }
+.frame { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+.screen { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--bg); }
+
+/* kit */
+.btn { display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 18px; border-radius: 6px; border: 1px solid var(--border-strong);
+  font: 600 14px/1 var(--mono); color: var(--text); background: transparent; cursor: pointer; white-space: nowrap; }
+.btn:hover { text-decoration: none; background: var(--hover); }
+.btn.go { background: var(--green); border-color: var(--green); color: #04140b; box-shadow: var(--glow); }
+:root[data-theme="light"] .btn.go { color: #fff; }
+.btn.go:hover { filter: brightness(1.08); }
+.btn.sm { height: 34px; padding: 0 12px; font-size: 13px; }
+.tag { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 4px; border: 1px solid var(--border); font: 500 12px/1 var(--mono); color: var(--muted); white-space: nowrap; }
+.tag.lang { color: var(--lang); border-color: color-mix(in srgb, var(--lang) 45%, transparent); background: color-mix(in srgb, var(--lang) 10%, transparent); }
+.tag.lang::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--lang); box-shadow: 0 0 8px var(--lang); }
+.diff { display: inline-flex; align-items: center; gap: 6px; font: 500 12px/1 var(--mono); color: var(--muted); }
+.diff i { display: inline-flex; gap: 2px; }
+.diff i b { width: 6px; height: 12px; border-radius: 1px; background: var(--border-strong); }
+.diff.beg i b:nth-child(-n+1), .diff.int i b:nth-child(-n+2), .diff.adv i b { background: var(--diff); }
+.diff.beg { --diff: var(--green); } .diff.int { --diff: var(--amber); } .diff.adv { --diff: var(--pink); }
+.logo { display: inline-flex; align-items: center; gap: 10px; font: 700 17px/1 var(--mono); color: var(--text); }
+.logo svg { width: 28px; height: 28px; }
+.logo:hover { text-decoration: none; }
+.logo .cur { display: inline-block; width: 9px; height: 17px; background: var(--green); margin-left: 2px; animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.panel-h { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); font: 500 12px/1 var(--mono); color: var(--muted); text-transform: lowercase; }
+.panel-h::before { content: '//'; color: var(--dim); }
+
+/* top */
+.top { display: flex; align-items: center; gap: 24px; height: 58px; padding: 0 24px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 85%, transparent); }
+.top nav { display: flex; gap: 20px; font: 500 14px var(--mono); }
+.top nav a { color: var(--muted); }
+.top .grow { flex: 1; }
+.top .signin { font: 500 14px var(--mono); white-space: nowrap; }
+
+/* hero */
+.hero { position: relative; display: grid; grid-template-columns: .95fr 1.05fr; gap: 48px; align-items: center; padding: 76px 48px 72px; overflow: hidden;
+  background: radial-gradient(700px 360px at 80% 30%, color-mix(in srgb, var(--green) 9%, transparent), transparent 70%),
+              radial-gradient(500px 300px at 10% 90%, color-mix(in srgb, var(--primary) 8%, transparent), transparent 70%); }
+.hero::before { content: ''; position: absolute; inset: 0; background-image: linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px);
+  background-size: 40px 40px; opacity: .35; mask-image: radial-gradient(ellipse at 60% 40%, #000 20%, transparent 70%); pointer-events: none; }
+.hero > * { position: relative; }
+.prompt { font: 500 14px var(--mono); color: var(--green); margin-bottom: 20px; }
+.prompt span { color: var(--muted); }
+.hero h1 { font-size: clamp(34px, 4vw, 54px); font-weight: 800; letter-spacing: -.045em; }
+.hero h1 .ai { color: var(--green); text-shadow: 0 0 24px color-mix(in srgb, var(--green) 45%, transparent); }
+.hero .sub { margin: 22px 0 30px; max-width: 48ch; font-size: 18px; color: var(--muted); }
+.hero .ctas { display: flex; flex-wrap: wrap; gap: 12px; }
+.hero .works { margin-top: 30px; font: 13px var(--mono); color: var(--dim); }
+.hero .works b { color: var(--muted); font-weight: 500; }
+
+.term { background: #0b0f15; border: 1px solid #263140; border-radius: 10px; box-shadow: var(--shadow), 0 0 0 1px rgb(255 255 255 / .02); overflow: hidden; color: #d8e1ea; }
+.term .bar { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; background: #121821; border-bottom: 1px solid #222c39; font: 12px var(--mono); color: #7d8a9b; }
+.term .bar i { width: 11px; height: 11px; border-radius: 50%; background: #3a4554; }
+.term .bar i:nth-child(1) { background: #ff5f57; } .term .bar i:nth-child(2) { background: #febc2e; } .term .bar i:nth-child(3) { background: #28c840; }
+.term .bar span { flex: 1; text-align: center; margin-right: 50px; }
+.term pre { margin: 0; padding: 20px 20px 22px; min-height: 400px; font-size: 14.5px; line-height: 1.7; white-space: pre; overflow-x: auto; }
+.term .p { color: #3ee08f; } .term .ok { color: #3ee08f; } .term .d { color: #7d8a9b; } .term .a { color: #ffb547; } .term .y { color: #5aa9ff; } .term .k { color: #ff6fae; }
+.term .cursor { display: inline-block; width: 8px; height: 16px; background: #3ee08f; vertical-align: -3px; animation: blink 1s steps(1) infinite; }
+
+.how { padding: 56px 48px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--surface); }
+.how h2, .strip h2 { font-size: 28px; }
+.how h2::before, .strip h2::before { content: '## '; color: var(--dim); }
+.how .lede, .strip .lede { margin-top: 8px; color: var(--muted); max-width: 60ch; }
+.cmds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; margin-top: 32px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.cmds li { list-style: none; padding: 22px 22px 24px; border-right: 1px solid var(--border); background: var(--bg); position: relative; }
+.cmds li:last-child { border-right: 0; }
+.cmds .n { font: 700 12px var(--mono); color: var(--dim); }
+.cmds h3 { font-size: 18px; margin: 6px 0 10px; }
+.cmds code.line { display: block; padding: 10px 12px; border-radius: 6px; background: var(--raised); border: 1px solid var(--border); font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.cmds code.line::before { content: '$ '; color: var(--green); }
+.cmds p { margin-top: 12px; color: var(--muted); font-size: 15px; }
+.cmds li::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--acc); box-shadow: 0 0 12px var(--acc); }
+.cmds li:nth-child(1) { --acc: var(--primary); } .cmds li:nth-child(2) { --acc: var(--amber); } .cmds li:nth-child(3) { --acc: var(--green); }
+.cmds { padding: 0; }
+.how .web { margin-top: 18px; font-size: 14px; color: var(--muted); }
+
+.strip { padding: 56px 48px; }
+.strip .hd { display: flex; justify-content: space-between; align-items: end; gap: 16px; flex-wrap: wrap; }
+.ls { margin-top: 28px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.kc { position: relative; padding: 16px 16px 14px; border-left: 2px solid var(--lang); transition: border-color .15s, box-shadow .15s, transform .15s; }
+.kc:hover { box-shadow: -6px 0 22px -10px var(--lang); transform: translateX(2px); }
+.kc .slug { font: 500 12px var(--mono); color: var(--lang); }
+.kc h3 { font: 600 17px/1.3 var(--sans); letter-spacing: 0; margin: 4px 0 6px; }
+.kc h3 a { color: var(--text); }
+.kc h3 a::after { content: ''; position: absolute; inset: 0; }
+.kc p { font-size: 14px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.kc .meta { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 12px; font: 12px var(--mono); color: var(--dim); }
+
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--surface); }
+.stats div { padding: 26px 24px; border-right: 1px solid var(--border); }
+.stats div:last-child { border-right: 0; }
+.stats b { display: block; font: 800 44px/1 var(--mono); letter-spacing: -.04em; }
+.stats span { font: 13px var(--mono); color: var(--muted); }
+.stats span::before { content: '# '; color: var(--dim); }
+.stats div:nth-child(1) b { color: var(--primary); } .stats div:nth-child(2) b { color: var(--hcl); } .stats div:nth-child(3) b { color: var(--amber); } .stats div:nth-child(4) b { color: var(--green); }
+
+.closing { padding: 64px 48px; text-align: center; background: radial-gradient(600px 240px at 50% 0%, color-mix(in srgb, var(--green) 12%, transparent), transparent 70%); }
+.closing h2 { font-size: clamp(28px, 3.4vw, 42px); font-weight: 800; }
+.closing p { margin: 12px auto 0; color: var(--muted); max-width: 52ch; }
+.install { display: flex; align-items: center; gap: 12px; max-width: 640px; margin: 28px auto 0; padding: 14px 14px 14px 18px; border-radius: 8px; background: #0b0f15; border: 1px solid var(--green); box-shadow: var(--glow); font: 15px/1.4 var(--mono); color: #e6edf3; text-align: left; }
+.install span { color: #3ee08f; }
+.install code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.install button { flex: none; height: 32px; padding: 0 12px; border-radius: 5px; border: 1px solid #3a4656; background: #151b24; color: #e6edf3; font: 600 12px var(--mono); cursor: pointer; }
+.closing .after { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin-top: 22px; }
+.closing small { display: block; margin-top: 16px; font: 13px var(--mono); color: var(--dim); }
+.foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 16px 24px; border-top: 1px solid var(--border); font: 12px var(--mono); color: var(--dim); }
+
+/* 2 rows */
+.listwrap { padding: 24px; display: grid; grid-template-columns: 1.7fr 1fr; gap: 24px; align-items: start; }
+.note { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+.rows { list-style: none; margin: 0; padding: 0; }
+.row { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 6px 18px; padding: 14px 16px; border-bottom: 1px solid var(--border); border-left: 2px solid var(--lang); }
+.row:last-child { border-bottom: 0; }
+.row:hover { background: var(--hover); }
+.row .slug { font: 500 12px var(--mono); color: var(--lang); }
+.row .t { font: 600 17px var(--sans); color: var(--text); }
+.row .t::after { content: ''; position: absolute; inset: 0; }
+.row p { grid-column: 1; font-size: 14px; color: var(--muted); }
+.row .meta { grid-column: 1; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font: 12px var(--mono); color: var(--dim); }
+.row .end { grid-column: 2; grid-row: 1 / span 3; text-align: right; font: 12px/1.8 var(--mono); color: var(--muted); }
+.row .end b { color: var(--text); font-weight: 600; }
+.row .end .ok { color: var(--green); }
+.row .end .run { color: var(--amber); }
+
+/* 3 kata page */
+.khead { position: relative; padding: 24px 32px 0; border-bottom: 1px solid var(--border); background: linear-gradient(180deg, color-mix(in srgb, var(--lang) 10%, var(--bg)), var(--bg)); overflow: hidden; }
+.khead::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--lang); box-shadow: 0 0 18px var(--lang); }
+.khead .path { font: 13px var(--mono); color: var(--muted); }
+.khead .path b { color: var(--lang); font-weight: 500; }
+.khead .main { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: flex-end; margin-top: 12px; }
+.khead .txt { flex: 1; min-width: 260px; }
+.khead h1 { font-size: clamp(28px, 3.4vw, 40px); }
+.khead .meta { margin-top: 8px; font: 13px var(--mono); color: var(--dim); }
+.khead .tags { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 12px; }
+.khead .acts { display: flex; gap: 10px; flex-wrap: wrap; }
+.khead select { height: 42px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: 13px var(--mono); }
+.tabs { display: flex; gap: 2px; margin-top: 22px; overflow-x: auto; font: 500 14px var(--mono); }
+.tabs a { padding: 10px 14px; color: var(--muted); border-bottom: 2px solid transparent; white-space: nowrap; }
+.tabs a.on { color: var(--text); border-bottom-color: var(--lang); }
+.tabs a.on::before { content: '> '; color: var(--lang); }
+.tabs a .n { color: var(--amber); }
+.kbody { display: grid; grid-template-columns: 1fr 290px; gap: 24px; padding: 24px 32px 32px; }
+.kbody h2 { font-size: 20px; margin-bottom: 12px; }
+.kbody h2::before { content: '## '; color: var(--dim); }
+.obj { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.obj li { display: grid; grid-template-columns: 11.5rem 1fr; gap: 2px 14px; padding: 14px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.obj li:last-child { border-bottom: 0; }
+.obj .id { grid-row: span 2; font: 500 12px var(--mono); color: var(--dim); padding-top: 3px; }
+.obj b { font-weight: 600; }
+.obj span { font-size: 14px; color: var(--muted); }
+.side { display: grid; gap: 16px; align-content: start; }
+.side .body { padding: 14px; font-size: 14px; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font: 13px var(--mono); }
+.kv dt { color: var(--dim); } .kv dd { margin: 0; text-align: right; }
+.bar-ascii { margin-top: 12px; font: 13px var(--mono); color: var(--green); letter-spacing: 1px; }
+.bar-ascii span { color: var(--border-strong); }
+
+/* 4 dashboard */
+.dash { padding: 28px 32px 32px; display: grid; gap: 18px; }
+.dash .hello { display: flex; justify-content: space-between; gap: 16px; align-items: end; flex-wrap: wrap; }
+.dash .hello h1 { font-size: 26px; }
+.dash .hello h1 span { color: var(--green); }
+.dash .hello p { color: var(--muted); font: 13px var(--mono); margin-top: 6px; }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr) 1.5fr; gap: 12px; }
+.tile { padding: 16px; }
+.tile .k { font: 12px var(--mono); color: var(--dim); }
+.tile b { display: block; font: 800 34px/1.15 var(--mono); letter-spacing: -.03em; margin-top: 4px; }
+.tile small { font: 12px var(--mono); color: var(--muted); }
+.tile.streak { border-color: color-mix(in srgb, var(--amber) 50%, var(--border)); background: linear-gradient(160deg, var(--amber-dim), var(--surface) 70%); }
+.tile.streak b { color: var(--amber); }
+.tile.streak .blocks { margin-top: 8px; display: flex; gap: 4px; }
+.tile.streak .blocks i { flex: 1; height: 10px; border-radius: 2px; background: var(--amber); box-shadow: 0 0 8px color-mix(in srgb, var(--amber) 50%, transparent); }
+.tile.streak .blocks i.off { background: var(--border); box-shadow: none; }
+.heat { padding: 0; }
+.heat .inner { padding: 16px; }
+.heatgrid { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, auto); grid-auto-columns: minmax(12px, 1fr); gap: 4px; overflow-x: auto; padding-bottom: 4px; }
+.heatgrid i { aspect-ratio: 1; min-width: 12px; border-radius: 2px; }
+.heat .legend { display: flex; justify-content: flex-end; align-items: center; gap: 4px; margin-top: 10px; font: 11px var(--mono); color: var(--dim); }
+.heat .legend i { width: 11px; height: 11px; border-radius: 2px; }
+
+/* 5 moments */
+.moments { display: grid; grid-template-columns: 1.3fr 1fr; gap: 24px; padding: 24px; }
+.passed { position: relative; overflow: hidden; border-color: color-mix(in srgb, var(--green) 55%, var(--border)); box-shadow: var(--glow); }
+.passed .body { padding: 24px; }
+.passed .big { display: flex; align-items: center; gap: 18px; }
+.passed .big svg { flex: none; width: 70px; height: 70px; filter: drop-shadow(0 0 14px color-mix(in srgb, var(--green) 60%, transparent)); }
+.passed h2 { font-size: 34px; font-weight: 800; color: var(--green); }
+.passed .big p { color: var(--muted); }
+.passed pre { margin: 20px 0; padding: 14px 16px; border-radius: 6px; background: var(--raised); border: 1px solid var(--border); font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+.passed pre .ok { color: var(--green); } .passed pre .a { color: var(--amber); } .passed pre .t { color: var(--text); }
+.passed .acts { display: flex; gap: 10px; flex-wrap: wrap; }
+.passed .scan { position: absolute; left: 0; right: 0; height: 80px; top: -80px; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--green) 10%, transparent), transparent); animation: scan 3.5s linear infinite; pointer-events: none; }
+@keyframes scan { to { top: 100%; } }
+.empty .body { padding: 24px; font: 14px/1.8 var(--mono); }
+.empty .body .p { color: var(--green); }
+.empty .body .d { color: var(--dim); }
+.empty .body .cur { display: inline-block; width: 8px; height: 16px; background: var(--green); vertical-align: -3px; animation: blink 1s steps(1) infinite; }
+.empty .acts { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; font-family: var(--sans); }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+@media (max-width: 1000px) {
+  .hero { grid-template-columns: 1fr; padding: 48px 32px; }
+  .ls { grid-template-columns: repeat(2, 1fr); }
+  .listwrap, .moments { grid-template-columns: 1fr; }
+  .tiles { grid-template-columns: repeat(2, 1fr); }
+  .tile.streak { grid-column: span 2; }
+}
+@media (max-width: 720px) {
+  .top { padding: 0 16px; gap: 12px; }
+  .top nav { display: none; }
+  .hero { padding: 36px 16px 40px; gap: 32px; }
+  .hero .sub { font-size: 16px; }
+  .term pre { min-height: 0; font-size: 11.5px; padding: 14px; }
+  .obj li { grid-template-columns: 1fr; }
+  .obj .id { grid-row: auto; }
+  .term .bar span { margin-right: 0; }
+  .how, .strip { padding: 40px 16px; }
+  .cmds { grid-template-columns: 1fr; }
+  .cmds li { border-right: 0; border-bottom: 1px solid var(--border); }
+  .cmds li:last-child { border-bottom: 0; }
+  .ls { grid-template-columns: 1fr; }
+  .ls .kc:nth-child(n+4) { display: none; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .stats div:nth-child(2) { border-right: 0; }
+  .stats div:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
+  .stats b { font-size: 34px; }
+  .stats div { padding: 20px 16px; }
+  .closing { padding: 44px 16px; }
+  .install { font-size: 13px; }
+  .listwrap, .moments { padding: 12px; }
+  .row { grid-template-columns: 1fr; }
+  .row .end { grid-column: 1; grid-row: auto; text-align: left; display: flex; gap: 12px; flex-wrap: wrap; }
+  .khead { padding: 20px 16px 0; }
+  .kbody { grid-template-columns: 1fr; padding: 16px; }
+  .dash { padding: 20px 16px; }
+  .tile b { font-size: 28px; }
+  .passed h2 { font-size: 26px; }
+  .passed .big svg { width: 52px; height: 52px; }
+}
+@media (max-width: 720px) { .mock-bar nav { flex-basis: 100%; order: 3; } }
+</style>
+</head>
+<body>
+<div class="mock-bar">
+  <strong>Direction C · Terminal</strong>
+  <nav><a href="#s1">1 Landing</a><a href="#s2">2 Kata rows</a><a href="#s3">3 Kata page</a><a href="#s4">4 Dashboard</a><a href="#s5">5 Passed &amp; empty</a><a href="index.html">← Proposal</a></nav>
+  <button type="button" id="theme">Toggle dark / light</button>
+</div>
+
+<!-- ======================= 1 ======================= -->
+<div class="mock-label" id="s1"><b>1 · Landing page, signed out</b> dark, monospace headlines, a terminal that runs a whole attempt</div>
+<div class="frame"><div class="screen">
+  <header class="top">
+    <a class="logo" href="#"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#0b5cad"/><g transform="translate(5 5) scale(.92)" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M17.596 12.768a2 2 0 1 0 2.829-2.829l-1.768-1.767a2 2 0 0 0 2.828-2.829l-2.828-2.828a2 2 0 0 0-2.829 2.828l-1.767-1.768a2 2 0 1 0-2.829 2.829z"/><path d="m2.5 21.5 1.4-1.4"/><path d="m20.1 3.9 1.4-1.4"/><path d="M5.343 21.485a2 2 0 1 0 2.829-2.828l1.767 1.768a2 2 0 1 0 2.829-2.829l-6.364-6.364a2 2 0 1 0-2.829 2.829l1.768 1.767a2 2 0 0 0-2.828 2.829z"/><path d="m9.6 14.4 4.8-4.8"/></g></svg>katalog<span class="cur"></span></a>
+    <nav><a href="#">katas</a><a href="#">how-it-works</a><a href="#">cli</a><a href="#">docs</a></nav>
+    <span class="grow"></span>
+    <a class="signin" href="#">sign in</a>
+    <a class="btn go sm" href="#">Create account</a>
+  </header>
+
+  <section class="hero">
+    <div>
+      <p class="prompt">~/learn <span>$</span> katalog --help</p>
+      <h1>Learn to code by doing, with <span class="ai">your&nbsp;AI</span> at your side.</h1>
+      <p class="sub">Small coding katas you take in your own terminal and editor. Your AI coding tool coaches; real tests decide when you pass. Any language, any tool.</p>
+      <div class="ctas"><a class="btn go" href="#">Browse katas →</a><a class="btn" href="#">Create an account</a></div>
+      <p class="works">works with <b>any coding agent</b> · <b>git</b> · <b>any OS</b></p>
+    </div>
+    <div class="term" aria-label="A terminal running a kata attempt">
+      <div class="bar"><i></i><i></i><i></i><span>~/katas/go-worker-pool</span></div>
+      <pre id="term"></pre>
+    </div>
+  </section>
+
+  <section class="how">
+    <h2>how it works</h2>
+    <p class="lede">Three commands. Everything in between happens in your editor, with your AI.</p>
+    <ol class="cmds">
+      <li><span class="n">01</span><h3>Pick a kata</h3><code class="line">katalog search concurrency</code><p>Small, focused lessons: a language feature, a tool, a pattern. Or write your own and publish it.</p></li>
+      <li><span class="n">02</span><h3>Work it with your AI</h3><code class="line">katalog start go-worker-pool</code><p>A workspace with the brief, the tests and a teacher's guide your agent reads. It explains as you go.</p></li>
+      <li><span class="n">03</span><h3>Submit, get reviewed</h3><code class="line">katalog submit</code><p>Tests decide when you pass. An AI or a human reviews your code; your streak grows.</p></li>
+    </ol>
+    <p class="web">Prefer the browser? The catalogue, reviews and your dashboard live on the web too.</p>
+  </section>
+
+  <section class="strip">
+    <div class="hd"><div><h2>ls katas/ --sort newest</h2><p class="lede">Each kata is a story from a real codebase, with tests that decide when you're done.</p></div><a class="btn sm" href="#">all 68 katas →</a></div>
+    <div class="ls">
+      <article class="panel kc l-go"><div class="slug">katalog/go-worker-pool</div><h3><a href="#">Worker pool with channels</a></h3><p>Process a batch of jobs with a fixed number of goroutines, keep every result, and stop cleanly when the context is cancelled.</p>
+        <div class="meta"><span class="tag lang l-go">go</span><span class="diff int"><i><b></b><b></b><b></b></i>intermediate</span><span>~60m</span></div></article>
+      <article class="panel kc l-ts"><div class="slug">smoke/angular-testing-setup</div><h3><a href="#">The Tests That Said OK</a></h3><p>An Angular workspace whose test runner reports green while nothing runs. Find out why, and set testing up properly.</p>
+        <div class="meta"><span class="tag lang l-ts">typescript</span><span class="diff beg"><i><b></b><b></b><b></b></i>beginner</span><span>~45m</span></div></article>
+      <article class="panel kc l-hcl"><div class="slug">smoke/terraform-modules</div><h3><a href="#">Three Copies of Rohrpost</a></h3><p>Three environments, three copy-pasted stacks. Turn them into one Terraform module without destroying anything.</p>
+        <div class="meta"><span class="tag lang l-hcl">hcl</span><span class="diff int"><i><b></b><b></b><b></b></i>intermediate</span><span>~75m</span></div></article>
+      <article class="panel kc l-java"><div class="slug">smoke/java-virtual-threads</div><h3><a href="#">The Night Shift Count</a></h3><p>A stocktake that needs ten thousand blocking calls before the morning shift. Virtual threads, done right.</p>
+        <div class="meta"><span class="tag lang l-java">java</span><span class="diff adv"><i><b></b><b></b><b></b></i>advanced</span><span>~90m</span></div></article>
+      <article class="panel kc l-py"><div class="slug">smoke/python-asyncio-taskgroup</div><h3><a href="#">Three Carriers, One Deadline</a></h3><p>Ask three carrier APIs for a quote, take what arrives in time, cancel the rest: asyncio task groups.</p>
+        <div class="meta"><span class="tag lang l-py">python</span><span class="diff int"><i><b></b><b></b><b></b></i>intermediate</span><span>~60m</span></div></article>
+      <article class="panel kc l-k8s"><div class="slug">smoke/k8s-probes-and-resources</div><h3><a href="#">The Gateway That Was Never Ready</a></h3><p>A gateway restarts all night. Probes, requests and limits until the rollout goes through.</p>
+        <div class="meta"><span class="tag lang l-k8s">yaml</span><span class="diff beg"><i><b></b><b></b><b></b></i>beginner</span><span>~40m</span></div></article>
+    </div>
+  </section>
+
+  <section class="stats" aria-label="Katalog in numbers">
+    <div><b>68</b><span>katas</span></div>
+    <div><b>6</b><span>languages &amp; tools</span></div>
+    <div><b>142</b><span>learners</span></div>
+    <div><b>1904</b><span>attempts passed</span></div>
+  </section>
+
+  <section class="closing">
+    <h2>Ready when your terminal is.</h2>
+    <p>One line installs the CLI. Then <code>katalog login</code>, pick a kata, and let your AI coding tool coach you through it.</p>
+    <div class="install"><span>$</span><code>curl -fsSL https://www.ktlg.dev/install.sh | sh</code><button type="button">copy</button></div>
+    <div class="after"><a class="btn go" href="#">Create an account</a><a class="btn" href="#">Write a kata</a></div>
+    <small>free to join · no credit card · your code stays in your git</small>
+  </section>
+  <footer class="foot"><span>katalog · learn by doing</span><span><a href="#">imprint</a> · <a href="#">privacy</a> · <a href="#">logo credits</a></span></footer>
+</div></div>
+
+<!-- ======================= 2 ======================= -->
+<div class="mock-label" id="s2"><b>2 · Kata rows and cards</b> owner/slug in the language colour, difficulty as a 3-bar meter</div>
+<div class="frame"><div class="screen"><div class="listwrap">
+  <div>
+    <p class="note">Catalogue list.</p>
+    <ul class="panel rows">
+      <li class="row l-go"><span class="slug">katalog/go-worker-pool · 1.0.0</span><a class="t" href="#">Worker pool with channels</a>
+        <p>Process a batch of jobs with a fixed number of goroutines, keep every result, and stop cleanly when the context is cancelled.</p>
+        <div class="meta"><span class="tag lang l-go">go</span><span class="diff int"><i><b></b><b></b><b></b></i>intermediate</span><span>~60m</span><span>#concurrency #channels</span></div>
+        <div class="end"><b>★ 24</b><br>131 started<br><span class="ok">84 passed</span></div></li>
+      <li class="row l-ts"><span class="slug">smoke/angular-testing-setup · 1.0.0</span><a class="t" href="#">The Tests That Said OK</a>
+        <p>An Angular workspace whose test runner reports green while nothing runs.</p>
+        <div class="meta"><span class="tag lang l-ts">typescript</span><span class="diff beg"><i><b></b><b></b><b></b></i>beginner</span><span>~45m</span><span>#testing</span></div>
+        <div class="end"><span class="run">● your attempt</span><br>2/4 objectives<br>★ 9</div></li>
+      <li class="row l-hcl"><span class="slug">smoke/terraform-remote-state-locking · 1.0.0</span><a class="t" href="#">Two Applies and a Vanished Webhook</a>
+        <p>Two engineers apply at once and a webhook disappears. Remote state and locking.</p>
+        <div class="meta"><span class="tag lang l-hcl">hcl</span><span class="diff adv"><i><b></b><b></b><b></b></i>advanced</span><span>~80m</span><span>#state</span></div>
+        <div class="end"><b>★ 12</b><br>37 started<br><span class="ok">19 passed</span></div></li>
+    </ul>
+  </div>
+  <div>
+    <p class="note">Card.</p>
+    <article class="panel kc l-java"><div class="slug">smoke/java-completablefuture</div><h3><a href="#">The Booking That Waited Forever</a></h3><p>A booking service that blocks on three remote calls in a row. CompletableFuture, timeouts, composing results.</p>
+      <div class="meta"><span class="tag lang l-java">java</span><span class="diff int"><i><b></b><b></b><b></b></i>intermediate</span><span>~70m</span></div></article>
+  </div>
+</div></div></div>
+
+<!-- ======================= 3 ======================= -->
+<div class="mock-label" id="s3"><b>3 · Kata page header</b> path as the breadcrumb, neon rule in the language colour, panels as sidebar</div>
+<div class="frame"><div class="screen">
+  <div class="khead l-go">
+    <div class="path"><a href="#">katas</a> / <a href="#">katalog</a> / <b>go-worker-pool</b>@1.0.0</div>
+    <div class="main">
+      <div class="txt"><h1>Worker pool with channels</h1><p class="meta">published 2026-11-24 · commit 3f9c2a1 · MIT</p>
+        <div class="tags"><span class="tag lang l-go">go</span><span class="diff int"><i><b></b><b></b><b></b></i>intermediate</span><span class="tag">~60m</span><span class="tag">#concurrency</span><span class="tag">#channels</span><span class="tag">#context</span></div></div>
+      <div class="acts"><select aria-label="Version"><option>1.0.0 (latest)</option></select><a class="btn go" href="#">▶ Start attempt</a></div>
+    </div>
+    <nav class="tabs"><a class="on" href="#">Overview</a><a href="#">Files</a><a href="#">Reviews <span class="n">3</span></a><a href="#">Settings</a></nav>
+  </div>
+  <div class="kbody l-go">
+    <div><h2>objectives</h2>
+      <ul class="obj">
+        <li><span class="id">bounded-concurrency</span><b>At most N jobs run at the same time</b><span>A fixed number of workers fed over a channel, not one goroutine per job.</span></li>
+        <li><span class="id">all-results</span><b>Every job produces exactly one result</b><span>None lost, none duplicated, whatever order the workers finish in.</span></li>
+        <li><span class="id">cancellation</span><b>Run stops when the context is cancelled</b><span>Workers return promptly; nothing leaks.</span></li>
+      </ul></div>
+    <aside class="side">
+      <div class="panel"><div class="panel-h">stats</div><div class="body">
+        <dl class="kv"><dt>attempts</dt><dd>131</dd><dt>passed</dt><dd style="color:var(--green)">84</dd><dt>pass rate</dt><dd>64 %</dd><dt>stars</dt><dd>★ 24</dd></dl>
+        <div class="bar-ascii">████████████<span>░░░░░░░</span></div>
+        <p style="margin-top:10px"><a href="#">3 open review requests</a></p></div></div>
+      <div class="panel"><div class="panel-h">about</div><div class="body">
+        <p>by <a href="#">@katalog</a> · Alice Example</p>
+        <p style="margin-top:8px"><code><a href="#">k/7QX2</a></code></p>
+        <p style="margin-top:8px;color:var(--muted);font-family:var(--mono);font-size:12px">$ katalog start k/7QX2</p></div></div>
+    </aside>
+  </div>
+</div></div>
+
+<!-- ======================= 4 ======================= -->
+<div class="mock-label" id="s4"><b>4 · Dashboard snippet</b> mono numerals, a phosphor heatmap, the streak glows amber</div>
+<div class="frame"><div class="screen"><div class="dash">
+  <div class="hello"><div><h1>welcome back, <span>@alice</span></h1><p>last activity 2 hours ago · go-worker-pool</p></div><a class="btn go sm" href="#">Browse katas</a></div>
+  <div class="tiles">
+    <div class="panel tile"><div class="k">katas_passed</div><b>12</b><small>+3 this month</small></div>
+    <div class="panel tile"><div class="k">open_attempts</div><b>2</b><small>go, typescript</small></div>
+    <div class="panel tile"><div class="k">submissions</div><b>31</b><small>last 2d ago</small></div>
+    <div class="panel tile"><div class="k">practice</div><b>14h</b><small>estimated</small></div>
+    <div class="panel tile streak"><div class="k">streak</div><b>6 days</b><small>longest 14 · keep it alive today</small>
+      <div class="blocks"><i></i><i></i><i></i><i></i><i></i><i></i><i class="off"></i></div></div>
+  </div>
+  <div class="panel heat"><div class="panel-h">214 activities in the last year</div><div class="inner"><div class="heatgrid" id="heat"></div>
+    <div class="legend">less <i style="background:var(--heat-0)"></i><i style="background:var(--heat-1)"></i><i style="background:var(--heat-2)"></i><i style="background:var(--heat-3)"></i><i style="background:var(--heat-4)"></i> more</div></div></div>
+</div></div></div>
+
+<!-- ======================= 5 ======================= -->
+<div class="mock-label" id="s5"><b>5 · Kata passed, and an empty state</b> the passed moment as a glowing result; the empty state as a prompt</div>
+<div class="frame"><div class="screen"><div class="moments">
+  <div class="panel passed"><span class="scan" aria-hidden="true"></span><div class="body">
+    <div class="big"><svg viewBox="0 0 70 70" aria-hidden="true"><rect x="3" y="3" width="64" height="64" rx="14" fill="none" stroke="var(--green)" stroke-width="3"/><path d="M20 36l10 10 20-22" fill="none" stroke="var(--green)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div><h2>PASSED</h2><p>Worker pool with channels · second submission</p></div></div>
+<pre><span class="ok">✓</span> <span class="t">bounded-concurrency</span>   at most N jobs at the same time
+<span class="ok">✓</span> <span class="t">all-results</span>           every job, exactly one result
+<span class="ok">✓</span> <span class="t">errors</span>                reported with the job id
+<span class="ok">✓</span> <span class="t">cancellation</span>          stops when the context is cancelled
+
+<span class="ok">4/4 objectives</span> · 52m practice · streak <span class="a">7 days (+1)</span>
+covered: #concurrency #channels #goroutines #context</pre>
+    <div class="acts"><a class="btn go" href="#">Request a review</a><a class="btn" href="#">next: The Lookup That Never Hung Up →</a></div>
+  </div></div>
+  <div class="panel empty"><div class="panel-h">continue</div><div class="body">
+    <div><span class="p">$</span> katalog attempts --open</div>
+    <div class="d">no open attempts.</div>
+    <div class="d"># try one of these:</div>
+    <div><span class="p">$</span> katalog search --language go --max-minutes 45</div>
+    <div><span class="p">$</span> <span class="cur"></span></div>
+    <div class="acts"><a class="btn go sm" href="#">Find a kata</a><a class="btn sm" href="#">Install the CLI</a></div>
+  </div></div>
+</div></div></div>
+<div style="height:64px"></div>
+
+<script>
+document.getElementById('theme').addEventListener('click', () => {
+  const r = document.documentElement; r.dataset.theme = r.dataset.theme === 'light' ? 'dark' : 'light';
+});
+(function () {
+  let s = 5; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  const g = document.getElementById('heat'); let html = '';
+  for (let w = 0; w < 52; w++) for (let d = 0; d < 7; d++) {
+    const r = rnd(), lvl = r < .45 ? 0 : r < .7 ? 1 : r < .86 ? 2 : r < .95 ? 3 : 4;
+    html += `<i style="background:var(--heat-${lvl})"></i>`;
+  }
+  g.innerHTML = html; g.scrollLeft = g.scrollWidth;
+})();
+// The hero terminal: typed commands (cmd), printed output (out). Reduced motion shows the end state.
+(function () {
+  const S = [
+    ['cmd', 'katalog start go-worker-pool'],
+    ['out', '<span class="ok">✓</span> attempt started <span class="d">· 4 objectives</span>\n  <span class="y">~/katas/go-worker-pool</span>\n'],
+    ['out', '<span class="a">agent ›</span> Run() should start 3 workers\n        on one <span class="y">jobs</span> channel. Sketch it?\n'],
+    ['out', '<span class="k">you   ›</span> yes, errors go back with the id\n'],
+    ['out', '<span class="a">agent ›</span> Good. Close <span class="y">results</span> after\n        wg.Wait(); I\'ll explain why.\n'],
+    ['cmd', 'go test ./...'],
+    ['out', '<span class="ok">ok</span>   worker-pool   0.214s\n'],
+    ['cmd', 'katalog submit'],
+    ['out', '<span class="ok">✓ 4/4 objectives passed</span> · streak <span class="a">7 days</span>\n  review requested from <span class="y">@bea</span>\n'],
+  ];
+  const pre = document.getElementById('term');
+  const P = '<span class="p">$</span> ';
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    pre.innerHTML = S.map(([k, t]) => k === 'cmd' ? P + t + '\n' : t).join('') + P + '<span class="cursor"></span>';
+    return;
+  }
+  let html = '', i = 0;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function run() {
+    for (;;) {
+      html = ''; pre.innerHTML = P + '<span class="cursor"></span>'; await wait(700);
+      for (const [k, t] of S) {
+        if (k === 'cmd') {
+          html += P;
+          for (let c = 1; c <= t.length; c++) { pre.innerHTML = html + t.slice(0, c) + '<span class="cursor"></span>'; await wait(38 + Math.random() * 40); }
+          html += t + '\n'; await wait(350);
+        } else { html += t; pre.innerHTML = html + '<span class="cursor"></span>'; await wait(900); }
+      }
+      pre.innerHTML = html + P + '<span class="cursor"></span>'; await wait(4500);
+    }
+  }
+  run();
+})();
+</script>
+</body>
+</html>

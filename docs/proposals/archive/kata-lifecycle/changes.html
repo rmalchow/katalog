@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kata Lifecycle Changes</title>
+<link rel="stylesheet" href="../../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="index.html">← Kata lifecycle</a></p>
+<h1>OpenSpec changes</h1>
+<p class="status">Split of <a href="index.html">Kata lifecycle: rename, delete, short ids</a> · 2026-11-28</p>
+<div class="banner">
+  Shaping proposal. It has no authority. Where this page and the <a href="index.html">index</a> disagree,
+  the index wins.
+</div>
+
+<h2>What this page is</h2>
+<ul>
+  <li>The split of this proposal into two OpenSpec changes, each with a brief proposal, its spec deltas,
+    dependencies and what it carries.</li>
+  <li>The proposal transitions <strong>completely</strong>: every section and settled decision is carried by
+    one of the two changes (coverage check below). Then the folder moves to <code>docs/proposals/archive/</code>.</li>
+  <li>External prerequisite: <code>kata-files</code> (archived 2026-11-28). Neither change modifies a requirement that
+    <code>kata-files</code> modifies; the web additions are ADDED requirements that sit on the kata page as
+    <code>kata-files</code> leaves it (Overview/Files tabs), which is the current spec text.</li>
+</ul>
+
+<h2>Recommended order</h2>
+<pre>
+kata-files (archived) ──► kata-short-ids ──► kata-rename-delete
+</pre>
+<table>
+  <tr><th>Wave</th><th>Changes</th><th>Notes</th></tr>
+  <tr><td>1</td><td>S1 <code>kata-short-ids</code></td><td>Small and self-contained: a column, a redirect, a Traefik route.
+    Gives every kata a link that survives the renames S2 introduces.</td></tr>
+  <tr><td>2</td><td>S2 <code>kata-rename-delete</code></td><td>Reuses nothing of S1's mechanism (its redirects are a table of
+    old names, not short ids), but its CLI and web output show the short link, and its katas delta is written
+    against the "Public metadata" text S1 leaves.</td></tr>
+</table>
+<ul>
+  <li>Both changes were proposed on the same day; S2's deltas are written against the specs as they will be
+    after S1 (and <code>kata-files</code>) are archived. Archive in this order.</li>
+</ul>
+
+<div class="chg">
+<h3>S1 · <code>kata-short-ids</code></h3>
+<dl>
+  <dt>Why</dt><dd>A kata's address <code>/katas/&lt;owner&gt;/&lt;name&gt;</code> breaks when the owner changes their handle
+    (and, after S2, when the kata is renamed). A short id that never changes gives a link that keeps working.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li><code>katas.short_id</code>: 8 random Crockford base32 characters, unique, assigned on creation,
+      back-filled for existing katas by the migration.</li>
+    <li><code>GET /k/&lt;id&gt;[/rest]</code> on the www host: 302 to <code>/katas/&lt;owner&gt;/&lt;name&gt;[/rest]</code>, case-insensitive,
+      404 for unknown ids and katas the requester may not read.</li>
+    <li>Kata responses carry <code>shortId</code> and <code>shortUrl</code>; the kata page shows the short link with a copy control.</li>
+    <li>Traefik route <code>PathPrefix(`/k/`)</code> on <code>www</code> to the api; <code>docs/development.md</code> routing table.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>MODIFIED <code>katas</code> (Public metadata) · ADD <code>katas</code> (Short ids, Short links) ·
+    ADD <code>web-app</code> (Kata short link)</dd>
+  <dt>Depends on</dt><dd><code>kata-files</code> archived (the short link sits in the kata page header it reshapes).</dd>
+  <dt>Carries</dt><dd>Goal bullet 2; entity <code>katas.short_id</code>; <code>GET /k/…</code>; <code>shortId</code>/<code>shortUrl</code>;
+    web short link; Traefik integration task; migration (short id part); Proposed solution § Short ids.</dd>
+  <dt>Settles</dt><dd>Nothing open. Decides itself: what an unknown short link answers; no Crockford aliases
+    (i/l/o) on input; short ids only on kata detail responses, not on list items.</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>S2 · <code>kata-rename-delete</code></h3>
+<dl>
+  <dt>Why</dt><dd>Authors can neither rename a kata nor remove a draft; an agent that picked the wrong slugs left five
+    orphaned drafts (<code>smoke/cc-first-session</code> …). Published katas must never vanish under learners, but
+    their owner needs a way to withdraw them.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li><code>PATCH /api/v1/katas/{owner}/{name}</code> with <code>name</code> (rename, drafts and published) and/or
+      <code>visibility</code> (<code>private</code> ↔ <code>signed_in</code>, published katas only).</li>
+    <li><code>repository_redirects</code> (owner, old name → repository id): old kata api paths answer 302 (GET/HEAD),
+      the old clone URL's <code>info/refs</code> answers 302; a redirect lapses when the owner reuses the name.</li>
+    <li><code>DELETE /api/v1/katas/{owner}/{name}</code>: drafts only (record, repository storage, redirects, search
+      entries); published → 409 <code>kata_published</code>. New internal git endpoint removing a repository.</li>
+    <li>Private katas: 404 to non-writers everywhere (api, git, short link), out of catalogue and search;
+      attempts at them stay; <code>draft</code> is computed from "has a published version", no longer from visibility.</li>
+    <li>CLI <code>katalog kata rename [&lt;owner&gt;/&lt;old&gt;] &lt;new&gt;</code> (updates <code>origin</code> in the kata folder),
+      <code>katalog kata delete &lt;owner&gt;/&lt;name&gt; [--yes]</code>. MCP <code>rename_kata</code>; no delete tool.</li>
+    <li>Web: <code>kt-danger-zone</code> on the owner's kata page (rename, make private/public, delete draft); the page
+      follows a renamed kata to its new address; private katas marked; attempt pages of private katas unlinked.</li>
+    <li>Workspace skill <code>katalog-create-kata</code> mentions rename and delete.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>katas</code> (Renaming katas, Renamed kata addresses, Deleting drafts, Private katas) ·
+    MODIFIED <code>katas</code> (Catalogue listing) · ADD <code>git-hosting</code> (Repository redirects, Repository deletion) ·
+    ADD <code>attempts</code> (Attempts at private katas) · MODIFIED <code>search</code> (Kata search) ·
+    MODIFIED <code>cli</code> (Command-line client) · ADD <code>cli</code> (Kata rename, Kata deletion) ·
+    MODIFIED <code>mcp</code> (Tools) · ADD <code>web-app</code> (Kata danger zone, Renamed kata addresses in the web app,
+    Private katas in the web app)</dd>
+  <dt>Depends on</dt><dd>S1 (output shows the short link; ordering of the katas spec). <code>kata-files</code> archived.</dd>
+  <dt>Carries</dt><dd>Goal bullet 1; entity <code>repository_redirects</code>; <code>PATCH</code>/<code>DELETE</code>; CLI and web surfaces;
+    migration (redirects part); Proposed solution § Rename and § Delete; all four Settled decisions (private
+    instead of delete, MCP <code>rename_kata</code> only, no handle redirects, split).</dd>
+  <dt>Settles</dt><dd>What learners with attempts see after a kata goes private (recommended: attempts keep working,
+    the kata shows as unavailable, <code>upstream</code> fetches 404). Decides itself: visibility via api and web only
+    (no CLI/MCP), redirects only for GET/HEAD and <code>info/refs</code>, 302 not 301, <code>kata delete</code> needs an
+    explicit reference.</dd>
+</dl>
+</div>
+
+<h2>Coverage check</h2>
+<table>
+  <tr><th>Proposal part</th><th>Carried by</th></tr>
+  <tr><td>Goal: rename a kata, delete a draft (the five orphaned <code>smoke/…</code> drafts)</td><td>S2</td></tr>
+  <tr><td>Goal: short id that never changes, <code>/k/&lt;shortid&gt;</code> survives kata and handle renames</td><td>S1</td></tr>
+  <tr><td>Affected: api katas/repos</td><td>S1 (short ids), S2 (rename, delete, visibility, redirects)</td></tr>
+  <tr><td>Affected: git service</td><td>S2 (redirect on <code>info/refs</code>, storage removal; the proposal's "none" holds for rename storage only)</td></tr>
+  <tr><td>Affected: web (danger zone, <code>/k/…</code>)</td><td>S1 (short link in header), S2 (danger zone)</td></tr>
+  <tr><td>Affected: CLI <code>kata rename</code>, <code>kata delete</code></td><td>S2</td></tr>
+  <tr><td>Affected: MCP</td><td>S2 (<code>rename_kata</code>)</td></tr>
+  <tr><td>Affected: workspace guides (create-kata mentions rename)</td><td>S2</td></tr>
+  <tr><td>Outside: Traefik route for <code>/k/</code></td><td>S1</td></tr>
+  <tr><td>Entity <code>katas.short_id</code></td><td>S1</td></tr>
+  <tr><td>Entity <code>repository_redirects</code></td><td>S2</td></tr>
+  <tr><td><code>PATCH</code> / <code>DELETE /api/v1/katas/{owner}/{name}</code></td><td>S2</td></tr>
+  <tr><td><code>GET /k/{shortid}[/…]</code>, <code>shortId</code>/<code>shortUrl</code></td><td>S1</td></tr>
+  <tr><td>Additional deployments: none</td><td>none (confirmed by both designs)</td></tr>
+  <tr><td>Integration: Traefik, migration</td><td>S1 (route, <code>short_id</code> migration), S2 (<code>repository_redirects</code> migration)</td></tr>
+  <tr><td>Proposed solution § Rename (record only, redirects, attempts unaffected, published too, search re-index)</td>
+    <td>S2 (design records that search needs no re-index: names are read from the database at query time)</td></tr>
+  <tr><td>Proposed solution § Delete (drafts outright, published 409, way out = private)</td><td>S2</td></tr>
+  <tr><td>Proposed solution § Short ids (40 bits, redraw on collision, case-insensitive, rest carried, draft 404)</td><td>S1</td></tr>
+  <tr><td>Short ids for attempts (<code>/a/…</code>)</td><td>none: out of scope, noted as a non-goal in S1's design</td></tr>
+  <tr><td>Settled: published katas not deleted, private and back</td><td>S2</td></tr>
+  <tr><td>Settled: MCP <code>rename_kata</code>, no delete tool</td><td>S2</td></tr>
+  <tr><td>Settled: no handle-rename redirects ("Owner renamed" stands)</td><td>S2 (redirects keyed by owner id; scenario) and S1 (short links follow handle changes)</td></tr>
+  <tr><td>Settled: split</td><td>this page</td></tr>
+</table>
+
+<div class="open">
+<h2>Open, and who settles it</h2>
+<table>
+  <tr><th>Open question</th><th>Settled by</th></tr>
+  <tr><td>What learners with attempts see when a kata goes private (attempt pages, <code>upstream</code> fetch)</td>
+    <td>S2, design Decision "Learners with attempts at a private kata"</td></tr>
+</table>
+</div>
+</main>
+</body>
+</html>

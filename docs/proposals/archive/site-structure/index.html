@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site Structure</title>
+<link rel="stylesheet" href="../../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="../../index.html">← Proposals in shaping</a></p>
+<h1>Site structure: pages with tabs, a profile hub, a top bar with search</h1>
+<p class="status">Shaping · started 2026-11-28 · <a href="changes.html">split into four changes (plus <code>profile-tagline</code>)</a></p>
+<div class="banner">
+  Shaping proposal. It has no authority. Keep it brief: only <em>Proposed solution</em> may grow.
+  Once the shape is clear, split it into OpenSpec changes, then move it to
+  <code>docs/proposals/archive/</code>.
+</div>
+
+<h2>Goal</h2>
+<ul>
+  <li>Owner, 2026-11-28: "'my profile' and another user's profile: always the same page, just with different tabs
+    depending on the situation." The site becomes a few <strong>pages with tabs</strong>:
+    <ul>
+      <li><strong>Dashboard</strong> (unchanged).</li>
+      <li><strong>Katas</strong>: All, My katas, My attempts.</li>
+      <li><strong>Kata</strong>: Overview, Files, Reviews (Discussion later), unchanged.</li>
+      <li><strong>Profile</strong> <code>/&lt;handle&gt;</code>: Overview and Katas for everyone who may see it; on your
+        <em>own</em> profile also Inbox, Attempts, Workspaces and Settings.</li>
+    </ul></li>
+  <li>Everything personal (inbox, attempts, workspaces, settings: notifications, applications, tokens,
+    security) lives on <em>my profile</em>, not in a separate "Account" area.</li>
+  <li><strong>Lose the left side navigation.</strong> A slim top bar replaces it: logo, a <strong>search</strong> that finds
+    katas and users, the inbox (messages) icon with its unread bubble, and the avatar menu.</li>
+  <li>No link breaks: every old address redirects to its new home.</li>
+</ul>
+
+<h2>Affected components</h2>
+<ul>
+  <li><strong>Components:</strong>
+    <ul>
+      <li>web <code>www</code>: routes (<code>app.routes.ts</code>), the shell (<code>shell/nav.ts</code>, <code>app.ts</code>),
+        profile, account, inbox, workspaces, attempts, katas pages.</li>
+      <li>shared kit (<code>frontend/projects/shared/src/kit/shell/</code>): the top bar, user menu, theme control;
+        <code>kit/data/combobox.ts</code> (option groups).</li>
+      <li>web <code>admin</code>: shares the shell. It <strong>keeps</strong> its side navigation; only the theme control moves
+        to its footer with the shared shell.</li>
+      <li>api: one new search endpoint; profile response gains <code>stats</code>; listing additions from
+        <code>kata-lists</code>.</li>
+      <li>CLI, MCP: unchanged. The CLI prints <code>/workspaces/new</code> (<code>cmd_setup.go</code>), which keeps working as a
+        redirect.</li>
+    </ul></li>
+  <li><strong>Outside this repo:</strong> none.</li>
+</ul>
+
+<h2>New entities and API surfaces</h2>
+<ul>
+  <li>No tables. No migrations (beyond <code>profile-tagline</code>'s column).</li>
+  <li><code>GET /api/v1/search?q=&amp;limit=</code>: grouped quick search, <code>{katas: [...], users: [...]}</code>, a few per group.</li>
+  <li><code>GET /api/v1/users/{handle}</code> gains <code>stats</code> (<code>katas</code>, <code>stars</code>, <code>attemptsStarted</code>) and,
+    from <code>profile-tagline</code>, <code>tagline</code>.</li>
+  <li>From <code>kata-lists</code>: <code>stats</code> on kata listing items, offset paging on <code>GET /api/v1/attempts</code>.</li>
+  <li>UI pages: <code>/katas/attempts</code>; <code>/&lt;handle&gt;/katas</code>, <code>/&lt;handle&gt;/inbox[/&lt;id&gt;]</code>,
+    <code>/&lt;handle&gt;/attempts</code>, <code>/&lt;handle&gt;/workspaces[/new|/&lt;id&gt;]</code>, <code>/&lt;handle&gt;/settings</code>.</li>
+</ul>
+
+<h2>Additional deployments</h2>
+<ul>
+  <li>None.</li>
+</ul>
+
+<h2>Integration tasks</h2>
+<ul>
+  <li>Redirects for the old addresses live in the Angular router (no Traefik rules): <code>/account/*</code>,
+    <code>/workspaces/*</code>, <code>/attempts</code>.</li>
+  <li>Reserved handles: every first path segment of the web app and of Traefik must be reserved or impossible as
+    a handle; a test guards it (see "Profile path" below).</li>
+  <li>e2e (<code>development/dev e2e</code>): new specs for tabs, profile, search, top bar; old nav specs go.</li>
+</ul>
+
+<h2>Proposed solution</h2>
+
+<h3>1. Top bar (owner, refined 2026-11-28)</h3>
+<pre>
+desktop, signed in
+┌──────────────────────────────────────────────────────────────────────────────────────────┐
+│ ◆ Katalog        [ 🔍 Search katas and people           / ]          ✉ 3     (A) @alice ▾ │
+└──────────────────────────────────────────────────────────────────────────────────────────┘
+  logo → /dashboard   search box ("/" focuses it)                     inbox     avatar menu
+                                                                      gray 0 /  ┌──────────────┐
+                                                                      red n     │ Profile      │ /alice
+                                                                                │ Account      │ /alice/settings
+                                                                                │ ──────────── │
+                                                                                │ Sign out     │
+                                                                                └──────────────┘
+  footer (everyone): Theme: System · Logo credits · Imprint · Privacy
+desktop, signed out
+┌──────────────────────────────────────────────────────────────────────────────────────────┐
+│ ◆ Katalog        [ 🔍 Search katas and people           / ]                      Sign in │
+└──────────────────────────────────────────────────────────────────────────────────────────┘
+  logo → /                                                     footer: Theme: System · Logo credits
+
+phone (390 px), signed in               phone, search opened
+┌──────────────────────────────────┐    ┌──────────────────────────────────┐
+│ ◆ Katalog          🔍   ✉ 3  (A)▾ │    │ [ 🔍 chan                     ✕ ] │
+└──────────────────────────────────┘    ├──────────────────────────────────┤
+                                        │ Katas                            │
+                                        │  🐹 Worker pool with channels    │
+                                        │  🦀 Rust channels      @carol    │
+                                        │ People                           │
+                                        │  (C) @chandra  Chandra Rao       │
+                                        │ Search all katas for "chan" →    │
+                                        └──────────────────────────────────┘
+</pre>
+<ul>
+  <li>Only four things: logo, search, inbox icon, avatar menu (owner). No Dashboard or Katas links in the bar.
+    The logo leads to the dashboard. The dashboard has a prominent "Browse katas" link. Search is the fast way
+    to any kata ("Search all katas for …"; Enter in the empty box opens <code>/katas</code>).</li>
+  <li>The avatar menu has exactly <strong>Profile</strong>, <strong>Account</strong> (the settings page) and <strong>Sign out</strong>
+    (owner; the owner said "logout", and the app's existing word "Sign out" is kept). Admins reach the admin app
+    from an <strong>Administration</strong> section on the settings page. The theme control lives in the footer for
+    everyone.</li>
+  <li>The inbox icon and its bubble exist today (<code>app.ts</code>, from <code>notifications</code>); the unread count moves off
+    the avatar button, which only repeated it.</li>
+  <li>On phones only the search collapses (to an icon); nothing else needs a menu, so the hamburger button goes.</li>
+  <li>The admin app keeps its side navigation (People, Content, Instance): it shares the shell code but not the
+    decision.</li>
+</ul>
+
+<h3>2. Global search</h3>
+<ul>
+  <li>One request per pause in typing: <code>GET /api/v1/search?q=chan&amp;limit=5</code> →
+    <code>{"katas":[…catalogue listing items…], "users":[{"handle":"chandra","displayName":"Chandra Rao"}]}</code>.</li>
+  <li>Katas: what the kata search could return (published, latest version, not private), matched by full text with
+    the last word as a <em>prefix</em> ("chan" finds "channels"); <strong>no semantic matching</strong> (an embeddings call per
+    keystroke is slow and costs money). Enter runs the full search on <code>/katas?q=chan</code>, semantic included.</li>
+  <li>Users: active users whose handle, or a word of whose display name, starts with the text, and only those whose
+    profile the requester may see (profiles "Profile visibility"). Signed-out visitors therefore find only users with
+    a <code>public</code> profile; on a self-hosted instance (default <code>signed_in</code>) they find none.</li>
+  <li>UI: the kit combobox (<code>kit/data/combobox.ts</code>) with option groups. Choosing a kata opens it, a user opens
+    <code>/&lt;handle&gt;</code>, Enter without a chosen option or the last option goes to <code>/katas?q=…</code>, Enter
+    in the empty box to <code>/katas</code>.</li>
+</ul>
+
+<h3>3. Profile <code>/&lt;handle&gt;</code></h3>
+<pre>
+another user's profile (desktop)                       own profile (desktop)
+┌──────────────────────────────────────────────┐      ┌───────────────────────────────────────────────────────────┐
+│ (A)  Alice Example                            │      │ (B)  Bob Builder                                           │
+│      @alice                                   │      │      @bob                                                  │
+│      I like trains | Joined Dec 2019          │      │      Joined Nov 2026                                       │
+│ Overview | Katas                              │      │ Overview | Katas | Inbox (3) | Attempts | Workspaces | Settings │
+│ ─────────────────────────────────────────────│      │ ──────────────────────────────────────────────────────────│
+│ 3 katas · ★ 41 · 120 attempts by learners     │      │ (the tab's content)                                        │
+│ Recent katas                                  │      │                                                            │
+│  🐹 Worker pool with channels   ★12 47/19     │      │                                                            │
+│  🦀 Rust lifetimes              ★ 3  9/4      │      │                                                            │
+│  All 3 katas →                                │      │                                                            │
+└──────────────────────────────────────────────┘      └───────────────────────────────────────────────────────────┘
+
+phone (390 px), own profile: tabs scroll sideways inside their row, the page does not
+┌──────────────────────────────────┐
+│ (B) Bob Builder                  │
+│     @bob · Joined Nov 2026       │
+│ Overview | Katas | Inbox (3) | A…│ ← row scrolls
+│──────────────────────────────────│
+</pre>
+<ul>
+  <li>One page for everyone; your own profile adds the tabs Inbox, Attempts, Workspaces and Settings.</li>
+  <li>Another user's own-only tab (<code>/alice/inbox</code> opened by bob) answers like a missing page (the not-found page,
+    no profile header), never a 403 that reveals the account. Signed out, any own-only tab sends to sign-in first
+    (for every handle alike, so nothing is revealed), then answers as above.</li>
+  <li><strong>Overview</strong>: header (avatar, name, the tagline line from <code>profile-tagline</code>), stats from public data
+    (published katas, stars on them, attempts started at them), the three newest katas.</li>
+  <li><strong>Katas</strong>: the user's katas as rich rows (from <code>kata-lists</code>), 10 per page; on your own profile
+    with drafts and private ones.</li>
+  <li><strong>Attempts</strong>: the same list component as Katas → My attempts.</li>
+  <li><strong>Settings</strong> (owner, refined): <em>one page</em>, sections stacked: Profile, Security, Tokens, Applications,
+    Notifications, each with an anchor (<code>/bob/settings#tokens</code>). Sub-tabs are a later option if it grows too long.</li>
+</ul>
+
+<h3>4. Profile path stays <code>/&lt;handle&gt;</code></h3>
+<ul>
+  <li>Handles cannot collide with app or server paths. Handles are 2–39 characters of <code>[a-z0-9]</code> with single
+    hyphens (identity "Users and handles"), and the api rejects a reserved list
+    (<code>backend/internal/identity/handle.go</code>).</li>
+  <li>Every first segment in use today is covered:
+    <ul>
+      <li><strong>Web app:</strong> signin, signup, verify-email, reset-password, katas, attempts, workspaces, dashboard,
+        account, device, legal (reserved); <code>_kit</code> (no <code>_</code> in handles).</li>
+      <li><strong>Traefik:</strong> api, oauth, mcp, git, downloads (reserved); <code>k</code> (one character);
+        <code>install.sh</code>, <code>.well-known</code> (no dots in handles).</li>
+    </ul></li>
+  <li>This proposal adds no new first segment. Everything new sits under <code>/katas/…</code> or <code>/&lt;handle&gt;/…</code>.
+    <code>profile-hub</code> adds a test that fails when a route's first segment could be a handle.</li>
+  <li><code>/u/&lt;handle&gt;</code> is not needed.</li>
+</ul>
+
+<h3>5. Site map: old → new</h3>
+<table>
+  <tr><th>Old</th><th>New</th><th>Who</th><th>Change</th></tr>
+  <tr><td><code>/</code></td><td>unchanged (signed in → <code>/dashboard</code>)</td><td>all</td><td></td></tr>
+  <tr><td><code>/dashboard</code></td><td>unchanged; the logo links here</td><td>signed in</td><td></td></tr>
+  <tr><td><code>/katas</code></td><td>unchanged, tab <strong>All</strong></td><td>all</td><td>kata-lists</td></tr>
+  <tr><td><code>/katas/mine</code></td><td>unchanged, tab <strong>My katas</strong></td><td>signed in</td><td>kata-lists</td></tr>
+  <tr><td><code>/attempts</code></td><td>→ <code>/katas/attempts</code>, tab <strong>My attempts</strong></td><td>signed in</td><td>kata-lists</td></tr>
+  <tr><td><code>/attempts/&lt;id&gt;</code></td><td>unchanged</td><td>signed in</td><td></td></tr>
+  <tr><td><code>/katas/&lt;o&gt;/&lt;n&gt;[/files/…|/reviews]</code></td><td>unchanged</td><td>all</td><td></td></tr>
+  <tr><td><code>/&lt;handle&gt;</code></td><td>Profile <strong>Overview</strong></td><td>who may see it</td><td>profile-hub</td></tr>
+  <tr><td>—</td><td><code>/&lt;handle&gt;/katas</code></td><td>who may see it</td><td>profile-hub</td></tr>
+  <tr><td><code>/account/inbox[/&lt;id&gt;]</code></td><td>→ <code>/&lt;me&gt;/inbox[/&lt;id&gt;]</code></td><td>own</td><td>profile-hub</td></tr>
+  <tr><td>—</td><td><code>/&lt;me&gt;/attempts</code> (same list as <code>/katas/attempts</code>)</td><td>own</td><td>profile-hub</td></tr>
+  <tr><td><code>/workspaces</code>, <code>/workspaces/new</code>, <code>/workspaces/&lt;id&gt;</code></td><td>→ <code>/&lt;me&gt;/workspaces</code>, <code>…/new</code>, <code>…/&lt;id&gt;</code></td><td>own</td><td>profile-hub</td></tr>
+  <tr><td><code>/account</code>, <code>/account/profile</code></td><td>→ <code>/&lt;me&gt;/settings#profile</code></td><td>own</td><td>profile-hub</td></tr>
+  <tr><td><code>/account/security|tokens|applications|notifications</code></td><td>→ <code>/&lt;me&gt;/settings#security</code> (etc.)</td><td>own</td><td>profile-hub</td></tr>
+  <tr><td><code>/signin</code>, <code>/signup</code>, <code>/device</code>, <code>/verify-email</code>, <code>/reset-password</code>, <code>/legal/logos</code></td><td>unchanged</td><td>all</td><td></td></tr>
+</table>
+<ul>
+  <li>Redirects keep query parameters and add no history entry. Signed out, an old address goes to sign-in with
+    itself as <code>returnTo</code>, and is redirected after.</li>
+  <li>The handle-free old addresses stay <strong>permanently</strong>. They are what emails and the CLI print
+    (<code>/account/notifications</code> in <code>notifications/sender.go</code>, <code>/workspaces/new</code> in <code>cmd_setup.go</code>,
+    <code>/attempts?state=open</code> in the reminder). Unlike <code>/&lt;handle&gt;/…</code>, they survive a handle change.</li>
+</ul>
+
+<div class="open">
+<h2>Settled</h2>
+<p><strong>By the owner (2026-11-28):</strong></p>
+<ul>
+  <li>Pages with tabs as listed under Goal; the left navigation goes; search in the top bar finds katas and users.</li>
+  <li>Top bar: only logo, search, inbox icon, avatar menu. Signed out: logo, search, Sign in. On phones only the
+    search collapses.</li>
+  <li>Profile stays at <code>/&lt;handle&gt;</code>; <code>/u/&lt;handle&gt;</code> only if a conflict forced it (none does, § 4).</li>
+  <li>Settings is one page with stacked sections and anchors, not sub-tabs (sub-tabs: rejected for now).</li>
+  <li>Avatar menu: exactly Profile, Account (settings page), Sign out. Katas via the dashboard and search;
+    Admin via an Administration section on the settings page; the theme control in the footer for everyone.</li>
+</ul>
+<p><strong>By recommendation (coordinator or this proposal); the owner may override:</strong></p>
+<ul>
+  <li>Logo links to <code>/dashboard</code> signed in, <code>/</code> signed out.</li>
+  <li>The inbox icon keeps the gray 0 / red n bubble. The avatar button no longer shows the count.</li>
+  <li>Katas tabs: All <code>/katas</code>, My katas <code>/katas/mine</code>, My attempts <code>/katas/attempts</code>. The same list
+    component serves the profile's Attempts tab.</li>
+  <li>Old addresses redirect, keeping the query. Other users' own-only tabs answer like a missing page.</li>
+  <li>Search: <code>GET /api/v1/search</code>, a few per group (5); users by handle or display-name prefix, visibility
+    respected; Enter → <code>/katas?q=</code>; "/" focuses search.</li>
+  <li><em>This proposal:</em>
+    <ul>
+      <li>Own profile tab order: Overview, Katas, Inbox, Attempts, Workspaces, Settings. Inbox shows its unread count
+        ("Inbox (3)").</li>
+      <li>Overview shows three public stats and the three newest katas. Stats come from the api, counting
+        published, non-private katas only.</li>
+      <li>Quick search uses full text with prefix, never semantic. A last option "Search all katas for …" serves
+        pointer users.</li>
+      <li>The label "Sign out" (the owner wrote "logout"), matching "Sign in" and the app's existing wording.</li>
+      <li>"Browse katas" sits in the dashboard header's actions.</li>
+      <li>Sign up is reached from the sign-in page, which already links it; the bar shows only Sign in.</li>
+      <li>The theme moves to the footer in the admin app too (shared shell); the admin side navigation stays.</li>
+      <li>Old handle-free addresses stay as permanent aliases (emails, CLI).</li>
+      <li>A handle written in other case (<code>/Alice</code>) is replaced by its canonical form. After a handle change the
+        settings page moves to <code>/&lt;new&gt;/settings</code>.</li>
+      <li>Settings opens with a short row of in-page links to its sections.</li>
+    </ul></li>
+</ul>
+<h2>Open</h2>
+<ul>
+  <li>None blocking. Later candidates: settings sub-tabs if the page grows; redirects from a renamed handle's old
+    profile address; a starred-katas tab.</li>
+</ul>
+</div>
+</main>
+</body>
+</html>

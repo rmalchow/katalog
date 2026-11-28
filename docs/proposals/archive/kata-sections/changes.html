@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kata Sections Changes</title>
+<link rel="stylesheet" href="../../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="index.html">← Kata sections</a></p>
+<h1>OpenSpec changes</h1>
+<p class="status">Split of <a href="index.html">Kata sections</a> · 2026-11-28</p>
+<div class="banner">
+  Shaping proposal. It has no authority. Where this page and the <a href="index.html">index</a> disagree,
+  the index wins.
+</div>
+
+<h2>What this page is</h2>
+<ul>
+  <li>The split of the kata-sections proposal into five OpenSpec changes, in the order the owner settled
+    (<code>kata-page-layout</code> → <code>kata-stars</code> → <code>notifications</code> → <code>review-requests</code>), plus
+    <code>attempt-reminders</code>, added by the owner on the same day for the weekly open-attempts reminder.</li>
+  <li>The proposal transitions completely: every section and decision is carried (coverage check below). Nothing
+    is open; the decisions the changes had to make themselves are recorded in their <code>design.md</code>.</li>
+  <li>External prerequisites: none. Changes touching the same requirements as drafts in flight
+    (<code>questionnaires</code>, <code>kata-export</code>, <code>cli-self-update</code>) are listed under "Overlaps".</li>
+</ul>
+
+<h2>Recommended order</h2>
+<pre>
+ S1 kata-page-layout ─► S2 kata-stars ─► S3 notifications ─┬─► S4 review-requests
+                                                           └─► S5 attempt-reminders
+</pre>
+<table>
+  <tr><th>Wave</th><th>Changes</th><th>Notes</th></tr>
+  <tr><td>1</td><td>S1</td><td>No dependency inside this proposal. No migration.</td></tr>
+  <tr><td>2</td><td>S2</td><td>Its star button goes into S1's Stats card. Migration <code>00013_kata_stars.sql</code>.</td></tr>
+  <tr><td>3</td><td>S3</td><td>Its <code>kata_starred</code> producer needs S2. Migration <code>00014_notifications.sql</code>.</td></tr>
+  <tr><td>4</td><td>S4, S5</td><td>Independent of each other; implemented in series (S4 first, as settled).
+    S4: migration <code>00015_review_requests.sql</code>. S5: no migration (uses S3's idempotency key).</td></tr>
+</table>
+<ul>
+  <li>All five are written now. Later changes only <em>ADD</em> requirements to what earlier ones add, so no
+    MODIFIED block starts from unarchived text, except the CLI's <code>Command-line client</code> list (S2 and S4)
+    and the MCP <code>Tools</code> list (S4): archive in order, and rebase the later MODIFIED text on the earlier.</li>
+</ul>
+
+<div class="chg">
+<h3>S1 · <code>kata-page-layout</code></h3>
+<dl>
+  <dt>Why</dt><dd>The kata page should be the home of everything about a kata; today its header carries a strip of
+    badges, the short link and the version picker, and there is no place for stats, stars or reviews.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>One row of tabs (Overview · Files, ready for Reviews and later Discussion); tabs are versioned or not; the
+      version picker stays in place and is disabled on non-versioned tabs; Start attempt stays enabled.</li>
+    <li>A sidebar, the same on every tab: a Stats card (attempts started and passed; pass rate from 5 attempts on)
+      and an About card that takes the header's metadata badges, the author, the short link and the clone command.</li>
+    <li>Phones: the sidebar drops below the tab's content, Stats first. Files keeps its fixed-height pane in the
+      narrower column.</li>
+    <li>api: <code>stats</code> (<code>attemptsStarted</code>, <code>attemptsPassed</code>) on the kata detail, public.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>katas</code> (Kata stats) · ADD <code>web-app</code> (Kata page layout, Kata sidebar) ·
+    MODIFIED <code>web-app</code> (Kata page, Kata files, Kata short link)</dd>
+  <dt>Depends on</dt><dd>none</dd>
+  <dt>Carries</dt><dd>Goal 1; Proposed solution "Page layout"; "Stars and stats" (counts, every version, pass rate
+    from 5); the stats-on-the-kata entity; Settled 1 and 4.</dd>
+  <dt>Settles</dt><dd>— (decided in its design: counts are public; sidebar breakpoint; clone in About for signed-in
+    users only).</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>S2 · <code>kata-stars</code></h3>
+<dl>
+  <dt>Why</dt><dd>A kata's popularity should be visible at a glance and the catalogue should be able to sort by it.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>Table <code>kata_stars</code>; <code>PUT</code>/<code>DELETE /api/v1/katas/{owner}/{name}/star</code> (idempotent).</li>
+    <li><code>stars</code> on every kata response (detail, catalogue list, search results); <code>starred</code> on the detail for
+      a signed-in requester.</li>
+    <li>Star button in the Stats card; search browse order <code>sort=stars</code> and the catalogue's "Most starred".</li>
+    <li>CLI <code>katalog kata star|unstar &lt;owner&gt;/&lt;name&gt;</code>.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>katas</code> (Stars) · ADD <code>web-app</code> (Kata star control) · ADD <code>cli</code> (Kata
+    stars) · MODIFIED <code>search</code> (Browse order) · MODIFIED <code>web-app</code> (Catalogue paging and order) ·
+    MODIFIED <code>cli</code> (Command-line client)</dd>
+  <dt>Depends on</dt><dd>S1</dd>
+  <dt>Carries</dt><dd>Goal 3 (stars); entity <code>kata_stars</code> and the star endpoints; CLI <code>kata star</code>;
+    "Stars and stats" (who may star, private katas, catalogue sort); Settled 3.</dd>
+  <dt>Settles</dt><dd>— (decided: no MCP star tool; no "my starred katas" list yet).</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>S3 · <code>notifications</code></h3>
+<dl>
+  <dt>Why</dt><dd>Authors have no list of what waits for them, and Katalog has no way to tell a user anything outside
+    an open tab. Review requests need both an inbox and email.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>Tables <code>notifications</code> (with an optional idempotency key) and <code>notification_preferences</code>;
+      preferences per type and channel (inbox, email), defaults when no row exists.</li>
+    <li><code>GET</code>/<code>PATCH /api/v1/me/notifications[/{id}]</code>, <code>GET</code>/<code>PUT
+      /api/v1/me/notification-preferences</code>; live <code>notification.created</code> and <code>notification.read</code>.</li>
+    <li>Email through the existing outbound mail, to a verified address, sent after commit by a background sender
+      (several api replicas safe), one per notification, with links to its subject and the settings.</li>
+    <li>Web: <code>/account/inbox</code> (split panel), <code>/account/notifications</code> (settings), unread count on the
+      account menu.</li>
+    <li>First producers: <code>attempt_started</code> and <code>kata_starred</code> (inbox on, email off).</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>notifications</code> (new) · ADD <code>live-events</code> (Notification events) · ADD
+    <code>web-app</code> (Account inbox, Notification settings page) · MODIFIED <code>web-app</code> (Application layout)</dd>
+  <dt>Depends on</dt><dd>S2 (for <code>kata_starred</code>)</dd>
+  <dt>Carries</dt><dd>Proposed solution "Notifications" (inbox, settings, email, storage, live event); entities
+    <code>notifications</code>, preferences, endpoints, web pages; the owner's types <code>attempt_started</code> and
+    <code>kata_starred</code>; Settled 5 and the first half of 7.</dd>
+  <dt>Settles</dt><dd>— (decided: CLI <code>katalog notifications</code> deferred; retention 180 days; email only to
+    verified addresses).</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>S4 · <code>review-requests</code></h3>
+<dl>
+  <dt>Why</dt><dd>Authors can post human reviews, but no learner can ask for one, and no author sees what waits.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>Table <code>review_requests</code>; <code>POST /api/v1/submissions/{id}/review-requests</code>, <code>DELETE
+      /api/v1/review-requests/{id}</code>, <code>GET /api/v1/katas/{owner}/{name}/review-requests</code>, <code>GET
+      /api/v1/review-requests?for=me</code>; the request on each submission of the attempt detail;
+      <code>stats.openReviewRequests</code> on the kata.</li>
+    <li>Human review answers the request; one open per submission; a later submission's request withdraws the
+      earlier one.</li>
+    <li>Kata Reviews tab (non-versioned: picker disabled); attempt page control and state.</li>
+    <li>CLI <code>katalog review request</code>, <code>katalog review requests</code>; MCP <code>request_human_review</code>;
+      guides tell the agent to ask the learner first.</li>
+    <li>Notification types <code>review_requested</code>, <code>review_posted</code>, <code>request_withdrawn</code> with their
+      defaults; live <code>review.requested</code>, <code>review.request.withdrawn</code>.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>review-requests</code> (new) · ADD <code>live-events</code> (Review request events) · ADD
+    <code>web-app</code> (Kata reviews tab, Review requests on the attempt page) · ADD <code>cli</code> (Review requests) ·
+    ADD <code>workspaces</code> (Human review guidance) · MODIFIED <code>cli</code> (Command-line client) · MODIFIED
+    <code>mcp</code> (Tools)</dd>
+  <dt>Depends on</dt><dd>S3 (inbox and email), S1 (tab row, Stats card)</dd>
+  <dt>Carries</dt><dd>Goal 2; entity <code>review_requests</code> and its endpoints; live event; CLI and MCP surfaces;
+    web Reviews tab and attempt page; "Review requests" section; the three request-related notification types;
+    Settled 2 and 6.</dd>
+  <dt>Settles</dt><dd>— (decided: only the latest submission; refusal when nobody else can answer; withdraw by
+    the learner only, web only).</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>S5 · <code>attempt-reminders</code></h3>
+<dl>
+  <dt>Why</dt><dd>Unfinished attempts are forgotten; a weekly nudge brings learners back. It is scheduled, not
+    caused by a request, so it gets its own reviewable change.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>Type <code>attempt_reminder</code>: Mondays 08:00 UTC, one per user and ISO week (idempotency key
+      <code>attempt_reminder:2026-W49</code>), only with an open attempt idle for 7 days; lists the idle attempts.</li>
+    <li>A background loop in the api (pattern of the search indexer), safe with several replicas; inbox and email on
+      by default.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>notifications</code> (Open-attempts reminder)</dd>
+  <dt>Depends on</dt><dd>S3</dd>
+  <dt>Carries</dt><dd>The owner's reminder decision (second half of Settled 7); integration task "periodic job".</dd>
+  <dt>Settles</dt><dd>— (decided: Monday 08:00 UTC, not configurable; at most 10 attempts listed).</dd>
+</dl>
+</div>
+
+<h2>Overlaps</h2>
+<ul>
+  <li><code>cli</code> <code>Command-line client</code> is MODIFIED by S2, S4, <code>cli-self-update</code> and
+    <code>kata-export</code>: whichever archives later rebases its command list.</li>
+  <li><code>mcp</code> <code>Tools</code> is MODIFIED by S4 and <code>questionnaires</code> (both add a tool and change the
+    count).</li>
+  <li><code>live-events</code> <code>Event types and recipients</code> is MODIFIED by <code>questionnaires</code>; S3 and S4
+    ADD separate requirements instead, so they do not collide.</li>
+  <li>Web: <code>questionnaires</code> MODIFIES <code>Attempt page</code> and <code>Dashboard</code> and has a toast called
+    "questionnaire notifications"; S4 ADDS its attempt-page behaviour as a separate requirement. "Notification" in S3
+    means the stored inbox entry, not a toast. <code>kata-export</code> adds an export menu to the kata page, which
+    S1 places in the header's actions.</li>
+  <li>Migrations: <code>questionnaires</code> still names <code>00011_questionnaires.sql</code>, already taken by
+    <code>00011_kata_short_ids.sql</code>; these changes plan 00013–00015.</li>
+</ul>
+
+<h2>Coverage check</h2>
+<table>
+  <tr><th>Proposal part</th><th>Carried by</th></tr>
+  <tr><td>Goal: kata page as home, tabs and sidebar</td><td>S1</td></tr>
+  <tr><td>Goal: review requests from web, CLI, MCP</td><td>S4</td></tr>
+  <tr><td>Goal: stars and stats card</td><td>S2 (stars), S1 (attempt stats)</td></tr>
+  <tr><td>Affected services: api katas / attempts / live events</td><td>S1, S2, S3, S4</td></tr>
+  <tr><td>Affected services: web layout, tabs, sidebar</td><td>S1</td></tr>
+  <tr><td>Affected services: web attempt page, Reviews tab</td><td>S4</td></tr>
+  <tr><td>Affected services: account inbox, notification settings, outbound email</td><td>S3</td></tr>
+  <tr><td>Affected services: CLI <code>review request(s)</code> / <code>kata star</code></td><td>S4 / S2</td></tr>
+  <tr><td>Affected services: MCP request tool, workspace guides</td><td>S4</td></tr>
+  <tr><td>New entities: <code>kata_stars</code>, star endpoints, <code>stars</code>/<code>starred</code></td><td>S2</td></tr>
+  <tr><td>New entities: <code>review_requests</code> and its four endpoints</td><td>S4</td></tr>
+  <tr><td>New entities: kata stats (started, passed / stars / open requests)</td><td>S1 / S2 / S4</td></tr>
+  <tr><td>New entities: live <code>review.requested</code>; answered rides on <code>review.posted</code></td><td>S4</td></tr>
+  <tr><td>New entities: notifications, preferences, endpoints, <code>notification.created</code>, web pages</td><td>S3</td></tr>
+  <tr><td>New entities: CLI <code>katalog notifications</code> (optional)</td><td>S3: deferred, recorded in its design</td></tr>
+  <tr><td>Additional deployments</td><td>none</td></tr>
+  <tr><td>Integration: migrations</td><td>S2 (00013), S3 (00014), S4 (00015)</td></tr>
+  <tr><td>Integration: email sender, periodic reminder job</td><td>S3, S5</td></tr>
+  <tr><td>Proposed solution: Page layout</td><td>S1</td></tr>
+  <tr><td>Proposed solution: Review requests</td><td>S4</td></tr>
+  <tr><td>Proposed solution: Stars and stats</td><td>S1 (counts, pass rate), S2 (stars, sort)</td></tr>
+  <tr><td>Proposed solution: Notifications (inbox, settings, types, email, storage)</td><td>S3; types
+    <code>review_*</code>/<code>request_withdrawn</code> S4; <code>attempt_started</code>/<code>kata_starred</code> S3; reminder S5</td></tr>
+  <tr><td>Settled 1 (one tab row, picker disabled)</td><td>S1</td></tr>
+  <tr><td>Settled 2 (writers answer)</td><td>S4</td></tr>
+  <tr><td>Settled 3 (stars, attempts in sidebar, sort by stars)</td><td>S1, S2</td></tr>
+  <tr><td>Settled 4 (Discussion out of scope)</td><td>S1 (tab row ready for it; non-goal in its design)</td></tr>
+  <tr><td>Settled 5 (inbox under Account, settings tab, email now)</td><td>S3</td></tr>
+  <tr><td>Settled 6 (split order)</td><td>this page</td></tr>
+  <tr><td>Settled 7 (<code>attempt_started</code>, <code>kata_starred</code>, weekly reminder)</td><td>S3, S5</td></tr>
+  <tr><td>Rejected alternatives</td><td>in each change's <code>design.md</code></td></tr>
+</table>
+
+<div class="open">
+<h2>Open, and who settles it</h2>
+<table>
+  <tr><th>Open question</th><th>Settled by</th></tr>
+  <tr><td>None: everything is settled by the owner or decided in a change's design (see each Decisions section).</td><td>—</td></tr>
+</table>
+</div>
+</main>
+</body>
+</html>

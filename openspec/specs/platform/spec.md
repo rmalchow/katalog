@@ -4,7 +4,7 @@
 TBD - created by archiving change platform-core. Update Purpose after archive.
 ## Requirements
 ### Requirement: Validated configuration
-Each binary SHALL read its configuration only from `KATALOG_*` environment variables, treating an empty value as unset. It SHALL refuse to start, before listening, when a required variable is missing or any value cannot be parsed, and the error SHALL name every offending variable.
+Each binary SHALL read its configuration only from `KATALOG_*` environment variables, treating an empty value as unset. It SHALL refuse to start, before listening, when a required variable is missing or any value cannot be parsed, and the error SHALL name every offending variable. `KATALOG_SECRETS_KEY`, when set, SHALL be the standard base64 encoding of exactly 32 bytes.
 
 #### Scenario: Missing required variable
 - **WHEN** the api starts without `KATALOG_DATABASE_URL`
@@ -17,6 +17,10 @@ Each binary SHALL read its configuration only from `KATALOG_*` environment varia
 #### Scenario: Defaults apply
 - **WHEN** the api starts with only `KATALOG_DATABASE_URL` set
 - **THEN** it listens on `:8080`, applies migrations and uses the `selfhosted` profile
+
+#### Scenario: Inconsistent AI configuration
+- **WHEN** the api starts with `KATALOG_AI_PROVIDER=openai`, without `KATALOG_AI_BASE_URL`, and with `KATALOG_SECRETS_KEY=short`
+- **THEN** it refuses to start with an error naming both `KATALOG_AI_BASE_URL` and `KATALOG_SECRETS_KEY`
 
 ### Requirement: Profiles choose defaults only
 The system SHALL accept a deployment profile, `saas` or `selfhosted` (default `selfhosted`), that only determines default values. Every setting the profile influences SHALL remain individually configurable, and no behaviour SHALL branch on the profile itself.
@@ -52,7 +56,7 @@ The api SHALL apply pending migrations at startup, before it listens, serialised
 - **THEN** the api does not apply them
 
 ### Requirement: Instance settings
-The system SHALL keep runtime-changeable instance settings in a single database record, create that record from configuration when it does not exist, and otherwise leave it unchanged at startup. It SHALL expose the public part without authentication, together with the CLI install hint from configuration, the version of the CLI the instance currently serves and the URL of its install script, both null when it serves none, and the public URL and admin URL, the latter null when not configured. Admins SHALL be able to read all instance settings and change the instance name, password authentication, self-signup, the legal links and the default profile visibility, with changes taking effect for subsequent requests. Self-signup SHALL NOT be enabled while password authentication is disabled, and a change that would produce that state SHALL be rejected with status 400 and code `invalid_settings`. A change that disables password authentication while no active admin has an OIDC identity SHALL be rejected with status 409 and code `last_sign_in_method`. Secrets SHALL NOT be stored as instance settings.
+The system SHALL keep runtime-changeable instance settings in a single database record, create that record from configuration when it does not exist, and otherwise leave it unchanged at startup. It SHALL expose the public part without authentication, together with the CLI install hint from configuration, the version of the CLI the instance currently serves and the URL of its install script, both null when it serves none, and the public URL and the admin URL, which is the public URL followed by `/admin`. The public part SHALL also carry `stats` with `learners`, the number of active accounts when it is at least 50 and null otherwise; the count MAY be up to five minutes old, and a failure to count SHALL yield null without failing the request. The public part SHALL also carry `ai`, the AI disclosure defined by the ai-provider capability. Admins SHALL be able to read all instance settings and change the instance name, password authentication, self-signup, the legal links and the default profile visibility, with changes taking effect for subsequent requests; the AI settings SHALL be read and changed as the ai-provider capability defines. Self-signup SHALL NOT be enabled while password authentication is disabled, and a change that would produce that state SHALL be rejected with status 400 and code `invalid_settings`. A change that disables password authentication while no active admin has an OIDC identity SHALL be rejected with status 409 and code `last_sign_in_method`. Secrets SHALL NOT be stored as instance settings, except the AI provider key, which SHALL be stored only encrypted and never be readable.
 
 #### Scenario: First start seeds settings
 - **WHEN** the api starts with `KATALOG_INSTANCE_NAME=Dojo` and no instance settings exist
@@ -72,7 +76,19 @@ The system SHALL keep runtime-changeable instance settings in a single database 
 
 #### Scenario: Public instance information
 - **WHEN** an anonymous client requests `GET /api/v1/instance`
-- **THEN** it receives status 200 with the instance name, whether password authentication and self-signup are enabled, the legal links, `cliInstall`, `cliVersion`, `installScript` and `urls` with `public` and `admin`
+- **THEN** it receives status 200 with the instance name, whether password authentication and self-signup are enabled, the legal links, `cliInstall`, `cliVersion`, `installScript`, `urls` with `public` and `admin`, `stats` and `ai`
+
+#### Scenario: Learner count
+- **WHEN** 142 accounts are active and an anonymous client requests `GET /api/v1/instance`
+- **THEN** the response has `stats.learners` 142
+
+#### Scenario: Few learners
+- **WHEN** 49 accounts are active and 3 are disabled
+- **THEN** `GET /api/v1/instance` has `stats.learners` `null`
+
+#### Scenario: Count is cached
+- **WHEN** `GET /api/v1/instance` reported `stats.learners` 50 and another account is activated a minute later
+- **THEN** requests within five minutes of the first may still report 50
 
 #### Scenario: CLI install hint
 - **WHEN** the api runs with `KATALOG_CLI_INSTALL=brew install katalog`
@@ -86,9 +102,9 @@ The system SHALL keep runtime-changeable instance settings in a single database 
 - **WHEN** the directory named by `KATALOG_DOWNLOADS_DIR` holds no current build
 - **THEN** `GET /api/v1/instance` has `cliVersion` `null` and `installScript` `null`
 
-#### Scenario: No admin URL
-- **WHEN** `KATALOG_ADMIN_URL` is not configured
-- **THEN** `GET /api/v1/instance` has `urls.admin` `null` and `urls.public` equal to the public URL
+#### Scenario: Admin URL
+- **WHEN** the public URL is `https://www.katalog.acmealias.org`
+- **THEN** `GET /api/v1/instance` has `urls.public` `https://www.katalog.acmealias.org` and `urls.admin` `https://www.katalog.acmealias.org/admin`
 
 #### Scenario: Admin reads settings
 - **WHEN** an admin requests `GET /api/v1/admin/instance`
@@ -139,4 +155,19 @@ Every binary SHALL answer `GET /livez` with 200 unconditionally and `GET /readyz
 #### Scenario: Binary without dependencies
 - **WHEN** the mcp binary is running
 - **THEN** `/readyz` returns 200
+
+### Requirement: Instance settings history
+Every change of instance settings, through any endpoint, SHALL be recorded in the transaction of the change with its time, the acting admin and, per changed field, the field and its old and new value; for the AI provider key only its last four characters or null SHALL be recorded. A change that alters no value SHALL record nothing. Admins SHALL list the entries newest first with `GET /api/v1/admin/instance/history`, filtered by `area` `ai` or `instance` and paged by `offset` and `limit`.
+
+#### Scenario: Rename recorded
+- **WHEN** `alice` patches `/api/v1/admin/instance` with `{"name":"Dojo"}` while the name is `Katalog`
+- **THEN** the history's newest entry is by `alice` with the change `{"field":"name","old":"Katalog","new":"Dojo"}`
+
+#### Scenario: Key replaced
+- **WHEN** `alice` replaces the AI key ending `1a2b` with one ending `4f2a`
+- **THEN** the entry has the change `{"field":"ai.apiKey","old":"…1a2b","new":"…4f2a"}` and contains neither key
+
+#### Scenario: AI area
+- **WHEN** an admin requests `GET /api/v1/admin/instance/history?area=ai`
+- **THEN** only entries changing at least one `ai.` field are listed
 

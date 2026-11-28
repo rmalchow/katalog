@@ -4,7 +4,7 @@
 TBD - created by archiving change kata-search. Update Purpose after archive.
 ## Requirements
 ### Requirement: Kata search
-Anyone, including anonymous clients, SHALL be able to search published katas with `GET /api/v1/search/katas`. The search SHALL consider only each kata's latest version and SHALL never return drafts. Each result SHALL contain the kata's catalogue listing item, a score, how it matched (`fulltext`, `semantic`, `both`, or `filters` when no query text is given) and its rank in each list that found it. With query text, results SHALL be ordered by score, highest first; without, by the requested browse order. Results SHALL NOT contain kata content or excerpts of the indexed text. The response SHALL state whether semantic search contributed (`used`), was not applicable or not configured (`off`), or failed (`unavailable`).
+Anyone, including anonymous clients, SHALL be able to search published katas with `GET /api/v1/search/katas`. The search SHALL consider only each kata's latest version and SHALL never return drafts or private katas. Each result SHALL contain the kata's catalogue listing item, a score, how it matched (`fulltext`, `semantic`, `both`, or `filters` when no query text is given) and its rank in each list that found it. With query text, results SHALL be ordered by score, highest first; without, by the requested browse order. Results SHALL NOT contain kata content or excerpts of the indexed text. The response SHALL state whether semantic search contributed (`used`), was not applicable or not configured (`off`), or failed (`unavailable`).
 
 #### Scenario: Anonymous search
 - **WHEN** an anonymous client requests `GET /api/v1/search/katas?q=worker%20pool`
@@ -13,6 +13,10 @@ Anyone, including anonymous clients, SHALL be able to search published katas wit
 #### Scenario: Draft not found
 - **WHEN** a draft's text matches the query
 - **THEN** the draft is not among the results, also for its owner
+
+#### Scenario: Private kata not found
+- **WHEN** `alice` made `go-worker-pool` private and its text matches the query
+- **THEN** the kata is not among the results, also for `alice`, by full text and by semantic matching
 
 #### Scenario: Only the latest version counts
 - **WHEN** only an older version of a kata contains the query's words
@@ -247,7 +251,7 @@ Every search answer SHALL contain `total`, the number of results the same reques
 - **THEN** it receives 50 results, `total` 700 and `nextOffset` `null`
 
 ### Requirement: Browse order
-Without query text, `sort=newest` SHALL order by kata creation, newest first; `sort=title` SHALL order by title case-insensitively, using the kata's name when it has no title; and `sort=popular` SHALL order by the number of distinct learners who started an attempt at the kata in the last 90 days, highest first. Ties in every order SHALL be broken by newer kata first.
+Without query text, `sort=newest` SHALL order by kata creation, newest first; `sort=title` SHALL order by title case-insensitively, using the kata's name when it has no title; `sort=popular` SHALL order by the number of distinct learners who started an attempt at the kata in the last 90 days, highest first; and `sort=stars` SHALL order by the kata's number of stars, highest first. Ties in every order SHALL be broken by newer kata first.
 
 #### Scenario: By title
 - **WHEN** the published katas are titled `Worker pool with channels`, `go for Python developers` and `Goroutines for asyncio users` and a client requests `sort=title`
@@ -260,4 +264,39 @@ Without query text, `sort=newest` SHALL order by kata creation, newest first; `s
 #### Scenario: Old attempts do not count
 - **WHEN** the only attempts at a kata were started more than 90 days ago
 - **THEN** with `sort=popular` the kata is ordered among the katas without attempts, newest first
+
+#### Scenario: By stars
+- **WHEN** `katalog/go-worker-pool` has 12 stars, `carol/rust-threads` 30 and `alice/sql-joins` none, and a client requests `sort=stars`
+- **THEN** they are returned as `carol/rust-threads`, `katalog/go-worker-pool`, `alice/sql-joins`
+
+### Requirement: Quick search
+Anyone, including anonymous clients, SHALL be able to search katas and users at once with `GET /api/v1/search`, given `q` of 1 to 100 characters after trimming and an optional `limit` from 1 to 10 (default 5); other values SHALL be rejected with status 400 and code `bad_request`. The answer SHALL hold two groups of at most `limit` entries each. `katas` SHALL hold catalogue listing items of katas the kata search could return whose search text matches the query's words by full-text matching, the last word also matching as the start of a word, ordered as full-text matching ranks them and then newest first; semantic matching SHALL NOT be used. `users` SHALL hold the handle and display name of active users whose profile the requester may see and whose handle, or a word of whose display name, starts with the query text, case-insensitively, those matching by handle first, then by handle alphabetically.
+
+#### Scenario: Grouped answer
+- **WHEN** the published kata `alice/go-worker-pool` is titled `Worker pool with channels`, the active user `chandra` with display name `Chandra Rao` has a `public` profile, and an anonymous client requests `GET /api/v1/search?q=chan`
+- **THEN** it receives status 200 with `go-worker-pool` among `katas` and `{"handle":"chandra","displayName":"Chandra Rao"}` among `users`
+
+#### Scenario: Display name word
+- **WHEN** a signed-in client requests `q=rao` and `chandra`'s display name is `Chandra Rao`
+- **THEN** `chandra` is among `users`
+
+#### Scenario: Hidden profile
+- **WHEN** `carol` has the effective visibility `signed_in` and an anonymous client requests `q=car`
+- **THEN** `carol` is not among `users`, and a signed-in client requesting the same finds her
+
+#### Scenario: Private and draft katas
+- **WHEN** only a draft and a private kata match the query text
+- **THEN** `katas` is empty, also for their owner
+
+#### Scenario: No semantic search
+- **WHEN** semantic search is configured and a client requests `q=concurrency`
+- **THEN** no embeddings request is made
+
+#### Scenario: Limit
+- **WHEN** 12 katas and 8 users match and a client requests `limit=3`
+- **THEN** the answer holds 3 katas and 3 users
+
+#### Scenario: Invalid query
+- **WHEN** a client requests `q=%20%20` or `limit=11`
+- **THEN** it receives status 400 with code `bad_request`
 

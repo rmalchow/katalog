@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kata Format Changes</title>
+<link rel="stylesheet" href="../../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="index.html">← Kata format</a></p>
+<h1>OpenSpec changes</h1>
+<p class="status">Split of <a href="index.html">Kata format</a> · 2026-11-24</p>
+<div class="banner">
+  Shaping proposal. It has no authority. Where this page and the <a href="index.html">index</a> disagree,
+  the index wins.
+</div>
+
+<h2>Recommended order</h2>
+<p>One change. Its place in the whole MVP order is on the <a href="../foundation/changes.html">foundation split</a>.</p>
+
+<div class="chg">
+<h3>K1 · <code>kata-manifest</code></h3>
+<dl>
+  <dt>Why</dt><dd>Catalogue, attempts, progress and reviews all depend on one strict definition of a kata.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>Manifest <code>katalog.yaml</code> or <code>katalog.json</code> at the repo root, format version 1.</li>
+    <li>A Go package that parses and strictly validates it (unknown fields are errors), and a published JSON Schema.</li>
+    <li>Fields: identity, classification, instructions, objectives with natural-language checks, suggested persona.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>kata-manifest</code></dd>
+  <dt>Depends on</dt><dd>none</dd>
+  <dt>Carries</dt><dd>The whole proposal except the CLI commands (L6) and validation on push (L2).</dd>
+  <dt>Settles</dt><dd>How fine-grained checks are; which fields feed embeddings (recorded, used by L4).</dd>
+</dl>
+</div>
+
+<h2>Coverage check</h2>
+<table>
+  <tr><th>Proposal part</th><th>Carried by</th></tr>
+  <tr><td>Manifest, schema, principles</td><td>K1</td></tr>
+  <tr><td>CLI <code>kata init</code> / <code>validate</code></td><td>L6</td></tr>
+  <tr><td>Validation on push, immutable versions</td><td>L2</td></tr>
+  <tr><td>Achievements area</td><td>moved to <a href="../../post-mvp-backlog/index.html">post-mvp-backlog</a>, which points to the deferred <a href="../../scoring/index.html">scoring</a> proposal</td></tr>
+  <tr><td>Questionnaires area</td><td>settled by <code>questionnaires</code>: no manifest section for now, agents create questionnaires at runtime (its design.md, Decision 14); revisiting fixed questions is listed in <a href="../../post-mvp-backlog/index.html">post-mvp-backlog</a></td></tr>
+</table>
+</main>
+</body>
+</html>

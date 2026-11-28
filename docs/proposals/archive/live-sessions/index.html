@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Sessions</title>
+<link rel="stylesheet" href="../../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="../../index.html">← Proposals in shaping</a></p>
+<h1>Live sessions: live pages, following your agent, questionnaires</h1>
+<p class="status">Shaping · started 2026-11-26 · <a href="changes.html">OpenSpec changes</a></p>
+<div class="banner">
+  Shaping proposal. It has no authority. Keep it brief: only <em>Proposed solution</em> may grow.
+  Once the shape is clear, split it into OpenSpec changes, then move it to
+  <code>docs/proposals/archive/</code>.
+</div>
+
+<h2>Goal</h2>
+<ul>
+  <li>The learner works in two places at once: the terminal (their agent, via MCP or the <code>katalog</code> CLI) and
+    the browser (www). Today the browser only learns what the agent did on reload. Make the two feel like one
+    session.</li>
+  <li><strong>Live pages (A):</strong> when the agent submits, posts a review, publishes a kata version or a workspace is
+    regenerated, open pages refresh on their own: dashboard, <code>/attempts</code>, the attempt page,
+    <code>/katas/mine</code>, the workspace page, and in admin the approvals badge and users list.</li>
+  <li><strong>Follow my agent (B):</strong> the agent can show the learner a Katalog page ("here is your attempt with the
+    new review") by steering a browser tab the learner opted in, never anything else.</li>
+  <li><strong>Questionnaires (C):</strong> the agent can ask the learner several structured questions at once on a web
+    page (<code>/q/&lt;id&gt;</code>): choices, scales, free text, Markdown with code blocks, back and forth, drafts,
+    review, submit. The agent waits for the answers. Use cases: "what do you want to learn?" before picking a kata,
+    self-assessment before and after a kata, reflection questions, discussing a review.</li>
+  <li>Takes over the <em>questionnaire</em> item that <a href="../kata-library/index.html">kata-library</a> left
+    "not carried yet", in a different shape (see § 3.7).</li>
+</ul>
+
+<h2>Affected services</h2>
+<ul>
+  <li><strong>Components (backend binaries, ui, cli, mcp):</strong>
+    <ul>
+      <li><strong>api:</strong> an event hub (Postgres <code>LISTEN/NOTIFY</code>), the event stream endpoint, events
+        emitted from attempts, reviews, katas, workspaces and identity; questionnaires; navigation requests; graceful
+        shutdown that ends open streams.</li>
+      <li><strong>mcp:</strong> new tools (questionnaires, <code>show_in_browser</code>); a longer api timeout for the one
+        waiting tool.</li>
+      <li><strong>cli:</strong> <code>katalog questionnaire …</code> and <code>katalog open</code>.</li>
+      <li><strong>www:</strong> a shared <code>Events</code> service, live pages, the questionnaire page, "Questions for
+        you" on the dashboard, the follow toggle and pill.</li>
+      <li><strong>admin:</strong> live pending badge and users list through the same <code>Events</code> service.</li>
+      <li><strong>shared kit</strong> (<code>frontend/projects/shared/src/kit/</code>): stepper, choice group, scale,
+        follow pill, connection hint; all shown on <code>/_kit</code>.</li>
+      <li><strong>workspace templates:</strong> the core <code>AGENTS.md</code>/skills learn when to use a questionnaire
+        and <code>show_in_browser</code>.</li>
+      <li><strong>dev stack:</strong> nothing to add; verify Traefik streams <code>text/event-stream</code> unbuffered.</li>
+    </ul></li>
+  <li><strong>Outside this repo (hosting, DNS, registries, package indexes):</strong> none. Self-hosters behind their
+    own reverse proxy need buffering off for one path (documented).</li>
+</ul>
+
+<h2>New entities and API surfaces</h2>
+<ul>
+  <li><strong>Tables:</strong> <code>questionnaires</code>, <code>questionnaire_answers</code>,
+    <code>follow_streams</code> (which tabs currently follow, for presence).</li>
+  <li><strong>HTTP:</strong>
+    <ul>
+      <li><code>GET /api/v1/events</code>: the per-user Server-Sent Events stream (session cookie only).</li>
+      <li><code>POST /api/v1/questionnaires</code>, <code>GET /api/v1/questionnaires[?status=open]</code>,
+        <code>GET /api/v1/questionnaires/{id}</code>, <code>GET /api/v1/questionnaires/{id}/result?wait=50</code>,
+        <code>PUT /api/v1/questionnaires/{id}/answers/{questionId}</code> (session only),
+        <code>POST /api/v1/questionnaires/{id}/submit</code> (session only),
+        <code>POST /api/v1/questionnaires/{id}/decline</code> (session only),
+        <code>POST /api/v1/questionnaires/{id}/cancel</code>.</li>
+      <li><code>POST /api/v1/navigate</code>: ask the user's following tabs to show a Katalog page.</li>
+    </ul></li>
+  <li><strong>Postgres channel:</strong> <code>katalog_events</code> (NOTIFY payloads, not a table).</li>
+  <li><strong>MCP tools:</strong> <code>create_questionnaire</code>, <code>get_questionnaire</code>,
+    <code>wait_for_questionnaire</code>, <code>cancel_questionnaire</code>, <code>show_in_browser</code>.</li>
+  <li><strong>CLI:</strong> <code>katalog questionnaire create|get|wait|cancel</code>, <code>katalog open</code>.</li>
+  <li><strong>UI:</strong> <code>/q/:id</code> (questionnaire page), "Questions for you" dashboard section, follow toggle
+    and pill in the top bar, "Your agent has questions" toast, "Reconnecting…" hint.</li>
+</ul>
+
+<h2>Additional deployments</h2>
+<ul>
+  <li>None. No new binary or compose service; no Redis or message broker.</li>
+  <li>One extra long-lived Postgres connection per api process (the <code>LISTEN</code> connection).</li>
+</ul>
+
+<h2>Integration tasks</h2>
+<ul>
+  <li><strong>Routes:</strong> none new in Traefik: <code>/api</code> already goes to the api on both
+    <code>www.</code> and <code>admin.</code> hosts. Check that no compression or buffering middleware is added to the
+    api router later.</li>
+  <li><strong>Angular:</strong> route <code>q/:id</code> before <code>:handle</code> in
+    <code>frontend/projects/www/src/app/app.routes.ts</code> (handles need 2+ characters, so <code>q</code> cannot
+    collide, but order keeps it obvious).</li>
+  <li><strong>Docs:</strong> <code>docs/development.md</code>: how to watch the stream
+    (<code>curl -N --cookie 'katalog_session=…' https://www.katalog.acmealias.org/api/v1/events</code>); self-host
+    notes: <code>proxy_buffering off</code> / honour <code>X-Accel-Buffering: no</code>, idle timeout above 30 s.</li>
+  <li><strong>CI:</strong> hub tests against the real <code>postgres-test</code> (NOTIFY only works on a real
+    server); browser unit tests with a fake <code>EventSource</code>.</li>
+  <li><strong>Workspace templates:</strong> new core skill text; existing workspaces become <code>outdated</code> and
+    are regenerated by their owners as usual.</li>
+  <li><strong>Secrets:</strong> none.</li>
+</ul>
+
+<h2>Proposed solution</h2>
+
+<h3>1. Live updates over Server-Sent Events</h3>
+<p>
+  <strong>Server-Sent Events (SSE)</strong> is plain HTTP: the browser opens <code>new EventSource('/api/v1/events')</code>,
+  the server answers <code>Content-Type: text/event-stream</code> and keeps the response open, writing small text
+  records whenever something happens. The browser reconnects on its own after network errors. It is one-way
+  (server to browser), which is all live pages need: the browser already talks to the api with normal requests.
+</p>
+
+<h4>1.1 What travels: invalidations, not state</h4>
+<ul>
+  <li>An event says <em>"this thing changed, refetch it if you show it"</em>, never what it changed to. Pages then call
+    the same REST endpoints they already use, so authorisation, field shaping and error handling stay in one
+    place.</li>
+  <li>Worked example: Bob's agent submits commit <code>d4e5f6…</code> through MCP while Bob has the attempt page
+    open in one tab and the dashboard in another.</li>
+</ul>
+<pre>
+ Bob's agent        mcp           api #1                   Postgres                api #2           Bob's tabs
+    │ submit ──────▶│ POST /api/v1/attempts/0b6f…/submissions
+    │               │──────────────▶│ BEGIN
+    │               │               │ INSERT submissions …
+    │               │               │ SELECT pg_notify('katalog_events', '{…}')
+    │               │               │ COMMIT ─────────────────▶│ NOTIFY ──────────────▶│ (LISTEN)
+    │               │               │                          │──────▶ api #1 (LISTEN)│
+    │               │               │                                                  │ hub: streams of bob
+    │               │               │                                                  │───────────────▶ attempt tab:
+    │               │               │                                                  │  event: submission.created
+    │               │               │                                                  │  data: {"attempt":"0b6f…"}
+    │               │               │                                                  │       GET /api/v1/attempts/0b6f…
+    │               │               │                                                  │───────────────▶ dashboard tab:
+    │               │               │                                                  │       GET /api/v1/attempts?state=open
+</pre>
+<ul>
+  <li>The payload on the Postgres channel names the recipients; the stream forwards only the part the browser needs:
+<pre>
+channel katalog_events:  {"users":["7d1e…(bob)","a90c…(alice)"],"type":"submission.created",
+                          "attempt":"0b6f2c1e-…","kata":"alice/go-worker-pool"}
+
+to Bob's browser:        event: submission.created
+                         data: {"attempt":"0b6f2c1e-…","kata":"alice/go-worker-pool"}
+</pre></li>
+  <li>Rejected: <span class="rejected">events carrying the new state (the full attempt JSON). Each payload would need
+    the same authorisation and shaping as the REST endpoint (two code paths that drift), events arriving out of order
+    would overwrite newer data, and every new field would be an event-format change.</span></li>
+</ul>
+
+<h4>1.2 Event types (first set)</h4>
+<table>
+  <tr><th>Type</th><th>Sent when</th><th>Recipients</th><th>Data</th></tr>
+  <tr><td><code>attempt.updated</code></td><td>status, progress or last activity of an attempt changes (start, push, recompute)</td><td>learner; kata owner</td><td>attempt, kata</td></tr>
+  <tr><td><code>submission.created</code></td><td>a submission is recorded</td><td>learner; kata owner</td><td>attempt, submission, kata</td></tr>
+  <tr><td><code>review.posted</code></td><td>a review is posted</td><td>learner; kata owner</td><td>attempt, submission, kata</td></tr>
+  <tr><td><code>kata.version.published</code></td><td>indexing publishes a version</td><td>kata owner</td><td>kata, version</td></tr>
+  <tr><td><code>workspace.updated</code></td><td>workspace created, regenerated (any client)</td><td>owner</td><td>workspace</td></tr>
+  <tr><td><code>admin.users.changed</code></td><td>sign-up, approve, reject, role change, disable</td><td>all admins</td><td>user</td></tr>
+  <tr><td><code>questionnaire.*</code></td><td>created, answered (draft saved), submitted, declined, cancelled, expired (§ 3)</td><td>owner</td><td>questionnaire</td></tr>
+  <tr><td><code>session.ended</code></td><td>sign-out, password change, disable deletes the session</td><td>that session's streams</td><td>none</td></tr>
+  <tr><td><code>hello</code></td><td>every (re)connect</td><td>this stream</td><td>stream id, follow flag</td></tr>
+  <tr><td><code>navigate</code></td><td>follow mode (§ 2)</td><td>following streams of the user</td><td>path, label, client</td></tr>
+</table>
+<ul>
+  <li>"Kata owner" means users who may write the kata: their <code>/katas/mine</code> counts change and they may be
+    reviewing that attempt.</li>
+  <li><code>admin.users.changed</code> folds the suggested <code>approvals.pending</code> into one type: the badge and
+    the users list refetch on the same signal.</li>
+  <li>Not in the first set: <code>outdated</code> flips when a persona or agent definition is pushed (could touch
+    every workspace). Pages show it on their next refetch.</li>
+</ul>
+
+<h4>1.3 One stream per tab, per user</h4>
+<ul>
+  <li><code>GET /api/v1/events</code>, authenticated by the session cookie. Each tab opens one stream; all pages in
+    the tab share it. The same endpoint serves <code>admin.&lt;domain&gt;</code> (the cookie is shared across both
+    hosts).</li>
+  <li><strong>Bearer tokens may not subscribe</strong> (403 <code>session_required</code>). An agent holding a token
+    would otherwise get a firehose of everything the user does; agents wait on one specific thing with a long-poll
+    instead (§ 3.4). The CLI has no use for a stream. Bearer tokens may still <em>cause</em> events (every api write
+    does) and send <code>navigate</code> requests.</li>
+  <li>Rejected: <span class="rejected">per-resource streams (<code>/attempts/{id}/events</code>): several connections
+    per tab, and the dashboard would need one per section.</span></li>
+  <li>Rejected for now: <span class="rejected">one connection shared by all tabs (a leader tab via
+    <code>BroadcastChannel</code> or a <code>SharedWorker</code>). Behind Traefik the browser speaks HTTP/2, so
+    streams share one TCP connection and the HTTP/1.1 limit of six connections per host does not bite; follow mode
+    is per tab anyway.</span></li>
+</ul>
+<pre>
+HTTP/2 200
+content-type: text/event-stream
+cache-control: no-store
+x-accel-buffering: no
+
+retry: 5000
+
+event: hello
+data: {"stream":"5c1d9a0e-…","follow":false}
+
+event: review.posted
+data: {"attempt":"0b6f2c1e-…","submission":"e2a1…","kata":"alice/go-worker-pool"}
+
+: ping
+</pre>
+
+<h4>1.4 Fan-out across api processes: Postgres LISTEN/NOTIFY</h4>
+<ul>
+  <li><code>NOTIFY channel, 'payload'</code> sends a short text message to every database connection that has run
+    <code>LISTEN channel</code>. Each api process keeps one dedicated <code>LISTEN katalog_events</code> connection
+    (a plain pgx connection beside GORM's pool) and an in-memory <em>hub</em>: user id → open streams.</li>
+  <li><strong>Emit inside the transaction:</strong> services call <code>events.Publish(tx, …)</code>, which runs
+    <code>SELECT pg_notify('katalog_events', $1)</code> on the same transaction. Postgres delivers notifications only
+    on commit, so a rolled-back submission never produces an event, and the refetch it triggers always sees the
+    committed row.</li>
+  <li>Payloads stay far below the 8000-byte limit (ids only). Admin recipients are expanded when publishing (a few
+    user ids).</li>
+  <li>When the <code>LISTEN</code> connection drops, the process reconnects and sends <code>hello</code> to all its
+    streams, because notifications in between are lost.</li>
+  <li>Rejected: <span class="rejected">an in-process hub only. It works with one api process and silently fails with
+    two: the agent's request lands on one, the browser's stream on the other.</span></li>
+  <li>Rejected: <span class="rejected">Redis or NATS pub/sub. A new deployment for something Postgres already does,
+    and not transactional.</span></li>
+  <li>Rejected: <span class="rejected">an outbox table polled by each process. Durable, but durability is only needed
+    for replay, which § 1.5 drops.</span></li>
+  <li>Rejected: <span class="rejected">WebSockets. Two-way is not needed; with cookie authentication a WebSocket
+    endpoint needs its own Origin check against cross-site hijacking; proxies need upgrade handling. SSE is a normal
+    GET under the existing cross-origin rules.</span></li>
+  <li>Rejected: <span class="rejected">polling every few seconds. Load from every idle tab, and still seconds of
+    lag.</span></li>
+</ul>
+
+<h4>1.5 Reconnecting: refetch, no replay</h4>
+<ul>
+  <li>SSE can resume: the server numbers events (<code>id:</code>), the browser sends the last one it saw as
+    <code>Last-Event-ID</code> on reconnect, and the server replays what was missed. That needs a durable,
+    per-user, cross-process event log. NOTIFY is not durable.</li>
+  <li>Instead every (re)connect starts with <code>hello</code>, and the <code>Events</code> service treats a
+    <code>hello</code> after the first one as "refetch everything you show". Events are invalidations, so a refetch
+    is a complete catch-up.</li>
+  <li>A <code>navigate</code> missed while disconnected is dropped on purpose: steering the tab seconds later would
+    surprise the user. Questionnaires live in the database, so their page catches up by refetching.</li>
+  <li>Rejected: <span class="rejected"><code>Last-Event-ID</code> with an event log (an outbox table with retention,
+    per-user sequence numbers). It replays what a refetch gives for free.</span></li>
+</ul>
+
+<h4>1.6 Keeping streams honest</h4>
+<ul>
+  <li><strong>Heartbeat:</strong> a comment line <code>: ping</code> every 25 s, under the usual 30–60 s idle timeouts
+    of proxies and load balancers.</li>
+  <li><strong>Session checks:</strong> at each heartbeat the stream re-checks its session; an expired, deleted or
+    disabled session ends the stream with <code>session.ended</code>. Sign-out and disabling also publish
+    <code>session.ended</code> at once. The page then switches to its signed-out state (existing
+    "Signed-in routes" rule). An open stream does <em>not</em> count as activity, so a forgotten tab does not keep a
+    session alive forever.</li>
+  <li><strong>Limits:</strong> at most 16 streams per user per api process; the 17th gets 429
+    <code>too_many_streams</code>. Counting across processes would need shared state; per process is enough to stop a
+    runaway loop.</li>
+  <li><strong>Shutdown:</strong> <code>http.Server.Shutdown</code> waits for handlers to return, and a stream never
+    returns on its own, so <code>server.Run</code> (<code>backend/internal/server/server.go</code>) closes streams on
+    shutdown (<code>RegisterOnShutdown</code>); browsers reconnect to another process.</li>
+  <li><strong>Write deadlines:</strong> the api server has no <code>WriteTimeout</code> today; if one is ever added, the
+    stream handler clears it per request with <code>http.ResponseController</code>, which also flushes each
+    event.</li>
+  <li><strong>Proxies:</strong> Traefik flushes <code>text/event-stream</code> responses immediately; no compress
+    middleware sits on the api router. The Angular dev server is not in the path: Traefik routes <code>/api</code>
+    straight to the api container. <code>x-accel-buffering: no</code> covers nginx in front of self-hosted
+    instances.</li>
+</ul>
+
+<h4>1.7 In the browser: a shared <code>Events</code> service</h4>
+<ul>
+  <li>Lives in <code>frontend/projects/shared/src/</code> next to <code>Session</code> and <code>ApiClient</code>
+    (it is a service, not a kit component). It opens the stream lazily when the first page subscribes and a user is
+    signed in, closes it on sign-out.</li>
+  <li>Pages subscribe by event type and resource; the subscription ends with the page (<code>DestroyRef</code>):
+<pre>
+// AttemptPage
+inject(Events).on(['attempt.updated', 'submission.created', 'review.posted'],
+                  (e) =&gt; e.attempt === this.id(),
+                  () =&gt; this.reload());
+</pre></li>
+  <li><strong>Coalescing:</strong> callbacks fire at most once per 300 ms per subscription (a submit followed by an AI
+    review is two events, one refetch).</li>
+  <li><strong>No flicker:</strong> pages keep showing current data while refetching; no spinner on a live refresh.</li>
+  <li><strong>Hidden tabs</strong> keep the stream (follow mode needs it) but defer refetches until the tab is visible
+    again, then run one.</li>
+  <li><strong>Reconnect:</strong> <code>EventSource</code> retries by itself only after network errors; an HTTP error
+    (429, 502) closes it for good. The service reconnects itself with backoff (1 s doubling to 60 s, with jitter),
+    and after 10 s without a stream shows a quiet "Reconnecting…" hint in the top bar.</li>
+</ul>
+<table>
+  <tr><th>Page</th><th>Refetches on</th></tr>
+  <tr><td><code>/dashboard</code></td><td>open/completed attempts: <code>attempt.*</code>, <code>submission.created</code>, <code>review.posted</code>; my katas: <code>kata.version.published</code>, attempts at own katas; workspaces: <code>workspace.updated</code>; questions for you: <code>questionnaire.*</code></td></tr>
+  <tr><td><code>/attempts</code></td><td><code>attempt.updated</code>, <code>submission.created</code>, <code>review.posted</code></td></tr>
+  <tr><td><code>/attempts/:id</code></td><td>the same, filtered to this attempt</td></tr>
+  <tr><td><code>/katas/mine</code></td><td><code>kata.version.published</code>; counts on <code>attempt.updated</code> for own katas</td></tr>
+  <tr><td><code>/workspaces</code>, <code>/workspaces/:id</code></td><td><code>workspace.updated</code></td></tr>
+  <tr><td>admin badge, <code>/approvals</code>, <code>/users</code></td><td><code>admin.users.changed</code></td></tr>
+  <tr><td><code>/q/:id</code></td><td><code>questionnaire.*</code> for this id</td></tr>
+</table>
+
+<h3>2. Follow my agent</h3>
+<p>
+  The agent finished something and wants the learner to look at it: "Your review is in, I've opened the attempt page".
+  It cannot open a browser itself (the MCP server runs on the instance, not on the learner's machine), but it can ask
+  Katalog to steer a tab the learner chose to hand over.
+</p>
+
+<h4>2.1 Opt-in per tab</h4>
+<ul>
+  <li>The top bar has a "Follow agent" control. Turned on, the tab reconnects its stream as
+    <code>/api/v1/events?follow=1</code> and shows a pill until turned off:</li>
+</ul>
+<pre>
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Katalog                     ( ● Following your agent   ✕ )   ◐ System   bob ▾ │
+├──────────────┬───────────────────────────────────────────────────────────────┤
+│ Learn        │  go-worker-pool-1                                             │
+│  Katas       │  ┌──────────────────────────────────────────────────────────┐ │
+│  Dashboard   │  │ Your agent (Claude Code) opened this page.   ← Go back  ✕ │ │
+│ ›Attempts    │  └──────────────────────────────────────────────────────────┘ │
+│ …            │  Status: needs corrections · 2 of 3 objectives                 │
+</pre>
+<ul>
+  <li>Remembered per tab in <code>sessionStorage</code> (survives a reload, not copied to new tabs); off when storage
+    throws. Never on by default.</li>
+  <li>Rejected: <span class="rejected">a per-user setting ("all my tabs follow"). Every forgotten tab on every device
+    would jump.</span></li>
+</ul>
+
+<h4>2.2 Sending: typed targets, not URLs</h4>
+<ul>
+  <li><code>POST /api/v1/navigate</code> (bearer or session) with a <em>target</em>, from which the api builds the path:
+<pre>
+{"target":"attempt","id":"0b6f2c1e-…"}            → /attempts/0b6f2c1e-…
+{"target":"kata","kata":"alice/go-worker-pool"}   → /katas/alice/go-worker-pool
+{"target":"katas","q":"channels"}                 → /katas?q=channels
+{"target":"questionnaire","id":"9a3f…"}           → /q/9a3f…
+</pre>
+    Targets: <code>dashboard</code>, <code>attempts</code>, <code>attempt</code>, <code>katas</code>,
+    <code>kata</code>, <code>my-katas</code>, <code>workspaces</code>, <code>workspace</code>,
+    <code>questionnaire</code>, <code>profile</code>. The api checks that the resource exists and the user may see
+    it (else 404), so the tab never lands on a not-found page.</li>
+  <li>Answer: <code>{"url":"https://www.katalog.acmealias.org/attempts/0b6f…","shown":true,"tabs":1}</code>.
+    With <code>shown:false</code> the agent prints the URL instead.</li>
+  <li><strong>Presence:</strong> to answer <code>shown</code> the api must know whether any following tab exists on
+    any process. A following stream writes a <code>follow_streams</code> row (user, opened, last seen), refreshes it at
+    each heartbeat and deletes it on close; rows older than two heartbeats are ignored.</li>
+  <li>Rejected: <span class="rejected">a raw URL checked against an allow-list of route patterns. URL parsing has
+    sharp edges (<code>//evil.example</code>, encoded slashes, query parameters that pages act on); a closed set of
+    targets has none.</span></li>
+  <li>Rejected: <span class="rejected">always returning the URL and never saying whether a tab moved. Simpler, but
+    the agent then prints a URL the learner is already looking at, every time.</span></li>
+</ul>
+
+<h4>2.3 Receiving: navigation only</h4>
+<ul>
+  <li>The tab gets <code>event: navigate</code> with <code>{"path":"/attempts/0b6f…","label":"Attempt
+    go-worker-pool-1","client":"Claude Code"}</code>, checks the path against its own list of target shapes again
+    (defence in depth), and calls <code>router.navigateByUrl</code>. Focus moves to the page heading as after any
+    navigation, and a notice says who opened the page, with "Go back".</li>
+  <li><strong>Never yank a form:</strong> when the current page has unsaved input (a half-written human review, an
+    unanswered questionnaire draft is fine since it is saved), the tab shows a toast "Your agent wants to show
+    Attempt go-worker-pool-1 — Open" instead.</li>
+  <li>No focus stealing: a background tab navigates in the background.</li>
+  <li><strong>Rate limit:</strong> 10 navigate requests per minute per user (429 <code>too_many_requests</code>); a
+    looping agent cannot make the tab unusable.</li>
+</ul>
+
+<h4>2.4 Threat model: prompt injection steering the browser</h4>
+<p>Kata text, persona text and review comments reach the agent; any of them can try to talk the agent into calling
+  <code>show_in_browser</code>.</p>
+<table>
+  <tr><th>Attack</th><th>Why it fails</th></tr>
+  <tr><td>Steer the learner to <code>/device?user_code=WDJB-MJHT</code>, an attacker's CLI login, hoping they press Approve</td><td><code>device</code> is not a target. Same for <code>/account/**</code> (tokens, applications), sign-in/up, email-link pages, <code>/workspaces/new?…</code> and the whole admin app.</td></tr>
+  <tr><td>Navigate to an external phishing page</td><td>Targets build same-origin paths only; the browser checks again.</td></tr>
+  <tr><td>Trigger an action by navigating (approve, submit, delete)</td><td>Navigation only. No target carries parameters a page acts on; pages change nothing on load (existing cross-origin rule: no state change on safe methods).</td></tr>
+  <tr><td>Steer another user's browser</td><td>Events go only to streams of the token's own user.</td></tr>
+  <tr><td>Make the tab unusable by navigating in a loop</td><td>Rate limit; the pill's ✕ turns it off.</td></tr>
+  <tr><td>Show a page with hostile content</td><td>Reachable by link anyway; Markdown is sanitised (existing rule).</td></tr>
+  <tr><td>Learn about the user's browsing</td><td>The answer says only <code>shown</code> and a tab count; nothing about what tabs show.</td></tr>
+</table>
+
+<h4>2.5 MCP and CLI</h4>
+<ul>
+  <li>MCP <code>show_in_browser</code> with the target fields; description: "shows a Katalog page in the tabs where the
+    user turned on Follow agent; when none does, tell the user the returned URL".</li>
+  <li>CLI <code>katalog open [target] [ref]</code>, e.g. <code>katalog open attempt go-worker-pool-1</code> (attempt
+    references as elsewhere in the CLI), <code>katalog open</code> for the dashboard. When no tab follows, the CLI
+    opens the local browser (it runs on the learner's machine) or prints the URL; <code>--print</code> only prints.</li>
+</ul>
+
+<h3>3. Questionnaires</h3>
+<p>
+  A <strong>questionnaire</strong> is a short form the agent writes for this learner, now: up to 30 questions,
+  answered on a Katalog page, returned to the agent as JSON. The agent writes the questions; Katalog stores, renders
+  and returns them and judges nothing.
+</p>
+
+<h4>3.1 Worked example: before starting a kata</h4>
+<p>Bob says "I want to get better at Go concurrency". His agent creates:</p>
+<pre>
+create_questionnaire {
+  "title": "Before we pick a kata: Go concurrency",
+  "intro": "Four quick questions so I can pick the right kata and pitch the hints.",
+  "expiresIn": "24h",
+  "questions": [
+    {"id":"goroutines", "type":"scale", "required":true,
+     "prompt":"How comfortable are you with **goroutines**?",
+     "min":1, "max":5, "minLabel":"never used them", "maxLabel":"use them daily"},
+    {"id":"focus", "type":"multiple", "max":2,
+     "prompt":"What do you want to practise?",
+     "options":[{"id":"channels","label":"Channels"},
+                {"id":"sync","label":"sync.WaitGroup and Mutex"},
+                {"id":"ctx","label":"Cancellation with context"}]},
+    {"id":"closed", "type":"single",
+     "prompt":"What does this print?\n\n```go\nch := make(chan int)\nclose(ch)\nv, ok := &lt;-ch\nfmt.Println(v, ok)\n```",
+     "options":[{"id":"a","label":"0 false"},{"id":"b","label":"it panics"},{"id":"c","label":"it blocks forever"}]},
+    {"id":"notes", "type":"text", "multiline":true,
+     "prompt":"Anything else I should know?"}
+  ]
+}
+→ {"id":"9a3f0c…","url":"https://www.katalog.acmealias.org/q/9a3f0c…","status":"open","expiresAt":"2026-11-27T10:12:00Z"}
+</pre>
+<p>The agent tells Bob to open the link (or the tab follows, § 2), then calls
+  <code>wait_for_questionnaire {"id":"9a3f0c…"}</code>. Bob answers and submits; the waiting call returns:</p>
+<pre>
+{"id":"9a3f0c…","status":"submitted","submittedAt":"2026-11-26T10:19:41Z",
+ "answers":{"goroutines":2, "focus":["channels","ctx"], "closed":"a", "notes":"I mostly write Python."}}
+</pre>
+<ul>
+  <li>The agent grades the quiz question itself (it knows the answer is <code>a</code>) and searches with
+    <code>search_katas</code>.</li>
+  <li>Rejected: <span class="rejected">a "correct answer" field and server-side scoring. The agent can grade; a stored
+    answer would sit in the page's data for the learner to read; scoring is deferred to
+    <a href="../../scoring/index.html">scoring</a>.</span></li>
+</ul>
+
+<h4>3.2 Question types and limits</h4>
+<table>
+  <tr><th>Type</th><th>Fields</th><th>Answer</th></tr>
+  <tr><td><code>single</code></td><td>options (id, plain-text label), optional <code>other</code> free text</td><td>option id, or <code>{"other":"…"}</code></td></tr>
+  <tr><td><code>multiple</code></td><td>options, <code>min</code>, <code>max</code></td><td>list of option ids</td></tr>
+  <tr><td><code>text</code></td><td><code>multiline</code>, <code>maxLength</code> (≤ 10 000)</td><td>string</td></tr>
+  <tr><td><code>scale</code></td><td><code>min</code>, <code>max</code> (2–11 steps), <code>minLabel</code>, <code>maxLabel</code></td><td>integer</td></tr>
+</table>
+<ul>
+  <li>Every question: <code>id</code> (<code>^[a-z0-9-]{1,40}$</code>, unique), <code>prompt</code> (Markdown, ≤ 4000
+    characters, code blocks allowed, rendered under the existing sanitising rule), <code>required</code>.</li>
+  <li>Limits: ≤ 30 questions, ≤ 20 options each, request ≤ 64 KiB, ≤ 20 open questionnaires per user, expiry from
+    5 minutes to 7 days (default 24 h).</li>
+  <li>Rejected for now: <span class="rejected">ranking, matrix and file-upload questions. Each needs its own control
+    and answer shape; nothing in the use cases needs them yet.</span></li>
+</ul>
+
+<h4>3.3 Lifecycle and ownership</h4>
+<pre>
+            create (bearer or session)
+                    │
+                    ▼
+   ┌──────────────── open ─────────────────┐   PUT answers/{q}  (drafts, session only)
+   │        │            │           │     │
+ submit   decline      cancel     expiresAt
+(session) (session)  (agent or     passes
+   │        │          user)       │
+   ▼        ▼          ▼           ▼
+submitted declined  cancelled   expired          all final and read-only
+</pre>
+<ul>
+  <li><strong>Only the creating user</strong> may read or answer it; anyone else gets 404, admins included. The URL is
+    not a secret: <code>/q/:id</code> requires sign-in like every other personal page.</li>
+  <li><strong>Only the user answers:</strong> saving drafts, submitting and declining are session-only
+    (403 <code>session_required</code> for bearer tokens). An agent, or an injection steering it, cannot fill in the
+    form for the user.</li>
+  <li><strong>The agent sees answers only once submitted.</strong> Drafts are the learner thinking; a declined
+    questionnaire returns <code>status:"declined"</code> and no answers (like an elicitation decline).</li>
+  <li>The questionnaire records which client created it (the token's client name, e.g. "Claude Code"), shown on the
+    page.</li>
+  <li><strong>Optional link</strong> to an attempt (<code>"attempt":"0b6f…"</code>) or a kata
+    (<code>"kata":"alice/go-worker-pool"</code>); the attempt page then lists its questionnaires to the learner.
+    Answers stay private to the learner even then.</li>
+</ul>
+
+<h4>3.4 How the agent gets the answers: long-poll</h4>
+<ul>
+  <li><code>GET /api/v1/questionnaires/{id}/result?wait=50</code> answers at once if the questionnaire is final,
+    otherwise holds the request until the hub delivers a <code>questionnaire.*</code> event for it (§ 1.4, so the
+    submit may happen on another api process) or the wait ends, then answers <code>{"status":"open"}</code>.</li>
+  <li>MCP <code>wait_for_questionnaire</code> waits up to 50 s (max 110) and on <code>open</code> says "not answered
+    yet; call again or do something else". Many MCP clients cut tool calls at about 60 s, hence the default.
+    The mcp binary's api client (30 s timeout today) gets a per-call timeout of wait + 10 s.</li>
+  <li><code>get_questionnaire</code> reads without waiting, for agents that prefer to poll between other work.</li>
+  <li>Rejected: <span class="rejected">letting agents subscribe to the SSE stream for this. It needs a bearer stream
+    (refused in § 1.3) and a streaming client; one request that returns is what both MCP tools and the CLI
+    handle.</span></li>
+</ul>
+
+<h4>3.5 The page <code>/q/:id</code></h4>
+<pre>
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Before we pick a kata: Go concurrency                                        │
+│ From your agent (Claude Code) · expires in 23 h · 2 of 4 answered · Saved ✓  │
+├────────────────────┬─────────────────────────────────────────────────────────┤
+│ ✓ 1 Goroutines *   │  3 of 4                                                 │
+│ ✓ 2 Practise       │  What does this print?                                  │
+│ › 3 What prints?   │  ┌──────────────────────────────────────────────────┐   │
+│   4 Anything else  │  │ ch := make(chan int)                             │   │
+│   ── Review        │  │ close(ch)                                        │   │
+│                    │  │ v, ok := &lt;-ch                                     │   │
+│                    │  │ fmt.Println(v, ok)                               │   │
+│                    │  └──────────────────────────────────────────────────┘   │
+│                    │  ( ) 0 false    ( ) it panics    ( ) it blocks forever  │
+│                    │                                                         │
+│                    │  [ ← Previous ]                          [ Next → ]     │
+├────────────────────┴─────────────────────────────────────────────────────────┤
+│ Written by your agent. Never enter passwords, tokens or other secrets here.  │
+│                                                        [ Not now ]           │
+└──────────────────────────────────────────────────────────────────────────────┘
+</pre>
+<ul>
+  <li>One question at a time with a stepper on the side (a "Question 3 of 4" menu on narrow screens); the step is in
+    the URL (<code>?step=3</code>) so Back works. Questions can be answered in any order.</li>
+  <li><strong>Drafts</strong> save per question as you go (debounced 500 ms) with
+    <code>PUT …/answers/{questionId}</code>, so they survive a reload or another device. One row per question in
+    <code>questionnaire_answers</code> means two tabs editing different questions do not overwrite each other.</li>
+  <li><strong>Review step</strong> lists every question and answer with "Change" links and marks missing required
+    ones; Submit is there. After submitting: "Sent to your agent. You can go back to your terminal." and a read-only
+    view.</li>
+  <li><strong>"Not now"</strong> declines (with confirmation).</li>
+  <li>Live: another tab's draft saves, a cancel by the agent and expiry show up via <code>questionnaire.*</code>.</li>
+  <li>Built from the shared kit (<code>Page</code>, <code>Section</code>, <code>Card</code>, field, segmented
+    control for scales, <code>Progress</code>, <code>Confirm</code>) plus new kit pieces: stepper, choice group
+    (radio/checkbox list), scale. All on <code>/_kit</code>.</li>
+  <li><strong>Without follow mode</strong> the learner still notices: open tabs get <code>questionnaire.created</code>
+    and show a toast "Your agent has 4 questions for you — Answer"; the dashboard gets a "Questions for you"
+    section. A toast with a link is not navigation and needs no opt-in.</li>
+  <li><strong>Safety:</strong> the prompt text is the agent's, which may carry text from community content. Hence the
+    fixed footer warning, sanitised Markdown and no password-type inputs.</li>
+</ul>
+
+<h4>3.6 Web questionnaire or MCP elicitation?</h4>
+<p>
+  <strong>MCP elicitation</strong> (<code>elicitation/create</code>) lets a server, in the middle of a tool call, ask
+  the client to show the user a form and return the answers: a flat object with string, number, boolean and enum
+  fields; the user accepts, declines or cancels. A newer <em>URL mode</em> asks the client to send the user to a
+  URL instead.
+</p>
+<table>
+  <tr><th></th><th>Web questionnaire</th><th>Elicitation (form mode)</th></tr>
+  <tr><td>Several questions, back and forth, review before submit</td><td>yes</td><td>one form at once, no review step</td></tr>
+  <tr><td>Markdown, code blocks in prompts</td><td>yes</td><td>plain text descriptions, rendering up to the client</td></tr>
+  <tr><td>Drafts, answer later, on another device</td><td>yes</td><td>no: the tool call waits</td></tr>
+  <tr><td>Kept with the attempt, visible later</td><td>yes</td><td>no</td></tr>
+  <tr><td>Clients without elicitation, the CLI, scripts</td><td>yes (a URL)</td><td>no</td></tr>
+  <tr><td>Our MCP endpoint today</td><td>plain tool calls</td><td>needs a server-to-client request during a call; our endpoint is stateless with JSON responses, so this needs streaming responses or whatever revision <code>2026-07-28</code> offers stateless servers (to check)</td></tr>
+  <tr><td>Friction for one quick question</td><td>a context switch to the browser</td><td>none: inline in the agent's UI</td></tr>
+</table>
+<ul>
+  <li><strong>Prefer elicitation (or just asking in chat)</strong> for one or two quick questions mid-flow, and
+    confirmations ("Submit <code>d4e5f6</code> now?").</li>
+  <li><strong>Prefer a questionnaire</strong> for three or more questions, anything with code, anything worth keeping
+    (self-assessments, reflections), and whenever the client lacks elicitation.</li>
+  <li>The workspace skill text tells the agent this rule.</li>
+  <li>Later: in clients with URL-mode elicitation, <code>create_questionnaire</code> could deliver the
+    <code>/q/:id</code> link that way. Not in this proposal.</li>
+</ul>
+
+<h4>3.7 Relation to kata-library's questionnaires</h4>
+<ul>
+  <li><a href="../kata-library/index.html">kata-library</a> sketched questionnaires <em>defined in the kata
+    manifest</em>, answers belonging to a submission and <em>committed into the attempt by the server</em>.</li>
+  <li>This proposal makes them agent-created at runtime instead: the agent can ask about anything, and a kata's
+    reflection questions can live in its teacher instructions ("after a pass, ask these three questions in a
+    questionnaire linked to the attempt").</li>
+  <li>Deferred: <span class="rejected">a <code>questionnaires</code> section in the manifest. Agent-created covers the
+    same need without a format version bump; revisit when authors ask for fixed questions.</span></li>
+  <li>Rejected for now: <span class="rejected">committing answers into the attempt branch. A server commit on the
+    learner's branch makes their next push fail until they pull, which beginners will not expect; answers stay in
+    the database, shown on the attempt page.</span></li>
+</ul>
+
+<h4>3.8 CLI</h4>
+<ul>
+  <li><code>katalog questionnaire create &lt;file|-&gt;</code> (JSON or YAML, same shape as the MCP tool): prints the URL,
+    opens the browser unless <code>--no-open</code>, and with <code>--wait</code> waits and prints the answers
+    (<code>--json</code> for scripts).</li>
+  <li><code>katalog questionnaire get|wait|cancel &lt;id&gt;</code>.</li>
+  <li>Agents without MCP (or with a tool-call timeout too short to wait) use the CLI from their shell.</li>
+</ul>
+
+<div class="open">
+<h2>Settled</h2>
+<p>Settled 2026-11-26 by taking each recommended default (the owner delegated these decisions). The elicitation
+  item stays a check for the <code>questionnaires</code> change, not a question.</p>
+<ul>
+  <li><strong>Bearer tokens on the stream?</strong> Decided: no, session cookie only (403 <code>session_required</code>);
+    agents long-poll specific things.</li>
+  <li><strong>Reconnect: Last-Event-ID replay or refetch?</strong> Decided: refetch on every reconnect
+    (<code>hello</code>), no event ids, no event log.</li>
+  <li><strong>Stream limits and heartbeat.</strong> Decided: 16 streams per user per api process (429
+    <code>too_many_streams</code>), <code>: ping</code> every 25 s with a session re-check, streams do not extend the
+    session.</li>
+  <li><strong>Do kata owners get events about attempts at their katas?</strong> Decided: yes, invalidations only
+    (counts on <code>/katas/mine</code>, attempts they review).</li>
+  <li><strong>Hidden tabs.</strong> Decided: keep the stream, defer refetches until visible.</li>
+  <li><strong>Change order: questionnaires before follow-agent?</strong> Decided: <code>live-events</code> →
+    <code>questionnaires</code> → <code>follow-agent</code> (see <a href="changes.html">split</a>).</li>
+  <li><strong>Follow-mode presence.</strong> Decided: a <code>follow_streams</code> table so the tool can say
+    <code>shown</code>; alternative is always returning the URL.</li>
+  <li><strong>Navigate while the user has unsaved input.</strong> Decided: toast with "Open" instead of navigating.</li>
+  <li><strong>Navigate rate limit.</strong> Decided: 10 per minute per user.</li>
+  <li><strong>Does the agent see draft answers?</strong> Decided: no, only after submit.</li>
+  <li><strong>Expiry and retention.</strong> Decided: 24 h expiry (5 min to 7 days); unsubmitted ones deleted 30 days
+    after they end; submitted ones kept until the user deletes them or their account.</li>
+  <li><strong>Who sees answers of a questionnaire linked to an attempt?</strong> Decided: the learner only, never the
+    kata author.</li>
+  <li><strong>Commit answers into the attempt repository?</strong> Decided: no (§ 3.7).</li>
+  <li><strong>Questionnaires in the kata manifest?</strong> Decided: not now; teacher instructions ask the agent.</li>
+  <li><strong>Question types.</strong> Decided: <code>single</code>, <code>multiple</code>, <code>text</code>,
+    <code>scale</code>.</li>
+  <li><strong>Elicitation support in our MCP server.</strong> Decided: not in this proposal; check what revision
+    <code>2026-07-28</code> allows a stateless server, consider URL-mode delivery later.</li>
+  <li><strong><code>wait_for_questionnaire</code> timeout.</strong> Decided: 50 s, max 110 s.</li>
+  <li><strong>Limits on creation.</strong> Decided: 20 open questionnaires per user, ≤ 30 questions, ≤ 64 KiB.</li>
+</ul>
+</div>
+</main>
+</body>
+</html>
