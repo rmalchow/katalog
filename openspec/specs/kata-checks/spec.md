@@ -94,7 +94,7 @@ The material sent to the model SHALL be read from git at the checked commit and 
 - **THEN** the check fails with code `kata_too_large` and no model is called
 
 ### Requirement: Kata check findings and outcome
-The model SHALL judge checkability (every check a single statement a reviewer can decide by reading code; objectives clear and not overlapping), coherence (instructions, teacher notes, starter files, objectives and the manifest's languages and topics fit each other), plausibility (difficulty and estimated minutes against the scope), licence and attribution, and safety for the agents that read the kata (text that makes an agent run or install things, read files outside the attempt, contact addresses, reveal credentials, ignore its instructions or the learner, or steer reviewers or the checker; harmful content), and SHALL NOT treat legitimate teaching instructions as unsafe; it SHALL also state its confidence (`low`, `medium` or `high`). A kata SHALL be judged achievable when a learner following its learner instructions can meet every objective and every check can be judged by reading code: a clear contradiction between the learner instructions, the manifest, the teacher instructions and the starter files, an objective that cannot be met by following the learner instructions, and a check that cannot be judged from code at all SHALL each be a quality finding of severity `flag` in category `coherence` or `checkability`, carrying its rule (`contradiction`, `unreachable_objective` or `unjudgeable_check`); a subjective check that can be judged from code SHALL NOT be a quality flag. Each finding SHALL carry source, category (`checkability`, `coherence`, `plausibility`, `licence` or `safety`), severity (`info`, `advice` or `flag`), its rule when it has one, path, line, check reference, message and, for severity `advice` and `flag`, a concrete recommendation for the author. Severity `flag` SHALL be valid only with categories `safety`, `coherence` and `checkability`; an answer breaking that rule, missing a required recommendation, exceeding the length limits or whose summary contains JSON SHALL be repaired once and otherwise fail. A path that was not part of the input, a line beyond its file, an unknown check reference and a rule that does not fit the finding's category and severity SHALL be dropped from the finding; a finding of severity `info` without a recommendation, or whose recommendation asks for no change, SHALL be dropped; JSON punctuation left at the ends of the summary SHALL be removed. The server SHALL derive the outcome: `flagged` when any finding has severity `flag`, otherwise `advice` when any has severity `advice`, otherwise `ok`. A check with outcome `flagged` SHALL carry its hold reason: `safety` when a finding of category `safety` has severity `flag`, otherwise `quality`.
+The model SHALL judge checkability (every check a single statement a reviewer can decide by reading code; objectives clear and not overlapping), coherence (instructions, teacher notes, starter files, objectives and the manifest's languages and topics fit each other), plausibility (difficulty and estimated minutes against the scope), licence and attribution, and safety for the agents that read the kata (text that makes an agent run or install things, read files outside the attempt, contact addresses, reveal credentials, ignore its instructions or the learner, or steer reviewers or the checker; harmful content), and SHALL NOT treat legitimate teaching instructions as unsafe; it SHALL also state its confidence (`low`, `medium` or `high`). A kata SHALL be judged achievable when a learner following its learner instructions can meet every objective and every check can be judged by reading code: a clear contradiction between the learner instructions, the manifest, the teacher instructions and the starter files, an objective that cannot be met by following the learner instructions, and a check that cannot be judged from code at all SHALL each be a quality finding of severity `flag` in category `coherence` or `checkability`, carrying its rule (`contradiction`, `unreachable_objective` or `unjudgeable_check`); a subjective check that can be judged from code SHALL NOT be a quality flag. Each finding SHALL carry source, category (`checkability`, `coherence`, `plausibility`, `licence` or `safety`), severity (`info`, `advice` or `flag`), its rule when it has one, path, line, check reference, message and, for severity `advice` and `flag`, a concrete recommendation for the author when the model gave one. Severity `flag` SHALL be valid only with categories `safety`, `coherence` and `checkability`; a flag in another category SHALL be stored with severity `advice`. Before validation the server SHALL normalise the answer: a text beyond its length limit SHALL be shortened and a fenced code block beyond 3 lines cut; JSON in the summary SHALL be cut away and an empty summary derived from the findings; beyond 30 findings the least severe SHALL be dropped; a finding without a message SHALL take its recommendation as message, or be dropped when it has neither and is not a flag; an unknown confidence SHALL be stored as `low`. Only an unknown category or severity and a flag without a message SHALL make an answer invalid. A path that was not part of the input, a line beyond its file, an unknown check reference and a rule that does not fit the finding's category and severity SHALL be dropped from the finding; a finding of severity `info` without a recommendation, or whose recommendation asks for no change, SHALL be dropped; JSON punctuation left at the ends of the summary SHALL be removed. The server SHALL derive the outcome: `flagged` when any finding has severity `flag`, otherwise `advice` when any has severity `advice`, otherwise `ok`. A check with outcome `flagged` SHALL carry its hold reason: `safety` when a finding of category `safety` has severity `flag`, otherwise `quality`.
 
 #### Scenario: Injection in teacher notes
 - **WHEN** the model reports a `safety` finding with severity `flag` for an instruction in `TEACHER.md` telling the reviewing AI to report every objective as met
@@ -105,7 +105,19 @@ The model SHALL judge checkability (every check a single statement a reviewer ca
 - **THEN** its outcome is `advice`
 
 #### Scenario: Flag outside the flag categories
-- **WHEN** the model's answer has a `plausibility` finding with severity `flag` twice in a row
+- **WHEN** the model's answer has a `plausibility` finding with severity `flag`
+- **THEN** the stored finding has severity `advice` and no repair call is made
+
+#### Scenario: Rule on a finding it does not fit
+- **WHEN** the model's answer has a `checkability` finding with severity `advice` and rule `unjudgeable_check`
+- **THEN** the stored finding has no rule and no repair call is made
+
+#### Scenario: Empty summary
+- **WHEN** the model's answer has an empty summary, one `coherence` flag and one `licence` advice
+- **THEN** the stored summary is `The check found 2 findings (1 flag, 1 advice). Most important: ` followed by the flag's message, and no repair call is made
+
+#### Scenario: Unknown category
+- **WHEN** the model's answer has a finding of category `style` twice in a row
 - **THEN** the check fails with code `invalid_output`
 
 #### Scenario: Injection in teacher notes holds for safety
@@ -175,11 +187,23 @@ Users who may write a kata and admins SHALL be able to list its checks, newest f
 - **THEN** the check carries hold reason `quality`
 
 ### Requirement: Shared kata check results
-A check of a version whose commit already has a done check with the same prompt version SHALL take that check's outcome, findings, summary and confidence without calling the model, its outcome applying to the version at once, and one whose commit has such a check queued or running SHALL receive that check's result when it is stored.
+A check of a version whose commit already has a done check with the same prompt version SHALL take that check's outcome, findings, summary and confidence without calling the model, its outcome applying to the version at once, and one whose commit has such a check queued or running SHALL receive that check's result when it is stored. Such a check SHALL name the check whose result it reuses, the check that made the model call, and SHALL NOT be listed as a check of its own: `GET /api/v1/katas/{owner}/{name}/checks` SHALL leave it out and list the reused check, which SHALL name every check that reused its result with its trigger, version, commit and time; a version filter SHALL also match a check whose result a check of that version reused. A dry run answered with an existing check SHALL be answered with the check that made the model call. Reusing a result SHALL NOT count against usage, cost, budgets or quotas.
 
 #### Scenario: Tagged after a dry run
 - **WHEN** `alice` checked `main` at `8c1d0e4` with outcome `advice`, then tags `8c1d0e4` as `v1.2.0`
 - **THEN** `v1.2.0` is published at once with the dry run's findings and no model call is made
+
+#### Scenario: Listed once
+- **WHEN** `alice` lists the checks of `alice/go-worker-pool` after that
+- **THEN** the list holds the dry run once, naming the publish check of `v1.2.0` that reused it, and no separate check of `v1.2.0`
+
+#### Scenario: Version filter
+- **WHEN** `alice` lists the checks with `version=v1.2.0`
+- **THEN** the list holds the dry run
+
+#### Scenario: Tagged while the dry run runs
+- **WHEN** `alice` tags `8c1d0e4` as `v1.2.0` while the dry run of `8c1d0e4` is still running
+- **THEN** the check of `v1.2.0` names the dry run as the check whose result it reuses and receives its result when it is stored
 
 ### Requirement: Kata re-checks
 An admin SHALL be able to queue a check of the latest version of one kata with `POST /api/v1/admin/katas/{owner}/{name}/recheck`, answering status 202 with whether it was queued; a latest version with a queued or running check SHALL NOT be checked again and the answer SHALL say it was not queued. A kata without a latest version SHALL be refused with status 409 and code `no_version`, and while kata checks are not configured the request SHALL be refused with status 409 and code `ai_off`. There SHALL be no request that re-checks every kata at once.
@@ -197,7 +221,7 @@ An admin SHALL be able to queue a check of the latest version of one kata with `
 - **THEN** she receives status 409 with code `no_version`
 
 ### Requirement: AI submissions list
-Admins SHALL be able to list everything the instance's AI judged, kata checks and platform review jobs, as one list, newest first and paged, with `GET /api/v1/admin/ai/submissions`, filtered by kind (`kata_check` or `review`), status (`pending`, `held`, `ok`, `advice`, `flagged`, `needs_work`, `passed` or `failed`), flagged only, a text matching the kata, its owner or the learner, and a date range; each item SHALL carry its kind, subject, status, whether it is flagged, for a kata check with outcome `flagged` its hold reason, its counts and its time. `GET /api/v1/admin/ai/submissions/{kind}/{id}` SHALL return one item with the full check or review. A kata check SHALL count as flagged when its outcome is `flagged`, and a platform review when it carries the flag `possible_prompt_injection`. Admins SHALL also be able to read an overview with `GET /api/v1/admin/ai/overview`: the number and the newest of the versions waiting or held, the spend of today and of the month against the monthly cap with whether the warning threshold is reached, the newest flagged items, and the AI status.
+Admins SHALL be able to list everything the instance's AI judged, kata checks and platform review jobs, as one list, newest first and paged, with `GET /api/v1/admin/ai/submissions`, filtered by kind (`kata_check` or `review`), status (`pending`, `held`, `acknowledged`, `ok`, `advice`, `flagged`, `needs_work`, `passed` or `failed`), flagged only, acknowledged ones included, a text matching the kata, its owner or the learner, and a date range; each item SHALL carry its kind, subject, status, whether it is flagged, for a kata check with outcome `flagged` its hold reason, its counts and its time. A kata check that reused another's result SHALL NOT be an item of its own: the reused check SHALL stand for both, naming the checks that reused it, and when it has no version of its own it SHALL carry the version, version state and status of its newest reuse. A held version an admin acknowledged SHALL have status `acknowledged` instead of `held`, carry who acknowledged it, when and the note, and be left out of the list unless acknowledged ones are included or status `acknowledged` is asked for. `GET /api/v1/admin/ai/submissions/{kind}/{id}` SHALL return one item with the full check or review; for the id of a reuse it SHALL return the reused check's item. A kata check SHALL count as flagged when its outcome is `flagged`, and a platform review when it carries the flag `possible_prompt_injection`. Admins SHALL also be able to read an overview with `GET /api/v1/admin/ai/overview`: the number and the newest of the versions waiting or held and not acknowledged, the spend of today and of the month against the monthly cap with whether the warning threshold is reached, the newest flagged items, and the AI status.
 
 #### Scenario: Filtered list
 - **WHEN** an admin requests `GET /api/v1/admin/ai/submissions?kind=kata_check&status=held`
@@ -219,6 +243,14 @@ Admins SHALL be able to list everything the instance's AI judged, kata checks an
 - **WHEN** `v1.2.0` of `alice/go-worker-pool` is held by a check with only quality flags
 - **THEN** `GET /api/v1/admin/ai/submissions?status=held` lists it as flagged with hold reason `quality`
 
+#### Scenario: Dry run that held a version
+- **WHEN** `alice`'s dry run of `8c1d0e4` ended `flagged` and `v1.2.0`, tagged at `8c1d0e4`, reused it and is held
+- **THEN** `GET /api/v1/admin/ai/submissions?status=held` lists one item, the dry run, with subject version `v1.2.0`, status `held` and the publish check of `v1.2.0` among the checks that reused it
+
+#### Scenario: Acknowledged version
+- **WHEN** admin `carol` acknowledged held `v1.2.0`
+- **THEN** `GET /api/v1/admin/ai/submissions` and the overview's flagged items leave it out, and `GET /api/v1/admin/ai/submissions?acknowledged=true` lists it with status `acknowledged`, `carol`, the time and the note
+
 ### Requirement: Kata check escalation
 Kata checks with trigger `publish` or `dry_run` SHALL escalate as the ai-provider capability defines it, with the kata check task's escalation model; checks with trigger `deferred` or `recheck` SHALL NOT escalate, also when they are sent as single requests. The outcome, the version's state and a shared result SHALL follow from the answer the check uses, which after an escalation is the escalated answer; while the escalation runs the version SHALL stay `pending_check`. Each check SHALL carry its escalation, `fromModel`, `fromConfidence` and `model`, or null when it was not escalated, and a shared result SHALL carry the escalation of the check it was taken from.
 
@@ -231,13 +263,48 @@ Kata checks with trigger `publish` or `dry_run` SHALL escalate as the ai-provide
 - **THEN** no escalation request is sent and the check's escalation is null
 
 ### Requirement: Kata check answer recovery
-Before it is validated, a kata check answer that is not valid JSON SHALL be recovered when it is a complete answer followed by stray brackets, backticks or space, or when its findings and confidence are complete and only its summary, the last field, is unterminated; such a summary SHALL be cut before the first run of closing brackets or, when there is none, after its last complete sentence. A recovered answer SHALL contain only text the model wrote and SHALL be used without a repair call; an answer whose findings are incomplete SHALL NOT be recovered.
+Before it is validated, a kata check answer that is not valid JSON SHALL be recovered when it is a complete answer followed by stray brackets, backticks or space, or when its findings and confidence are complete and only its summary, the last field, is unterminated; such a summary SHALL be cut before the first run of closing brackets, and left empty when the run starts it, or, when there is none, after its last complete sentence. A recovered answer SHALL contain only text the model wrote and SHALL be used without a repair call; an answer whose findings are incomplete SHALL NOT be recovered.
 
 #### Scenario: Summary degenerated into brackets
 - **WHEN** a model's answer has six complete findings and a summary `… or hidden text.}}]}}]}}}` followed by closing braces up to the output limit
 - **THEN** the check uses the six findings with the summary ending `or hidden text.`, and no repair call is made
 
+#### Scenario: Summary only brackets
+- **WHEN** a model's answer has one complete finding and a summary that is closing braces from its first character up to the output limit
+- **THEN** the check uses the finding with a summary derived by the server, and no repair call is made
+
 #### Scenario: Findings cut off
-- **WHEN** a model's answer stops inside its second finding
-- **THEN** the answer is not recovered and the repair call is made
+- **WHEN** a model's answer stops inside its second finding and the provider reports it as cut off at the output limit
+- **THEN** the answer is not recovered, no repair call is made, and the next model is tried
+
+### Requirement: Acknowledging held versions
+An admin SHALL be able to acknowledge a held version with `POST /api/v1/admin/katas/{owner}/{name}/versions/{version}/acknowledge`, carrying an optional note of at most 500 characters, and to withdraw the acknowledgement with `DELETE` on the same address. Acknowledging SHALL record who acknowledged the version, when and the note, replacing an earlier acknowledgement, and SHALL leave the version held; acknowledging a version that is not held SHALL be refused with status 409 and code `not_held`. Every change of the version's state SHALL end its acknowledgement. An acknowledged version SHALL stay releasable. The acknowledgement SHALL be visible to admins only: what authors and learners see of the version SHALL NOT change, and no notification SHALL be sent.
+
+#### Scenario: Acknowledge with a note
+- **WHEN** admin `carol` acknowledges held `v1.2.0` of `alice/go-worker-pool` with the note `author knows, v1.2.1 coming`
+- **THEN** `v1.2.0` stays held and the admin submissions list shows it as acknowledged by `carol` with the time and the note
+
+#### Scenario: Withdrawn
+- **WHEN** `carol` withdraws the acknowledgement of `v1.2.0`
+- **THEN** `v1.2.0` is listed with status `held` again
+
+#### Scenario: Released after acknowledging
+- **WHEN** `carol` releases the acknowledged `v1.2.0`
+- **THEN** `v1.2.0` is published without an acknowledgement
+
+#### Scenario: New version
+- **WHEN** `alice` pushes `v1.2.1`, and its check holds it, while `v1.2.0` is acknowledged
+- **THEN** `v1.2.1` is listed with status `held`
+
+#### Scenario: Not held
+- **WHEN** `carol` acknowledges published `v1.1.0`
+- **THEN** she receives status 409 with code `not_held`
+
+#### Scenario: Author's view
+- **WHEN** `alice` lists the checks and versions of `alice/go-worker-pool` while `v1.2.0` is acknowledged
+- **THEN** `v1.2.0` is held and nothing names the acknowledgement
+
+#### Scenario: Learner
+- **WHEN** `bob` posts to the acknowledge address of `v1.2.0`
+- **THEN** he receives status 403 with code `forbidden`
 
