@@ -222,10 +222,24 @@ describe('workspace pages', () => {
     await ev.emit({ type: 'workspace.deleted', workspace: 'other' });
     await tick(f);
     expect(el.textContent).not.toContain('This workspace was deleted.');
-    await ev.emit({ type: 'workspace.deleted', workspace: 'w1' });
+    // The page confirms with the api before saying so (a stream reconnect also runs the callback);
+    // the handler waits for that request, so it is flushed before awaiting the emit.
+    const done = ev.emit({ type: 'workspace.deleted', workspace: 'w1' });
+    await tick(f);
+    http.expectOne('/api/v1/workspaces/w1').flush({ error: 'not_found' }, { status: 404, statusText: 'Not Found' });
+    await done;
     await tick(f);
     expect(el.textContent).toContain('This workspace was deleted.');
     expect(el.querySelector('a[href="/bob/workspaces"]')).not.toBeNull();
-    http.expectNone('/api/v1/workspaces/w1');
+  });
+
+  it('a stream reconnect does not claim a deletion when the workspace still exists', async () => {
+    const { http, f, el } = await openPage();
+    const done = ev.emit({ type: 'workspace.deleted', workspace: 'w1' });
+    await tick(f);
+    http.expectOne('/api/v1/workspaces/w1').flush(ws);
+    await done;
+    await tick(f);
+    expect(el.textContent).not.toContain('This workspace was deleted.');
   });
 });

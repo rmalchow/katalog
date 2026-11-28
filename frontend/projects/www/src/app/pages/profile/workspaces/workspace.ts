@@ -194,7 +194,9 @@ export class WorkspacePage {
   constructor() {
     effect(() => void this.load(this.id()));
     inject(Events).on(['workspace.updated'], (e) => e.workspace === this.id(), () => this.refresh());
-    inject(Events).on(['workspace.deleted'], (e) => e.workspace === this.id(), () => this.deleted.set(true));
+    // on() also runs the callback after every stream reconnect (hello), so confirm with the api instead of
+    // trusting the call: only a 404 means the workspace is gone.
+    inject(Events).on(['workspace.deleted'], (e) => e.workspace === this.id(), () => this.confirmDeleted());
     // A typed objective is unsaved input (follow-agent design.md Decision 6).
     inject(UnsavedInput).track(() => this.objectiveChanged() && !this.savingObjective() && !this.deleting());
     this.api.get<{ personas: Persona[] }>('/api/v1/personas').then((r) => this.personas.set(r.personas), () => {});
@@ -205,6 +207,14 @@ export class WorkspacePage {
     this.ws.set(w);
     this.form.setValue({ persona: ref(w.persona), agent: ref(w.agent) });
     this.objectiveForm.setValue({ objective: w.objective });
+  }
+
+  private async confirmDeleted() {
+    try {
+      await this.api.get<Workspace>(`/api/v1/workspaces/${this.id()}`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) this.deleted.set(true);
+    }
   }
 
   private async load(id: string) {
