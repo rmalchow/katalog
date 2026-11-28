@@ -118,10 +118,10 @@ func (c Chain) Run(ctx context.Context, req Request, validate func(raw []byte) [
 			last = perr
 			continue
 		}
-		viol := check(rs, resp.Raw, validate)
+		raw, viol := evaluate(rs, r, resp, validate)
 		if len(viol) > 0 {
 			tk.end(ctx, OutcomeInvalid, viol[0])
-			r.Repair = &Repair{Answer: string(resp.Raw), Violations: viol}
+			r.Repair = &Repair{Answer: TrimDegenerate(string(resp.Raw)), Violations: viol}
 			resp, tk, perr, gerr = c.try(ctx, &res, r)
 			if gerr != nil {
 				return res, gerr
@@ -133,7 +133,7 @@ func (c Chain) Run(ctx context.Context, req Request, validate func(raw []byte) [
 				last = perr
 				continue
 			}
-			viol = check(rs, resp.Raw, validate)
+			raw, viol = evaluate(rs, r, resp, validate)
 		}
 		if len(viol) > 0 {
 			tk.end(ctx, OutcomeInvalid, viol[0])
@@ -142,7 +142,7 @@ func (c Chain) Run(ctx context.Context, req Request, validate func(raw []byte) [
 			continue
 		}
 		tk.end(ctx, OutcomeOK, "")
-		res.Raw, res.Model, res.Requested = resp.Raw, resp.Model, m
+		res.Raw, res.Model, res.Requested = raw, resp.Model, m
 		if res.Model == "" {
 			res.Model = m
 		}
@@ -314,7 +314,7 @@ func (c Chain) Repair(ctx context.Context, req Request, answer string, violation
 	if err != nil {
 		return res, &Error{Kind: KindBadRequest, Message: "invalid answer schema: " + err.Error()}
 	}
-	req.Repair = &Repair{Answer: answer, Violations: violations}
+	req.Repair = &Repair{Answer: TrimDegenerate(answer), Violations: violations}
 	resp, tk, perr, gerr := c.try(ctx, &res, req)
 	if gerr != nil {
 		return res, gerr
@@ -322,13 +322,14 @@ func (c Chain) Repair(ctx context.Context, req Request, answer string, violation
 	if perr != nil {
 		return res, perr
 	}
-	if viol := check(rs, resp.Raw, validate); len(viol) > 0 {
+	raw, viol := evaluate(rs, req, resp, validate)
+	if len(viol) > 0 {
 		tk.end(ctx, OutcomeInvalid, viol[0])
 		res.FailedRaw = string(resp.Raw)
 		return res, &Error{Kind: KindInvalidOutput, Message: Redact("the answer did not match the schema: "+viol[0], "")}
 	}
 	tk.end(ctx, OutcomeOK, "")
-	res.Raw, res.Model, res.Requested = resp.Raw, resp.Model, req.Model
+	res.Raw, res.Model, res.Requested = raw, resp.Model, req.Model
 	if res.Model == "" {
 		res.Model = req.Model
 	}

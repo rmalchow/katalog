@@ -51,6 +51,7 @@ type AdminAiItem struct {
 	Trigger    string         `json:"trigger"`
 	Counts     any            `json:"counts"` // katacheck.Counts, or {met, total} for a review
 	WaitReason *string        `json:"waitReason"`
+	HoldReason *string        `json:"holdReason"` // kata check of outcome flagged: safety | quality
 	CreatedAt  time.Time      `json:"createdAt"`
 	FinishedAt *time.Time     `json:"finishedAt"`
 }
@@ -111,10 +112,14 @@ type kataItemRow struct {
 
 func (r kataItemRow) item(ready bool, reason string) AdminAiItem {
 	commit := r.CommitSHA
+	fs := findingsOf(r.Findings)
 	it := AdminAiItem{Kind: KindKataCheck, ID: r.ID, Status: r.Status, Trigger: r.Trigger, CreatedAt: r.CreatedAt,
 		FinishedAt: r.FinishedAt, Flagged: r.Outcome != nil && *r.Outcome == katacheck.OutcomeFlagged,
 		Subject: AdminAiSubject{Kata: CheckKata{ID: r.KataID, Owner: r.Owner, Name: r.Name}, Commit: &commit},
-		Counts:  katacheck.Count(findingsOf(r.Findings))}
+		Counts:  katacheck.Count(fs)}
+	if r.Outcome != nil {
+		it.HoldReason = katacheck.HoldReason(*r.Outcome, fs)
+	}
 	if r.Major != nil {
 		tag := Semver{*r.Major, *r.Minor, *r.Patch}.String()
 		it.Subject.Version = &tag
@@ -469,7 +474,7 @@ func (h *Handlers) ReleaseVersion(w http.ResponseWriter, r *http.Request) {
 			stateOpts{unchecked: finished == 0, release: &release{by: admin.ID, note: body.Note}}); err != nil {
 			return err
 		}
-		return notifyVersion(ctx, tx, v.ID, eventReleased, 0, 0)
+		return notifyVersion(ctx, tx, v.ID, eventReleased, 0, 0, "")
 	})
 	if failCheck(w, err) {
 		return

@@ -188,6 +188,16 @@ export type KataCheckSeverity = 'flag' | 'advice' | 'info';
 /** Why a `pending_check` version waits (kata-checks Decision 11); computed per read. */
 export type KataCheckWaitReason = 'checking' | 'budget_exhausted' | 'provider_unavailable' | 'check_failed' | 'checks_off';
 export type KataVersionStateName = 'pending_check' | 'published' | 'held';
+/**
+ * Why a check of outcome `flagged` holds its version (kata-check-quality-gate): `safety` for a safety flag,
+ * `quality` when only quality flags were found (the kata cannot be achieved as written).
+ */
+export type KataCheckHoldReason = 'safety' | 'quality';
+/** How the hold reason is shown to authors and admins. */
+export const HOLD_REASON: Record<KataCheckHoldReason, string> = {
+  safety: 'Safety concerns',
+  quality: 'Does not meet our quality criteria',
+};
 export type KataCheckCounts = { flag: number; advice: number; info: number };
 
 /** A finding of a kata check: from the deterministic pre-checks or from the model (kata-checks Decisions 4, 6). */
@@ -241,6 +251,8 @@ export interface KataCheck {
   /** Queued and waiting for the monthly AI budget. */
   budgetWait: boolean;
   outcome: KataCheckOutcome | null;
+  /** Set for outcome `flagged`; absent from an older api. */
+  holdReason?: KataCheckHoldReason | null;
   counts: KataCheckCounts | null;
   confidence: 'low' | 'medium' | 'high' | null;
   /** null until `done` and when not escalated; absent from an older api (review-escalation). */
@@ -305,6 +317,8 @@ export interface AdminAiItem {
   /** Kata check: severity counts; review: objectives met of total. */
   counts: Partial<KataCheckCounts> & { met?: number; total?: number } | null;
   waitReason: KataCheckWaitReason | null;
+  /** A kata check of outcome `flagged`: why it holds its version; absent from an older api. */
+  holdReason?: KataCheckHoldReason | null;
   createdAt: string;
   finishedAt: string | null;
 }
@@ -378,7 +392,14 @@ export interface KataVersionItem {
   /** Published without a check. */
   unchecked?: boolean;
   /** Writers and admins: the version's newest check; null without one. */
-  check?: { id: string; state: KataCheckJobState; outcome: KataCheckOutcome | null; counts: KataCheckCounts | null; waitReason: KataCheckWaitReason | null } | null;
+  check?: {
+    id: string;
+    state: KataCheckJobState;
+    outcome: KataCheckOutcome | null;
+    holdReason?: KataCheckHoldReason | null;
+    counts: KataCheckCounts | null;
+    waitReason: KataCheckWaitReason | null;
+  } | null;
 }
 
 /** GET /api/v1/katas/{owner}/{name}/versions/{version|latest}. */

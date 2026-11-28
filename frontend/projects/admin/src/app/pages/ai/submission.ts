@@ -5,6 +5,7 @@ import {
   ApiError,
   Badge,
   Confirm,
+  HOLD_REASON,
   Notice,
   Props,
   Section,
@@ -75,6 +76,7 @@ export function escalationText(e: AiEscalation | null | undefined): string {
           <kt-badge [tone]="status[i.status].tone" data-testid="item-status">{{ status[i.status].label }}</kt-badge>
           @if (i.flagged) { <kt-badge tone="bad" icon="warn">flagged</kt-badge> }
           @if (i.waitReason) { <span class="muted">{{ waitReason[i.waitReason] }}</span> }
+          @if (i.holdReason) { <span class="muted" data-testid="hold-reason">{{ holdReason[i.holdReason] }}</span> }
           <kt-time [value]="i.createdAt" mode="datetime" />
         </p>
         @if (recheckResult(); as r) { <kt-notice tone="ok" icon="ok" data-testid="recheck-result">{{ recheckText(r) }}</kt-notice> }
@@ -169,6 +171,7 @@ export class AiSubmission {
   protected readonly status = ITEM_STATUS;
   protected readonly kindLabel = KIND_LABEL;
   protected readonly waitReason = WAIT_REASON;
+  protected readonly holdReason = HOLD_REASON;
   protected readonly severity = SEVERITY;
   protected readonly subject = itemSubject;
   protected readonly counts = itemCounts;

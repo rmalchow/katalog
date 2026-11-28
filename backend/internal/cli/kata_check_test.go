@@ -151,6 +151,21 @@ func TestKataCheckFlagged(t *testing.T) {
 	}
 }
 
+// Held for quality: the dry run says the version would be held because it does not meet the quality
+// criteria (kata-check-quality-gate).
+func TestKataCheckQualityHold(t *testing.T) {
+	f, env, _ := newKataCheckFixture(t)
+	done := doneCheck("flagged", "flag", "advice")
+	done["holdReason"] = "quality"
+	f.state(func() { f.checkStates = []map[string]any{done} })
+	stdout, stderr, code := run(t, env, "kata", "check", "alice/go-worker-pool")
+	if code != 1 || !strings.Contains(stderr, "main (3f9ab27) would be held: does not meet our quality criteria (1 flagged finding)") {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	wantAll(t, "stdout", stdout, "main (3f9ab27): flagged (does not meet our quality criteria) · 1 flag, 1 advice",
+		"would be held for an admin instead of being published: it does not meet our quality criteria.")
+}
+
 // Already checked: 200 with the earlier result, no wait.
 func TestKataCheckDuplicate(t *testing.T) {
 	f, env, clone := newKataCheckFixture(t)

@@ -66,8 +66,10 @@ Abandoned drafts: never delete one on your own. Ask the user, and only on their 
     first lines say: the kata's text and files, also of a private kata, are sent to the instance's AI
     provider. If it says kata checks are not enabled, skip this section.
 13. Go through every finding and its recommendation (the `→` line) with the user. Fix every FLAG
-    (safety) finding before publishing: a version with one is held for an admin instead of being
-    published. Propose fixes for ADVICE. Never hide or reword text just to get past the check: the
+    finding before publishing: a version with one is held for an admin instead of being published.
+    A FLAG is a safety problem, or a quality flag ("does not meet our quality criteria"): the files
+    contradict each other, an objective cannot be met by following the README, or a check cannot
+    be judged from the learner's code. Propose fixes for ADVICE. Never hide or reword text just to get past the check: the
     check exists for the learners' agents that will read the kata. After fixing, commit,
     `git push origin main` and check again (10 checks a day; an unchanged commit is not checked twice).
 

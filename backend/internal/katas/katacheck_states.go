@@ -192,10 +192,11 @@ func (s *Service) applyCheckResult(ctx context.Context, tx *gorm.DB, checkID, vi
 				return err
 			}
 		}
-		if err := notifyVersion(ctx, tx, vid, eventHeld, recs, flags); err != nil {
+		hold := *katacheck.HoldReason(outcome, findings)
+		if err := notifyVersion(ctx, tx, vid, eventHeld, recs, flags, hold); err != nil {
 			return err
 		}
-		return notifyFlaggedAdmins(ctx, tx, checkID, vid, findings)
+		return notifyFlaggedAdmins(ctx, tx, checkID, vid, findings, hold)
 	}
 	switch v.State {
 	case StatePublished:
@@ -204,7 +205,7 @@ func (s *Service) applyCheckResult(ctx context.Context, tx *gorm.DB, checkID, vi
 		if err := s.setVersionState(ctx, tx, vid, StatePublished, stateOpts{}); err != nil {
 			return err
 		}
-		return notifyVersion(ctx, tx, vid, eventPublished, recs, flags)
+		return notifyVersion(ctx, tx, vid, eventPublished, recs, flags, "")
 	}
 }
 
@@ -232,7 +233,7 @@ func checkFailed(ctx context.Context, tx *gorm.DB, job ai.Job, code string) erro
 		if err := d.svc.setVersionState(ctx, tx, vid, StatePublished, stateOpts{unchecked: true}); err != nil {
 			return err
 		}
-		if err := notifyVersion(ctx, tx, vid, eventPublishedUnchecked, 0, 0); err != nil {
+		if err := notifyVersion(ctx, tx, vid, eventPublishedUnchecked, 0, 0, ""); err != nil {
 			return err
 		}
 	}
@@ -253,8 +254,9 @@ func versionInfo(ctx context.Context, tx *gorm.DB, vid uuid.UUID) (*repos.Reposi
 	return &repo, ref, v.Semver().String(), err
 }
 
-// notifyVersion sends kata_version_checked to the kata's writers.
-func notifyVersion(ctx context.Context, tx *gorm.DB, vid uuid.UUID, event string, recs, flags int) error {
+// notifyVersion sends kata_version_checked to the kata's writers; hold is the hold reason of a held
+// version (safety or quality), else "".
+func notifyVersion(ctx context.Context, tx *gorm.DB, vid uuid.UUID, event string, recs, flags int, hold string) error {
 	repo, ref, tag, err := versionInfo(ctx, tx, vid)
 	if err != nil {
 		return err
@@ -263,16 +265,19 @@ func notifyVersion(ctx context.Context, tx *gorm.DB, vid uuid.UUID, event string
 	if err != nil {
 		return err
 	}
+	data := map[string]any{"kata": ref, "version": tag, "event": event, "recommendations": recs, "flags": flags}
+	if hold != "" {
+		data["hold"] = hold
+	}
 	return notifications.Notify(ctx, tx, notifications.N{
-		Type: TypeKataVersionChecked, Users: writers, Actor: uuid.Nil, KataID: &repo.ID,
-		Data: map[string]any{"kata": ref, "version": tag, "event": event, "recommendations": recs, "flags": flags},
-		Key:  fmt.Sprintf("%s:%s:%s", TypeKataVersionChecked, vid, event),
+		Type: TypeKataVersionChecked, Users: writers, Actor: uuid.Nil, KataID: &repo.ID, Data: data,
+		Key: fmt.Sprintf("%s:%s:%s", TypeKataVersionChecked, vid, event),
 	})
 }
 
 // notifyFlaggedAdmins sends kata_check_flagged for check id to every active admin who is not a
-// writer of the kata (for a platform kata nobody: its writers are the admins).
-func notifyFlaggedAdmins(ctx context.Context, tx *gorm.DB, checkID, vid uuid.UUID, findings []katacheck.Finding) error {
+// writer of the kata (for a platform kata nobody: its writers are the admins); hold is the reason.
+func notifyFlaggedAdmins(ctx context.Context, tx *gorm.DB, checkID, vid uuid.UUID, findings []katacheck.Finding, hold string) error {
 	repo, ref, tag, err := versionInfo(ctx, tx, vid)
 	if err != nil {
 		return err
@@ -312,7 +317,7 @@ func notifyFlaggedAdmins(ctx context.Context, tx *gorm.DB, checkID, vid uuid.UUI
 	sort.Strings(paths)
 	return notifications.Notify(ctx, tx, notifications.N{
 		Type: TypeKataCheckFlagged, Users: users, Actor: uuid.Nil, KataID: &repo.ID,
-		Data: map[string]any{"kata": ref, "version": tag, "flags": flags, "paths": paths, "check": checkID.String()},
+		Data: map[string]any{"kata": ref, "version": tag, "flags": flags, "paths": paths, "check": checkID.String(), "hold": hold},
 		Key:  TypeKataCheckFlagged + ":" + checkID.String(),
 	})
 }
@@ -329,7 +334,7 @@ func dataInt(d map[string]any, k string) int {
 	return int(f)
 }
 
-// renderKataVersionChecked renders data {kata, version, event, recommendations, flags}.
+// renderKataVersionChecked renders data {kata, version, event, recommendations, flags, hold}.
 func renderKataVersionChecked(r notifications.Row) notifications.Rendered {
 	kata := r.KataPath
 	if kata == "" {
@@ -341,6 +346,12 @@ func renderKataVersionChecked(r notifications.Row) notifications.Rendered {
 	name := kata + " " + version
 	switch r.Data["event"] {
 	case eventHeld:
+		if r.Data["hold"] == katacheck.HoldQuality {
+			return notifications.Rendered{Title: name + " held: does not meet our quality criteria",
+				Text: "The automated check found that the kata cannot be achieved as written; it is not published. " +
+					"Open the checks for the findings and recommendations, and push a fixed version.",
+				Link: link}
+		}
 		return notifications.Rendered{Title: fmt.Sprintf("%s held: %s", name, plural(flags, "safety issue", "safety issues")),
 			Text: "The automated check flagged the version; it is not published. Open the checks for the findings and recommendations.",
 			Link: link}
@@ -545,7 +556,9 @@ func (s *Service) versionItems(ctx context.Context, db *gorm.DB, repo *repos.Rep
 				lp = &r
 				vc := &VersionCheck{ID: r.ID, Outcome: r.Outcome, State: checkStateOf(r)}
 				if r.Outcome != nil {
-					vc.Counts = katacheck.Count(findingsOf(r.Findings))
+					fs := findingsOf(r.Findings)
+					vc.Counts = katacheck.Count(fs)
+					vc.HoldReason = katacheck.HoldReason(*r.Outcome, fs)
 				}
 				it.Check = vc
 			}

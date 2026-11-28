@@ -125,5 +125,6 @@ func messageResponse(msg *anthropic.Message) (Response, error) {
 		}
 	}
 	res.Raw = json.RawMessage(text.String())
+	res.Truncated = msg.StopReason == anthropic.StopReasonMaxTokens
 	return res, nil
 }

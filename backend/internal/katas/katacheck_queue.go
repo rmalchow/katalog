@@ -132,7 +132,7 @@ func (s *Service) queueVersionChecks(ctx context.Context, repo *repos.Repository
 				if err := s.setVersionState(ctx, tx, vid, StatePublished, stateOpts{unchecked: true}); err != nil {
 					return err
 				}
-				return notifyVersion(ctx, tx, vid, eventPublishedUnchecked, 0, 0)
+				return notifyVersion(ctx, tx, vid, eventPublishedUnchecked, 0, 0, "")
 			}
 			ref, err := Ref(ctx, tx, repo)
 			if err != nil {

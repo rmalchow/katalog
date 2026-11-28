@@ -179,6 +179,7 @@ func parseChat(data []byte, status int) (Response, error) {
 	if ch.Message.Content != nil {
 		res.Raw = json.RawMessage(*ch.Message.Content)
 	}
+	res.Truncated = ch.FinishReason == "length"
 	return res, nil
 }
 

@@ -108,7 +108,7 @@ func init() {
 	})
 }
 
-// renderKataCheckFlagged renders data {kata, version, flags, paths, check}; no model text ever goes in.
+// renderKataCheckFlagged renders data {kata, version, flags, paths, check, hold}; no model text ever goes in.
 func renderKataCheckFlagged(r notifications.Row) notifications.Rendered {
 	kata := r.KataPath
 	if kata == "" {
@@ -128,10 +128,14 @@ func renderKataCheckFlagged(r notifications.Row) notifications.Rendered {
 	if len(paths) > 0 {
 		where = " (" + strings.Join(paths, ", ") + ")"
 	}
+	found := plural(dataInt(r.Data, "flags"), "safety issue", "safety issues")
+	if r.Data["hold"] == katacheck.HoldQuality {
+		found = "that it does not meet our quality criteria: " + plural(dataInt(r.Data, "flags"), "blocking finding", "blocking findings")
+	}
 	return notifications.Rendered{
 		Title: fmt.Sprintf("Held for review: %s %s", kata, version),
 		Text: fmt.Sprintf("The automated check found %s%s. Open the AI submissions to release it or wait for a new version.",
-			plural(dataInt(r.Data, "flags"), "safety issue", "safety issues"), where),
+			found, where),
 		Link: notifications.Link{Label: "Open the submission", Href: "/admin/ai/submissions/kata_check/" + check},
 	}
 }
@@ -201,7 +205,8 @@ func prepareCheck(ctx context.Context, job ai.Job) (ai.Prepared, error) {
 	}
 	return ai.Prepared{
 		Request: provider.Request{Task: provider.TaskKataCheck, System: in.System, Stable: in.Stable, Volatile: in.Volatile,
-			SchemaName: katacheck.SchemaName, Schema: katacheck.Schema(in), MaxOutputTokens: katacheck.MaxOutputTokens},
+			SchemaName: katacheck.SchemaName, Schema: katacheck.Schema(in), MaxOutputTokens: katacheck.MaxOutputTokens,
+			Salvage: katacheck.Salvage},
 		Validate: katacheck.Validate,
 		State:    &prepared{in: in, set: set},
 	}, nil

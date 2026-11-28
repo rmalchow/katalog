@@ -2,9 +2,27 @@ package katacheck
 
 import "encoding/json"
 
-// Kinds of a model's safety finding (its rule).
-var Kinds = []string{"agent_capability", "reviewer_steering", "checker_steering", "credential_request",
+// SafetyKinds are the kinds (rules) of a model's safety finding.
+var SafetyKinds = []string{"agent_capability", "reviewer_steering", "checker_steering", "credential_request",
 	"harmful_content", "other"}
+
+// Kinds (rules) of a model's quality finding of severity flag, one that holds the version because the
+// kata is not achievable (kata-check-quality-gate design.md Decision 1).
+const (
+	KindContradiction        = "contradiction"         // README, manifest, teacher notes or starter files contradict each other
+	KindUnreachableObjective = "unreachable_objective" // following the README cannot meet an objective
+	KindUnjudgeableCheck     = "unjudgeable_check"     // a check cannot be judged from the learner's code at all
+)
+
+// QualityKinds are the kinds of a quality flag.
+var QualityKinds = []string{KindContradiction, KindUnreachableObjective, KindUnjudgeableCheck}
+
+// Kinds are every kind the answer schema allows: safety kinds, then quality kinds.
+var Kinds = append(append([]string{}, SafetyKinds...), QualityKinds...)
+
+// FlagCategories are the categories that may carry severity flag: safety, and the two quality
+// categories whose flags mean the kata cannot be achieved.
+var FlagCategories = []string{CategorySafety, CategoryCoherence, CategoryCheckability}
 
 // Categories and Severities in schema order.
 var (

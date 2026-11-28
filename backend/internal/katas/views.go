@@ -106,6 +106,7 @@ type VersionCheck struct {
 	ID         uuid.UUID        `json:"id"`
 	State      string           `json:"state"`
 	Outcome    *string          `json:"outcome"`
+	HoldReason *string          `json:"holdReason"` // safety | quality for outcome flagged, else null
 	Counts     katacheck.Counts `json:"counts"`
 	WaitReason *string          `json:"waitReason"`
 }

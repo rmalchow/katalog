@@ -12,9 +12,9 @@ missing: `cd katas && git clone {{.GitURL}}/<owner>/<name>.git` and then `katalo
 
 1. Make the change in `katas/<name>/`, `katalog kata validate`, commit, `git push origin main`,
    then `katalog kata check` as in `katalog-create-kata` (its text and files go to the instance's AI
-   provider; fix every FLAG finding before tagging: a version with one is held for an admin; never
-   hide or reword text just to pass). Pushing `main` changes nothing for learners; they get the
-   latest published *version*.
+   provider; fix every FLAG finding, safety or quality, before tagging: a version with one is held
+   for an admin; never hide or reword text just to pass). Pushing `main` changes nothing for
+   learners; they get the latest published *version*.
 2. Pick the number from the latest tag (`git tag --list 'v*' --sort=-v:refname | head -1`):
    - patch (`v1.0.1`): wording, typos, clearer instructions or teacher notes; objectives and
      checks unchanged;

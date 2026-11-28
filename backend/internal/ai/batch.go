@@ -202,8 +202,8 @@ func (s *Service) finishBatchJob(ctx context.Context, v view, prov provider.Prov
 	}
 	req := prep.Request
 	req.Task, req.Model = k.Task, b.Model
-	raw, model := r.Response.Raw, r.Response.Model
-	viol, err := provider.Check(req.Schema, raw, prep.Validate)
+	model := r.Response.Model
+	raw, viol, err := provider.CheckResponse(req, r.Response, prep.Validate)
 	if err != nil {
 		if rerr := s.recordBatchCall(ctx, v, b, job, task, r, provider.OutcomeOK, ""); rerr != nil {
 			return rerr
@@ -221,7 +221,7 @@ func (s *Service) finishBatchJob(ctx context.Context, v view, prov provider.Prov
 		// The repair goes through the normal gate as a single request.
 		ch := provider.Chain{Provider: prov, Models: []string{b.Model}, Timeout: time.Duration(v.eff.TimeoutSeconds) * time.Second,
 			Breaker: dbBreaker{s}, Sleep: s.Sleep, Gate: s.gate(v, job, k, gateOpts{MaxWait: jobGateWait})}
-		res, err := ch.Repair(ctx, req, string(raw), viol, prep.Validate)
+		res, err := ch.Repair(ctx, req, string(r.Response.Raw), viol, prep.Validate)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil

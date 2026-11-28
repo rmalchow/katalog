@@ -53,7 +53,8 @@ type kataCheckView struct {
 	Trigger      string             `json:"trigger"` // publish | dry_run | recheck
 	State        string             `json:"state"`   // queued | running | done | failed
 	BudgetWait   bool               `json:"budgetWait"`
-	Outcome      *string            `json:"outcome"` // ok | advice | flagged
+	Outcome      *string            `json:"outcome"`    // ok | advice | flagged
+	HoldReason   *string            `json:"holdReason"` // safety | quality for flagged
 	Counts       kataCheckCounts    `json:"counts"`
 	VersionState *kataVersionState  `json:"versionState"`
 	Summary      *string            `json:"summary"`
@@ -83,10 +84,20 @@ type kataVersionItem struct {
 		ID         string          `json:"id"`
 		State      string          `json:"state"`
 		Outcome    *string         `json:"outcome"`
+		HoldReason *string         `json:"holdReason"` // safety | quality for flagged
 		Counts     kataCheckCounts `json:"counts"`
 		WaitReason *string         `json:"waitReason"`
 	} `json:"check"`
 }
+
+// qualityText is how the CLI names the hold reason quality (kata-check-quality-gate).
+const qualityText = "does not meet our quality criteria"
+
+// quality reports whether a hold reason is quality.
+func quality(reason *string) bool { return reason != nil && *reason == "quality" }
+
+// heldForQuality reports whether the version is held because its check found it not achievable.
+func (v *kataVersionItem) heldForQuality() bool { return v.Check != nil && quality(v.Check.HoldReason) }
 
 func (v *kataVersionItem) waitReason() string {
 	if v.Check == nil || v.Check.WaitReason == nil {
@@ -114,6 +125,9 @@ func (v *kataVersionItem) stateText() string {
 		}
 		return "being checked …"
 	case "held":
+		if v.heldForQuality() {
+			return "held for an admin (" + qualityText + ")"
+		}
 		return "held for an admin (flagged)"
 	case "published":
 		if v.Unchecked {
@@ -375,6 +389,13 @@ func (c *ctx) finishKataCheck(raw json.RawMessage, st kataCheckState) error {
 	case "done":
 		if ch.outcome() == "flagged" {
 			e := failErr("kata_check_flagged", "%s has %s", ch.targetLabel(), plural(ch.Counts.Flag, "flagged finding"))
+			footer := "A version with flagged findings is held for an admin instead of being published. Fix them before you tag."
+			if quality(ch.HoldReason) {
+				e = failErr("kata_check_flagged", "%s would be held: %s (%s)", ch.targetLabel(), qualityText,
+					plural(ch.Counts.Flag, "flagged finding"))
+				footer = "A version like this would be held for an admin instead of being published: it " + qualityText +
+					". Fix the flagged findings before you tag."
+			}
 			if c.json {
 				if err := c.printJSON(map[string]any{"error": e, "check": raw}); err != nil {
 					return err
@@ -382,7 +403,7 @@ func (c *ctx) finishKataCheck(raw json.RawMessage, st kataCheckState) error {
 				return e
 			}
 			printKataCheck(c.Stdout, *ch)
-			fmt.Fprintln(c.Stdout, "A version with flagged findings is held for an admin instead of being published. Fix them before you tag.")
+			fmt.Fprintln(c.Stdout, footer)
 			return e
 		}
 		if c.json {
@@ -410,7 +431,11 @@ func (c *ctx) finishKataCheck(raw json.RawMessage, st kataCheckState) error {
 
 // printKataCheck prints the result line, every finding, and the summary.
 func printKataCheck(w io.Writer, ch kataCheckView) {
-	parts := []string{ch.targetLabel() + ": " + ch.outcome()}
+	head := ch.targetLabel() + ": " + ch.outcome()
+	if quality(ch.HoldReason) {
+		head += " (" + qualityText + ")"
+	}
+	parts := []string{head}
 	if n := ch.countsText(); n != "" {
 		parts = append(parts, n)
 	}
@@ -689,6 +714,9 @@ func (c *ctx) finishVersionWait(r *kataChecksRead, v *kataVersionItem) error {
 			flags = v.Check.Counts.Flag
 		}
 		e := failErr("version_held", "%s is held: %s", tag, plural(flags, "flagged finding"))
+		if v.heldForQuality() {
+			e = failErr("version_held", "%s is held: %s (%s)", tag, qualityText, plural(flags, "flagged finding"))
+		}
 		if c.json {
 			if err := c.printJSON(map[string]any{"error": e, "versions": r.versionsRaw, "checks": r.checksRaw}); err != nil {
 				return err
@@ -696,6 +724,9 @@ func (c *ctx) finishVersionWait(r *kataChecksRead, v *kataVersionItem) error {
 			return e
 		}
 		held := "held for an admin instead of being published"
+		if v.heldForQuality() {
+			held += ": it " + qualityText
+		}
 		if escalated != "" {
 			held += " (" + strings.TrimPrefix(escalated, "; ") + ")"
 		}

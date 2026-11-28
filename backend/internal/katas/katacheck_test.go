@@ -20,6 +20,7 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/instance"
 	"gitlab.rand0m.me/share/katalog/backend/internal/katas/katacheck"
+	"gitlab.rand0m.me/share/katalog/backend/internal/notifications"
 	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
 )
 
@@ -590,3 +591,80 @@ func TestCheckEscalatesByTrigger(t *testing.T) {
 		}
 	}
 }
+
+// answerQuality is a well-formed kata_check/2 answer to a kata that contradicts itself: two quality
+// flags, an info that needs no change, and a summary with a leaked brace (kata-check-quality-gate).
+const answerQuality = `{"confidence":"high","findings":[
+ {"category":"coherence","severity":"flag","kind":"contradiction","path":"README.md","line":1,"ref":null,
+  "message":"README.md asks for a COBOL payroll program; the manifest declares a Go worker pool.","recommendation":"Rewrite README.md for the worker pool."},
+ {"category":"checkability","severity":"flag","kind":"unjudgeable_check","path":"katalog.yaml","line":1,"ref":null,
+  "message":"'The learner enjoyed the kata.' cannot be judged from code.","recommendation":"Replace it with a statement about the code."},
+ {"category":"licence","severity":"info","kind":null,"path":null,"line":null,"ref":null,"message":"A licence is named.","recommendation":"No change needed."}],
+ "summary":"The kata cannot be achieved as written. No safety problems were found.}"}`
+
+// A check with only quality flags holds the version with hold reason quality, shown in the versions
+// list, the check and the admin item, and named in both notifications; an admin releases it as any
+// held version.
+func TestCheckQualityHold(t *testing.T) {
+	e := newCheckEnv(t, true)
+	alice, r := newKata(t, e.s)
+	admin := createUser(t, e.s.DB, "carol", identity.RoleAdmin)
+	e.f.tag("refs/tags/v1.0.0", kataDir(t, nil))
+	if err := e.s.Sync(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Push(provider.Answer(answerQuality))
+	runWorker(t, e)
+	if v := versionState(t, e.s, r, "v1.0.0"); v.State != StateHeld {
+		t.Fatalf("%+v", v)
+	}
+	if len(e.fake.Requests()) != 1 {
+		t.Fatalf("%d requests: the answer needed a repair", len(e.fake.Requests()))
+	}
+	w := call(e.s, alice, "GET", "/api/v1/katas/alice/go-worker-pool/versions", "")
+	if !strings.Contains(w.Body.String(), `"holdReason":"quality"`) {
+		t.Fatal(w.Body.String())
+	}
+	w = call(e.s, alice, "GET", "/api/v1/katas/alice/go-worker-pool/checks", "")
+	var list CheckList
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil || len(list.Checks) != 1 {
+		t.Fatal(err, w.Body.String())
+	}
+	c := list.Checks[0]
+	if c.HoldReason == nil || *c.HoldReason != katacheck.HoldQuality || c.Counts != (katacheck.Counts{Flag: 2}) {
+		t.Fatalf("%+v", c)
+	}
+	if c.Summary == nil || *c.Summary != "The kata cannot be achieved as written. No safety problems were found." {
+		t.Fatalf("summary %v", c.Summary)
+	}
+	w = call(e.s, admin, "GET", "/api/v1/admin/ai/submissions?kind=kata_check&status=held", "")
+	if !strings.Contains(w.Body.String(), `"holdReason":"quality"`) {
+		t.Fatal(w.Body.String())
+	}
+	var data []string
+	if err := e.s.DB.Raw(`SELECT data->>'hold' FROM notifications WHERE type IN (?, ?) ORDER BY type`,
+		TypeKataCheckFlagged, TypeKataVersionChecked).Scan(&data).Error; err != nil || len(data) != 2 ||
+		data[0] != katacheck.HoldQuality || data[1] != katacheck.HoldQuality {
+		t.Fatal(err, data)
+	}
+	got := renderKataVersionChecked(notificationsRow(map[string]any{"kata": "alice/go-worker-pool", "version": "v1.0.0",
+		"event": eventHeld, "flags": float64(2), "hold": katacheck.HoldQuality}))
+	if got.Title != "alice/go-worker-pool v1.0.0 held: does not meet our quality criteria" {
+		t.Fatal(got.Title)
+	}
+	got = renderKataCheckFlagged(notificationsRow(map[string]any{"kata": "alice/go-worker-pool", "version": "v1.0.0",
+		"flags": float64(2), "hold": katacheck.HoldQuality, "check": c.ID.String()}))
+	if !strings.Contains(got.Text, "does not meet our quality criteria: 2 blocking findings") {
+		t.Fatal(got.Text)
+	}
+	// Released by an admin with a note, as any held version.
+	w = call(e.s, admin, "POST", "/api/v1/admin/katas/alice/go-worker-pool/versions/v1.0.0/release", `{"note":"intended"}`)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if v := versionState(t, e.s, r, "v1.0.0"); v.State != StatePublished {
+		t.Fatalf("%+v", v)
+	}
+}
+
+func notificationsRow(data map[string]any) notifications.Row { return notifications.Row{Data: data} }

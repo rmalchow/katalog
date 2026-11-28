@@ -72,6 +72,9 @@ export function versionNotice(versions: readonly KataVersionItem[]): VersionNoti
   const v = versions.find((x) => x.state === 'pending_check' || x.state === 'held');
   if (!v) return null;
   if (v.state === 'held') {
+    if (v.check?.holdReason === 'quality') {
+      return { version: v.version, tone: 'bad', text: `Version ${v.version} is held: does not meet our quality criteria.`, checks: true };
+    }
     const n = v.check?.counts?.flag ?? 0;
     const issues = n ? `: ${n} safety ${n === 1 ? 'issue' : 'issues'}` : '';
     return { version: v.version, tone: 'bad', text: `Version ${v.version} is held${issues}.`, checks: true };

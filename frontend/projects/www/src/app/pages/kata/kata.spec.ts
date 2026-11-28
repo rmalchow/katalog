@@ -706,6 +706,14 @@ describe('KataPage Files', () => {
       expect(n.querySelector('a')?.getAttribute('href')).toBe('/katas/alice/go-worker-pool/settings#checks');
     });
 
+    it('writer: a version held for quality says it does not meet the quality criteria', async () => {
+      const versions = pending(null, 'held');
+      (versions[0] as unknown as { check: { holdReason: string } }).check.holdReason = 'quality';
+      const { el, http } = await open({ handle: 'alice' } as Me, '/katas/alice/go-worker-pool', {}, versions);
+      http.match(() => true);
+      expect(el.querySelector('[data-testid=version-notice]')?.textContent).toContain('Version v1.3.0 is held: does not meet our quality criteria.');
+    });
+
     it('learner: no notice even if the list carried such a version', async () => {
       const { el, http } = await open({ handle: 'bob' } as Me, '/katas/alice/go-worker-pool', {}, pending('checking'));
       http.match(() => true);

@@ -49,15 +49,20 @@ type Details struct {
 var severityRank = map[string]int{SeverityFlag: 0, SeverityAdvice: 1, SeverityInfo: 2}
 
 // Derive merges the pre-check findings and the model's findings and derives the outcome: a path not
-// sent in full, a line outside its file (or without a path) and an unknown ref are dropped from the
-// finding; findings are sorted flag, advice, info, then pre-checks before the model, then path and
-// line; the outcome is flagged with any flag, advice with any advice, else ok.
+// sent in full, a line outside its file (or without a path), an unknown ref and a kind that does not
+// fit the category are dropped from the finding; an info finding whose recommendation asks for no
+// change is dropped whole; the summary loses leaked JSON punctuation; findings are sorted flag,
+// advice, info, then pre-checks before the model, then path and line; the outcome is flagged with any
+// flag, advice with any advice, else ok.
 func Derive(a Answer, in *Input) Derived {
-	out := Derived{Summary: a.Summary, Confidence: a.Confidence, Findings: append([]Finding{}, in.Prechecks...)}
+	out := Derived{Summary: SanitizeSummary(a.Summary), Confidence: a.Confidence, Findings: append([]Finding{}, in.Prechecks...)}
 	for _, f := range a.Findings {
+		if f.Severity == SeverityInfo && NoOpRecommendation(f.Recommendation) {
+			continue // "No change needed": noise for the author (kata-check-quality-gate design.md Decision 6)
+		}
 		mf := Finding{Source: SourceModel, Category: f.Category, Severity: f.Severity, Message: f.Message,
 			Recommendation: f.Recommendation}
-		if f.Category == CategorySafety && f.Kind != nil {
+		if f.Kind != nil && kindFits(f.Category, f.Severity, *f.Kind) {
 			mf.Rule = strp(*f.Kind)
 		}
 		if f.Path != nil {
@@ -77,6 +82,14 @@ func Derive(a Answer, in *Input) Derived {
 	out.Counts = Count(out.Findings)
 	out.Outcome = Outcome(out.Counts)
 	return out
+}
+
+// kindFits: safety kinds belong to safety findings, quality kinds to quality flags.
+func kindFits(category, severity, kind string) bool {
+	if category == CategorySafety {
+		return slices.Contains(SafetyKinds, kind)
+	}
+	return severity == SeverityFlag && slices.Contains(FlagCategories, category) && slices.Contains(QualityKinds, kind)
 }
 
 // Count counts findings per severity.

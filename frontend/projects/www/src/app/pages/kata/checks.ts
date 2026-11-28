@@ -9,6 +9,7 @@ import {
   type BadgeTone,
   ErrorAlert,
   Events,
+  HOLD_REASON,
   Notice,
   Section,
   Time,
@@ -121,6 +122,7 @@ export class KataChecks {
   protected readonly already = signal<KataCheck | null>(null);
 
   protected readonly OUTCOME = OUTCOME;
+  protected readonly HOLD_REASON = HOLD_REASON;
   protected readonly SEVERITY = SEVERITY;
   protected readonly STATE = STATE;
   protected readonly md = renderReviewMarkdown;

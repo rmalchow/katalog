@@ -37,6 +37,10 @@ type Request struct {
 	// Repair, when set, makes this the one repair call: the model's previous answer goes back as an
 	// assistant message followed by the violations (filled by the chain).
 	Repair *Repair
+	// Salvage, when set, may turn an answer that is not valid JSON into a valid one built only from
+	// the answer's own complete parts (kata-check-quality-gate design.md Decision 4); it returns nil
+	// when it cannot. Never sent to a provider.
+	Salvage func(raw []byte) []byte `json:"-"`
 }
 
 // Repair is the previous answer and what was wrong with it.
@@ -61,6 +65,9 @@ type Response struct {
 	Model   string // the model the provider says it used
 	Usage   Usage
 	CostUSD *float64 // when the provider reports it (OpenRouter)
+	// Truncated: the provider says the answer stopped at the output limit (finish_reason "length",
+	// stop_reason "max_tokens").
+	Truncated bool
 }
 
 // Provider is one configured backend.
@@ -205,11 +212,14 @@ func parseRetryAfter(v string, now time.Time) time.Duration {
 	return 0
 }
 
-// repairText is the user message of the one repair call.
+// repairText is the user message of the one repair call: every violation, then what to do.
 func repairText(violations []string) string {
-	s := "Your answer did not match the schema:\n"
+	var b strings.Builder
+	b.WriteString("Your previous answer broke these rules:\n")
 	for _, v := range violations {
-		s += v + "\n"
+		b.WriteString("- " + v + "\n")
 	}
-	return s + "Answer again with corrected JSON only."
+	b.WriteString("Answer again with the complete corrected JSON object and nothing else. Keep what was right, " +
+		"fix exactly what is listed, close every string and bracket, and keep every text short.")
+	return b.String()
 }

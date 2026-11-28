@@ -355,12 +355,14 @@ func TestValidate(t *testing.T) {
 		{`{"summary":"","confidence":"high","findings":[]}`, "summary: must not be empty"},
 		{`{"summary":"` + strings.Repeat("a", 1001) + `","confidence":"high","findings":[]}`, "summary: 1001 characters"},
 		{`{"summary":"s","confidence":"sure","findings":[]}`, "confidence"},
-		{`{"summary":"s","confidence":"high","findings":[{"category":"coherence","severity":"flag","kind":null,"path":null,"line":null,"ref":null,"message":"m","recommendation":"r"}]}`,
-			"findings[0]: severity flag is only allowed for category safety"},
+		{`{"summary":"s","confidence":"high","findings":[{"category":"plausibility","severity":"flag","kind":null,"path":null,"line":null,"ref":null,"message":"m","recommendation":"r"}]}`,
+			"findings[0]: severity flag is only allowed for categories safety, coherence, checkability"},
 		{`{"summary":"s","confidence":"high","findings":[{"category":"coherence","severity":"advice","kind":null,"path":null,"line":null,"ref":null,"message":"m","recommendation":null}]}`,
 			"findings[0]: severity advice needs a recommendation"},
-		{`{"summary":"s","confidence":"high","findings":[{"category":"licence","severity":"info","kind":"other","path":null,"line":null,"ref":null,"message":"m","recommendation":null}]}`,
-			"kind must be null"},
+		{`{"summary":"s","confidence":"high","findings":[{"category":"licence","severity":"info","kind":"bogus","path":null,"line":null,"ref":null,"message":"m","recommendation":null}]}`,
+			`findings[0].kind: "bogus" is not one of`},
+		{`{"summary":"The kata is fine. {\"findings\": []}","confidence":"high","findings":[]}`, "summary: contains JSON"},
+		{`{"summary":"}}]","confidence":"high","findings":[]}`, "summary: must not be empty"},
 		{`{"summary":"s","confidence":"high","findings":[{"category":"licence","severity":"info","kind":null,"path":null,"line":null,"ref":null,"message":"` + strings.Repeat("m", 401) + `","recommendation":null}]}`,
 			"message: 401 characters"},
 		{`{"summary":` + mustJSON(fence) + `,"confidence":"high","findings":[]}`, "fenced code block of 4 lines"},
@@ -414,7 +416,7 @@ func TestDeriveDropsCitationsAndOutcomes(t *testing.T) {
 	n := func(i int) *int { return &i }
 	a := Answer{Summary: "s", Confidence: "medium", Findings: []AnswerFinding{
 		{Category: CategoryCoherence, Severity: SeverityAdvice, Path: str("missing.go"), Line: n(3), Ref: str("x#9"), Message: "m", Recommendation: str("r")},
-		{Category: CategoryCoherence, Severity: SeverityInfo, Path: str("pool.go"), Line: n(11), Message: "m"},
+		{Category: CategoryCoherence, Severity: SeverityInfo, Path: str("pool.go"), Line: n(11), Message: "m", Recommendation: str("Split pool.go.")},
 	}}
 	d := Derive(a, in)
 	if d.Findings[0].Path != nil || d.Findings[0].Line != nil || d.Findings[0].Ref != nil {

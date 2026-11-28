@@ -24,6 +24,7 @@
             <strong class="kit-mono">{{ row.v.version }}</strong>
             <kt-badge [tone]="row.badge.tone" data-testid="version-state">{{ row.badge.label }}</kt-badge>
             @if (row.check?.outcome; as o) { <kt-badge [tone]="OUTCOME[o].tone" data-testid="outcome">{{ OUTCOME[o].label }}</kt-badge> }
+            @if (row.check?.holdReason; as h) { <span class="muted" data-testid="hold-reason">{{ HOLD_REASON[h] }}</span> }
             @if (row.check) { <kt-time [value]="row.check.finishedAt ?? row.check.createdAt" /> }
             @if (row.check && counts(row.check)) { <span class="muted">{{ counts(row.check) }}</span> }
           </summary>
@@ -46,6 +47,7 @@
             <strong class="kit-mono">main · {{ c.target.commit.slice(0, 7) }}</strong>
             @if (c.outcome; as o) {
               <kt-badge [tone]="OUTCOME[o].tone" data-testid="outcome">{{ OUTCOME[o].label }}</kt-badge>
+              @if (c.holdReason; as h) { <span class="muted" data-testid="hold-reason">{{ HOLD_REASON[h] }}</span> }
             } @else {
               <kt-badge [tone]="c.state === 'failed' ? 'bad' : 'info'">{{ STATE[c.state] }}</kt-badge>
             }
@@ -78,6 +80,13 @@
     </p>
     @if (c.escalation; as e) {
       <p class="muted" data-testid="check-escalated">Escalated from {{ e.fromModel }} (confidence {{ e.fromConfidence }}) to {{ e.model }}.</p>
+    }
+    @if (c.holdReason === 'quality' && (c.target.type === 'main' || c.versionState?.state === 'held')) {
+      <kt-notice tone="bad" icon="alert" data-testid="quality-hold">
+        Does not meet our quality criteria: the files contradict each other, a learner following the README could not
+        meet every objective, or a check cannot be judged from the code.
+        {{ c.target.type === 'version' ? 'This version is held until you push a fixed version or an admin releases it.' : 'A version like this would be held: fix the flagged findings before you tag.' }}
+      </kt-notice>
     }
     @if (c.budgetWait) { <kt-notice tone="warn" icon="clock" data-testid="budget-wait">Waiting for the monthly AI budget.</kt-notice> }
     @if (c.reusedFrom) {

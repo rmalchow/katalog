@@ -48,7 +48,7 @@ const SecretReplacement = "[secret removed by Katalog]"
 // Finding is one problem, from a pre-check or the model (the findings of a kata_checks row).
 type Finding struct {
 	Source   string  `json:"source"`   // precheck | model
-	Rule     *string `json:"rule"`     // the pre-check rule, or the model's kind for safety findings
+	Rule     *string `json:"rule"`     // the pre-check rule, or the model's kind for safety findings and quality flags
 	Category string  `json:"category"` // checkability | coherence | plausibility | licence | safety
 	Severity string  `json:"severity"` // info | advice | flag
 	Path     *string `json:"path"`

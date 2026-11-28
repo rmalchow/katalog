@@ -51,15 +51,19 @@ func Validate(raw []byte) []string {
 func ValidateAnswer(a Answer) []string {
 	var v []string
 	add := func(format string, args ...any) { v = append(v, fmt.Sprintf(format, args...)) }
-	n := utf8.RuneCountInString(a.Summary)
+	summary := SanitizeSummary(a.Summary)
+	n := utf8.RuneCountInString(summary)
 	switch {
-	case strings.TrimSpace(a.Summary) == "":
+	case summary == "":
 		add("summary: must not be empty")
 	case n > MaxSummary:
 		add("summary: %d characters (at most %d)", n, MaxSummary)
 	}
-	if l := longestFence(a.Summary); l > maxFenceLines {
+	if l := longestFence(summary); l > maxFenceLines {
 		add("summary: fenced code block of %d lines (at most %d)", l, maxFenceLines)
+	}
+	if frag := jsonFragment.FindString(summary); frag != "" {
+		add("summary: contains JSON (%q); write the summary as plain prose", frag)
 	}
 	switch a.Confidence {
 	case "low", "medium", "high":
@@ -77,15 +81,12 @@ func ValidateAnswer(a Answer) []string {
 		if !slices.Contains(Severities, f.Severity) {
 			add("%s.severity: %q is not info, advice or flag", field, f.Severity)
 		}
-		if f.Severity == SeverityFlag && f.Category != CategorySafety {
-			add("%s: severity flag is only allowed for category safety", field)
+		if f.Severity == SeverityFlag && slices.Contains(Categories, f.Category) && !slices.Contains(FlagCategories, f.Category) {
+			add("%s: severity flag is only allowed for categories %s", field, strings.Join(FlagCategories, ", "))
 		}
-		if f.Kind != nil {
-			if f.Category != CategorySafety {
-				add("%s: kind must be null for category %s", field, f.Category)
-			} else if !slices.Contains(Kinds, *f.Kind) {
-				add("%s.kind: %q is not one of %s", field, *f.Kind, strings.Join(Kinds, ", "))
-			}
+		// A kind that does not fit the category is no violation: Derive drops it.
+		if f.Kind != nil && !slices.Contains(Kinds, *f.Kind) {
+			add("%s.kind: %q is not one of %s", field, *f.Kind, strings.Join(Kinds, ", "))
 		}
 		m := utf8.RuneCountInString(f.Message)
 		switch {
@@ -99,10 +100,9 @@ func ValidateAnswer(a Answer) []string {
 		}
 		switch {
 		case f.Recommendation == nil || strings.TrimSpace(*f.Recommendation) == "":
+			// An info finding without a recommendation is no violation: Derive drops it.
 			if f.Severity == SeverityAdvice || f.Severity == SeverityFlag {
 				add("%s: severity %s needs a recommendation", field, f.Severity)
-			} else if f.Recommendation != nil {
-				add("%s.recommendation: must not be empty (use null)", field)
 			}
 		default:
 			if r := utf8.RuneCountInString(*f.Recommendation); r > MaxRecommendation {

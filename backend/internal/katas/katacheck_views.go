@@ -68,6 +68,7 @@ type CheckView struct {
 	State         string                `json:"state"` // queued | running | done | failed
 	BudgetWait    bool                  `json:"budgetWait"`
 	Outcome       *string               `json:"outcome"`
+	HoldReason    *string               `json:"holdReason"` // safety | quality for outcome flagged, else null
 	Counts        katacheck.Counts      `json:"counts"`
 	Confidence    *string               `json:"confidence"`
 	Escalation    *katacheck.Escalation `json:"escalation"` // null until done and when not escalated
@@ -263,6 +264,9 @@ func (row checkRow) view(exhausted, ready bool, reason string) CheckView {
 			v.Findings = []katacheck.Finding{}
 		}
 		v.Counts = katacheck.Count(v.Findings)
+		if row.Outcome != nil {
+			v.HoldReason = katacheck.HoldReason(*row.Outcome, v.Findings)
+		}
 		if row.Details != nil {
 			var det katacheck.Details
 			if json.Unmarshal([]byte(*row.Details), &det) == nil {

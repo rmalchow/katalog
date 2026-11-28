@@ -1,4 +1,4 @@
-import type { BadgeTone, AdminAiItem, AdminAiItemStatus, KataCheckWaitReason } from '@katalog/shared';
+import { HOLD_REASON, type BadgeTone, type AdminAiItem, type AdminAiItemStatus, type KataCheckWaitReason } from '@katalog/shared';
 
 /** Labels and tones of an AI submission's status (kata-checks design.md Decisions 7, 22). */
 export const ITEM_STATUS: Record<AdminAiItemStatus, { label: string; tone: BadgeTone }> = {
@@ -34,16 +34,18 @@ export function itemSubject(i: AdminAiItem): string {
   return s.version ? `${kata} ${s.version}` : `${kata} main · ${(s.commit ?? '').slice(0, 7)}`;
 }
 
-/** Counts as text: "1 flag, 2 advice" or "1 of 3 met". */
+/** Counts as text: "1 flag, 2 advice" or "1 of 3 met"; a flagged kata check starts with its hold reason
+ * ("Does not meet our quality criteria · 2 flags"). */
 export function itemCounts(i: AdminAiItem): string {
   const c = i.counts;
-  if (!c) return '';
+  const hold = i.kind === 'kata_check' && i.holdReason ? HOLD_REASON[i.holdReason] : '';
+  if (!c) return hold;
   if (i.kind === 'review') return c.total !== undefined ? `${c.met ?? 0} of ${c.total} met` : '';
   const parts: string[] = [];
   if (c.flag) parts.push(`${c.flag} ${c.flag === 1 ? 'flag' : 'flags'}`);
   if (c.advice) parts.push(`${c.advice} advice`);
   if (c.info) parts.push(`${c.info} info`);
-  return parts.join(', ');
+  return [hold, parts.join(', ')].filter(Boolean).join(' · ');
 }
 
 /** A kata check of a version that waits or is held: the one an admin can release. */
