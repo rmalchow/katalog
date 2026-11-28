@@ -43,15 +43,13 @@ type Job struct {
 	CreatedAt         time.Time
 	StartedAt         *time.Time
 	FinishedAt        *time.Time
-	Batch             bool       // the kind asked for a batch (kata-checks design.md Decision 13)
-	BatchID           *uuid.UUID // the ai_batches row while the job is in a submitted batch
 }
 
 // selectJob reads Job columns (jsonb as text, numeric as float8) from ai_jobs j.
 const selectJob = `SELECT j.id, j.kind, j.subject_type, j.subject_id, j.user_id, j.state, j.payload::text AS payload,
 	j.result::text AS result, j.input_digest, j.tries, j.run_after, j.lease_until, j.settings_version, j.model,
 	j.input_tokens, j.cached_input_tokens, j.output_tokens, j.cost_usd::float8 AS cost_usd, j.cost_source,
-	j.error_code, j.error_message, j.created_at, j.started_at, j.finished_at, j.batch, j.batch_id FROM ai_jobs j`
+	j.error_code, j.error_message, j.created_at, j.started_at, j.finished_at FROM ai_jobs j`
 
 type jobRow struct {
 	Job     `gorm:"embedded"`
@@ -95,13 +93,6 @@ type JobError struct{ Code, Message string }
 
 func (e *JobError) Error() string { return e.Code + ": " + e.Message }
 
-// Prepared is a kind's request built without calling a model (kata-checks design.md Decision 13).
-type Prepared struct {
-	Request  provider.Request
-	Validate func(raw []byte) []string
-	State    any // kind-specific, e.g. the input derivation needs
-}
-
 // Kind is one type of job, registered at init by the change that adds it.
 type Kind struct {
 	Name   string        // "review"
@@ -117,15 +108,10 @@ type Kind struct {
 	// EventData adds the subject to ai.job.updated ({"submission": id}, {"kata": "owner/name"}); nil
 	// uses {subject_type: subject_id}.
 	EventData func(job Job) map[string]any
-	// Prepare and Finish, both or neither, let jobs of the kind be batched: Prepare builds the request
-	// and its validation without calling a model (it may read git), Finish turns a validated answer
-	// into the outcome Store receives. A kind that sets them runs Prepare + call + Finish in Run.
 	// Failed, when set, runs in every transaction that marks a job of the kind failed (claim-time,
 	// run and store failures, and the reaper's worker_lost), with the job's error code
 	// (kata-checks design.md Decision 11). An error rolls the failing transaction back.
-	Failed  func(ctx context.Context, tx *gorm.DB, job Job, code string) error
-	Prepare func(ctx context.Context, job Job) (Prepared, error)
-	Finish  func(ctx context.Context, job Job, prep Prepared, res provider.Result) (Outcome, error)
+	Failed func(ctx context.Context, tx *gorm.DB, job Job, code string) error
 	// UsageTask names the task of the job's calls in the ledger (ai-usage-limits design.md Decision 3):
 	// review, kata_check, dry_run, test or escalation. Nil means the kind's name.
 	UsageTask func(job Job) string
@@ -133,6 +119,9 @@ type Kind struct {
 	// task's escalation model (review-escalation design.md Decisions 3–6); nil means never. The kind's
 	// answer schema must have a top-level "confidence" string ("low" | "medium" | "high").
 	Escalates func(job Job) bool
+	// InterruptedMessage is the error message of a job of the kind failed with code interrupted
+	// (ai-cleanups design.md Decision 1); nil uses a generic one.
+	InterruptedMessage func(job Job) string
 }
 
 // usageTask is the ledger task of job's calls (repair calls are marked by the gate).
@@ -158,9 +147,6 @@ func Register(k Kind) {
 	if k.Name == "" || k.Name == KindTest || k.Run == nil {
 		panic("ai: Register needs a Name other than test and Run")
 	}
-	if (k.Prepare == nil) != (k.Finish == nil) {
-		panic("ai: kind " + k.Name + " needs both Prepare and Finish, or neither")
-	}
 	if _, dup := kinds[k.Name]; dup {
 		panic("ai: kind " + k.Name + " registered twice")
 	}
@@ -172,19 +158,6 @@ func lookupKind(name string) (Kind, bool) {
 	defer kindsMu.RUnlock()
 	k, ok := kinds[name]
 	return k, ok
-}
-
-// batchKinds lists the kinds of task that can be batched (they have Prepare).
-func batchKinds(task provider.Task) []string {
-	kindsMu.RLock()
-	defer kindsMu.RUnlock()
-	var out []string
-	for n, k := range kinds {
-		if k.Task == task && k.Prepare != nil {
-			out = append(out, n)
-		}
-	}
-	return out
 }
 
 // waitKinds lists the kinds that stay queued at an exhausted budget.
@@ -216,7 +189,6 @@ type EnqueueInput struct {
 	UserID      *uuid.UUID // who caused it
 	Payload     any        // kind-specific references, marshalled to JSON; nil = {}
 	InputDigest string     // sha256 hex of the canonical input; "" disables deduplication
-	Batch       bool       // send through a batch interface when one is available (Decision 13)
 }
 
 // Enqueue queues a job in tx, the caller's transaction, and publishes ai.job.updated. Call Poke after
@@ -271,11 +243,10 @@ func (s *Service) Enqueue(ctx context.Context, tx *gorm.DB, in EnqueueInput) (Jo
 	if in.InputDigest != "" {
 		digest = &in.InputDigest
 	}
-	batch := in.Batch && k.Prepare != nil
 	if err := tx.WithContext(ctx).Exec(`INSERT INTO ai_jobs (id, kind, subject_type, subject_id, user_id, state, payload,
-			input_digest, run_after, created_at, batch)
-		VALUES (?, ?, ?, ?, ?, 'queued', ?::jsonb, ?, now(), now(), ?)`,
-		id, in.Kind, subjectType, in.SubjectID, in.UserID, string(payload), digest, batch).Error; err != nil {
+			input_digest, run_after, created_at)
+		VALUES (?, ?, ?, ?, ?, 'queued', ?::jsonb, ?, now(), now())`,
+		id, in.Kind, subjectType, in.SubjectID, in.UserID, string(payload), digest).Error; err != nil {
 		return Job{}, fmt.Errorf("ai: enqueue: %w", err)
 	}
 	j, err := getJob(ctx, tx, id)

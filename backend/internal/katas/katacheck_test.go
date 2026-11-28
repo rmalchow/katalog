@@ -378,7 +378,7 @@ func TestUnavailablePolicies(t *testing.T) {
 			if policy == "allow" && (v.State != StatePublished || !v.Unchecked) {
 				t.Fatalf("%+v", v)
 			}
-			// Back up: the sweep queues a publish check (hold) or a deferred, batched one (allow).
+			// Back up: the sweep queues a publish check (hold) or a deferred one (allow).
 			e.s.DB.Exec(`UPDATE ai_provider_state SET open_until = NULL`)
 			if err := e.s.sweepChecks(t.Context()); err != nil {
 				t.Fatal(err)
@@ -556,8 +556,7 @@ func TestCheckEscalationDryRunAndShared(t *testing.T) {
 }
 
 func TestCheckRecheckNeverEscalates(t *testing.T) {
-	// openai at Ollama has no batch interface: the re-check runs as a single request and still does not
-	// escalate (the trigger decides, not the path).
+	// A re-check runs as a single request at once and does not escalate (the trigger decides).
 	e := newCheckEnv(t, true)
 	setAI(t, e.s, `ai_escalate_check = '`+checkEscModel+`'`)
 	alice, r := newKata(t, e.s)

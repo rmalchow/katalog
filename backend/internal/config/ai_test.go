@@ -9,7 +9,7 @@ var aiVars = []string{"KATALOG_AI_PROVIDER", "KATALOG_AI_PROVIDER_NAME", "KATALO
 	"KATALOG_AI_MODEL_CHECK", "KATALOG_AI_PRICES", "KATALOG_AI_DATA_POLICY", "KATALOG_AI_TIMEOUT",
 	"KATALOG_AI_MAX_INPUT_TOKENS", "KATALOG_AI_REVIEW_MODE", "KATALOG_AI_KATA_CHECKS", "KATALOG_AI_REVIEWS_PER_USER_DAY",
 	"KATALOG_AI_REVIEWS_PER_SUBMISSION", "KATALOG_AI_CHECKS_PER_AUTHOR_DAY", "KATALOG_AI_BUDGET_USD",
-	"KATALOG_AI_BUDGET_WARN_PERCENT", "KATALOG_AI_API_KEY", "KATALOG_SECRETS_KEY", "KATALOG_AI_BATCH_CHECK",
+	"KATALOG_AI_BUDGET_WARN_PERCENT", "KATALOG_AI_API_KEY", "KATALOG_SECRETS_KEY",
 	"KATALOG_AI_UNCHECKED_PUBLISH", "KATALOG_AI_BUDGET_DAILY_USD", "KATALOG_AI_CALLS_PER_MINUTE", "KATALOG_AI_CALLS_PER_JOB",
 	"KATALOG_AI_ESCALATE_REVIEW", "KATALOG_AI_ESCALATE_CHECK"}
 
@@ -135,21 +135,17 @@ func TestAISeveralProblems(t *testing.T) {
 	}
 }
 
-// Kata checks (kata-checks design.md Decision 12): batch mode, unchecked-publish policy, batch prices.
-// Written for the no-testing run: compiled by go vet, not run.
-func TestAIBatchAndUncheckedPublish(t *testing.T) {
-	c, err := aiLoad(t, "KATALOG_AI_BATCH_CHECK", "off", "KATALOG_AI_UNCHECKED_PUBLISH", "allow",
-		"KATALOG_AI_PROVIDER", "anthropic", "KATALOG_AI_PRICES",
-		`{"claude-haiku-5-5":{"input":0.1,"cachedInput":0.01,"output":0.5,"batchInput":0.05,"batchOutput":0.25}}`)
+// Kata checks (kata-checks design.md Decision 12): unchecked-publish policy. Batch prices are gone
+// (ai-cleanups): a price with batchInput is an unknown field and refused.
+func TestAIUncheckedPublish(t *testing.T) {
+	c, err := aiLoad(t, "KATALOG_AI_UNCHECKED_PUBLISH", "allow")
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := (*c.AI.Prices)["claude-haiku-5-5"]
-	if *c.AI.BatchCheck != "off" || *c.AI.UncheckedPublish != "allow" || p.BatchInput == nil || *p.BatchOutput != 0.25 {
+	if *c.AI.UncheckedPublish != "allow" {
 		t.Fatalf("%+v", c.AI)
 	}
 	for _, kv := range [][]string{
-		{"KATALOG_AI_BATCH_CHECK", "on"},
 		{"KATALOG_AI_UNCHECKED_PUBLISH", "sometimes"},
 		{"KATALOG_AI_PROVIDER", "anthropic", "KATALOG_AI_PRICES", `{"m":{"input":1,"output":1,"batchInput":0.5}}`},
 	} {

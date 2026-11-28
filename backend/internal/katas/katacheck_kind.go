@@ -55,8 +55,23 @@ func checkUsageTask(job ai.Job) string {
 	return KindKataCheck
 }
 
-// checkEscalates lets publish checks and dry runs escalate; the batched triggers (deferred, recheck)
-// never do, also when they fall back to single requests (review-escalation design.md Decision 3).
+// checkInterrupted is the message of a kata check job cut off by a restart (ai-cleanups Decision 1):
+// a publish check runs again by itself (the sweep, or the deferred check under allow), the others
+// are requested again.
+func checkInterrupted(job ai.Job) string {
+	var p checkPayload
+	_ = json.Unmarshal(job.Payload, &p)
+	switch p.Trigger {
+	case TriggerPublish:
+		return "The kata check was interrupted (server restart). It runs again automatically."
+	case TriggerDryRun:
+		return "The dry run was interrupted (server restart). Request it again."
+	}
+	return "The kata check was interrupted (server restart). Request a re-check."
+}
+
+// checkEscalates lets publish checks and dry runs escalate; the deferred and re-check triggers never do
+// (review-escalation design.md Decision 3).
 func checkEscalates(job ai.Job) bool {
 	var p checkPayload
 	return json.Unmarshal(job.Payload, &p) == nil && (p.Trigger == TriggerPublish || p.Trigger == TriggerDryRun)
@@ -94,8 +109,8 @@ func (s *Service) checksFor() *checkDeps {
 
 func init() {
 	ai.Register(ai.Kind{Name: KindKataCheck, Task: provider.TaskKataCheck, Budget: ai.Wait,
-		Run: runCheck, Store: storeCheck, EventData: checkEventData, Prepare: prepareCheck, Finish: finishCheck,
-		Failed: checkFailed, UsageTask: checkUsageTask, Escalates: checkEscalates})
+		Run: runCheck, Store: storeCheck, EventData: checkEventData,
+		Failed: checkFailed, UsageTask: checkUsageTask, Escalates: checkEscalates, InterruptedMessage: checkInterrupted})
 	notifications.Register(notifications.Type{
 		Name: TypeKataVersionChecked, Label: "Kata version checked",
 		Description: "The automated check of a version of your kata published or held it, or an admin released it.",
@@ -149,7 +164,15 @@ func checkEventData(j ai.Job) map[string]any {
 	return data
 }
 
-// prepared is the kind-specific state of ai.Prepared.
+// preparedCheck is a kata check's request built without calling a model, with its validation and the
+// state finishCheck needs.
+type preparedCheck struct {
+	Request  provider.Request
+	Validate func(raw []byte) []string
+	State    *prepared
+}
+
+// prepared is the kind-specific state of a preparedCheck.
 type prepared struct {
 	in  *katacheck.Input
 	set ai.Settings
@@ -172,38 +195,38 @@ func jobPayload(job ai.Job) (checkPayload, error) {
 
 // prepareCheck reads the commit from git, runs the pre-checks and builds the request without
 // calling a model; it never executes what it reads.
-func prepareCheck(ctx context.Context, job ai.Job) (ai.Prepared, error) {
+func prepareCheck(ctx context.Context, job ai.Job) (preparedCheck, error) {
 	d := checkDepsPtr.Load()
 	if d == nil {
-		return ai.Prepared{}, &ai.JobError{Code: "internal", Message: "kata checks are not wired in this process"}
+		return preparedCheck{}, &ai.JobError{Code: "internal", Message: "kata checks are not wired in this process"}
 	}
 	p, err := jobPayload(job)
 	if err != nil {
-		return ai.Prepared{}, err
+		return preparedCheck{}, err
 	}
 	set, err := d.ai.Current(ctx, d.svc.DB)
 	if err != nil {
-		return ai.Prepared{}, err
+		return preparedCheck{}, err
 	}
 	if !set.KataChecksOn() {
-		return ai.Prepared{}, &ai.JobError{Code: "kata_checks_off", Message: "kata checks were switched off"}
+		return preparedCheck{}, &ai.JobError{Code: "kata_checks_off", Message: "kata checks were switched off"}
 	}
 	var repo repos.Repository
 	if err := d.svc.DB.WithContext(ctx).Take(&repo, "id = ? AND kind = ?", p.KataID, repos.KindKata).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ai.Prepared{}, &ai.JobError{Code: "kata_deleted", Message: "the kata was deleted"}
+			return preparedCheck{}, &ai.JobError{Code: "kata_deleted", Message: "the kata was deleted"}
 		}
-		return ai.Prepared{}, err
+		return preparedCheck{}, err
 	}
 	target, err := checkTarget(ctx, d.svc.DB, p.Check)
 	if err != nil {
-		return ai.Prepared{}, err
+		return preparedCheck{}, err
 	}
 	in, err := d.svc.checkInput(ctx, &repo, p.Kata, target, p.Commit, set.MaxInputTokens)
 	if err != nil {
-		return ai.Prepared{}, inputJobError(err)
+		return preparedCheck{}, inputJobError(err)
 	}
-	return ai.Prepared{
+	return preparedCheck{
 		Request: provider.Request{Task: provider.TaskKataCheck, System: in.System, Stable: in.Stable, Volatile: in.Volatile,
 			SchemaName: katacheck.SchemaName, Schema: katacheck.Schema(in), MaxOutputTokens: katacheck.MaxOutputTokens,
 			Salvage: katacheck.Salvage},
@@ -238,9 +261,9 @@ func checkTarget(ctx context.Context, db *gorm.DB, check uuid.UUID) (string, err
 }
 
 // finishCheck derives findings and outcome from a validated answer.
-func finishCheck(ctx context.Context, job ai.Job, prep ai.Prepared, res provider.Result) (ai.Outcome, error) {
-	st, ok := prep.State.(*prepared)
-	if !ok {
+func finishCheck(ctx context.Context, job ai.Job, prep preparedCheck, res provider.Result) (ai.Outcome, error) {
+	st := prep.State
+	if st == nil {
 		return ai.Outcome{}, errors.New("katas: kata check state missing")
 	}
 	p, err := jobPayload(job)
@@ -252,12 +275,8 @@ func finishCheck(ctx context.Context, job ai.Job, prep ai.Prepared, res provider
 		return ai.Outcome{}, &ai.JobError{Code: "invalid_output", Message: "the answer could not be decoded"}
 	}
 	der := katacheck.Derive(a, st.in)
-	batch := false
-	for _, c := range res.Calls {
-		batch = batch || c.Batch
-	}
 	det := katacheck.Details{Model: res.Model, ModelLabel: modelLabel(res.Model, st.set), Confidence: der.Confidence,
-		Batch: batch, Input: st.in.Info}
+		Input: st.in.Info}
 	if e := res.Escalation; e != nil {
 		det.Escalation = &katacheck.Escalation{FromModel: e.FromModel, FromConfidence: e.FromConfidence, Model: e.Model}
 	}
@@ -265,7 +284,7 @@ func finishCheck(ctx context.Context, job ai.Job, prep ai.Prepared, res provider
 		Data: &checkOutcome{payload: p, derived: der, details: det}}, nil
 }
 
-// runCheck is Prepare + one call (A1's chain with its one repair) + Finish: the single path.
+// runCheck is prepareCheck + one call (A1's chain with its one repair) + finishCheck.
 func runCheck(ctx context.Context, job ai.Job, call ai.Caller) (ai.Outcome, error) {
 	prep, err := prepareCheck(ctx, job)
 	if err != nil {

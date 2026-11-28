@@ -6,6 +6,7 @@ package ai
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 	"sync"
 	"time"
@@ -32,6 +33,11 @@ type Service struct {
 	log  *slog.Logger
 	poke chan struct{}
 
+	// The worker lock of this process (interrupt.go); worker 0 while unregistered.
+	wmu        sync.Mutex
+	worker     int32
+	workerConn *sql.Conn
+
 	mu       sync.Mutex
 	built    int64 // settings version prov was built with; 0 = none
 	builtKey secret
@@ -44,15 +50,10 @@ func New(db *gorm.DB, env config.AIEnv, secretsKey []byte) *Service {
 		log: slog.Default(), poke: make(chan struct{}, 1)}
 }
 
-// DefaultProvider builds the real client of s.Provider; the anthropic client and the OpenRouter client
-// under data policy none are provider.BatchProviders.
+// DefaultProvider builds the real client of s.Provider.
 func DefaultProvider(s Settings, key string) provider.Provider {
 	switch s.Provider {
 	case "openai":
-		// OpenRouter's Batch API only while the data policy is none (kata-checks design.md Decision 15).
-		if provider.IsOpenRouter(s.BaseURL) && s.DataPolicy == provider.PolicyNone {
-			return provider.NewOpenRouterBatch(s.BaseURL, key, nil)
-		}
 		return provider.NewOpenAI(s.BaseURL, key, s.DataPolicy, nil)
 	case "anthropic":
 		return provider.NewAnthropic(s.baseURL(), key, nil)

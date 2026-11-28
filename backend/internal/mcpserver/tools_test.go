@@ -503,7 +503,16 @@ func TestWaitForReviewNotes(t *testing.T) {
 	}{
 		{"queued", "on_request", nil, "Not finished yet (queued)."},
 		{"running", "on_submit", nil, "Not finished yet (running). Call wait_for_review again"},
-		{"failed", "on_request", map[string]any{"error": failed}, "The platform reviewer is unavailable right now. " + reviewFailed},
+		{"failed", "on_request", map[string]any{"error": failed, "canRequest": true},
+			"The platform review failed: The platform reviewer is unavailable right now. Request it again with request_ai_review."},
+		{"failed", "on_submit", map[string]any{"canRequest": true, "error": map[string]any{"code": "interrupted",
+			"message": "The review was interrupted (server restart). Request it again. This request was not counted against your quota."}},
+			"The platform review failed: The review was interrupted (server restart). This request was not counted against your quota. Request it again with request_ai_review."},
+		{"failed", "on_request", map[string]any{"error": failed, "canRequest": false,
+			"reason": map[string]any{"code": "ai_quota_daily", "message": "You have used your 5 platform reviews of the last 24 hours."}},
+			"The platform review failed: The platform reviewer is unavailable right now. It cannot be requested again: You have used your 5 platform reviews of the last 24 hours. Review the submission yourself (post_review)."},
+		{"failed", "on_request", map[string]any{"error": map[string]any{"code": "provider_timeout"}},
+			"The platform review failed (provider_timeout). Review the submission yourself (post_review)."},
 		{"none", "on_request", nil, "No platform review was requested for this submission. request_ai_review requests one (review mode: on_request)."},
 		{"none", "off", nil, reviewOff},
 		{"done", "on_request", map[string]any{"review": done}, "Platform review stored: needs_work, 1 of 3 objectives met."},
@@ -613,12 +622,16 @@ func TestSubmitWaitsForReview(t *testing.T) {
 		{"quota used", map[string]any{"wait": 0}, aiReviewState("none", "on_submit", map[string]any{"canRequest": false,
 			"reason": map[string]any{"code": "ai_quota_daily", "message": "You have used your 5 platform reviews of the last 24 hours."}}), "0",
 			"You have used your 5 platform reviews of the last 24 hours. Review it yourself (post_review)."},
+		// The submission stands when its platform review fails: no tool error, the reason and the next step.
+		{"failed", map[string]any{}, aiReviewState("failed", "on_submit", map[string]any{"canRequest": true,
+			"error": map[string]any{"code": "interrupted", "message": "The review was interrupted (server restart). Request it again."}}), "50",
+			"Submission 1 pushed. The platform review failed: The review was interrupted (server restart). Request it again with request_ai_review."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			fake, _ := newFake(t)
 			cs := connect(t, newMCP(t, fake).URL, testToken)
 			fake.answer("POST /api/v1/attempts/"+attemptID+"/submissions", http.StatusCreated,
-				`{"id":"`+submissionID+`","tag":"submission/1"}`)
+				`{"id":"`+submissionID+`","number":1,"tag":"submission/1"}`)
 			fake.aiReview("GET", submissionID, http.StatusOK, c.state)
 			args := map[string]any{"attemptId": attemptID, "commit": commitID}
 			for k, v := range c.args {

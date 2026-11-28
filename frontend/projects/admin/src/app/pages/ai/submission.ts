@@ -37,8 +37,7 @@ const texts: Record<string, string> = {
 
 /** The notice after Re-check (drop-bulk-recheck Decision 2). */
 export function recheckText(r: AdminRecheckResult): string {
-  if (!r.queued) return 'The latest version already has a check queued or running.';
-  return r.batch ? "Re-check queued through the provider's batch interface (results within minutes to hours)." : 'Re-check queued.';
+  return r.queued ? 'Re-check queued.' : 'The latest version already has a check queued or running.';
 }
 
 /** The "Escalation" row of the detail (review-escalation Decision 9); model ids are shown as plain text. */
@@ -54,6 +53,7 @@ export function escalationText(e: AiEscalation | null | undefined): string {
  */
 @Component({
   selector: 'kt-ai-submission',
+  host: { class: 'kit-stack' },
   imports: [AiRelease, Badge, Confirm, Notice, Props, Section, State, Time],
   template: `
     @if (notFound()) {

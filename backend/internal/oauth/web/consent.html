@@ -20,7 +20,7 @@
 <form id="consent" class="actions" method="post" action="/oauth/authorize">
   {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
   {{end}}
-  <button type="submit" name="decision" value="allow" class="primary">Allow</button>
   <button type="submit" name="decision" value="deny" class="secondary">Deny</button>
+  <button type="submit" name="decision" value="allow" class="primary">Allow</button>
 </form>
 {{template "foot"}}

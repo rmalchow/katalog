@@ -262,7 +262,6 @@ export interface KataCheck {
   model: string | null;
   modelLabel: string | null;
   promptVersion: string;
-  batch: boolean;
   input: { omitted: string[]; skipped: { path: string; reason: string }[] } | null;
   /** Id of the check whose result this one reuses (same commit). */
   reusedFrom: string | null;
@@ -363,8 +362,6 @@ export interface AdminAiOverview {
 export interface AdminRecheckResult {
   /** False when the kata's latest version already has a queued or running check. */
   queued: boolean;
-  /** The effective settings send it through the provider's batch interface. */
-  batch: boolean;
 }
 
 /** Answer of PUT/DELETE /api/v1/katas/{owner}/{name}/star. */
@@ -808,9 +805,6 @@ export interface AiPrice {
   input: number;
   cachedInput: number;
   output: number;
-  /** Batch prices (kata-checks Decision 12): both or neither; absent/null costs batched jobs at the regular price. */
-  batchInput?: number | null;
-  batchOutput?: number | null;
 }
 
 /** The effective AI settings (ai-provider design.md Decisions 3, 9). */
@@ -832,17 +826,14 @@ export interface AdminAiSettings {
   limits: { reviewsPerUserPerDay: number; reviewsPerSubmission: number; checksPerAuthorPerDay: number; callsPerMinute?: number; callsPerJob?: number };
   /** monthlyUsd / dailyUsd null = no cap; warnPercent applies to both (ai-usage-limits Decision 10). */
   budget: { monthlyUsd: number | null; dailyUsd?: number | null; warnPercent: number };
-  /** kata-checks Decision 12: `auto` uses a batch interface when the provider has one; absent from an older api. */
-  batch?: { kataCheck: 'auto' | 'off' };
   /** kata-checks Decision 12: what happens to a new version when no check can run; absent from an older api. */
   uncheckedPublish?: 'hold' | 'allow';
 }
 
 /** PATCH /api/v1/admin/ai and POST /api/v1/admin/ai/test: any subset; arrays and prices replace, limits and budget merge. */
-export type AdminAiPatch = Partial<Omit<AdminAiSettings, 'models' | 'limits' | 'budget' | 'batch' | 'escalation'>> & {
+export type AdminAiPatch = Partial<Omit<AdminAiSettings, 'models' | 'limits' | 'budget' | 'escalation'>> & {
   models?: Partial<AdminAiSettings['models']>;
   escalation?: Partial<NonNullable<AdminAiSettings['escalation']>>;
-  batch?: Partial<NonNullable<AdminAiSettings['batch']>>;
   limits?: Partial<AdminAiSettings['limits']>;
   budget?: Partial<AdminAiSettings['budget']>;
   /** A new key, write-only. */
@@ -914,8 +905,6 @@ export interface AiJob {
   subject: { type: string | null; id: string | null };
   user: { id: string; handle: string } | null;
   tries: number;
-  /** The kind asked for a batch (kata-checks Decision 13); absent from an older api. */
-  batch?: boolean;
   model: string;
   settingsVersion: number | null;
   usage: { input: number; cachedInput: number; output: number };
@@ -996,10 +985,10 @@ export interface AiCall {
   protocol: string | null;
   model: string;
   providerModel: string | null;
-  batch: boolean;
   startedAt: string;
   /** null while the call is in flight. */
   endedAt: string | null;
+  /** null while the call is in flight and for carried-over rows recorded without one. */
   latencyMs: number | null;
   inputTokens: number;
   cachedInputTokens: number;

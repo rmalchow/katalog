@@ -169,6 +169,12 @@ func jobErrorMessage(j ai.Job) *AIReviewError {
 		msg = "The model declined to review this submission."
 	case "invalid_output":
 		msg = "The platform reviewer gave an answer that could not be used."
+	case ai.CodeInterrupted:
+		msg = interruptedReview
+	case "submission_unreadable":
+		msg = "The submission's files could not be read from its repository. Push it again, or request the review again."
+	case "git_unavailable":
+		msg = "Git hosting did not answer, so the submission could not be read. Request the review again later."
 	default:
 		msg = "The platform reviewer is unavailable right now."
 	}

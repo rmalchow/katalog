@@ -699,7 +699,7 @@ func runSubmit(c *ctx, args []string) error {
 		}
 		return c.printJSON(out)
 	}
-	for _, line := range submitNext(st, wait) {
+	for _, line := range submitNext(st, sub.Number, wait) {
 		fmt.Fprintln(c.Stdout, line)
 	}
 	return nil
@@ -715,8 +715,8 @@ func waitLimit(d time.Duration) string {
 
 // submitNext is what submit prints after "Submitted …" when no review was shown, by the platform
 // review state of the new submission (review-on-submit Decision 4); st nil when it could not be
-// read, waited whether submit waited for a queued review.
-func submitNext(st *aiReviewState, waited bool) []string {
+// read, number the new submission's number, waited whether submit waited for a queued review.
+func submitNext(st *aiReviewState, number int, waited bool) []string {
 	const ownReview = "Next: review it against the kata's checks (katalog review post), or wait for a review."
 	if st == nil {
 		return []string{ownReview}
@@ -732,15 +732,8 @@ func submitNext(st *aiReviewState, waited bool) []string {
 		}
 		return append(lines, "A platform review was queued. Wait for it: katalog review wait")
 	case "failed":
-		msg := "The platform review failed."
-		if st.Error != nil && st.Error.Message != "" {
-			msg = "The platform review failed: " + st.Error.Message
-		}
-		next := "Next: review it yourself (katalog review post)."
-		if st.CanRequest {
-			next = "Next: request it again (katalog review request --ai --wait), or review it yourself (katalog review post)."
-		}
-		return []string{msg, next}
+		// The submission stands: say so first, then the reason and how to get a review (exit 0).
+		return []string{fmt.Sprintf("Submission %d pushed. %s", number, st.failedText("The platform review")), st.failedNext()}
 	case "done":
 		return []string{"The platform review is stored: katalog review show"}
 	}

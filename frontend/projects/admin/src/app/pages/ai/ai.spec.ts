@@ -25,7 +25,6 @@ function adminAi(over: Partial<AdminAi> = {}): AdminAi {
       kataChecks: true,
       limits: { reviewsPerUserPerDay: 5, reviewsPerSubmission: 1, checksPerAuthorPerDay: 10, callsPerMinute: 20, callsPerJob: 12 },
       budget: { monthlyUsd: 50, dailyUsd: null, warnPercent: 80 },
-      batch: { kataCheck: 'auto' },
       uncheckedPublish: 'hold',
       escalation: { review: '', kataCheck: '' },
     },
@@ -253,27 +252,7 @@ describe('AiPage', () => {
   });
 
   // kata-checks design.md Decisions 12, 20 (written, not run).
-  describe('batch settings', () => {
-    it('sends batch.kataCheck when the radio changes', async () => {
-      const { fixture, el, button } = await render();
-      const off = el.querySelector<HTMLInputElement>('[data-testid=batch-mode] input[value=off]')!;
-      off.click();
-      button('Save')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await tick(fixture);
-      const req = http.expectOne((r) => r.url === '/api/v1/admin/ai' && r.method === 'PATCH');
-      expect(req.request.body).toEqual({ batch: { kataCheck: 'off' } });
-      req.flush(adminAi());
-      await tick(fixture);
-      http.match(() => true).forEach((r) => r.flush({ jobs: [], entries: [], checks: [] }));
-    });
-
-    it('locks the batch mode set by environment', async () => {
-      const { el } = await render(adminAi({ locked: ['batch.kataCheck'] }));
-      const radios = [...el.querySelectorAll<HTMLInputElement>('[data-testid=batch-mode] input')];
-      expect(radios.every((r) => r.disabled)).toBe(true);
-      expect(el.querySelector('[data-testid=batch-mode] legend')?.textContent).toContain('Set by environment');
-    });
-
+  describe('feature settings', () => {
     it('sends uncheckedPublish when the policy changes, and locks it when set by environment', async () => {
       const { fixture, el, button } = await render();
       el.querySelector<HTMLInputElement>('[data-testid=unchecked-publish] input[value=allow]')!.click();
@@ -339,12 +318,12 @@ describe('AiPage', () => {
       expect(el.querySelector('[data-testid=escalation-prices]')).toBeNull();
     });
 
-    it('shows batch price inputs and the regular-price note for a kata check model without them', async () => {
+    it('shows the input, cached input and output prices per model and nothing about batches', async () => {
       const { el } = await render();
       const row = el.querySelector('[data-model="anthropic/claude-haiku-5.5"]')!;
-      expect(row.querySelector('[aria-label="anthropic/claude-haiku-5.5 batchInput price, USD per million tokens"]')).toBeTruthy();
-      expect(row.querySelector('[aria-label="anthropic/claude-haiku-5.5 batchOutput price, USD per million tokens"]')).toBeTruthy();
-      expect(row.querySelector('[data-testid=no-batch-price]')?.textContent).toContain('costed at the regular price');
+      const labels = [...row.querySelectorAll('.prices input')].map((i) => i.getAttribute('aria-label'));
+      expect(labels).toEqual(['input', 'cachedInput', 'output'].map((k) => `anthropic/claude-haiku-5.5 ${k} price, USD per million tokens`));
+      expect(el.textContent?.toLowerCase()).not.toContain('batch');
     });
   });
 });
@@ -360,7 +339,6 @@ describe('aiPatch', () => {
     maxInputTokens: cur.maxInputTokens,
     reviewMode: cur.reviewMode,
     kataChecks: cur.kataChecks,
-    batchKataCheck: cur.batch!.kataCheck,
     uncheckedPublish: cur.uncheckedPublish!,
     ...cur.limits,
     ...cur.budget,
@@ -384,18 +362,6 @@ describe('aiPatch', () => {
   it('sends prices with empty inputs as 0', () => {
     const v = { ...value(), prices: { 'anthropic/claude-haiku-5.5': { input: '0.1', cachedInput: '', output: '0.5' } } };
     expect(aiPatch(cur, v, new Set())).toEqual({ prices: { 'anthropic/claude-haiku-5.5': { input: 0.1, cachedInput: 0, output: 0.5 } } });
-  });
-
-  it('sends batch prices only when typed, both kept', () => {
-    const v = { ...value(), prices: { 'anthropic/claude-haiku-5.5': { input: '0.1', cachedInput: '0.01', output: '0.5', batchInput: '0.05', batchOutput: '0.25' } } };
-    expect(aiPatch(cur, v, new Set())).toEqual({
-      prices: { 'anthropic/claude-haiku-5.5': { input: 0.1, cachedInput: 0.01, output: 0.5, batchInput: 0.05, batchOutput: 0.25 } },
-    });
-  });
-
-  it('sends batch.kataCheck only when it changed', () => {
-    expect(aiPatch(cur, { ...value(), batchKataCheck: 'off' }, new Set())).toEqual({ batch: { kataCheck: 'off' } });
-    expect(aiPatch(cur, { ...value(), batchKataCheck: 'off' }, new Set(['batch.kataCheck']))).toEqual({});
   });
 
   it('sends uncheckedPublish only when it changed', () => {

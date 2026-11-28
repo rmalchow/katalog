@@ -59,16 +59,18 @@
     </select>
   </kt-filter-bar>
 
-  <div class="charts">
-    <figure data-testid="chart-cost">
-      <figcaption>Cost (USD) · {{ rangeLabel() }} · {{ d.bucket === 'hour' ? 'per hour' : 'per day' }}, UTC</figcaption>
-      <kt-stacked-bars label="Cost (USD)" [series]="series()" [groups]="costGroups()" [format]="usdTick" />
-    </figure>
-    <figure data-testid="chart-tokens">
-      <figcaption>Tokens · {{ rangeLabel() }} · {{ d.bucket === 'hour' ? 'per hour' : 'per day' }}, UTC</figcaption>
-      <kt-stacked-bars label="Tokens" [series]="series()" [groups]="tokenGroups()" [format]="tokensTick" />
-    </figure>
-  </div>
+  <kt-section heading="Over time" icon="clock">
+    <div class="charts">
+      <figure data-testid="chart-cost">
+        <figcaption>Cost (USD) · {{ rangeLabel() }} · {{ d.bucket === 'hour' ? 'per hour' : 'per day' }}, UTC</figcaption>
+        <kt-stacked-bars label="Cost (USD)" [series]="series()" [groups]="costGroups()" [format]="usdTick" />
+      </figure>
+      <figure data-testid="chart-tokens">
+        <figcaption>Tokens · {{ rangeLabel() }} · {{ d.bucket === 'hour' ? 'per hour' : 'per day' }}, UTC</figcaption>
+        <kt-stacked-bars label="Tokens" [series]="series()" [groups]="tokenGroups()" [format]="tokensTick" />
+      </figure>
+    </div>
+  </kt-section>
 
   <kt-section heading="By model and task" icon="dashboard">
     @if (d.breakdown.length) {
@@ -130,7 +132,6 @@
       <span data-label="Tokens" class="kit-num">{{ callTokens(c) }}</span>
       <span data-label="Cost" class="kit-num">
         @if (c.costSource === 'unknown') { unknown } @else { {{ usdFine(c.costUsd) }} }
-        @if (c.batch) { <kt-badge>batch</kt-badge> }
       </span>
       <span data-label="Latency" class="kit-num">{{ latency(c.latencyMs) }}</span>
       <span data-label="Outcome" class="outcome">

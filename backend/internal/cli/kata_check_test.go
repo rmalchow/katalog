@@ -23,7 +23,7 @@ func kataCheckMap(state string, extra map[string]any) map[string]any {
 		"target": map[string]any{"type": "main", "version": nil, "commit": kcCommit}, "trigger": "dry_run",
 		"requestedBy": map[string]any{"handle": "bob"}, "state": state, "budgetWait": false, "outcome": nil,
 		"counts": map[string]any{"flag": 0, "advice": 0, "info": 0}, "summary": nil, "findings": []any{}, "versionState": nil, "confidence": nil,
-		"model": nil, "modelLabel": nil, "promptVersion": "kata_check/1", "batch": false, "input": nil,
+		"model": nil, "modelLabel": nil, "promptVersion": "kata_check/1", "input": nil,
 		"reusedFrom": nil, "cleared": nil, "error": nil, "createdAt": "2026-11-28T15:40:02Z", "finishedAt": nil,
 	}
 	for k, v := range extra {

@@ -177,6 +177,7 @@ export const REFRESH_MS = 5000;
  */
 @Component({
   selector: 'kt-ai-usage',
+  host: { class: 'kit-stack' },
   imports: [RouterLink, Badge, FilterBar, List, Notice, Pager, Progress, Row, Section, StackedBars, Stat, State],
   templateUrl: './usage.html',
   styleUrl: './usage.css',

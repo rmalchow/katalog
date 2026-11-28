@@ -24,6 +24,11 @@ const (
 func (s *Service) Run(ctx context.Context) {
 	t := time.NewTimer(workerInterval)
 	defer t.Stop()
+	// Take the worker lock, then fail the jobs of processes that are gone (ai-cleanups Decision 2).
+	if err := s.registerWorker(ctx); err != nil && ctx.Err() == nil {
+		s.log.Warn("ai worker registration: interrupted jobs wait for their lease to expire", "err", err)
+	}
+	defer s.releaseWorker()
 	var swept time.Time
 	for {
 		if time.Since(swept) >= sweepInterval {
@@ -66,31 +71,19 @@ func (s *Service) pass(ctx context.Context) (bool, error) {
 		return false, nil // jobs wait; the admin page names the problem
 	}
 	prov := s.client(v)
-	// Batches first (kata-checks design.md Decision 13): poll one due batch, then submit.
-	polled, err := s.pollBatches(ctx, v, prov)
-	if err != nil {
-		return false, err
-	}
 	_, open, err := readProviderState(ctx, s.DB)
 	if err != nil || open {
-		return polled, err
+		return false, err
 	}
 	bs, err := s.budgetState(ctx, s.DB, v.eff)
 	if err != nil {
-		return polled, err
+		return false, err
 	}
 	// A full rate window: claim nothing this pass (one cheap count, no lock; ai-usage-limits Decision 6).
 	if used, _, err := window(ctx, s.DB); err != nil || used >= v.eff.normalized().Limits.CallsPerMinute {
-		return polled, err
+		return false, err
 	}
-	submitted, held, err := s.submitBatches(ctx, v, prov, bs.Exhausted != "")
-	if err != nil {
-		return polled, err
-	}
-	job, k, ok, err := s.claim(ctx, v, bs.Exhausted, held...)
-	if !ok && err == nil && (polled || submitted) {
-		return true, nil
-	}
+	job, k, ok, err := s.claim(ctx, v, bs.Exhausted)
 	if err != nil || !ok {
 		return ok, err
 	}
@@ -102,8 +95,8 @@ func (s *Service) pass(ctx context.Context) (bool, error) {
 
 // claim takes the oldest due job in a short transaction with FOR UPDATE SKIP LOCKED and sets its
 // lease. At an exhausted budget (exh names the cap) Wait kinds are skipped and a Fail kind is
-// finished failed instead. Batched jobs of the held kinds are left for the batch submission.
-func (s *Service) claim(ctx context.Context, v view, exh string, held ...string) (Job, Kind, bool, error) {
+// finished failed instead.
+func (s *Service) claim(ctx context.Context, v view, exh string) (Job, Kind, bool, error) {
 	var (
 		job   Job
 		kind  Kind
@@ -115,10 +108,6 @@ func (s *Service) claim(ctx context.Context, v view, exh string, held ...string)
 		if wk := waitKinds(); exh != "" && len(wk) > 0 {
 			q += ` AND kind NOT IN ?`
 			args = append(args, wk)
-		}
-		if len(held) > 0 {
-			q += ` AND NOT (batch AND kind IN ?)`
-			args = append(args, held)
 		}
 		q += ` ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`
 		var ids []uuid.UUID
@@ -139,8 +128,8 @@ func (s *Service) claim(ctx context.Context, v view, exh string, held ...string)
 		models := len(v.eff.models(k.Task))
 		lease := time.Duration((max(models, 1)*provider.DefaultTries+1)*v.eff.TimeoutSeconds)*time.Second + time.Minute
 		if err := tx.Exec(`UPDATE ai_jobs SET state = 'running', tries = tries + 1, started_at = now(),
-			lease_until = now() + make_interval(secs => ?), settings_version = ? WHERE id = ?`,
-			lease.Seconds(), v.st.Version, ids[0]).Error; err != nil {
+			lease_until = now() + make_interval(secs => ?), settings_version = ?, worker = ? WHERE id = ?`,
+			lease.Seconds(), v.st.Version, s.workerNumber(), ids[0]).Error; err != nil {
 			return err
 		}
 		j, err := getJob(ctx, tx, ids[0])
@@ -242,7 +231,18 @@ func (s *Service) runJob(ctx context.Context, v view, prov provider.Provider, jo
 	}
 	out, runErr := k.Run(ctx, job, call)
 	if ctx.Err() != nil {
-		return nil // shutting down: the lease expires and another pass re-queues the job
+		// Shutting down: fail the job now rather than leave it running until its lease expires
+		// (ai-cleanups Decision 1), unless another process took it meanwhile.
+		if gateErr != nil && gateErr.Code == provider.GateJobLost {
+			return nil
+		}
+		if runErr != nil || gateErr != nil {
+			return s.interrupt(ctx, job)
+		}
+		// The answer came in before the shutdown: store it with a context of its own.
+		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalWriteTimeout)
+		defer cancel()
+		ctx = wctx
 	}
 	if model == "" {
 		model = last
@@ -399,11 +399,15 @@ func errorCode(err error) (string, string) {
 }
 
 // reap re-queues running jobs whose lease expired (the process died mid-call) while they have tries
-// left, else fails them with worker_lost. Jobs in a submitted batch belong to the batch poller
-// (their lease is the batch's expiry).
+// left, else fails them with worker_lost.
 func (s *Service) reap(ctx context.Context) error {
 	v, err := s.read(ctx, s.DB, false)
 	if err != nil {
+		return err
+	}
+	// Jobs of processes that are gone fail at once (ai-cleanups Decision 2).
+	s.checkWorker(ctx)
+	if err := s.failOrphans(ctx); err != nil {
 		return err
 	}
 	// Calls left without an end by a stopped process (ai-usage-limits Decision 6).
@@ -414,14 +418,14 @@ func (s *Service) reap(ctx context.Context) error {
 		var ids []uuid.UUID
 		if err := tx.Raw(`UPDATE ai_jobs SET state = 'queued', run_after = now() + interval '1 minute', lease_until = NULL
 			WHERE id IN (SELECT id FROM ai_jobs WHERE state = 'running' AND lease_until < now() AND tries < ?
-			AND batch_id IS NULL FOR UPDATE SKIP LOCKED) RETURNING id`, maxJobTries).Scan(&ids).Error; err != nil {
+			FOR UPDATE SKIP LOCKED) RETURNING id`, maxJobTries).Scan(&ids).Error; err != nil {
 			return err
 		}
 		var lost []uuid.UUID
 		if err := tx.Raw(`UPDATE ai_jobs SET state = 'failed', error_code = 'worker_lost',
 			error_message = 'the api process running this job stopped', finished_at = now(), lease_until = NULL
 			WHERE id IN (SELECT id FROM ai_jobs WHERE state = 'running' AND lease_until < now() AND tries >= ?
-			AND batch_id IS NULL FOR UPDATE SKIP LOCKED) RETURNING id`, maxJobTries).Scan(&lost).Error; err != nil {
+			FOR UPDATE SKIP LOCKED) RETURNING id`, maxJobTries).Scan(&lost).Error; err != nil {
 			return err
 		}
 		for i, id := range append(ids, lost...) {

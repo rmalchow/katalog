@@ -12,6 +12,7 @@ const usd = (n: number) => `$${n.toFixed(2)}`;
 @Component({
   selector: 'kt-ai-overview',
   imports: [RouterLink, AiRelease, Badge, Card, Notice, Progress, Section, State, Time],
+  host: { class: 'kit-stack' },
   template: `
     @if (error() && !data()) {
       <kt-state kind="error" [error]="error()" (retry)="load()" />
@@ -19,7 +20,7 @@ const usd = (n: number) => `$${n.toFixed(2)}`;
       <kt-state kind="loading" />
     } @else {
       @let d = data()!;
-      <div class="cards">
+      <div class="kit-cards">
         <kt-card heading="AI status" icon="dashboard">
           <p data-testid="ai-status">
             <kt-badge [tone]="d.status.state === 'ready' ? 'ok' : d.status.state === 'off' ? 'neutral' : 'warn'">{{ d.status.state === 'ready' ? 'Ready' : d.status.state === 'off' ? 'Off' : 'Not ready' }}</kt-badge>
@@ -99,7 +100,6 @@ const usd = (n: number) => `$${n.toFixed(2)}`;
   styles: `
     p { margin: 0; }
     .muted { color: var(--color-text-muted); }
-    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: var(--space-4); align-items: start; }
     .items { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
     .items > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-m); overflow-wrap: anywhere; }
     .end { margin-left: auto; }

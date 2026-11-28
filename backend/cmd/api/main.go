@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 	_ "time/tzdata" // time zones for GET /api/v1/me/activity, whatever the image carries
 
 	"github.com/google/uuid"
@@ -128,7 +129,8 @@ func run(cfg config.API) error {
 	hub := events.NewHub(cfg.DatabaseURL, slog.Default())
 	go hub.Run(runCtx)
 	aiSvc := ai.New(gdb, cfg.AI, cfg.SecretsKey)
-	go aiSvc.Run(runCtx)
+	aiDone := make(chan struct{})
+	go func() { aiSvc.Run(runCtx); close(aiDone) }()
 	attemptsSvc.UseAI(aiSvc, hub, cfg.PublicURL) // platform reviews (platform-reviews design.md Decision 1)
 	katasSvc.UseAI(aiSvc, hub, cfg.PublicURL)    // kata checks (kata-checks design.md Decision 1)
 	katasSvc.UseReviewItems(attemptsSvc)         // the review side of the admin AI submissions list
@@ -176,5 +178,13 @@ func run(cfg config.API) error {
 	if reposSvc.Enabled() {
 		go wsSvc.Seed(seedCtx)
 	}
-	return server.Run(server.Options{Name: "api", Addr: cfg.ListenAddr, Grace: cfg.ShutdownGrace, Ready: sqlDB.PingContext, OnShutdown: hub.Shutdown}, mux)
+	err = server.Run(server.Options{Name: "api", Addr: cfg.ListenAddr, Grace: cfg.ShutdownGrace, Ready: sqlDB.PingContext, OnShutdown: hub.Shutdown}, mux)
+	// Let the AI worker fail the job it was running as interrupted before the process exits
+	// (ai-cleanups design.md Decision 1).
+	stop()
+	select {
+	case <-aiDone:
+	case <-time.After(10 * time.Second):
+	}
+	return err
 }

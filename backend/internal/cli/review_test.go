@@ -367,11 +367,23 @@ func TestReviewWaitFailedAndNone(t *testing.T) {
 	var e struct {
 		Error struct{ Code, Message string }
 	}
-	if code != 1 || json.Unmarshal([]byte(stdout), &e) != nil || e.Error.Code != "provider_timeout" || e.Error.Message != msg {
+	if code != 1 || json.Unmarshal([]byte(stdout), &e) != nil || e.Error.Code != "provider_timeout" ||
+		e.Error.Message != "The platform review of submission/2 failed: "+msg {
 		t.Errorf("failed: exit %d %s", code, stdout)
 	}
-	if !strings.Contains(stderr, msg) {
+	if !strings.Contains(stderr, msg) || !strings.Contains(stderr, "hint: Review it yourself with katalog review post.\n") {
 		t.Errorf("failed stderr %q", stderr)
+	}
+
+	// An interrupted review: the api's own retry sentence is left out, the hint names the command.
+	f.state(func() {
+		f.aiStates = []map[string]any{{"state": "failed", "mode": "on_submit", "canRequest": true, "error": map[string]any{"code": "interrupted",
+			"message": "The review was interrupted (server restart). Request it again. This request was not counted against your quota."}}}
+	})
+	_, stderr, code = run(t, env, "review", "wait")
+	if want := "katalog: The platform review of submission/2 failed: The review was interrupted (server restart). This request was not counted against your quota.\n" +
+		"hint: Request it again with katalog review request --ai.\n"; code != 1 || !strings.HasSuffix(stderr, want) {
+		t.Errorf("interrupted: exit %d\n%q\nwant %q", code, stderr, want)
 	}
 
 	f.state(func() { f.aiStates = []map[string]any{{"state": "none", "mode": "on_request", "canRequest": true}} })
@@ -562,7 +574,15 @@ func TestSubmitNext(t *testing.T) {
 			[]string{"The platform review is not ready yet (running). Wait for it: katalog review wait"}},
 		"failed": {map[string]any{"mode": "on_submit", "state": "failed", "canRequest": true,
 			"error": map[string]any{"code": "provider_timeout", "message": "Unavailable."}}, true,
-			[]string{"The platform review failed: Unavailable.", "Next: request it again (katalog review request --ai --wait), or review it yourself (katalog review post)."}},
+			[]string{"Submission 2 pushed. The platform review failed: Unavailable.", "Request it again with katalog review request --ai."}},
+		"interrupted": {map[string]any{"mode": "on_submit", "state": "failed", "canRequest": true,
+			"error": map[string]any{"code": "interrupted", "message": "The review was interrupted (server restart). Request it again."}}, true,
+			[]string{"Submission 2 pushed. The platform review failed: The review was interrupted (server restart).", "Request it again with katalog review request --ai."}},
+		"failed, quota used": {map[string]any{"mode": "on_submit", "state": "failed", "canRequest": false,
+			"error":  map[string]any{"code": "provider_timeout", "message": "Unavailable."},
+			"reason": reason("ai_quota_daily", "You have used your 5 platform reviews of the last 24 hours.")}, true,
+			[]string{"Submission 2 pushed. The platform review failed: Unavailable.",
+				"It cannot be requested again: You have used your 5 platform reviews of the last 24 hours. Review it yourself with katalog review post."}},
 		"daily quota used": {map[string]any{"mode": "on_submit", "state": "none",
 			"reason": reason("ai_quota_daily", "You have used your 5 platform reviews of the last 24 hours.")}, false,
 			[]string{"No platform review is coming: You have used your 5 platform reviews of the last 24 hours.", yourself}},
@@ -583,12 +603,12 @@ func TestSubmitNext(t *testing.T) {
 			if err := json.Unmarshal(b, &st); err != nil {
 				t.Fatal(err)
 			}
-			if got := submitNext(&st, tc.waited); !reflect.DeepEqual(got, tc.want) {
+			if got := submitNext(&st, 2, tc.waited); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
 	}
-	if got := submitNext(nil, false); !reflect.DeepEqual(got, own) {
+	if got := submitNext(nil, 2, false); !reflect.DeepEqual(got, own) {
 		t.Errorf("no state: %q", got)
 	}
 }
@@ -685,6 +705,22 @@ func TestSubmitPlatformReviewState(t *testing.T) {
 	stdout, _, code = run(t, Env{Dir: clone}, "submit")
 	if code != 0 || !strings.Contains(stdout, "katalog review request --ai --wait") {
 		t.Errorf("on_request: exit %d\n%s", code, stdout)
+	}
+
+	// A platform review that fails while submit waits: the submission stands, exit 0.
+	commit()
+	f.state(func() {
+		f.aiStates = []map[string]any{
+			{"state": "queued", "mode": "on_submit", "disclosure": prDisclose},
+			{"state": "failed", "mode": "on_submit", "canRequest": true, "error": map[string]any{"code": "interrupted",
+				"message": "The review was interrupted (server restart). Request it again."}},
+		}
+	})
+	stdout, stderr, code = run(t, Env{Dir: clone}, "submit")
+	if code != 0 || !strings.HasSuffix(stdout, "Waiting for it (up to 1m40s; --no-wait skips this)...\n"+
+		"Submission 4 pushed. The platform review failed: The review was interrupted (server restart).\n"+
+		"Request it again with katalog review request --ai.\n") {
+		t.Errorf("failed review: exit %d\n%s\n%s", code, stdout, stderr)
 	}
 
 	commit()

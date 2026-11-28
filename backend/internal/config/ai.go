@@ -15,10 +15,6 @@ type AIPrice struct {
 	Input       float64 `json:"input"`
 	CachedInput float64 `json:"cachedInput"`
 	Output      float64 `json:"output"`
-	// BatchInput and BatchOutput price calls answered through a batch interface; nil when not set
-	// (kata-checks design.md Decision 12).
-	BatchInput  *float64 `json:"batchInput,omitempty"`
-	BatchOutput *float64 `json:"batchOutput,omitempty"`
 }
 
 // AIBudget is a set KATALOG_AI_BUDGET_USD or KATALOG_AI_BUDGET_DAILY_USD: USD nil means "none" (no cap, locked).
@@ -38,7 +34,6 @@ type AIEnv struct {
 	MaxInputTokens       *int
 	ReviewMode           *string // off | on_request | on_submit
 	KataChecks           *bool
-	BatchCheck           *string // auto | off (KATALOG_AI_BATCH_CHECK)
 	UncheckedPublish     *string // hold | allow (KATALOG_AI_UNCHECKED_PUBLISH)
 	ReviewsPerUserDay    *int
 	ReviewsPerSubmission *int
@@ -168,13 +163,9 @@ func (l *loader) ai() AIEnv {
 			for _, n := range []float64{pr.Input, pr.CachedInput, pr.Output} {
 				valid = valid && n >= 0 && n <= 1000
 			}
-			for _, n := range []*float64{pr.BatchInput, pr.BatchOutput} {
-				valid = valid && (n == nil || (*n >= 0 && *n <= 1000))
-			}
-			valid = valid && (pr.BatchInput == nil) == (pr.BatchOutput == nil)
 		}
 		if !valid {
-			l.fail(`KATALOG_AI_PRICES must be a JSON object of at most 20 models like {"model":{"input":2,"cachedInput":0.1,"output":10}} with prices from 0 to 1000 (batchInput and batchOutput optional, both or neither)`)
+			l.fail(`KATALOG_AI_PRICES must be a JSON object of at most 20 models like {"model":{"input":2,"cachedInput":0.1,"output":10}} with prices from 0 to 1000`)
 		} else {
 			a.Prices = &p
 		}
@@ -193,7 +184,6 @@ func (l *loader) ai() AIEnv {
 	if _, ok := set("KATALOG_AI_KATA_CHECKS"); ok {
 		a.KataChecks = ptr(l.boolean("KATALOG_AI_KATA_CHECKS", false))
 	}
-	a.BatchCheck = l.aiOneOf("KATALOG_AI_BATCH_CHECK", "auto", "off")
 	a.UncheckedPublish = l.aiOneOf("KATALOG_AI_UNCHECKED_PUBLISH", "hold", "allow")
 	a.ReviewsPerUserDay = l.aiInt("KATALOG_AI_REVIEWS_PER_USER_DAY", 0, 1000)
 	a.ReviewsPerSubmission = l.aiInt("KATALOG_AI_REVIEWS_PER_SUBMISSION", 1, 10)

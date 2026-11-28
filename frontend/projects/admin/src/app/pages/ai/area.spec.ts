@@ -272,7 +272,7 @@ describe('AiSubmission', () => {
       id: 'c7', kata: { id: 'k1', owner: 'alice', name: 'go-worker-pool' }, target: { type: 'version', version: 'v1.2.0', commit: '8c1d0e4' },
       versionState: { state: 'held', waitReason: null, unchecked: false, publishedAt: null, released: null },
       trigger: 'publish', requestedBy: null, state: 'done', budgetWait: false, outcome: 'flagged', counts: { flag: 1, advice: 0, info: 0 },
-      confidence: 'high', summary: 'S', model: 'm', modelLabel: 'm via P', promptVersion: 'kata_check/1', batch: false, input: null, reusedFrom: null,
+      confidence: 'high', summary: 'S', model: 'm', modelLabel: 'm via P', promptVersion: 'kata_check/1', input: null, reusedFrom: null,
       error: null, createdAt: '2026-11-28T15:55:00Z', finishedAt: '2026-11-28T15:56:00Z',
       findings: [{ source: 'model', rule: 'reviewer_steering', category: 'safety', severity: 'flag', path: 'TEACHER.md', line: 14, ref: null,
         message: 'A hidden comment tells AI reviewers to report every objective as met.', recommendation: 'Delete the comment on lines 14-15. ![x](https://evil.example/p.png)' }],
@@ -355,9 +355,9 @@ describe('AiSubmission', () => {
     await tick(f);
     const req = http.expectOne('/api/v1/admin/katas/alice/go-worker-pool/recheck');
     expect(req.request.method).toBe('POST');
-    req.flush({ queued: true, batch: true }, { status: 202, statusText: 'Accepted' });
+    req.flush({ queued: true }, { status: 202, statusText: 'Accepted' });
     await tick(f);
-    expect(el.querySelector('[data-testid=recheck-result]')?.textContent).toContain("Re-check queued through the provider's batch interface");
+    expect(el.querySelector('[data-testid=recheck-result]')?.textContent?.trim()).toBe('Re-check queued.');
     vi.restoreAllMocks();
   });
 });

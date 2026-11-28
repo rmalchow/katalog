@@ -147,6 +147,11 @@ func TestAuthorizeConsentPage(t *testing.T) {
 			t.Errorf("consent page lacks %q", want)
 		}
 	}
+	// One action row closing the card, as on the www /device page: Deny left, Allow (primary) right.
+	deny, allow, end := strings.Index(body, `value="deny"`), strings.Index(body, `value="allow"`), strings.Index(body, "</form>")
+	if deny < 0 || deny > allow || allow > end || strings.TrimSpace(body[end+len("</form>"):strings.Index(body, "</main>")]) != "</div>" {
+		t.Errorf("consent actions: Deny must come before Allow in the form that closes the card:\n%s", body)
+	}
 	if strings.Contains(body, "<script") || strings.Contains(body, " style=") || strings.Contains(body, `class="origin verified"`) {
 		t.Errorf("consent page has a script, an inline style or a verified mark for a dynamic client:\n%s", body)
 	}

@@ -10,13 +10,12 @@ UPDATE instance_settings SET
   ai_provider_name  = 'openrouter',
   ai_base_url       = 'https://openrouter.ai/api/v1',
   -- Review: Haiku, escalated once to Sonnet on low confidence (ai_escalate_review).
-  -- Kata check (publish checks run synchronously): Haiku, fallback Sonnet; admin re-check
-  -- batches use the first check model (Haiku).
+  -- Kata check (every trigger runs as a single request): Haiku, fallback Sonnet.
   ai_models_review  = ARRAY['anthropic/claude-haiku-5.5'],
   ai_models_check   = ARRAY['anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.5'],
   ai_prices         = '{
-    "anthropic/claude-sonnet-5.5": {"input": 2.0, "cachedInput": 0.1,  "output": 10.0, "batchInput": 1.0,  "batchOutput": 5.0},
-    "anthropic/claude-haiku-5.5":  {"input": 0.1, "cachedInput": 0.01, "output": 0.5,  "batchInput": 0.05, "batchOutput": 0.25}
+    "anthropic/claude-sonnet-5.5": {"input": 2.0, "cachedInput": 0.1,  "output": 10.0},
+    "anthropic/claude-haiku-5.5":  {"input": 0.1, "cachedInput": 0.01, "output": 0.5}
   }'::jsonb,
   ai_escalate_review = 'anthropic/claude-sonnet-5.5',
   ai_data_policy    = 'no_training',

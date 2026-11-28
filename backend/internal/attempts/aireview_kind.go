@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -16,6 +18,7 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/attempts/aireview"
 	"gitlab.rand0m.me/share/katalog/backend/internal/events"
 	"gitlab.rand0m.me/share/katalog/backend/internal/notifications"
+	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
 )
 
 // KindReview is the ai_jobs kind of a platform review; its subject is a submission.
@@ -68,13 +71,21 @@ func (s *Service) aiFor() *aiDeps {
 func init() {
 	ai.Register(ai.Kind{Name: KindReview, Task: provider.TaskReview, Budget: ai.Fail,
 		Run: runReview, Store: storeReview, EventData: reviewEventData,
-		Escalates: func(ai.Job) bool { return true }})
+		Escalates:          func(ai.Job) bool { return true },
+		InterruptedMessage: func(ai.Job) string { return interruptedReview }})
 	notifications.Register(notifications.Type{
 		Name: TypeAIReviewReady, Label: "Platform AI review of your submission",
 		Description: "The platform's AI reviewer finished a review you requested or that ran on submit.",
 		Inbox:       true, Email: false, Render: renderAIReviewReady,
 	})
 }
+
+// interruptedReview is the message of a review job cut off by a restart (ai-cleanups Decision 1).
+const interruptedReview = "The review was interrupted (server restart). Request it again."
+
+// materialTimeout bounds reading and assembling a submission from git (ai-cleanups Decision 3), so a
+// git service that does not answer fails the job instead of holding it until its lease expires.
+const materialTimeout = 2 * time.Minute
 
 // TypeAIReviewReady tells the learner that a platform review was stored.
 const TypeAIReviewReady = "ai_review_ready"
@@ -140,16 +151,7 @@ func runReview(ctx context.Context, job ai.Job, call ai.Caller) (ai.Outcome, err
 	if err != nil {
 		return ai.Outcome{}, err
 	}
-	mat, _, _, err := d.svc.reviewMaterial(ctx, d.svc.DB, *job.SubjectID, set.MaxInputTokens)
-	switch {
-	case errors.Is(err, errSubmissionGone):
-		return ai.Outcome{}, &ai.JobError{Code: "submission_deleted", Message: "the submission was deleted"}
-	case isGitError(err):
-		return ai.Outcome{}, &ai.JobError{Code: "git_unavailable", Message: "git hosting is unavailable"}
-	case err != nil:
-		return ai.Outcome{}, err
-	}
-	in, err := buildInput(mat)
+	in, err := d.svc.reviewInput(ctx, *job.SubjectID, set.MaxInputTokens)
 	if err != nil {
 		return ai.Outcome{}, err
 	}
@@ -174,6 +176,39 @@ func runReview(ctx context.Context, job ai.Job, call ai.Caller) (ai.Outcome, err
 		der.Details.Escalation = &aireview.Escalation{FromModel: e.FromModel, FromConfidence: e.FromConfidence, Model: e.Model}
 	}
 	return ai.Outcome{Result: der.Result, Data: &reviewOutcome{submission: *job.SubjectID, derived: der}}, nil
+}
+
+// reviewInput reads submission's material from git and builds the review input within
+// materialTimeout. A submission that cannot be read or assembled fails at once with a reason the
+// learner can act on (ai-cleanups Decision 3); a stopping worker's cancelled context is returned as
+// is, so the job is failed as interrupted.
+func (s *Service) reviewInput(ctx context.Context, submission uuid.UUID, maxTokens int) (*aireview.Input, error) {
+	rctx, cancel := context.WithTimeout(ctx, materialTimeout)
+	defer cancel()
+	mat, _, _, err := s.reviewMaterial(rctx, s.DB, submission, maxTokens)
+	if err == nil {
+		var in *aireview.Input
+		if in, err = buildInput(mat); err == nil {
+			return in, nil
+		}
+	}
+	var je *ai.JobError
+	switch {
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case errors.As(err, &je):
+		return nil, err
+	case errors.Is(err, errSubmissionGone):
+		return nil, &ai.JobError{Code: "submission_deleted", Message: "the submission was deleted"}
+	case isGitError(err):
+		return nil, &ai.JobError{Code: "git_unavailable", Message: "git hosting is unavailable"}
+	case rctx.Err() != nil:
+		return nil, &ai.JobError{Code: "git_unavailable", Message: "git hosting did not answer within 2 minutes"}
+	case errors.Is(err, repos.ErrNotFound), errors.Is(err, repos.ErrNotCommit):
+		return nil, &ai.JobError{Code: "submission_unreadable", Message: "the submission's commit could not be read from its repository"}
+	}
+	slog.ErrorContext(ctx, "platform review: reading the submission", "submission", submission, "error", err)
+	return nil, &ai.JobError{Code: "submission_unreadable", Message: "the submission could not be read"}
 }
 
 // buildInput is aireview.Build with its refusal as the job error submission_too_large.

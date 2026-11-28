@@ -76,8 +76,8 @@ export interface Crumb {
     :host { display: block; container: kt-page / inline-size; }
     .frame { display: grid; grid-template-columns: minmax(0, 1fr); max-width: var(--page-column, var(--content-max-width)); margin-inline: auto; }
     .tabs:empty, .aside:empty { display: none; }
-    .tabs { margin-bottom: var(--space-5); }
-    .aside { margin-bottom: var(--space-5); min-width: 0; } /* narrow: above the tab's content, in the column */
+    .tabs { margin-bottom: var(--section-gap); }
+    .aside { margin-bottom: var(--section-gap); min-width: 0; } /* narrow: above the tab's content, in the column */
     /* The column stays centred exactly where other pages have it; the aside hangs in the right margin, mirrored by
        an empty track on the left. 115rem = --content-max-width (80rem) + 2 × (--space-5 + --page-aside-width (16rem));
        a container query takes no var(). */
@@ -87,7 +87,7 @@ export interface Crumb {
         grid-template-columns: var(--page-aside-width) minmax(0, var(--page-column, var(--content-max-width))) var(--page-aside-width);
         grid-template-areas: '. head .' '. tabs .' '. body aside';
         justify-content: center;
-        column-gap: var(--space-5);
+        column-gap: var(--section-gap);
       }
       .head { grid-area: head; }
       .tabs { grid-area: tabs; }
@@ -112,7 +112,7 @@ export interface Crumb {
     }
     /* Without a tab row the head closes itself (Decision 2). */
     .head:has(+ .tabs:empty) {
-      margin-bottom: var(--space-5);
+      margin-bottom: var(--section-gap);
       border-bottom: 1px solid var(--color-border);
       border-radius: var(--radius-m);
       box-shadow: var(--shadow-section);
@@ -140,7 +140,7 @@ export interface Crumb {
     .actions:empty { display: none; }
     /* A wrapper projected as [actions] (<div actions>…</div>) lays its children out like the slot does. */
     .actions > ::ng-deep [actions] { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
-    .body { display: flex; flex-direction: column; gap: var(--space-5); }
+    .body { display: flex; flex-direction: column; gap: var(--section-gap); }
     /* The tab row keeps the column's full width (the tab's content lines up with it): its frame is drawn with inset
        shadows, which take no room, and the tabs are inset inside the subnav's own row. */
     .tabs {

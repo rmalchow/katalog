@@ -89,9 +89,6 @@
                     }
                   </div>
                   <ng-container *ngTemplateOutlet="priceRow; context: { $implicit: id }" />
-                  @if (t.task === 'kataCheck' && noBatchPrice(id)) {
-                    <p class="muted small" data-testid="no-batch-price">No batch price: batched jobs are costed at the regular price.</p>
-                  }
                 </li>
               } @empty {
                 <li class="muted">No model.</li>
@@ -147,19 +144,12 @@
         </fieldset>
         <label><input type="checkbox" class="kit-switch" role="switch" formControlName="kataChecks" /> Kata checks
           @if (isLocked('kataChecks')) { <span class="locked">Set by environment</span> }</label>
-        <fieldset class="kit-choices" data-testid="batch-mode">
-          <legend>Kata checks through a batch interface @if (isLocked('batch.kataCheck')) { <span class="locked">Set by environment</span> }</legend>
-          <label><input type="radio" formControlName="batchKataCheck" value="auto" /><span>Auto<span class="muted">Use the provider's batch interface when it has one.</span></span></label>
-          <label><input type="radio" formControlName="batchKataCheck" value="off" /><span>Off<span class="muted">Every check is sent on its own.</span></span></label>
-        </fieldset>
-        <p class="muted">Half price for an admin's re-check of a kata and for the later checks of versions published unchecked, results within minutes to hours. Used with Anthropic, and with OpenRouter while the data policy is None. Publish checks and dry runs are never batched.</p>
         <fieldset class="kit-choices" data-testid="unchecked-publish">
           <legend>When no check can run @if (isLocked('uncheckedPublish')) { <span class="locked">Set by environment</span> }</legend>
           <label><input type="radio" formControlName="uncheckedPublish" value="hold" /><span>Hold the version<span class="muted">It waits until the check runs or an admin releases it (default).</span></span></label>
           <label><input type="radio" formControlName="uncheckedPublish" value="allow" /><span>Publish it unchecked<span class="muted">It is checked automatically once checks can run again.</span></span></label>
         </fieldset>
         @if (fieldError('uncheckedPublish'); as m) { <p class="field-error" role="alert">{{ m }}</p> }
-        @if (fieldError('batch.kataCheck'); as m) { <p class="field-error" role="alert">{{ m }}</p> }
       </kt-section>
 
       <kt-section heading="Limits" icon="shield">
@@ -258,13 +248,12 @@
           @if (list.length) {
             <div class="table-scroll" tabindex="0" role="group" aria-label="Jobs">
               <table data-testid="jobs">
-                <thead><tr><th scope="col">Created</th><th scope="col">Kind</th><th scope="col">Batch</th><th scope="col">State</th><th scope="col">Model</th><th scope="col">By</th><th scope="col">Cost</th><th scope="col">Error</th></tr></thead>
+                <thead><tr><th scope="col">Created</th><th scope="col">Kind</th><th scope="col">State</th><th scope="col">Model</th><th scope="col">By</th><th scope="col">Cost</th><th scope="col">Error</th></tr></thead>
                 <tbody>
                   @for (j of list; track j.id) {
                     <tr>
                       <td><kt-time [value]="j.createdAt" /></td>
                       <td>{{ j.kind }}</td>
-                      <td>{{ j.batch ? 'yes' : '—' }}</td>
                       <td><kt-badge [tone]="stateTone(j.state)">{{ j.state }}</kt-badge></td>
                       <td>@if (j.model) { <code>{{ j.model }}</code> } @else { — }</td>
                       <td>{{ j.user?.handle ?? '—' }}</td>

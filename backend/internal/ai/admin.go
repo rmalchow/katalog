@@ -246,9 +246,6 @@ type patchBody struct {
 		DailyUSD    optFloat `json:"dailyUsd"`
 		WarnPercent *int     `json:"warnPercent"`
 	} `json:"budget"`
-	Batch *struct {
-		KataCheck *string `json:"kataCheck"`
-	} `json:"batch"`
 	UncheckedPublish *string `json:"uncheckedPublish"`
 	APIKey           *string `json:"apiKey"`
 }
@@ -292,9 +289,6 @@ func (p patchBody) apply(st Settings) (Settings, []string) {
 		set(b.WarnPercent != nil, "budget.warnPercent", func() { st.Budget.WarnPercent = *b.WarnPercent })
 	}
 	set(p.UncheckedPublish != nil, "uncheckedPublish", func() { st.UncheckedPublish = *p.UncheckedPublish })
-	if b := p.Batch; b != nil {
-		set(b.KataCheck != nil, "batch.kataCheck", func() { st.Batch.KataCheck = *b.KataCheck })
-	}
 	if p.APIKey != nil {
 		paths = append(paths, "apiKey")
 	}
@@ -672,7 +666,6 @@ type jobView struct {
 	CreatedAt       time.Time   `json:"createdAt"`
 	StartedAt       *time.Time  `json:"startedAt"`
 	FinishedAt      *time.Time  `json:"finishedAt"`
-	Batch           bool        `json:"batch"` // sent, or to be sent, through a batch interface
 	Calls           int         `json:"calls"` // model calls in the ledger (ai-usage-limits Decision 3)
 }
 
@@ -750,7 +743,7 @@ func (s *Service) Jobs(w http.ResponseWriter, r *http.Request) {
 			Tries: j.Tries, Model: j.Model, SettingsVersion: j.SettingsVersion,
 			Usage:   usageView{j.InputTokens, j.CachedInputTokens, j.OutputTokens},
 			CostUSD: j.CostUSD, CostSource: j.CostSource, CreatedAt: j.CreatedAt, StartedAt: j.StartedAt, FinishedAt: j.FinishedAt,
-			Batch: j.Batch || j.BatchID != nil, Calls: row.Calls}
+			Calls: row.Calls}
 		if j.UserID != nil && row.Handle != nil {
 			jv.User = &userRef{*j.UserID, *row.Handle}
 		}

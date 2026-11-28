@@ -36,6 +36,7 @@ export const STATUS_CHOICES: { value: string; label: string }[] = [
  */
 @Component({
   selector: 'kt-ai-submissions',
+  host: { class: 'kit-stack' },
   imports: [Badge, FilterBar, List, Pager, Row, SearchInput, Time, Toggle],
   template: `
     <kt-list label="AI submissions" style="--cols: minmax(12rem, 2fr) 8rem 7rem minmax(8rem, 1fr) 7rem" [state]="list.state()" [error]="list.error()" [busy]="list.busy()"

@@ -99,18 +99,16 @@ func rateLimitMessage(n int) string {
 	return fmt.Sprintf("the instance's limit of %d model calls per minute is reached; try again in a minute", n)
 }
 
-// window counts the requests started in the last 60 seconds (single calls, and batch submissions as
-// one each) and how long until the oldest single call of them leaves the window.
+// window counts the calls started in the last 60 seconds and how long until the oldest of them
+// leaves the window.
 func window(ctx context.Context, db *gorm.DB) (int, time.Duration, error) {
 	var row struct {
 		N    int
 		Wait *float64
 	}
-	err := db.WithContext(ctx).Raw(`SELECT
-		(SELECT count(*) FROM ai_calls WHERE NOT batch AND started_at > now() - interval '60 seconds')
-		  + (SELECT count(*) FROM ai_batches WHERE created_at > now() - interval '60 seconds') AS n,
-		EXTRACT(EPOCH FROM (SELECT min(started_at) FROM ai_calls WHERE NOT batch
-		  AND started_at > now() - interval '60 seconds') + interval '60 seconds' - now())::float8 AS wait`).
+	err := db.WithContext(ctx).Raw(`SELECT count(*) AS n,
+		EXTRACT(EPOCH FROM min(started_at) + interval '60 seconds' - now())::float8 AS wait
+		FROM ai_calls WHERE started_at > now() - interval '60 seconds'`).
 		Scan(&row).Error
 	if err != nil {
 		return 0, 0, err
@@ -273,93 +271,6 @@ func (t *ticket) End(ctx context.Context, e provider.CallEnd) {
 	if err := t.g.s.checkBudget(ctx, t.g.budget); err != nil {
 		t.g.s.log.Warn("ai budget check", "err", err)
 	}
-}
-
-// BeginBatch is the gate of one batch submission (Decision 7): steps 1, 4 and 5 for the submission
-// and step 3 per job, without a reservation row (the ai_batches row inserted after the provider
-// accepted the batch is what the window counts). It does not wait for a slot: a full window or an
-// exhausted budget refuses the whole submission, and the jobs go back to the queue. over lists the
-// jobs that already reached their call limit; they must not be submitted.
-func (s *Service) BeginBatch(ctx context.Context, eff Settings, jobs []Job) (over []Job, refusal *provider.GateError, err error) {
-	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockGate(ctx, tx); err != nil {
-			return err
-		}
-		r, err := s.gateBudget(ctx, tx, eff)
-		if err != nil {
-			return err
-		}
-		if r != nil {
-			refusal = r
-			return nil
-		}
-		used, _, err := window(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if limit := eff.normalized().Limits.CallsPerMinute; used >= limit {
-			refusal = &provider.GateError{Code: provider.GateRateLimited, Message: rateLimitMessage(limit)}
-			return nil
-		}
-		ids := make([]uuid.UUID, len(jobs))
-		for i, j := range jobs {
-			ids[i] = j.ID
-		}
-		var counts []struct {
-			JobID uuid.UUID
-			N     int
-		}
-		if err := tx.Raw(`SELECT job_id, count(*) AS n FROM ai_calls WHERE job_id IN ? GROUP BY job_id`, ids).
-			Scan(&counts).Error; err != nil {
-			return err
-		}
-		n := map[uuid.UUID]int{}
-		for _, c := range counts {
-			n[c.JobID] = c.N
-		}
-		limit := eff.normalized().Limits.CallsPerJob
-		for _, j := range jobs {
-			if n[j.ID] >= limit {
-				over = append(over, j)
-			}
-		}
-		return nil
-	})
-	return over, refusal, err
-}
-
-// recordBatchCall inserts one batch result as a call of its job (Decision 7): batch true, started
-// when the batch was created, no latency, priced with the batch prices.
-func (s *Service) recordBatchCall(ctx context.Context, v view, b batchRow, job Job, task string, r provider.BatchResult,
-	outcome provider.Outcome, invalid string) error {
-	call := provider.Call{Model: b.Model, Usage: r.Response.Usage, CostUSD: r.Response.CostUSD, Batch: true}
-	usd, rank := callCost(call, v.eff.Prices)
-	var code, msg *string
-	var pe *provider.Error
-	switch {
-	case errors.As(r.Err, &pe):
-		c, m := pe.Code(), truncate300(pe.Message)
-		code, msg = &c, &m
-	case r.Err != nil:
-		c, m := errorCode(r.Err)
-		code, msg = &c, &m
-	case outcome == provider.OutcomeInvalid:
-		c, m := "invalid_output", truncate300(provider.Redact(invalid, ""))
-		code, msg = &c, &m
-	}
-	id, err := uuid.NewV7()
-	if err != nil {
-		return err
-	}
-	u := r.Response.Usage
-	return s.DB.WithContext(context.WithoutCancel(ctx)).Exec(`INSERT INTO ai_calls (id, job_id, batch_id, job_kind, task,
-			attempt, protocol, provider, model, provider_model, batch, settings_version, input_tokens, cached_input_tokens,
-			output_tokens, reasoning_tokens, cost_usd, cost_source, outcome, error_code, error_message, started_at, ended_at)
-		VALUES (?, ?, ?, ?, ?, (SELECT count(*) + 1 FROM ai_calls WHERE job_id = ?), ?, ?, ?, ?, true, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-			(SELECT created_at FROM ai_batches WHERE id = ?), now())`,
-		id, job.ID, b.ID, job.Kind, task, job.ID, v.eff.Provider, v.eff.ProviderDisplayName(), b.Model, r.Response.Model,
-		v.st.Version, u.Input, u.CachedInput, u.Output, u.Reasoning, math.Round(usd*1e6)/1e6, costSources[rank],
-		string(outcome), code, msg, b.ID).Error
 }
 
 // jobTotals sets the job's usage and cost from its calls over all its tries (Decision 3).

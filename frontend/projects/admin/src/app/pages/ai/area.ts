@@ -20,7 +20,7 @@ import { AiCrumbs } from './crumbs';
     </kt-page>
   `,
   styles: `
-    .content { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+    .content { display: flex; flex-direction: column; gap: var(--section-gap); min-width: 0; }
     router-outlet { display: none; }
   `,
 })

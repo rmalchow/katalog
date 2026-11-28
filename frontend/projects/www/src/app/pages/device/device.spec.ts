@@ -53,6 +53,16 @@ describe('DevicePage', () => {
     for (const t of ['WDJB-MJHT', 'Katalog CLI', '@bob', 'Approve', 'Deny']) expect(el.textContent).toContain(t);
   });
 
+  it('closes the card with one decision row: Deny left, Approve (primary) right', async () => {
+    const { http, f, el } = await open();
+    http.expectOne('/api/v1/auth/device/WDJB-MJHT').flush(pending);
+    await settle(f);
+    const row = el.querySelector('[data-testid=decision]')!;
+    expect(row.classList).toContain('split');
+    expect(row.parentElement?.lastElementChild).toBe(row);
+    expect([...row.querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual(['Deny', 'Approve']);
+  });
+
   it('takes the code from ?user_code= when routed', async () => {
     TestBed.configureTestingModule({
       providers: [provideRouter([{ path: 'device', component: DevicePage }], withComponentInputBinding()), provideHttpClient(), provideHttpClientTesting()],

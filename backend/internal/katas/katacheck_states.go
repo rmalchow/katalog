@@ -416,7 +416,7 @@ func (s *Service) RunCheckSweep(ctx context.Context) {
 }
 
 // sweepChecks queues a publish check for every pending version without a queued or running check
-// whose newest check did not fail in the last 15 minutes, and under allow a deferred (batched)
+// whose newest check did not fail in the last 15 minutes, and under allow a deferred
 // check for every version published unchecked and not checked since.
 func (s *Service) sweepChecks(ctx context.Context) error {
 	d := s.checksFor()
@@ -458,7 +458,7 @@ func (s *Service) sweepChecks(ctx context.Context) error {
 				return err
 			}
 		}
-		queue := func(c cand, trigger string, batch bool) error {
+		queue := func(c cand, trigger string) error {
 			var repo repos.Repository
 			if err := tx.Take(&repo, "id = ?", c.KataID).Error; err != nil {
 				return err
@@ -471,7 +471,7 @@ func (s *Service) sweepChecks(ctx context.Context) error {
 			// A savepoint per version: one failure does not stop the others.
 			err = tx.Transaction(func(stx *gorm.DB) error {
 				_, err := s.queueCheck(ctx, stx, d, checkRequest{repo: &repo, ref: ref, trigger: trigger, versionID: &vid,
-					commit: c.CommitSHA, jobUser: repo.OwnerID, batch: batch, dedup: true})
+					commit: c.CommitSHA, jobUser: repo.OwnerID, dedup: true})
 				return err
 			})
 			if err != nil {
@@ -482,12 +482,12 @@ func (s *Service) sweepChecks(ctx context.Context) error {
 			return nil
 		}
 		for _, c := range pending {
-			if err := queue(c, TriggerPublish, false); err != nil {
+			if err := queue(c, TriggerPublish); err != nil {
 				return err
 			}
 		}
 		for _, c := range deferred {
-			if err := queue(c, TriggerDeferred, true); err != nil {
+			if err := queue(c, TriggerDeferred); err != nil {
 				return err
 			}
 		}

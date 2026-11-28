@@ -6,8 +6,6 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-
-	"gitlab.rand0m.me/share/katalog/backend/internal/ai/provider"
 )
 
 // Read helpers for the kinds of later changes (platform-reviews design.md Decision 3). They only read;
@@ -109,21 +107,6 @@ func (s *Service) BudgetExhausted(ctx context.Context, db *gorm.DB) (bool, error
 		return false, err
 	}
 	return bs.Exhausted != "", nil
-}
-
-// WillBatch reports whether batched jobs of task would go through a batch interface with the
-// current settings (Decision 13's conditions without the breaker and the budget, which change by
-// the minute): batch mode auto and a batch-capable effective provider.
-func (s *Service) WillBatch(ctx context.Context, db *gorm.DB, task provider.Task) (bool, error) {
-	v, err := s.read(ctx, db, false)
-	if err != nil {
-		return false, err
-	}
-	if v.eff.Provider == "off" || v.keyBlocked() || !batchMode(v.eff, task) {
-		return false, nil
-	}
-	_, ok := s.client(v).(provider.BatchProvider)
-	return ok, nil
 }
 
 // Readiness reasons of CheckReadiness (the waitReason values of kata-checks design.md Decision 11).

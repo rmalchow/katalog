@@ -77,7 +77,6 @@ type CheckView struct {
 	Model         *string               `json:"model"`
 	ModelLabel    *string               `json:"modelLabel"`
 	PromptVersion string                `json:"promptVersion"`
-	Batch         bool                  `json:"batch"`
 	Input         *CheckInputView       `json:"input"`
 	ReusedFrom    *uuid.UUID            `json:"reusedFrom"`
 	Error         *CheckError           `json:"error"`
@@ -144,7 +143,6 @@ type checkRow struct {
 	JobState        *string
 	JobErrorCode    *string
 	JobErrorMessage *string
-	JobBatch        *bool
 }
 
 // selectCheck reads checkRow columns; its first argument is the platform owner handle.
@@ -156,8 +154,7 @@ const selectCheck = `SELECT c.id, c.kata_id, c.version_id, c.commit_sha, c.trigg
 	v.state AS v_state, v.unchecked AS v_unchecked, v.published_at AS v_published_at, v.released_at AS v_released_at,
 	v.release_note AS v_release_note, rl.handle AS releaser_handle,
 	lc.outcome AS latest_outcome, lc.job_state AS latest_job_state, lc.id IS NOT NULL AS latest_exists,
-	j.state AS job_state, j.error_code AS job_error_code, j.error_message AS job_error_message,
-	(j.batch OR j.batch_id IS NOT NULL) AS job_batch
+	j.state AS job_state, j.error_code AS job_error_code, j.error_message AS job_error_message
 	FROM kata_checks c JOIN repositories r ON r.id = c.kata_id
 	LEFT JOIN users ou ON ou.id = r.owner_id
 	LEFT JOIN kata_versions v ON v.id = c.version_id
@@ -189,6 +186,11 @@ func checkErrorFor(code string, message *string, dryRun bool) *CheckError {
 		msg = "The model declined to check this kata."
 	case "invalid_output":
 		msg = "The checker gave an answer that could not be used."
+	case ai.CodeInterrupted:
+		msg = "The kata check was interrupted (server restart)."
+		if message != nil && len(*message) > 0 {
+			msg = *message
+		}
 	default:
 		msg = "The kata check could not run right now."
 	}
@@ -254,9 +256,6 @@ func (row checkRow) view(exhausted, ready bool, reason string) CheckView {
 		v.State = *row.JobState
 	}
 	v.BudgetWait = v.State == "queued" && exhausted
-	if row.JobBatch != nil {
-		v.Batch = *row.JobBatch
-	}
 	if v.State == "done" {
 		v.Outcome, v.Summary = row.Outcome, row.Summary
 		_ = json.Unmarshal([]byte(row.Findings), &v.Findings)
@@ -270,7 +269,7 @@ func (row checkRow) view(exhausted, ready bool, reason string) CheckView {
 		if row.Details != nil {
 			var det katacheck.Details
 			if json.Unmarshal([]byte(*row.Details), &det) == nil {
-				v.Model, v.ModelLabel, v.Batch = &det.Model, &det.ModelLabel, det.Batch
+				v.Model, v.ModelLabel = &det.Model, &det.ModelLabel
 				if det.Confidence != "" {
 					v.Confidence = &det.Confidence
 				}

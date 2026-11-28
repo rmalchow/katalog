@@ -241,3 +241,19 @@ func TestAdminTestConnectionEscalationModels(t *testing.T) {
 		t.Fatal(models)
 	}
 }
+
+// Batching is gone (ai-cleanups Decision 4): a batch setting or a batch price is an unknown field.
+func TestNoBatchSettings(t *testing.T) {
+	s, _ := newSvc(t, config.AIEnv{}, serverKey)
+	admin := createUser(t, s.DB, identity.RoleAdmin)
+	for _, body := range []string{`{"batch":{"kataCheck":"off"}}`,
+		`{"prices":{"m":{"input":1,"cachedInput":0,"output":1,"batchInput":0.5,"batchOutput":0.5}}}`} {
+		if w := serve(s, admin, "PATCH", "/api/v1/admin/ai", body); w.Code != 400 {
+			t.Errorf("%s: %d %s", body, w.Code, w.Body.String())
+		}
+	}
+	w := serve(s, admin, "GET", "/api/v1/admin/ai", "")
+	if strings.Contains(w.Body.String(), "batch") {
+		t.Fatal(w.Body.String())
+	}
+}

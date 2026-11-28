@@ -392,7 +392,7 @@ A signed-in user SHALL be able to describe a device authorization by its user co
 - **THEN** they receive status 409 with code `already_decided`
 
 ### Requirement: Authorization page presentation
-The sign-in, consent and error pages of the authorization server SHALL share one layout: a top bar with the Katalog mark and name, and the content in one centred card, in the web app's colours with a dark variant following the system colour scheme preference. They SHALL work without JavaScript, SHALL load nothing but a same-origin stylesheet, and their content security policy SHALL allow no scripts, connections, images or frames.
+The sign-in, consent and error pages of the authorization server SHALL share one layout: a top bar with the Katalog mark and name, and the content in one centred card, in the web app's colours with a dark variant following the system colour scheme preference. The consent card SHALL end with one row of actions: Deny as a secondary button on the left and Allow as the primary button on the right. They SHALL work without JavaScript, SHALL load nothing but a same-origin stylesheet, and their content security policy SHALL allow no scripts, connections, images or frames.
 
 #### Scenario: No scripts
 - **WHEN** any authorization page is served
@@ -405,4 +405,8 @@ The sign-in, consent and error pages of the authorization server SHALL share one
 #### Scenario: Script asset gone
 - **WHEN** `/oauth/assets/oauth.js` is requested
 - **THEN** the answer is status 404
+
+#### Scenario: Consent actions
+- **WHEN** `bob` is asked to grant `Katalog CLI` access
+- **THEN** the card ends with Deny on the left and Allow, the primary button, on the right
 

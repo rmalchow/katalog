@@ -65,14 +65,14 @@ const callList = (over: Partial<AdminAiCallList> = {}): AdminAiCallList => ({
   calls: [
     {
       id: 'c1', jobId: 'j1', jobKind: 'review', task: 'repair', attempt: 2, provider: 'OpenRouter', protocol: 'openai',
-      model: 'anthropic/claude-sonnet-5.5', providerModel: 'anthropic/claude-sonnet-5.5', batch: false,
+      model: 'anthropic/claude-sonnet-5.5', providerModel: 'anthropic/claude-sonnet-5.5',
       startedAt: '2026-11-28T14:02:11Z', endedAt: '2026-11-28T14:02:24Z', latencyMs: 12890,
       inputTokens: 5952, cachedInputTokens: 12288, outputTokens: 1630, reasoningTokens: 512,
       costUsd: 0.0291, costSource: 'provider', outcome: 'ok', error: null,
     },
     {
       id: 'c2', jobId: 'j2', jobKind: 'kata_check', task: 'kata_check', attempt: 1, provider: 'OpenRouter', protocol: 'openai',
-      model: 'anthropic/claude-haiku-5.5', providerModel: null, batch: false,
+      model: 'anthropic/claude-haiku-5.5', providerModel: null,
       startedAt: '2026-11-28T14:05:00Z', endedAt: null, latencyMs: null,
       inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningTokens: 0,
       costUsd: 0, costSource: 'none', outcome: null, error: null,

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/reviewfail"
 )
 
 const instructions = "Katalog is a library of katas: small coding lessons a learner practises with an AI teacher. " +
@@ -271,7 +273,9 @@ const (
 
 	reviewRequested = "Call wait_for_review with this submission to get the review."
 	reviewNotDone   = "Not finished yet (%s). Call wait_for_review again, or check later with wait 0."
-	reviewFailed    = "Review the submission yourself (post_review) or try again later."
+	reviewAgain     = "Request it again with request_ai_review."
+	reviewNoAgain   = "It cannot be requested again: %s Review the submission yourself (post_review)."
+	reviewFailedOwn = "Review the submission yourself (post_review)."
 	reviewNone      = "No platform review was requested for this submission. request_ai_review requests one (review mode: %s)."
 	reviewCanAsk    = "request_ai_review requests one."
 	reviewYourself  = "Review it yourself (post_review)."
@@ -295,7 +299,18 @@ func submitNote(out map[string]any) string {
 		return ""
 	}
 	n := waitForReviewNote(st)
-	if state, _ := st["state"].(string); state != "none" && state != "failed" {
+	switch state, _ := st["state"].(string); state {
+	case "failed":
+		// The submission stands; only its platform review failed.
+		pushed := "The submission was pushed."
+		if num, ok := out["number"].(json.Number); ok { // the api client decodes numbers as json.Number
+			pushed = "Submission " + num.String() + " pushed."
+		} else if tag, _ := out["tag"].(string); tag != "" {
+			pushed = tag + " pushed."
+		}
+		n = pushed + " " + n
+	case "none":
+	default:
 		if d, _ := st["disclosure"].(string); d != "" {
 			n = d + "\n" + n
 		}
@@ -309,14 +324,22 @@ func waitForReviewNote(out map[string]any) string {
 	case "queued", "running":
 		return fmt.Sprintf(reviewNotDone, st)
 	case "failed":
-		msg := ""
+		// The api's message is the reason, without its own retry sentence (reviewfail.Reason).
+		var code, msg string
 		if e, ok := out["error"].(map[string]any); ok {
+			code, _ = e["code"].(string)
 			msg, _ = e["message"].(string)
 		}
-		if msg == "" {
-			return reviewFailed
+		text := reviewfail.Failed("The platform review", code, msg) + " "
+		if can, _ := out["canRequest"].(bool); can {
+			return text + reviewAgain
 		}
-		return msg + " " + reviewFailed
+		if r, ok := out["reason"].(map[string]any); ok {
+			if why, _ := r["message"].(string); why != "" {
+				return text + fmt.Sprintf(reviewNoAgain, why)
+			}
+		}
+		return text + reviewFailedOwn
 	case "none":
 		// The api's reason says why no review is coming (review-on-submit Decision 3).
 		if r, ok := out["reason"].(map[string]any); ok {

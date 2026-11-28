@@ -60,12 +60,8 @@ export interface PriceDraft {
   input: string;
   cachedInput: string;
   output: string;
-  /** kata-checks Decision 12: optional, both or neither; empty means "costed at the regular price". */
-  batchInput?: string;
-  batchOutput?: string;
 }
 
-export type BatchMode = 'auto' | 'off';
 export type UncheckedPublish = 'hold' | 'allow';
 
 /** Everything the form edits, in the shapes of `AdminAiSettings` plus the drafts of the list editors. */
@@ -78,7 +74,6 @@ export interface AiFormValue {
   maxInputTokens: number | null;
   reviewMode: AiReviewMode;
   kataChecks: boolean;
-  batchKataCheck: BatchMode;
   uncheckedPublish: UncheckedPublish;
   reviewsPerUserPerDay: number | null;
   reviewsPerSubmission: number | null;
@@ -100,36 +95,25 @@ const num = (s: string): number => (s.trim() === '' ? 0 : Number(s));
 
 const filled = (s: string | undefined): boolean => !!s?.trim();
 
-/**
- * The drafts as the api's `prices`: rows with at least one value, empty regular inputs as 0. A batch price is
- * sent only when typed (an empty one stays absent; one without the other is the api's `invalid_settings`).
- */
+/** The drafts as the api's `prices`: rows with at least one value, empty inputs as 0. */
 export function pricesOf(drafts: Record<string, PriceDraft>): Record<string, AiPrice> {
   const out: Record<string, AiPrice> = {};
   for (const [model, d] of Object.entries(drafts)) {
-    if (![d.input, d.cachedInput, d.output, d.batchInput, d.batchOutput].some(filled)) continue;
-    const p: AiPrice = { input: num(d.input), cachedInput: num(d.cachedInput), output: num(d.output) };
-    if (filled(d.batchInput)) p.batchInput = num(d.batchInput!);
-    if (filled(d.batchOutput)) p.batchOutput = num(d.batchOutput!);
-    out[model] = p;
+    if (![d.input, d.cachedInput, d.output].some(filled)) continue;
+    out[model] = { input: num(d.input), cachedInput: num(d.cachedInput), output: num(d.output) };
   }
   return out;
 }
 
-const str = (n: number | null | undefined): string => (n === null || n === undefined ? '' : String(n));
-
 export function draftsOf(prices: Record<string, AiPrice>): Record<string, PriceDraft> {
   const out: Record<string, PriceDraft> = {};
   for (const [model, p] of Object.entries(prices))
-    out[model] = {
-      input: String(p.input), cachedInput: String(p.cachedInput), output: String(p.output),
-      batchInput: str(p.batchInput), batchOutput: str(p.batchOutput),
-    };
+    out[model] = { input: String(p.input), cachedInput: String(p.cachedInput), output: String(p.output) };
   return out;
 }
 
 const canonical = (p: Record<string, AiPrice>): string =>
-  JSON.stringify(Object.keys(p).sort().map((k) => [k, p[k].input, p[k].cachedInput, p[k].output, p[k].batchInput ?? null, p[k].batchOutput ?? null]));
+  JSON.stringify(Object.keys(p).sort().map((k) => [k, p[k].input, p[k].cachedInput, p[k].output]));
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
@@ -147,8 +131,6 @@ export function aiPatch(cur: AdminAiSettings, v: AiFormValue, locked: ReadonlySe
   if (open('maxInputTokens') && v.maxInputTokens !== null && v.maxInputTokens !== cur.maxInputTokens) body.maxInputTokens = v.maxInputTokens;
   if (open('reviewMode') && v.reviewMode !== cur.reviewMode) body.reviewMode = v.reviewMode;
   if (open('kataChecks') && v.kataChecks !== cur.kataChecks) body.kataChecks = v.kataChecks;
-  // An older api without `batch` gets nothing sent while the radio keeps its default.
-  if (cur.batch && open('batch.kataCheck') && v.batchKataCheck !== cur.batch.kataCheck) body.batch = { kataCheck: v.batchKataCheck };
   if (cur.uncheckedPublish && open('uncheckedPublish') && v.uncheckedPublish !== cur.uncheckedPublish) body.uncheckedPublish = v.uncheckedPublish;
 
   const models: AdminAiPatch['models'] = {};
@@ -209,7 +191,6 @@ const PATHS = {
   maxInputTokens: 'maxInputTokens',
   reviewMode: 'reviewMode',
   kataChecks: 'kataChecks',
-  batchKataCheck: 'batch.kataCheck',
   uncheckedPublish: 'uncheckedPublish',
   reviewsPerUserPerDay: 'limits.reviewsPerUserPerDay',
   reviewsPerSubmission: 'limits.reviewsPerSubmission',
@@ -231,6 +212,7 @@ type Control = keyof typeof PATHS;
 @Component({
   selector: 'kt-ai-settings',
   imports: [NgTemplateOutlet, ReactiveFormsModule, Section, Field, Action, Notice, Badge, Confirm, ErrorAlert, Progress, Props, Time, SettingsHistory],
+  host: { class: 'kit-stack' },
   templateUrl: './ai.html',
   styleUrl: './ai.css',
 })
@@ -242,8 +224,6 @@ export class AiPage {
     { key: 'input', label: 'Input' },
     { key: 'cachedInput', label: 'Cached input' },
     { key: 'output', label: 'Output' },
-    { key: 'batchInput', label: 'Batch input' },
-    { key: 'batchOutput', label: 'Batch output' },
   ];
   protected readonly tasks: {
     task: AiTask;
@@ -297,7 +277,6 @@ export class AiPage {
     maxInputTokens: new FormControl<number | null>(null),
     reviewMode: new FormControl<AiReviewMode>('on_request', { nonNullable: true }),
     kataChecks: new FormControl(true, { nonNullable: true }),
-    batchKataCheck: new FormControl<BatchMode>('auto', { nonNullable: true }),
     uncheckedPublish: new FormControl<UncheckedPublish>('hold', { nonNullable: true }),
     reviewsPerUserPerDay: new FormControl<number | null>(null),
     reviewsPerSubmission: new FormControl<number | null>(null),
@@ -401,7 +380,6 @@ export class AiPage {
       maxInputTokens: s.maxInputTokens,
       reviewMode: s.reviewMode,
       kataChecks: s.kataChecks,
-      batchKataCheck: s.batch?.kataCheck ?? 'auto',
       uncheckedPublish: s.uncheckedPublish ?? 'hold',
       reviewsPerUserPerDay: s.limits.reviewsPerUserPerDay,
       reviewsPerSubmission: s.limits.reviewsPerSubmission,
@@ -530,12 +508,6 @@ export class AiPage {
 
   protected price(id: string, part: keyof PriceDraft): string {
     return this.prices()[id]?.[part] ?? '';
-  }
-
-  /** A kata check model without both batch prices: batched jobs are costed at the regular price (Decision 12). */
-  protected noBatchPrice(id: string): boolean {
-    const d = this.prices()[id];
-    return !filled(d?.batchInput) || !filled(d?.batchOutput);
   }
 
   protected setPrice(id: string, part: keyof PriceDraft, value: string): void {

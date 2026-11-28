@@ -75,55 +75,6 @@ type Provider interface {
 	Complete(ctx context.Context, r Request) (Response, error)
 }
 
-// Batch protocols (ai_batches.protocol).
-const (
-	BatchAnthropic  = "anthropic"
-	BatchOpenRouter = "openrouter"
-)
-
-// BatchRequest is one request of a batch. CustomID matches its result (the ai_jobs id); Request has
-// its Model filled, the same for every request of a batch.
-type BatchRequest struct {
-	CustomID string
-	Request  Request
-}
-
-// Batch is a submitted batch: the provider's id and when it is given up (the provider's completion
-// window plus an hour).
-type Batch struct {
-	ID        string
-	ExpiresAt time.Time
-}
-
-// BatchResult is one answer of a batch, matched by CustomID; results come in any order. Err is an
-// *Error for a request that errored, was cancelled or expired, or was refused.
-type BatchResult struct {
-	CustomID string
-	Response Response
-	Err      error
-}
-
-// BatchStatus is what a poll found. While Ended is false nothing else is set. Failed means the
-// batch as a whole failed, expired or was cancelled; Results then holds whatever the provider still
-// returned (usually nothing).
-type BatchStatus struct {
-	Ended   bool
-	Failed  bool
-	Message string // redacted, why the batch failed
-	Results []BatchResult
-}
-
-// BatchProvider is a Provider with a batch interface the api implements (kata-checks design.md
-// Decisions 13 to 15): the Anthropic Message Batches API and OpenRouter's Batch API. A batch has one
-// model. No request of a batch carries tools, exactly as single calls.
-type BatchProvider interface {
-	Provider
-	// BatchProtocol names the interface: BatchAnthropic or BatchOpenRouter.
-	BatchProtocol() string
-	SubmitBatch(ctx context.Context, rs []BatchRequest) (Batch, error)
-	PollBatch(ctx context.Context, batchID string) (BatchStatus, error)
-}
-
 // Kind classifies a provider error.
 type Kind string
 
@@ -139,6 +90,9 @@ const (
 	// bug. It is not retried, moves to no next model and is not counted by the breaker; job error code
 	// provider_schema_invalid.
 	KindSchema Kind = "schema_invalid"
+	// KindInterrupted is a call cut off because the caller's context ended (the api process is
+	// shutting down), not a provider failure: not retried, not counted by the breaker; code interrupted.
+	KindInterrupted Kind = "interrupted"
 )
 
 // SchemaRejectedMessage starts the message of a KindSchema error (admin-facing).
@@ -164,9 +118,11 @@ type Error struct {
 
 func (e *Error) Error() string { return fmt.Sprintf("provider %s: %s", e.Kind, e.Message) }
 
-// Code is the job error code of e: provider_<kind>, model_refused or invalid_output.
+// Code is the job error code of e: provider_<kind>, model_refused, invalid_output or interrupted.
 func (e *Error) Code() string {
 	switch e.Kind {
+	case KindInterrupted:
+		return "interrupted"
 	case KindRefused:
 		return "model_refused"
 	case KindInvalidOutput:

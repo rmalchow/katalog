@@ -5,7 +5,8 @@ import type { IconName } from '../icons';
 /**
  * <kt-card heading="Browse katas" icon="kata">text<a ktAction actions …>…</a></kt-card>: a surface
  * whose [actions] sit at the bottom right, so equal-height cards in a grid line their actions up.
- * Grid: put cards in any element with class "kit-cards".
+ * Grid: put cards in any element with class "kit-cards": the cards of a row stretch to one height, with the
+ * page's --section-gap between them, so a row of cards and the sections around it are spaced alike.
  * ponytail: unencapsulated so .kit-cards ships with the card instead of a global partial; the rule
  * only exists once a card has rendered, which is exactly when a grid of cards needs it.
  */
@@ -23,7 +24,7 @@ import type { IconName } from '../icons';
     <div class="kt-card-actions"><ng-content select="[actions]" /></div>
   `,
   styles: `
-    .kit-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: var(--space-4); }
+    .kit-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); align-items: stretch; gap: var(--section-gap); }
     kt-card {
       display: flex;
       flex-direction: column;

@@ -17,6 +17,8 @@ import (
 	"sync"
 	"text/tabwriter"
 	"time"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/reviewfail"
 )
 
 func init() {
@@ -353,6 +355,29 @@ func (st *aiReviewState) noReviewText() string {
 
 func (st *aiReviewState) pending() bool { return st.State == "queued" || st.State == "running" }
 
+// failedText is "<subject> failed: <reason>", the reason being the state's error message without
+// its own retry sentence (reviewfail.Reason), since failedNext names the next step.
+func (st *aiReviewState) failedText(subject string) string {
+	var code, msg string
+	if st.Error != nil {
+		code, msg = st.Error.Code, plainText(st.Error.Message)
+	}
+	return reviewfail.Failed(subject, code, msg)
+}
+
+// failedNext is the next step after a failed platform review: request it again when the user may,
+// else why not and how to review it oneself.
+func (st *aiReviewState) failedNext() string {
+	const yourself = "Review it yourself with katalog review post."
+	switch {
+	case st.CanRequest:
+		return "Request it again with katalog review request --ai."
+	case st.noReviewText() != "":
+		return "It cannot be requested again: " + st.noReviewText() + " " + yourself
+	}
+	return yourself
+}
+
 // reviewDetails is the CLI's copy of the aireview.Details fields it renders (the CLI does not
 // import internal/attempts: it is distributed to learners without the api's packages).
 type reviewDetails struct {
@@ -591,11 +616,12 @@ func (c *ctx) reportAIReview(s *session, d attemptDetail, sub submissionView, di
 	case "done":
 		return c.showDoneAIReview(s, d, sub, dir, raw, st)
 	case "failed":
-		e := failErr("ai_review_failed", "the platform review of %s failed", sub.Tag)
-		if st.Error != nil {
-			e = failErr(st.Error.Code, "%s", st.Error.Message)
+		// The awaited review is not there: exit 1 with the state's error code, as for kata check.
+		code := "ai_review_failed"
+		if st.Error != nil && st.Error.Code != "" {
+			code = st.Error.Code
 		}
-		return e.withHint("review it yourself (katalog review post), or try again later (katalog review request --ai)")
+		return failErr(code, "%s", st.failedText("The platform review of "+sub.Tag)).withHint("%s", st.failedNext())
 	case "none":
 		why := st.noReviewText()
 		if st.Mode == "off" || st.Reason != nil && st.Reason.Code == "ai_off" {

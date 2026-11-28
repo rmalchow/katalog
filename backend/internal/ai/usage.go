@@ -157,7 +157,7 @@ type breakdownRow struct {
 	ReasoningTokens   int64    `json:"reasoningTokens"`
 	CostUSD           float64  `json:"costUsd"`
 	UnknownCostCalls  int64    `json:"unknownCostCalls"`
-	AvgLatencyMs      *float64 `json:"avgLatencyMs"` // null when no call of the row has a latency (batch, carried over)
+	AvgLatencyMs      *float64 `json:"avgLatencyMs"` // null when no call of the row has a latency (carried over)
 }
 
 // Usage: GET /api/v1/admin/ai/usage?range=&task=&model=&outcome=.
@@ -291,7 +291,6 @@ type callView struct {
 	Protocol          string         `json:"protocol"`
 	Model             string         `json:"model"`
 	ProviderModel     string         `json:"providerModel"`
-	Batch             bool           `json:"batch"`
 	StartedAt         time.Time      `json:"startedAt"`
 	EndedAt           *time.Time     `json:"endedAt"`
 	LatencyMs         *int           `json:"latencyMs"`
@@ -316,7 +315,6 @@ type callRow struct {
 	Protocol          string
 	Model             string
 	ProviderModel     string
-	Batch             bool
 	StartedAt         time.Time
 	EndedAt           *time.Time
 	LatencyMs         *int
@@ -385,7 +383,7 @@ func (s *Service) Calls(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var rows []callRow
-	if err := db.Raw(`SELECT id, job_id, job_kind, task, attempt, provider, protocol, model, provider_model, batch,
+	if err := db.Raw(`SELECT id, job_id, job_kind, task, attempt, provider, protocol, model, provider_model,
 		started_at, ended_at, latency_ms, input_tokens, cached_input_tokens, output_tokens, reasoning_tokens,
 		cost_usd::float8 AS cost_usd, cost_source, outcome, error_code, error_message
 		FROM ai_calls WHERE `+where+` ORDER BY started_at DESC, id DESC OFFSET ? LIMIT ?`,
@@ -396,7 +394,7 @@ func (s *Service) Calls(w http.ResponseWriter, r *http.Request) {
 	out := make([]callView, 0, len(rows))
 	for _, c := range rows {
 		cv := callView{ID: c.ID, JobID: c.JobID, JobKind: c.JobKind, Task: c.Task, Attempt: c.Attempt, Provider: c.Provider,
-			Protocol: c.Protocol, Model: c.Model, ProviderModel: c.ProviderModel, Batch: c.Batch, StartedAt: c.StartedAt.UTC(),
+			Protocol: c.Protocol, Model: c.Model, ProviderModel: c.ProviderModel, StartedAt: c.StartedAt.UTC(),
 			EndedAt: c.EndedAt, LatencyMs: c.LatencyMs, InputTokens: c.InputTokens, CachedInputTokens: c.CachedInputTokens,
 			OutputTokens: c.OutputTokens, ReasoningTokens: c.ReasoningTokens, CostUSD: round4(c.CostUSD),
 			CostSource: c.CostSource, Outcome: c.Outcome}

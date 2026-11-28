@@ -189,9 +189,8 @@ func budgetMessage(c string) string {
 // cost ranks: none < provider < prices < unknown; a sum reports the weakest of its calls.
 var costSources = [...]string{"none", "provider", "prices", "unknown"}
 
-// callCost prices one call (A1 Decision 13, kata-checks Decision 12, ai-usage-limits Decision 3):
-// the provider-reported cost, else tokens × the requested model's price per million (batch prices
-// for a batch result when both are configured), else 0 marked unknown; a call with no tokens and no
+// callCost prices one call (A1 Decision 13, ai-usage-limits Decision 3): the provider-reported cost,
+// else tokens × the requested model's price per million, else 0 marked unknown; a call with no tokens and no
 // reported cost is 0 and none. Reasoning tokens are part of Output and priced once.
 func callCost(c provider.Call, prices map[string]Price) (float64, int) {
 	p, ok := prices[c.Model]
@@ -201,12 +200,7 @@ func callCost(c provider.Call, prices map[string]Price) (float64, int) {
 	case c.Usage == (provider.Usage{}):
 		return 0, 0
 	case ok:
-		in, out := p.Input, p.Output
-		if c.Batch && p.BatchInput != nil && p.BatchOutput != nil {
-			// Batch prices when both are set; otherwise the regular ones, an overestimate.
-			in, out = *p.BatchInput, *p.BatchOutput
-		}
-		return (float64(c.Usage.Input)*in + float64(c.Usage.CachedInput)*p.CachedInput + float64(c.Usage.Output)*out) / 1e6, 2
+		return (float64(c.Usage.Input)*p.Input + float64(c.Usage.CachedInput)*p.CachedInput + float64(c.Usage.Output)*p.Output) / 1e6, 2
 	}
 	return 0, 3
 }

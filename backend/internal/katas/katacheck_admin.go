@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"gitlab.rand0m.me/share/katalog/backend/internal/ai/provider"
 	"gitlab.rand0m.me/share/katalog/backend/internal/httpx"
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/katas/katacheck"
@@ -538,7 +537,7 @@ func (h *Handlers) RecheckKata(w http.ResponseWriter, r *http.Request) {
 		}
 		vid, aid := v.ID, admin.ID
 		if _, err := h.S.queueCheck(ctx, tx, d, checkRequest{repo: repo, ref: ref, trigger: TriggerRecheck,
-			versionID: &vid, commit: v.CommitSHA, requestedBy: &aid, jobUser: &aid, batch: true}); err != nil {
+			versionID: &vid, commit: v.CommitSHA, requestedBy: &aid, jobUser: &aid}); err != nil {
 			return err
 		}
 		queued = true
@@ -550,9 +549,5 @@ func (h *Handlers) RecheckKata(w http.ResponseWriter, r *http.Request) {
 	if queued {
 		d.ai.Poke()
 	}
-	batch, err := d.ai.WillBatch(ctx, h.S.DB, provider.TaskKataCheck)
-	if failCheck(w, err) {
-		return
-	}
-	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"queued": queued, "batch": batch})
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"queued": queued})
 }

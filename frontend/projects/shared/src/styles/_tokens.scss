@@ -285,6 +285,8 @@
   /* A kt-page [aside] beside the content column (the kata page's sidebar). */
   --page-aside-width: 16rem;
   --section-padding: 1rem;
+  /* The gap between the sections and cards of a page body, in every stack and grid of them. */
+  --section-gap: var(--space-5);
   --transition-fast: 120ms ease-out;
 }
 

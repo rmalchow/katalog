@@ -67,14 +67,3 @@ func evaluate(rs *jsonschema.Resolved, req Request, resp Response, validate func
 	}
 	return raw, viol
 }
-
-// CheckResponse validates a batch result as the chain validates every answer (evaluate): it returns
-// the answer to use and the violations, or an *Error when the schema itself is invalid.
-func CheckResponse(req Request, resp Response, validate func(raw []byte) []string) (json.RawMessage, []string, error) {
-	rs, err := resolveSchema(req.Schema)
-	if err != nil {
-		return nil, nil, &Error{Kind: KindBadRequest, Message: "invalid answer schema: " + err.Error()}
-	}
-	raw, viol := evaluate(rs, req, resp, validate)
-	return raw, viol, nil
-}

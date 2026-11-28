@@ -53,12 +53,6 @@ const (
 	defaultCallsPerJob    = 12
 )
 
-// Batch is the batch mode per task (kata-checks design.md Decision 12): "auto" uses a batch interface
-// when the effective provider has one the api implements, "off" never does. Only kata checks batch.
-type Batch struct {
-	KataCheck string `json:"kataCheck"` // auto | off
-}
-
 // Escalation is the escalation model per task (review-escalation design.md Decision 2): a valid answer
 // of confidence low is made once more by this model; "" is off.
 type Escalation struct {
@@ -81,7 +75,6 @@ type Settings struct {
 	KataChecks     bool             `json:"kataChecks"`
 	Limits         Limits           `json:"limits"`
 	Budget         Budget           `json:"budget"`
-	Batch          Batch            `json:"batch"`
 	// UncheckedPublish says what happens to a pushed version when kata checks are configured but no
 	// check can run: hold it pending (default) or allow it published unchecked (kata-checks Decision 11).
 	UncheckedPublish string `json:"uncheckedPublish"` // hold | allow
@@ -97,9 +90,6 @@ func (s Settings) normalized() Settings {
 	}
 	if s.Prices == nil {
 		s.Prices = map[string]Price{}
-	}
-	if s.Batch.KataCheck == "" {
-		s.Batch.KataCheck = "auto"
 	}
 	if s.UncheckedPublish == "" {
 		s.UncheckedPublish = "hold"
@@ -224,7 +214,6 @@ var fields = []field{
 	{"budget.monthlyUsd", func(s Settings) any { return s.Budget.MonthlyUSD }},
 	{"budget.dailyUsd", func(s Settings) any { return s.Budget.DailyUSD }},
 	{"budget.warnPercent", func(s Settings) any { return s.Budget.WarnPercent }},
-	{"batch.kataCheck", func(s Settings) any { return s.normalized().Batch.KataCheck }},
 	{"uncheckedPublish", func(s Settings) any { return s.normalized().UncheckedPublish }},
 }
 
@@ -315,9 +304,6 @@ func merge(st Settings, e config.AIEnv) (Settings, []string) {
 	if lock(e.BudgetWarnPercent != nil, "budget.warnPercent") {
 		st.Budget.WarnPercent = *e.BudgetWarnPercent
 	}
-	if lock(e.BatchCheck != nil, "batch.kataCheck") {
-		st.Batch.KataCheck = *e.BatchCheck
-	}
 	if lock(e.UncheckedPublish != nil, "uncheckedPublish") {
 		st.UncheckedPublish = *e.UncheckedPublish
 	}
@@ -395,14 +381,6 @@ func Validate(s Settings, keySet bool) []string {
 				fail("prices")
 			}
 		}
-		for _, n := range []*float64{p.BatchInput, p.BatchOutput} {
-			if n != nil && (*n < 0 || *n > 1000) {
-				fail("prices")
-			}
-		}
-		if (p.BatchInput == nil) != (p.BatchOutput == nil) {
-			fail("prices")
-		}
 	}
 	if utf8.RuneCountInString(s.ProviderName) > 60 || strings.ContainsAny(s.ProviderName, "\r\n") {
 		fail("providerName")
@@ -442,9 +420,6 @@ func Validate(s Settings, keySet bool) []string {
 	}
 	if w := s.Budget.WarnPercent; w < 1 || w > 99 {
 		fail("budget.warnPercent")
-	}
-	if !in(s.normalized().Batch.KataCheck, "auto", "off") {
-		fail("batch.kataCheck")
 	}
 	if !in(s.normalized().UncheckedPublish, "hold", "allow") {
 		fail("uncheckedPublish")
@@ -513,7 +488,6 @@ type storedRow struct {
 	CallsPerMinute       int        `gorm:"column:ai_calls_per_minute"`
 	CallsPerJob          int        `gorm:"column:ai_calls_per_job"`
 	BudgetWarnPercent    int        `gorm:"column:ai_budget_warn_percent"`
-	BatchCheck           string     `gorm:"column:ai_batch_check"`
 	UncheckedPublish     string     `gorm:"column:ai_unchecked_publish"`
 	KeyCiphertext        []byte     `gorm:"column:ai_key_ciphertext"`
 	KeyLast4             string     `gorm:"column:ai_key_last4"`
@@ -527,7 +501,7 @@ const selectStored = `SELECT s.ai_provider, s.ai_provider_name, s.ai_base_url, s
 	s.ai_escalate_review, s.ai_escalate_check, s.ai_prices::text AS ai_prices, s.ai_data_policy, s.ai_timeout_seconds, s.ai_max_input_tokens, s.ai_review_mode,
 	s.ai_kata_checks, s.ai_reviews_per_user_day, s.ai_reviews_per_submission, s.ai_checks_per_author_day,
 	s.ai_budget_usd::float8 AS ai_budget_usd, s.ai_budget_daily_usd::float8 AS ai_budget_daily_usd,
-	s.ai_calls_per_minute, s.ai_calls_per_job, s.ai_budget_warn_percent, s.ai_batch_check, s.ai_unchecked_publish, s.ai_key_ciphertext, s.ai_key_last4,
+	s.ai_calls_per_minute, s.ai_calls_per_job, s.ai_budget_warn_percent, s.ai_unchecked_publish, s.ai_key_ciphertext, s.ai_key_last4,
 	s.ai_key_updated_at, s.ai_key_updated_by, u.handle AS key_updated_by_handle, s.ai_settings_version
 	FROM instance_settings s LEFT JOIN users u ON u.id = s.ai_key_updated_by`
 
@@ -553,8 +527,8 @@ func loadStored(ctx context.Context, tx *gorm.DB, lock bool) (stored, error) {
 		ReviewMode: r.ReviewMode, KataChecks: r.KataChecks,
 		Limits: Limits{ReviewsPerUserPerDay: r.ReviewsPerUserDay, ReviewsPerSubmission: r.ReviewsPerSubmission,
 			ChecksPerAuthorPerDay: r.ChecksPerAuthorDay, CallsPerMinute: r.CallsPerMinute, CallsPerJob: r.CallsPerJob},
-		Budget: Budget{MonthlyUSD: r.BudgetUSD, DailyUSD: r.BudgetDailyUSD, WarnPercent: r.BudgetWarnPercent},
-		Batch:  Batch{KataCheck: r.BatchCheck}, UncheckedPublish: r.UncheckedPublish,
+		Budget:           Budget{MonthlyUSD: r.BudgetUSD, DailyUSD: r.BudgetDailyUSD, WarnPercent: r.BudgetWarnPercent},
+		UncheckedPublish: r.UncheckedPublish,
 	}, Key: storedKey{r.KeyCiphertext, r.KeyLast4, r.KeyUpdatedAt, r.KeyUpdatedBy, r.KeyUpdatedByHandle}, Version: r.Version}
 	if err := json.Unmarshal([]byte(r.Prices), &st.Settings.Prices); err != nil {
 		return stored{}, fmt.Errorf("ai: stored prices: %w", err)
@@ -574,12 +548,12 @@ func writeSettings(ctx context.Context, tx *gorm.DB, s Settings) error {
 		ai_models_review = ?, ai_models_check = ?, ai_prices = ?::jsonb, ai_data_policy = ?, ai_timeout_seconds = ?,
 		ai_max_input_tokens = ?, ai_review_mode = ?, ai_kata_checks = ?, ai_reviews_per_user_day = ?,
 		ai_reviews_per_submission = ?, ai_checks_per_author_day = ?, ai_budget_usd = ?, ai_budget_warn_percent = ?,
-		ai_batch_check = ?, ai_unchecked_publish = ?, ai_budget_daily_usd = ?, ai_calls_per_minute = ?,
+		ai_unchecked_publish = ?, ai_budget_daily_usd = ?, ai_calls_per_minute = ?,
 		ai_calls_per_job = ?, ai_escalate_review = ?, ai_escalate_check = ?, ai_settings_version = ai_settings_version + 1`,
 		s.Provider, s.ProviderName, s.BaseURL, stringList(s.Models.Review), stringList(s.Models.KataCheck), string(prices),
 		s.DataPolicy, s.TimeoutSeconds, s.MaxInputTokens, s.ReviewMode, s.KataChecks, s.Limits.ReviewsPerUserPerDay,
 		s.Limits.ReviewsPerSubmission, s.Limits.ChecksPerAuthorPerDay, s.Budget.MonthlyUSD, s.Budget.WarnPercent,
-		s.Batch.KataCheck, s.UncheckedPublish, s.Budget.DailyUSD, s.Limits.CallsPerMinute, s.Limits.CallsPerJob,
+		s.UncheckedPublish, s.Budget.DailyUSD, s.Limits.CallsPerMinute, s.Limits.CallsPerJob,
 		s.Escalation.Review, s.Escalation.KataCheck).Error
 }
 

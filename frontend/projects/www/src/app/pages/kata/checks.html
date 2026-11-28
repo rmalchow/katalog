@@ -75,7 +75,6 @@
       {{ $any(STATE)[c.state] }}
       @if (c.requestedBy?.handle; as h) { · by &#64;{{ h }} }
       @if (c.modelLabel) { · {{ c.modelLabel }} }
-      @if (c.batch) { · batch }
       @if (c.target.type === 'version') { · commit <span class="kit-mono">{{ c.target.commit.slice(0, 7) }}</span> }
     </p>
     @if (c.escalation; as e) {

@@ -33,7 +33,7 @@ type State = 'enter' | 'confirm' | 'done' | 'problem';
                   this page, or the code differs from your terminal, deny it.
                 </kt-notice>
                 @if (problem(); as p) { <kt-notice tone="bad">{{ p }}</kt-notice> }
-                <div class="kit-form-actions">
+                <div class="kit-form-actions split" data-testid="decision">
                   <button ktAction type="button" [busy]="busy()" (click)="decide('deny')">Deny</button>
                   <button ktAction tone="primary" type="button" [busy]="busy()" (click)="decide('approve')">Approve</button>
                 </div>

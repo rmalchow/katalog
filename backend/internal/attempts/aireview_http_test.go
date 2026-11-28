@@ -32,3 +32,19 @@ func TestAIBudgetMessages(t *testing.T) {
 		t.Fatal(limit)
 	}
 }
+
+// An interrupted or unreadable review tells the learner what happened and that it was not charged
+// (ai-cleanups Decisions 1 and 3).
+func TestJobErrorMessageInterruptedAndUnreadable(t *testing.T) {
+	for code, want := range map[string]string{
+		ai.CodeInterrupted:      "The review was interrupted (server restart). Request it again. " + notCharged,
+		"submission_unreadable": "The submission's files could not be read from its repository.",
+		"git_unavailable":       "Git hosting did not answer",
+	} {
+		c := code
+		got := jobErrorMessage(ai.Job{State: "failed", ErrorCode: &c})
+		if got.Code != code || !strings.HasPrefix(got.Message, want) || !strings.HasSuffix(got.Message, notCharged) {
+			t.Errorf("%s: %+v", code, got)
+		}
+	}
+}

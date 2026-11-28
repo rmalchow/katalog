@@ -42,7 +42,6 @@ type Details struct {
 	ModelLabel string      `json:"modelLabel"`
 	Confidence string      `json:"confidence"`
 	Escalation *Escalation `json:"escalation"` // nil unless the answer replaced a low-confidence one
-	Batch      bool        `json:"batch"`
 	Input      InputInfo   `json:"input"`
 }
 

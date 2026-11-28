@@ -47,7 +47,6 @@ type Call struct {
 	Usage   Usage
 	CostUSD *float64
 	Err     *Error
-	Batch   bool // answered through a batch interface (priced with batch prices)
 }
 
 // Result is what a chain run produced. On failure Raw is nil, and FailedRaw holds the last answer
@@ -112,7 +111,8 @@ func (c Chain) Run(ctx context.Context, req Request, validate func(raw []byte) [
 			return res, gerr
 		}
 		if perr != nil {
-			if perr.Kind == KindAuth || perr.Kind == KindRefused || perr.Kind == KindSchema || ctx.Err() != nil {
+			if perr.Kind == KindAuth || perr.Kind == KindRefused || perr.Kind == KindSchema || perr.Kind == KindInterrupted ||
+				ctx.Err() != nil {
 				return res, perr
 			}
 			last = perr
@@ -205,6 +205,11 @@ func (c Chain) try(ctx context.Context, res *Result, r Request) (Response, pendi
 			return resp, pending{tk, resp, latency}, nil, nil
 		}
 		pe := asError(err)
+		if ctx.Err() != nil {
+			// The caller's context ended (shutdown), not the per-call timeout: whatever the client made
+			// of it ("context canceled" as a transport error), it is no provider failure.
+			pe = &Error{Kind: KindInterrupted, Message: "the call was interrupted: the api process is shutting down"}
+		}
 		call.Err = pe
 		res.Calls = append(res.Calls, call)
 		if tk != nil {
@@ -291,47 +296,4 @@ func check(rs *jsonschema.Resolved, raw json.RawMessage, validate func([]byte) [
 		return validate(raw)
 	}
 	return nil
-}
-
-// Check validates raw against schema and the kind's rules, as the chain does after every answer; it
-// returns the violations, or an *Error when the schema itself is invalid. Batched jobs use it on a
-// batch result (kata-checks design.md Decision 13).
-func Check(schema, raw json.RawMessage, validate func(raw []byte) []string) ([]string, error) {
-	rs, err := resolveSchema(schema)
-	if err != nil {
-		return nil, &Error{Kind: KindBadRequest, Message: "invalid answer schema: " + err.Error()}
-	}
-	return check(rs, raw, validate), nil
-}
-
-// Repair makes the one repair call for an answer that broke the rules, as a single request to
-// req.Model with the chain's tries, timeout, breaker and gate, and validates the new answer. Calls are
-// recorded in the result; a still invalid answer fails with invalid_output.
-func (c Chain) Repair(ctx context.Context, req Request, answer string, violations []string,
-	validate func(raw []byte) []string) (Result, error) {
-	var res Result
-	rs, err := resolveSchema(req.Schema)
-	if err != nil {
-		return res, &Error{Kind: KindBadRequest, Message: "invalid answer schema: " + err.Error()}
-	}
-	req.Repair = &Repair{Answer: TrimDegenerate(answer), Violations: violations}
-	resp, tk, perr, gerr := c.try(ctx, &res, req)
-	if gerr != nil {
-		return res, gerr
-	}
-	if perr != nil {
-		return res, perr
-	}
-	raw, viol := evaluate(rs, req, resp, validate)
-	if len(viol) > 0 {
-		tk.end(ctx, OutcomeInvalid, viol[0])
-		res.FailedRaw = string(resp.Raw)
-		return res, &Error{Kind: KindInvalidOutput, Message: Redact("the answer did not match the schema: "+viol[0], "")}
-	}
-	tk.end(ctx, OutcomeOK, "")
-	res.Raw, res.Model, res.Requested = raw, resp.Model, req.Model
-	if res.Model == "" {
-		res.Model = req.Model
-	}
-	return res, nil
 }

@@ -329,10 +329,12 @@ func TestSchemaEnums(t *testing.T) {
 	if !slices.Contains(item["required"].([]any), any("recommendation")) {
 		t.Fatal(item["required"])
 	}
-	// The schema validates a good answer through the chain's check.
-	viol, err := provider.Check(Schema(in), []byte(goodAnswer), Validate)
-	if err != nil || len(viol) != 0 {
-		t.Fatal(err, viol)
+	// The schema validates a good answer through the chain.
+	c := provider.Chain{Provider: provider.NewFake(provider.Answer(goodAnswer)), Models: []string{"m"}}
+	res, err := c.Run(t.Context(), provider.Request{Task: provider.TaskKataCheck, SchemaName: SchemaName, Schema: Schema(in),
+		MaxOutputTokens: MaxOutputTokens}, Validate)
+	if err != nil || len(res.Calls) != 1 {
+		t.Fatal(err, res.Calls)
 	}
 }
 

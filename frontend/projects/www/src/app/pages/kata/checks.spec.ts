@@ -52,7 +52,6 @@ const check = (over: Partial<KataCheck> = {}): KataCheck => ({
   model: 'anthropic/claude-haiku-5.5',
   modelLabel: 'anthropic/claude-haiku-5.5 via OpenRouter',
   promptVersion: 'kata_check/1',
-  batch: false,
   input: null,
   reusedFrom: null,
   error: null,

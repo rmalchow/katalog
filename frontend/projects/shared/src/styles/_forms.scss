@@ -100,6 +100,8 @@ legend { padding: 0; margin-bottom: var(--space-2); font-size: var(--font-size-s
 .kit-inline > :where(select) { width: auto; max-width: 100%; }
 .kit-inline > :where(kt-field) { flex: 1 1 12rem; max-width: 24rem; }
 .kit-form { display: flex; flex-direction: column; gap: 1.25rem; }
+// A form made of sections spaces them like the page body around it.
+.kit-form:has(> kt-section) { gap: var(--section-gap); }
 .kit-grid {
   container-type: inline-size;
   display: grid;
@@ -112,6 +114,8 @@ legend { padding: 0; margin-bottom: var(--space-2); font-size: var(--font-size-s
   .kit-grid > * { grid-column: span 12; }
 }
 .kit-form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+// .split: a decision row closing a card, the secondary action (Deny) left, the primary one right.
+.kit-form-actions.split { justify-content: space-between; }
 
 // .kit-switch on <input type="checkbox" role="switch">: a track with a sliding knob.
 input[type='checkbox'].kit-switch {

@@ -23,7 +23,6 @@ type checkRequest struct {
 	commit      string
 	requestedBy *uuid.UUID
 	jobUser     *uuid.UUID
-	batch       bool
 	dedup       bool // publish and dry run deduplicate by commit; a re-check never does
 }
 
@@ -45,7 +44,7 @@ func (s *Service) queueCheck(ctx context.Context, tx *gorm.DB, d *checkDeps, req
 		return queued{}, err
 	}
 	in := ai.EnqueueInput{Kind: KindKataCheck, SubjectType: subjectKata, SubjectID: &req.repo.ID, UserID: req.jobUser,
-		Batch: req.batch, Payload: checkPayload{KataID: req.repo.ID, Kata: req.ref, Commit: req.commit, Check: id, Trigger: req.trigger}}
+		Payload: checkPayload{KataID: req.repo.ID, Kata: req.ref, Commit: req.commit, Check: id, Trigger: req.trigger}}
 	if req.dedup {
 		in.InputDigest = checkDigest(req.repo.ID, req.commit)
 	}

@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -434,5 +435,24 @@ func TestOpenAIReasoningTokens(t *testing.T) {
 	}
 	if sum := resp.Usage.Add(Usage{Reasoning: 8}); sum.Reasoning != 520 {
 		t.Fatal(sum)
+	}
+}
+
+// A call cut off by the caller's context (shutdown) is interrupted: no retry, no next model, nothing
+// told to the breaker as a failure, code interrupted (ai-cleanups).
+func TestChainInterrupted(t *testing.T) {
+	f := NewFake(FakeStep{Delay: time.Minute, Err: &Error{Kind: KindServer, Message: "context canceled"}}, Answer(`{"ok":true}`))
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() { time.Sleep(20 * time.Millisecond); cancel() }()
+	b := &countBreaker{}
+	c := chain(f, &sleeps{}, "a", "b")
+	c.Timeout, c.Breaker = time.Minute, b
+	_, err := c.Run(ctx, testRequest(), nil)
+	var pe *Error
+	if !errors.As(err, &pe) || pe.Kind != KindInterrupted || pe.Code() != "interrupted" || pe.Counted() {
+		t.Fatalf("%v", err)
+	}
+	if n := len(f.Requests()); n != 1 || b.failed != 0 {
+		t.Fatalf("requests %d, breaker failures %d", n, b.failed)
 	}
 }
