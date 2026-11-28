@@ -13,12 +13,16 @@ import {
   Notice,
   Section,
   Time,
+  categoryLabel,
   messageFor,
+  reuseNote,
+  usedForText,
   type KataCheck,
   type KataCheckFinding,
   type KataCheckList,
   type KataCheckOutcome,
   type KataCheckQuota,
+  type KataCheckRef,
   type KataCheckSeverity,
   type KataCheckState,
   type KataVersionItem,
@@ -59,6 +63,11 @@ export function refusalText(e: unknown): string {
 /** Findings by severity, `flag` first, then as the api ordered them. */
 export function bySeverity(fs: readonly KataCheckFinding[]): KataCheckFinding[] {
   return [...fs].sort((a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity));
+}
+
+/** A check as the reference a reuse note names. */
+export function refOf(c: KataCheck): KataCheckRef {
+  return { id: c.id, trigger: c.trigger, version: c.target.version, commit: c.target.commit, createdAt: c.createdAt };
 }
 
 /** The version's state badge (Decision 20). `newest` supplies who released it. */
@@ -134,17 +143,23 @@ export class KataChecks {
 
   /** The disclosure sentence without its "Details: <url>" tail: the section links /legal/ai itself. */
   protected readonly disclosureText = computed(() => (this.disclosure() ?? '').replace(/\s*Details:\s*\S+\s*$/, ''));
-  /** Per version (newest first, as the api lists them): its newest loaded check. */
+  /**
+   * Per version (newest first, as the api lists them): its newest loaded check, or the check whose result it reused
+   * (held-acknowledge Decision 4: a reuse is no check of its own; `reuse` then carries the note).
+   */
   protected readonly versions = computed(() => {
-    const newest = new Map<string, KataCheck>();
-    for (const c of this.checks()) if (c.target.type === 'version' && c.target.version && !newest.has(c.target.version)) newest.set(c.target.version, c);
+    const newest = new Map<string, { check: KataCheck; reuse: string | null }>();
+    for (const c of this.checks()) {
+      if (c.target.type === 'version' && c.target.version && !newest.has(c.target.version)) newest.set(c.target.version, { check: c, reuse: null });
+      for (const r of c.usedFor ?? [])
+        if (r.version && !newest.has(r.version)) newest.set(r.version, { check: c, reuse: reuseNote(r.version, r.commit, refOf(c), c.outcome) });
+    }
     return this.page.versions().map((v) => {
-      const check = newest.get(v.version);
-      return { v, check, badge: versionBadge(v, check) };
+      const n = newest.get(v.version);
+      return { v, check: n?.check, reuse: n?.reuse ?? null, badge: versionBadge(v, n?.check) };
     });
   });
   protected readonly dryRuns = computed(() => this.checks().filter((c) => c.target.type === 'main'));
-  private readonly createdAt = computed(() => new Map(this.checks().map((c) => [c.id, c.createdAt])));
 
   private seq = 0;
 
@@ -224,10 +239,18 @@ export class KataChecks {
     }
   }
 
-  /** "Reused from the check of 15:52": the time of the reused check when it is listed. */
-  protected reusedAt(c: KataCheck): string | null {
-    return c.reusedFrom ? (this.createdAt().get(c.reusedFrom) ?? null) : null;
+  /** "Also used for publishing v1.0.0" on a check whose result versions reused; '' otherwise. */
+  protected usedFor(c: KataCheck): string {
+    const u = usedForText(c.usedFor);
+    return u ? u[0].toUpperCase() + u.slice(1) : '';
   }
+
+  /** The note on a check that reuses another's result (read by id; lists show the original instead). */
+  protected originalNote(c: KataCheck): string {
+    return c.original ? reuseNote(c.target.version, c.target.commit, c.original, c.outcome) : '';
+  }
+
+  protected readonly category = categoryLabel;
 
   protected counts(c: Pick<KataCheck, 'counts'>): string {
     const k = c.counts;

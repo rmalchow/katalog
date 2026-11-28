@@ -86,6 +86,9 @@ func (s *Service) setVersionState(ctx context.Context, tx *gorm.DB, id uuid.UUID
 		return err
 	}
 	upd := map[string]any{"state": state}
+	if state != v.State { // an acknowledgement holds for one hold only (held-acknowledge Decision 1)
+		upd["acknowledged_at"], upd["acknowledged_by"], upd["acknowledge_note"] = nil, nil, nil
+	}
 	if state == StatePublished {
 		upd["unchecked"] = o.unchecked
 		if v.PublishedAt == nil {

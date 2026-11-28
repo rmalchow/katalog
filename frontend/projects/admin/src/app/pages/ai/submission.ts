@@ -11,6 +11,7 @@ import {
   Section,
   State,
   Time,
+  categoryLabel,
   messageFor,
   type AdminAiItemDetail,
   type AdminRecheckResult,
@@ -20,7 +21,8 @@ import {
 } from '@katalog/shared';
 import { renderReviewMarkdown } from '@katalog/shared/markdown';
 import { AiCrumbs } from './crumbs';
-import { ITEM_STATUS, KIND_LABEL, WAIT_REASON, crumbLabel, itemCounts, itemSubject, listQuery, releasable } from './items';
+import { AiAcknowledge } from './ack';
+import { ITEM_STATUS, KIND_LABEL, WAIT_REASON, acknowledgeable, acknowledgedText, crumbLabel, itemCounts, itemSubject, listQuery, releasable, usedFor } from './items';
 import { onAiActivity } from './live';
 import { AiRelease } from './release';
 
@@ -54,7 +56,7 @@ export function escalationText(e: AiEscalation | null | undefined): string {
 @Component({
   selector: 'kt-ai-submission',
   host: { class: 'kit-stack' },
-  imports: [AiRelease, Badge, Confirm, Notice, Props, Section, State, Time],
+  imports: [AiAcknowledge, AiRelease, Badge, Confirm, Notice, Props, Section, State, Time],
   template: `
     @if (notFound()) {
       <kt-state kind="empty" message="This submission does not exist." />
@@ -66,6 +68,7 @@ export function escalationText(e: AiEscalation | null | undefined): string {
       @let i = item()!;
       <kt-section [heading]="subject(i)" icon="shield">
         <div actions class="actions">
+          @if (acknowledgeable(i)) { <kt-ai-acknowledge [item]="i" (changed)="load()" /> }
           @if (releasable(i)) { <kt-ai-release [item]="i" (released)="load()" /> }
           @if (i.kind === 'kata_check' && i.subject.kata) {
             <kt-confirm label="Re-check" [confirmLabel]="'Re-check ' + i.subject.kata.owner + '/' + i.subject.kata.name" tone="primary" icon="refresh" [busy]="rechecking()" (confirmed)="recheck()" />
@@ -84,6 +87,10 @@ export function escalationText(e: AiEscalation | null | undefined): string {
 
         @if (i.check; as c) {
           <kt-props [items]="checkProps()" />
+          @if (usedFor(i); as u) { <p class="muted" data-testid="used-for">{{ u }}: one check, no model call of its own for the version.</p> }
+          @if (acknowledgedText(i); as a) {
+            <p data-testid="acknowledged">{{ a }} <kt-time [value]="i.acknowledged!.at" />. The version stays held.</p>
+          }
           @if (i.versionState?.released ?? c.versionState?.released; as rel) {
             <p data-testid="released">Released by {{ rel.by?.handle ?? 'a deleted account' }} <kt-time [value]="rel.at" />@if (rel.note) {: {{ rel.note }}}</p>
           }
@@ -97,7 +104,7 @@ export function escalationText(e: AiEscalation | null | undefined): string {
                   @for (f of findings(); track $index) {
                     <tr [attr.data-severity]="f.severity">
                       <td><kt-badge [tone]="severity[f.severity].tone">{{ severity[f.severity].label }}</kt-badge></td>
-                      <td>{{ f.category }}</td>
+                      <td>{{ category(f.category) }}</td>
                       <td>{{ f.source === 'precheck' ? 'pre-check' : 'model' }}</td>
                       <td>@if (f.path) { <code>{{ f.path }}@if (f.line) {:{{ f.line }}}</code> } @if (f.ref) { <code>{{ f.ref }}</code> }</td>
                       <td>
@@ -179,6 +186,10 @@ export class AiSubmission {
   protected readonly subject = itemSubject;
   protected readonly counts = itemCounts;
   protected readonly releasable = releasable;
+  protected readonly acknowledgeable = acknowledgeable;
+  protected readonly acknowledgedText = acknowledgedText;
+  protected readonly usedFor = usedFor;
+  protected readonly category = categoryLabel;
   protected readonly recheckText = recheckText;
   protected readonly md = renderReviewMarkdown;
 

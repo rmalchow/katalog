@@ -68,8 +68,11 @@ func (s *Service) queueCheck(ctx context.Context, tx *gorm.DB, d *checkDeps, req
 			Summary  *string
 			Details  *string
 		}
-		if err := tx.WithContext(ctx).Raw(`SELECT id, outcome, findings::text AS findings, summary, details::text AS details
-			FROM kata_checks WHERE job_id = ? AND outcome IS NOT NULL ORDER BY finished_at DESC, created_at DESC LIMIT 1`, job.ID).
+		// The job's first finished row is the check whose request made the call (held-acknowledge
+		// Decision 4); a copy points at it, never at another copy.
+		if err := tx.WithContext(ctx).Raw(`SELECT COALESCE(reused_from, id) AS id, outcome, findings::text AS findings,
+			summary, details::text AS details
+			FROM kata_checks WHERE job_id = ? AND outcome IS NOT NULL ORDER BY created_at, id LIMIT 1`, job.ID).
 			Scan(&src).Error; err != nil {
 			return queued{}, err
 		}
@@ -95,6 +98,17 @@ func (s *Service) queueCheck(ctx context.Context, tx *gorm.DB, d *checkDeps, req
 				}
 			}
 			return q, nil
+		}
+	} else if dup {
+		// A queued or running job: this row waits for its result and makes no call of its own, so it is
+		// marked as reusing the job's first row like a copy of a done result (Decision 4).
+		var first []uuid.UUID
+		if err := tx.WithContext(ctx).Raw(`SELECT COALESCE(reused_from, id) FROM kata_checks WHERE job_id = ?
+			ORDER BY created_at, id LIMIT 1`, job.ID).Scan(&first).Error; err != nil {
+			return queued{}, err
+		}
+		if len(first) > 0 {
+			row["reused_from"] = first[0]
 		}
 	}
 	if err := tx.WithContext(ctx).Table("kata_checks").Create(row).Error; err != nil {

@@ -62,9 +62,77 @@ type kataCheckView struct {
 	ModelLabel   *string            `json:"modelLabel"`
 	Escalation   *aiEscalation      `json:"escalation"`
 	ReusedFrom   json.RawMessage    `json:"reusedFrom"`
+	Original     *kataCheckRef      `json:"original"` // the check whose result this one reuses
+	UsedFor      []kataCheckRef     `json:"usedFor"`  // the checks that reuse this one's result
 	Error        *aiReviewError     `json:"error"`
 	CreatedAt    time.Time          `json:"createdAt"`
 	FinishedAt   *time.Time         `json:"finishedAt"`
+}
+
+// kataCheckRef names another check of the same result (held-acknowledge Decision 4).
+type kataCheckRef struct {
+	ID        string    `json:"id"`
+	Trigger   string    `json:"trigger"`
+	Version   *string   `json:"version"`
+	Commit    string    `json:"commit"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// usedForText is "also used for publishing v1.0.0" ("" without reuses).
+func usedForText(refs []kataCheckRef) string {
+	var tags []string
+	for _, r := range refs {
+		if r.Version != nil {
+			tags = append(tags, plainText(*r.Version))
+		}
+	}
+	if len(tags) == 0 {
+		return ""
+	}
+	return "also used for publishing " + strings.Join(tags, ", ")
+}
+
+// reuseNote is "v1.0.0 published from commit 02e5d46 — no changes since the dry run of 22:19; result
+// reused (flagged)" for a check that reuses orig's result.
+func (v *kataCheckView) reuseNote() string {
+	o := v.Original
+	if o == nil {
+		return ""
+	}
+	name := "main"
+	if v.Target.Version != nil {
+		name = plainText(*v.Target.Version) + " published"
+	}
+	of := map[string]string{"dry_run": "dry run", "publish": "publish check", "recheck": "re-check", "deferred": "deferred check"}[o.Trigger]
+	if of == "" {
+		of = "check"
+	}
+	since := fmt.Sprintf("the %s of %s", of, o.CreatedAt.Local().Format("15:04"))
+	if o.Version != nil {
+		since = fmt.Sprintf("the %s of %s at %s", of, plainText(*o.Version), o.CreatedAt.Local().Format("15:04"))
+	}
+	note := fmt.Sprintf("%s from commit %s — no changes since %s; result reused", name, short(v.Target.Commit), since)
+	if out := v.outcome(); out != "" {
+		note += " (" + plainText(out) + ")"
+	}
+	return note
+}
+
+// categoryLabels are the human names of the finding categories of katacheck (Categories).
+var categoryLabels = map[string]string{
+	"checkability": "Checkability",
+	"coherence":    "Coherence",
+	"plausibility": "Plausibility",
+	"licence":      "Licence",
+	"safety":       "Safety",
+}
+
+// categoryLabel is the category's human name; an unknown category as it came.
+func categoryLabel(c string) string {
+	if l, ok := categoryLabels[c]; ok {
+		return l
+	}
+	return plainText(c)
 }
 
 type kataCheckCounts struct {
@@ -163,7 +231,7 @@ func (v *kataCheckView) pending() bool { return v.State == "queued" || v.State =
 
 func (v *kataCheckView) reused() bool {
 	r := strings.TrimSpace(string(v.ReusedFrom))
-	return r != "" && r != "null"
+	return v.Original != nil || r != "" && r != "null"
 }
 
 func (v *kataCheckView) outcome() string {
@@ -228,12 +296,28 @@ func (c *ctx) kataArg(s *session, pos []string, cmd string) (owner, name, top st
 			return "", "", "", failErr("not_in_kata", "this folder is not a clone of a kata on %s (not_in_kata)", s.instance).
 				withHint("run this inside the kata's clone, or pass the kata: katalog %s <owner>/<name>", cmd)
 		}
+		// A workspace's clone has an origin too, but it is no kata (held-acknowledge Decision 6).
+		if _, wf, _ := findWorkspace(t); wf != nil && strings.EqualFold(wf.Workspace, oOwner+"/"+oName) {
+			return "", "", "", failErr("not_in_kata", "This folder is the workspace %s/%s, not a kata. Run it inside katas/<name> or pass <owner>/<name>.",
+				oOwner, oName)
+		}
 		return oOwner, oName, t, nil
 	}
 	if gitErr == nil && oOwner == owner && oName == name {
 		top = t
 	}
 	return owner, name, top, nil
+}
+
+// kataNotFound names the instance and the kata in a 404 of a kata check request (held-acknowledge
+// Decision 6): "smoke/x was not found as a kata on https://…".
+func kataNotFound(err error, owner, name, instance string) error {
+	var e *Error
+	if errors.As(err, &e) && (e.Code == "not_found" || e.Status == http.StatusNotFound) {
+		e.Message = fmt.Sprintf("%s/%s was not found as a kata on %s", owner, name, instance)
+		e.withHint("check the name with katalog katas, or that you are logged in to the right instance")
+	}
+	return err
 }
 
 // kataCheckRefusal adds the next step to the api's refusals of a kata check (Decision 18).
@@ -286,7 +370,7 @@ func runKataCheck(c *ctx, args []string) error {
 	var raw json.RawMessage
 	status, err := s.doStatus(c.Ctx, http.MethodPost, base, nil, nil, &raw)
 	if err != nil {
-		return kataCheckRefusal(err, false)
+		return kataNotFound(kataCheckRefusal(err, false), owner, name, s.instance)
 	}
 	var st kataCheckState
 	if err := json.Unmarshal(raw, &st); err != nil {
@@ -296,7 +380,8 @@ func runKataCheck(c *ctx, args []string) error {
 	if !c.json {
 		switch {
 		case status == http.StatusOK && !ch.pending():
-			fmt.Fprintf(c.Stdout, "%s was already checked at %s; showing that result.\n", ch.targetLabel(), ch.CreatedAt.Local().Format("15:04"))
+			fmt.Fprintf(c.Stdout, "No changes since the check at %s (commit %s); showing that result.\n",
+				ch.CreatedAt.Local().Format("15:04"), short(ch.Target.Commit))
 		case status == http.StatusOK:
 			fmt.Fprintf(c.Stdout, "%s is already being checked (%s).\n", ch.targetLabel(), ch.State)
 		default:
@@ -445,11 +530,13 @@ func printKataCheck(w io.Writer, ch kataCheckView) {
 	if e := ch.Escalation.text(); e != "" {
 		parts = append(parts, e)
 	}
-	line := strings.Join(parts, " · ")
-	if ch.reused() {
-		line += " (reused)"
+	fmt.Fprintln(w, strings.Join(parts, " · "))
+	if n := ch.reuseNote(); n != "" {
+		fmt.Fprintln(w, n+".")
 	}
-	fmt.Fprintln(w, line)
+	if u := usedForText(ch.UsedFor); u != "" {
+		fmt.Fprintln(w, strings.ToUpper(u[:1])+u[1:]+".")
+	}
 	printFindings(w, ch.Findings)
 	if ch.Summary != nil && strings.TrimSpace(*ch.Summary) != "" {
 		fmt.Fprintf(w, "Summary: %s\n", plainText(*ch.Summary))
@@ -463,7 +550,7 @@ func printFindings(w io.Writer, findings []kataCheckFinding) {
 	rows := make([]row, len(findings))
 	sw, cw, lw := 0, 0, 0
 	for i, f := range findings {
-		r := row{sev: strings.ToUpper(plainText(f.Severity)), cat: plainText(f.Category), msg: plainText(f.Message)}
+		r := row{sev: strings.ToUpper(plainText(f.Severity)), cat: categoryLabel(f.Category), msg: plainText(f.Message)}
 		if f.Path != nil {
 			r.loc = plainText(*f.Path)
 			if f.Line != nil {
@@ -498,7 +585,7 @@ func pad(s string, n int) string {
 	return s
 }
 
-var kataCheckTriggers = map[string]string{"publish": "publish", "dry_run": "dry run", "recheck": "re-check"}
+var kataCheckTriggers = map[string]string{"publish": "publish", "dry_run": "dry run", "recheck": "re-check", "deferred": "deferred check"}
 
 func runKataChecks(c *ctx, args []string) error {
 	fs := newFlags(c, "kata checks")
@@ -584,7 +671,8 @@ func (c *ctx) readKataChecks(s *session, base, version string, limit int) (*kata
 		Versions json.RawMessage `json:"versions"`
 	}
 	if err := s.do(c.Ctx, http.MethodGet, base+"/versions", nil, nil, &vs); err != nil {
-		return nil, err
+		owner, name, _ := strings.Cut(strings.TrimPrefix(base, "/api/v1/katas/"), "/")
+		return nil, kataNotFound(err, owner, name, s.instance)
 	}
 	r := &kataChecksRead{versionsRaw: vs.Versions}
 	if len(r.versionsRaw) == 0 || string(r.versionsRaw) == "null" {
@@ -659,11 +747,11 @@ func (r *kataChecksRead) print(w io.Writer, owner, name, version string) {
 			target = plainText(*ch.Target.Version)
 		}
 		extra := ""
-		switch {
-		case ch.reused():
-			extra = "(reused)"
-		case ch.Target.Type != "version":
+		if ch.Target.Type != "version" {
 			extra = short(ch.Target.Commit)
+		}
+		if u := usedForText(ch.UsedFor); u != "" {
+			extra = strings.TrimSpace(extra + " " + u)
 		}
 		note := ch.countsText()
 		switch {

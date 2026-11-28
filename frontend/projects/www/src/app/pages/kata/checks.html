@@ -13,7 +13,7 @@
     }
     @if (refusal(); as r) { <kt-notice tone="bad" icon="alert" data-testid="refusal">{{ r }}</kt-notice> }
     @if (already(); as a) {
-      <kt-notice tone="info" icon="info" data-testid="already">main · {{ a.target.commit.slice(0, 7) }} was already checked <kt-time [value]="a.createdAt" />; showing that result.</kt-notice>
+      <kt-notice tone="info" icon="info" data-testid="already">No changes since the check at <kt-time [value]="a.createdAt" mode="datetime" /> (commit <span class="kit-mono">{{ a.target.commit.slice(0, 7) }}</span>); showing that result.</kt-notice>
     }
 
     @if (versions().length) {
@@ -29,6 +29,7 @@
             @if (row.check && counts(row.check)) { <span class="muted">{{ counts(row.check) }}</span> }
           </summary>
           @if (row.check; as c) {
+            @if (row.reuse; as note) { <p class="muted" data-testid="reuse-note">{{ note }}.</p> }
             <ng-container *ngTemplateOutlet="body; context: { $implicit: c }" />
           } @else if (row.v.check) {
             <p class="muted">The newest check of this version is further down the list; load more to see it.</p>
@@ -53,6 +54,7 @@
             }
             <kt-time [value]="c.createdAt" />
             @if (counts(c)) { <span class="muted">{{ counts(c) }}</span> }
+            @if (usedFor(c); as u) { <span class="muted" data-testid="used-for">{{ u }}</span> }
           </summary>
           <ng-container *ngTemplateOutlet="body; context: { $implicit: c }" />
         </details>
@@ -88,11 +90,8 @@
       </kt-notice>
     }
     @if (c.budgetWait) { <kt-notice tone="warn" icon="clock" data-testid="budget-wait">Waiting for the monthly AI budget.</kt-notice> }
-    @if (c.reusedFrom) {
-      <p class="muted" data-testid="reused">
-        Reused from the check @if (reusedAt(c); as at) { of <kt-time [value]="at" mode="datetime" /> } @else { of the same commit }
-      </p>
-    }
+    @if (originalNote(c); as note) { <p class="muted" data-testid="reused">{{ note }}.</p> }
+    @if (usedFor(c); as u) { <p class="muted" data-testid="used-for-body">{{ u }}: the same result, no model call of its own.</p> }
     @if (c.versionState?.released; as rel) {
       <p data-testid="released">Released by {{ rel.by?.handle ? '@' + rel.by.handle : 'a deleted account' }} <kt-time [value]="rel.at" />@if (rel.note) {: {{ rel.note }}}</p>
     }
@@ -106,7 +105,7 @@
             @for (f of bySeverity(c.findings); track $index) {
               <tr [attr.data-severity]="f.severity">
                 <td><kt-badge [tone]="$any(SEVERITY)[f.severity].tone">{{ $any(SEVERITY)[f.severity].label }}</kt-badge></td>
-                <td>{{ f.category }}</td>
+                <td>{{ category(f.category) }}</td>
                 <td>{{ f.source === 'precheck' ? 'pre-check' : 'model' }}</td>
                 <td>
                   @if (where(f)) { <span class="kit-mono">{{ where(f) }}</span> }

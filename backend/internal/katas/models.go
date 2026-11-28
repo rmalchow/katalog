@@ -81,6 +81,11 @@ type KataVersion struct {
 	ReleasedAt  *time.Time
 	ReleasedBy  *uuid.UUID `gorm:"type:uuid"`
 	ReleaseNote *string
+	// An admin's acknowledgement of a held version (held-acknowledge Decision 1): it stays held but
+	// leaves the attention lists; cleared on every state change.
+	AcknowledgedAt  *time.Time
+	AcknowledgedBy  *uuid.UUID `gorm:"type:uuid"`
+	AcknowledgeNote *string
 }
 
 // Version states.

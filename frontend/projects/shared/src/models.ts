@@ -200,6 +200,50 @@ export const HOLD_REASON: Record<KataCheckHoldReason, string> = {
 };
 export type KataCheckCounts = { flag: number; advice: number; info: number };
 
+/** Human names of the finding categories (katacheck.Categories), for the findings tables. */
+export const FINDING_CATEGORY: Record<string, string> = {
+  checkability: 'Checkability',
+  coherence: 'Coherence',
+  plausibility: 'Plausibility',
+  licence: 'Licence',
+  safety: 'Safety',
+};
+
+/** A finding category's human name; an unknown one as it came. */
+export function categoryLabel(category: string): string {
+  return FINDING_CATEGORY[category] ?? category;
+}
+
+/** Another check of the same result (held-acknowledge Decision 4): a reuse names its original, an original its reuses. */
+export interface KataCheckRef {
+  id: string;
+  trigger: KataCheckTrigger;
+  /** null for a check of `main`. */
+  version: string | null;
+  commit: string;
+  createdAt: string;
+}
+
+const REF_TRIGGER: Record<KataCheckTrigger, string> = { dry_run: 'dry run', publish: 'publish check', recheck: 're-check', deferred: 'deferred check' };
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+
+/** "also used for publishing v1.0.0" for an original whose result versions reused, else ''. */
+export function usedForText(refs: readonly KataCheckRef[] | null | undefined): string {
+  const tags = (refs ?? []).map((r) => r.version).filter((v): v is string => !!v);
+  return tags.length ? `also used for publishing ${tags.join(', ')}` : '';
+}
+
+/**
+ * "v1.0.0 published from commit 02e5d46 — no changes since the dry run of 22:19; result reused (flagged)": the note
+ * on a version whose check reused `original`'s result.
+ */
+export function reuseNote(version: string | null, commit: string, original: KataCheckRef, outcome: KataCheckOutcome | null): string {
+  const what = version ? `${version} published` : 'main';
+  const of = REF_TRIGGER[original.trigger] ?? 'check';
+  const since = original.version ? `the ${of} of ${original.version} at ${hhmm(original.createdAt)}` : `the ${of} of ${hhmm(original.createdAt)}`;
+  return `${what} from commit ${commit.slice(0, 7)} — no changes since ${since}; result reused${outcome ? ` (${outcome})` : ''}`;
+}
+
 /** A finding of a kata check: from the deterministic pre-checks or from the model (kata-checks Decisions 4, 6). */
 export interface KataCheckFinding {
   source: 'precheck' | 'model';
@@ -265,6 +309,10 @@ export interface KataCheck {
   input: { omitted: string[]; skipped: { path: string; reason: string }[] } | null;
   /** Id of the check whose result this one reuses (same commit). */
   reusedFrom: string | null;
+  /** The check whose result this one reuses, null when it made its own call; absent from an older api. */
+  original?: KataCheckRef | null;
+  /** The checks (versions) that reused this one's result, oldest first; absent from an older api. */
+  usedFor?: KataCheckRef[];
   error: { code: string; message: string } | null;
   createdAt: string;
   finishedAt: string | null;
@@ -295,7 +343,14 @@ export interface KataCheckList {
 }
 
 export type AdminAiItemKind = 'kata_check' | 'review';
-export type AdminAiItemStatus = 'pending' | 'held' | 'ok' | 'advice' | 'flagged' | 'failed' | 'needs_work' | 'passed';
+export type AdminAiItemStatus = 'pending' | 'held' | 'acknowledged' | 'ok' | 'advice' | 'flagged' | 'failed' | 'needs_work' | 'passed';
+
+/** An admin's acknowledgement of a held version (held-acknowledge Decision 1); `by.handle` null for a deleted account. */
+export interface KataVersionAcknowledgement {
+  at: string;
+  by: { handle: string | null } | null;
+  note: string | null;
+}
 
 /** Item of GET /api/v1/admin/ai/submissions (Decisions 7, 22): a kata check or a platform review job. */
 export interface AdminAiItem {
@@ -318,6 +373,10 @@ export interface AdminAiItem {
   waitReason: KataCheckWaitReason | null;
   /** A kata check of outcome `flagged`: why it holds its version; absent from an older api. */
   holdReason?: KataCheckHoldReason | null;
+  /** Set while the held version is acknowledged (status `acknowledged`). */
+  acknowledged?: KataVersionAcknowledgement | null;
+  /** Kata check: the versions that reused its result. */
+  usedFor?: KataCheckRef[];
   createdAt: string;
   finishedAt: string | null;
 }

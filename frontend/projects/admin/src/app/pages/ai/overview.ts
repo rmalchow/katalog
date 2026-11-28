@@ -2,7 +2,8 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiClient, Badge, Card, Notice, Progress, Section, State, Time, type AdminAiOverview } from '@katalog/shared';
 import { PROBLEM_TEXT } from './ai';
-import { ITEM_STATUS, KIND_LABEL, WAIT_REASON, detailLink, itemCounts, itemSubject, releasable } from './items';
+import { AiAcknowledge } from './ack';
+import { ITEM_STATUS, KIND_LABEL, WAIT_REASON, acknowledgeable, detailLink, itemCounts, itemSubject, releasable, usedFor } from './items';
 import { onAiActivity } from './live';
 import { AiRelease } from './release';
 
@@ -11,7 +12,7 @@ const usd = (n: number) => `$${n.toFixed(2)}`;
 /** `/ai`: the AI area's Overview tab (kata-checks design.md Decisions 20, 22). */
 @Component({
   selector: 'kt-ai-overview',
-  imports: [RouterLink, AiRelease, Badge, Card, Notice, Progress, Section, State, Time],
+  imports: [RouterLink, AiAcknowledge, AiRelease, Badge, Card, Notice, Progress, Section, State, Time],
   host: { class: 'kit-stack' },
   template: `
     @if (error() && !data()) {
@@ -65,8 +66,14 @@ const usd = (n: number) => `$${n.toFixed(2)}`;
                 <kt-badge [tone]="status[i.status].tone">{{ status[i.status].label }}</kt-badge>
                 @if (i.status === 'held') { <span class="muted">{{ counts(i) }}</span> }
                 @else if (i.waitReason) { <span class="muted">{{ waitReason[i.waitReason] }}</span> }
+                @if (usedFor(i); as u) { <span class="muted" data-testid="used-for">{{ u }}</span> }
                 <kt-time [value]="i.createdAt" />
-                @if (releasable(i)) { <kt-ai-release class="end" [item]="i" (released)="load()" /> }
+                @if (releasable(i)) {
+                  <span class="end">
+                    @if (acknowledgeable(i)) { <kt-ai-acknowledge [item]="i" (changed)="load()" /> }
+                    <kt-ai-release [item]="i" (released)="load()" />
+                  </span>
+                }
               </li>
             }
           </ul>
@@ -85,8 +92,14 @@ const usd = (n: number) => `$${n.toFixed(2)}`;
                 <span class="muted">{{ kind[i.kind] }}</span>
                 <kt-badge [tone]="status[i.status].tone">{{ status[i.status].label }}</kt-badge>
                 <span class="muted">{{ counts(i) }}</span>
+                @if (usedFor(i); as u) { <span class="muted" data-testid="used-for">{{ u }}</span> }
                 <kt-time [value]="i.createdAt" />
-                @if (releasable(i)) { <kt-ai-release class="end" [item]="i" (released)="load()" /> }
+                @if (releasable(i)) {
+                  <span class="end">
+                    @if (acknowledgeable(i)) { <kt-ai-acknowledge [item]="i" (changed)="load()" /> }
+                    <kt-ai-release [item]="i" (released)="load()" />
+                  </span>
+                }
               </li>
             }
           </ul>
@@ -102,7 +115,7 @@ const usd = (n: number) => `$${n.toFixed(2)}`;
     .muted { color: var(--color-text-muted); }
     .items { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
     .items > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-m); overflow-wrap: anywhere; }
-    .end { margin-left: auto; }
+    .end { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: var(--space-2); }
   `,
 })
 export class AiOverview {
@@ -116,6 +129,8 @@ export class AiOverview {
   protected readonly subject = itemSubject;
   protected readonly counts = itemCounts;
   protected readonly releasable = releasable;
+  protected readonly acknowledgeable = acknowledgeable;
+  protected readonly usedFor = usedFor;
   protected readonly detailLink = detailLink;
   protected readonly usd = usd;
   /** ai-usage-limits Decision 12: "$7.40 of $9.00 (82.2 %)" or "$1.40, no daily cap". */

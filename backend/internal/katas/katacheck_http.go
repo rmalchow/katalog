@@ -119,7 +119,11 @@ func (s *Service) checkState(ctx context.Context, db *gorm.DB, u *identity.User,
 	if err != nil {
 		return nil, err
 	}
-	return &CheckState{Check: h.view(rows[0]), KataChecks: h.kataChecks(), Disclosure: h.disclosure, Quota: q}, nil
+	cv := []CheckView{h.view(rows[0])}
+	if err := attachReuse(ctx, db, cv); err != nil {
+		return nil, err
+	}
+	return &CheckState{Check: cv[0], KataChecks: h.kataChecks(), Disclosure: h.disclosure, Quota: q}, nil
 }
 
 // RequestCheck is a dry run of main by u (Decision 9); created is false when an existing check of
@@ -206,7 +210,8 @@ func (s *Service) RequestCheck(ctx context.Context, u *identity.User, repo *repo
 		}
 		if q.duplicate {
 			var ids []uuid.UUID
-			if err := tx.Raw(`SELECT id FROM kata_checks WHERE job_id = ? ORDER BY created_at DESC LIMIT 1`, q.job.ID).
+			// The job's first row is the check that made the call; later rows only reuse it (held-acknowledge Decision 4).
+			if err := tx.Raw(`SELECT COALESCE(reused_from, id) FROM kata_checks WHERE job_id = ? ORDER BY created_at, id LIMIT 1`, q.job.ID).
 				Scan(&ids).Error; err != nil {
 				return err
 			}
@@ -299,7 +304,9 @@ func (h *Handlers) ListChecks(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	db := h.S.DB.WithContext(ctx)
-	where, args := "c.kata_id = ?", []any{repo.ID}
+	// A check that reuses another's result is no check of its own: its original lists it (held-acknowledge
+	// Decision 4), and a version filter finds the original through it.
+	where, args := "c.kata_id = ? AND c.reused_from IS NULL", []any{repo.ID}
 	switch ver := r.URL.Query().Get("version"); ver {
 	case "":
 	case "main":
@@ -316,8 +323,8 @@ func (h *Handlers) ListChecks(w http.ResponseWriter, r *http.Request) {
 			fail(w, err)
 			return
 		}
-		where += " AND c.version_id = ?"
-		args = append(args, kv.ID)
+		where += " AND (c.version_id = ? OR EXISTS (SELECT 1 FROM kata_checks u WHERE u.reused_from = c.id AND u.version_id = ?))"
+		args = append(args, kv.ID, kv.ID)
 	}
 	var total int64
 	if err := db.Raw(`SELECT count(*) FROM kata_checks c WHERE `+where, args...).Scan(&total).Error; err != nil {
@@ -343,6 +350,10 @@ func (h *Handlers) ListChecks(w http.ResponseWriter, r *http.Request) {
 		Disclosure: hd.disclosure, Quota: q}
 	for _, row := range rows {
 		out.Checks = append(out.Checks, hd.view(row))
+	}
+	if err := attachReuse(ctx, db, out.Checks); err != nil {
+		httpx.Internal(w, err)
+		return
 	}
 	if int64(offset+len(rows)) < total {
 		n := offset + len(rows)

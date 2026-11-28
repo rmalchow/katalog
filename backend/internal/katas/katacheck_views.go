@@ -79,9 +79,74 @@ type CheckView struct {
 	PromptVersion string                `json:"promptVersion"`
 	Input         *CheckInputView       `json:"input"`
 	ReusedFrom    *uuid.UUID            `json:"reusedFrom"`
-	Error         *CheckError           `json:"error"`
-	CreatedAt     time.Time             `json:"createdAt"`
-	FinishedAt    *time.Time            `json:"finishedAt"`
+	// Original is the check whose result this one reuses (held-acknowledge Decision 4), nil when it made
+	// its own call; UsedFor lists the checks that reuse this one's result, oldest first, never null.
+	Original   *CheckRef   `json:"original"`
+	UsedFor    []CheckRef  `json:"usedFor"`
+	Error      *CheckError `json:"error"`
+	CreatedAt  time.Time   `json:"createdAt"`
+	FinishedAt *time.Time  `json:"finishedAt"`
+}
+
+// CheckRef names another check of the same result: a reuse names its original, an original its reuses.
+type CheckRef struct {
+	ID        uuid.UUID `json:"id"`
+	Trigger   string    `json:"trigger"`
+	Version   *string   `json:"version"` // nil for a check of main
+	Commit    string    `json:"commit"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// attachReuse fills Original and UsedFor of vs (held-acknowledge Decision 4) with one query.
+func attachReuse(ctx context.Context, db *gorm.DB, vs []CheckView) error {
+	if len(vs) == 0 {
+		return nil
+	}
+	ids, origs := make([]uuid.UUID, 0, len(vs)), []uuid.UUID{}
+	at := map[uuid.UUID][]int{}
+	for i := range vs {
+		vs[i].UsedFor = []CheckRef{}
+		ids = append(ids, vs[i].ID)
+		at[vs[i].ID] = append(at[vs[i].ID], i)
+		if vs[i].ReusedFrom != nil {
+			origs = append(origs, *vs[i].ReusedFrom)
+		}
+	}
+	var rows []struct {
+		ID                  uuid.UUID
+		ReusedFrom          *uuid.UUID
+		Trigger             string
+		CommitSHA           string
+		CreatedAt           time.Time
+		Major, Minor, Patch *int
+	}
+	if err := db.WithContext(ctx).Raw(`SELECT c.id, c.reused_from, c.trigger, c.commit_sha, c.created_at, v.major, v.minor, v.patch
+		FROM kata_checks c LEFT JOIN kata_versions v ON v.id = c.version_id
+		WHERE c.reused_from IN ? OR c.id IN ? ORDER BY c.created_at, c.id`, ids, origs).Scan(&rows).Error; err != nil {
+		return err
+	}
+	byID := map[uuid.UUID]CheckRef{}
+	for _, r := range rows {
+		ref := CheckRef{ID: r.ID, Trigger: r.Trigger, Commit: r.CommitSHA, CreatedAt: r.CreatedAt}
+		if r.Major != nil {
+			tag := Semver{*r.Major, *r.Minor, *r.Patch}.String()
+			ref.Version = &tag
+		}
+		byID[r.ID] = ref
+		if r.ReusedFrom != nil {
+			for _, i := range at[*r.ReusedFrom] {
+				vs[i].UsedFor = append(vs[i].UsedFor, ref)
+			}
+		}
+	}
+	for i := range vs {
+		if vs[i].ReusedFrom != nil {
+			if ref, ok := byID[*vs[i].ReusedFrom]; ok {
+				vs[i].Original = &ref
+			}
+		}
+	}
+	return nil
 }
 
 // CheckQuota is the requesting writer's dry-run quota.
@@ -225,7 +290,8 @@ func (row checkRow) versionState(ready bool, reason string) *VersionStateView {
 func (row checkRow) view(exhausted, ready bool, reason string) CheckView {
 	v := CheckView{ID: row.ID, Kata: CheckKata{ID: row.KataID, Owner: row.Owner, Name: row.Name},
 		Target: CheckTarget{Type: "main", Commit: row.CommitSHA}, Trigger: row.Trigger, PromptVersion: row.PromptVersion,
-		Findings: []katacheck.Finding{}, ReusedFrom: row.ReusedFrom, CreatedAt: row.CreatedAt, FinishedAt: row.FinishedAt}
+		Findings: []katacheck.Finding{}, ReusedFrom: row.ReusedFrom, UsedFor: []CheckRef{}, CreatedAt: row.CreatedAt,
+		FinishedAt: row.FinishedAt}
 	if row.Major != nil {
 		tag := Semver{*row.Major, *row.Minor, *row.Patch}.String()
 		v.Target.Type, v.Target.Version = "version", &tag

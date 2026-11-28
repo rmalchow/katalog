@@ -175,7 +175,7 @@ func TestKataCheckDuplicate(t *testing.T) {
 	ch["target"] = map[string]any{"type": "main", "version": nil, "commit": head}
 	f.state(func() { f.checkPostStatus, f.checkStates = 200, []map[string]any{ch} })
 	stdout, stderr, code := run(t, env, "kata", "check")
-	if code != 0 || !strings.HasPrefix(stdout, "main ("+head[:7]+") was already checked at ") || !strings.Contains(stdout, "; showing that result.\n") {
+	if code != 0 || !strings.HasPrefix(stdout, "No changes since the check at ") || !strings.Contains(stdout, " (commit "+head[:7]+"); showing that result.\n") {
 		t.Fatalf("exit %d %q %s", code, stdout, stderr)
 	}
 	if strings.Contains(stderr, "warning:") {
@@ -268,7 +268,7 @@ func TestKataCheckUsage(t *testing.T) {
 func TestKataChecksList(t *testing.T) {
 	f, env, _ := newKataCheckFixture(t)
 	v := doneCheck("advice", "advice")
-	v["id"], v["trigger"], v["reusedFrom"] = "0193d7a2-0000-7000-8000-000000000009", "publish", map[string]any{"id": kcID}
+	v["id"], v["trigger"] = "0193d7a2-0000-7000-8000-000000000009", "publish"
 	v["target"] = map[string]any{"type": "version", "version": "v1.2.0", "commit": kcCommit2}
 	v["escalation"] = map[string]any{"fromModel": "anthropic/claude-haiku-5.5", "fromConfidence": "low", "model": "anthropic/claude-sonnet-5.5"}
 	running := kataCheckMap("running", nil)
@@ -278,7 +278,10 @@ func TestKataChecksList(t *testing.T) {
 			kataVersion("v1.2.0", "published", false, "", ptrTo("advice")),
 			kataVersion("v1.1.0", "published", true, "", nil),
 		}}
-		f.checkList = map[string]any{"checks": []any{running, v, doneCheck("flagged", "flag")}, "total": 3, "nextOffset": nil,
+		dry := doneCheck("flagged", "flag")
+		dry["usedFor"] = []any{map[string]any{"id": "0193d7a2-0000-7000-8000-00000000000a", "trigger": "publish", "version": "v1.4.0",
+			"commit": kcCommit, "createdAt": "2026-11-28T15:41:00Z"}}
+		f.checkList = map[string]any{"checks": []any{running, v, dry}, "total": 3, "nextOffset": nil,
 			"kataChecks": "on", "disclosure": fakeDisclosure, "quota": map[string]any{"perDay": 10, "usedToday": 4}}
 	})
 	stdout, stderr, code := run(t, env, "kata", "checks", "--version", "v1.2.0")
@@ -288,7 +291,7 @@ func TestKataChecksList(t *testing.T) {
 	wantAll(t, "stdout", stdout, "alice/go-worker-pool: kata checks on\n",
 		"  v1.3.0  pending_check  waiting for the check: the checking service is unavailable (AI budget used up); an admin can release it\n",
 		"  v1.1.0  published  published without a check\n",
-		"publish", "(reused)", "dry run", "running", "Newest: v1.2.0 (8c1d0e4) · escalated from anthropic/claude-haiku-5.5 (confidence low)\n", "katalog.yaml:31", "→ Name the synchronisation you expect.")
+		"publish", "also used for publishing v1.4.0", "dry run", "running", "Newest: v1.2.0 (8c1d0e4) · escalated from anthropic/claude-haiku-5.5 (confidence low)\n", "katalog.yaml:31", "→ Name the synchronisation you expect.")
 	if strings.Contains(stdout, "  v1.2.0  published") {
 		t.Errorf("a plainly published version is listed:\n%s", stdout)
 	}

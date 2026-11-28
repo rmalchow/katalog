@@ -1,9 +1,10 @@
-import { HOLD_REASON, type BadgeTone, type AdminAiItem, type AdminAiItemStatus, type KataCheckWaitReason } from '@katalog/shared';
+import { HOLD_REASON, usedForText, type BadgeTone, type AdminAiItem, type AdminAiItemStatus, type KataCheckWaitReason } from '@katalog/shared';
 
 /** Labels and tones of an AI submission's status (kata-checks design.md Decisions 7, 22). */
 export const ITEM_STATUS: Record<AdminAiItemStatus, { label: string; tone: BadgeTone }> = {
   pending: { label: 'Pending', tone: 'info' },
   held: { label: 'Held', tone: 'bad' },
+  acknowledged: { label: 'Held · acknowledged', tone: 'neutral' },
   ok: { label: 'OK', tone: 'ok' },
   advice: { label: 'Advice', tone: 'warn' },
   flagged: { label: 'Flagged', tone: 'bad' },
@@ -48,9 +49,33 @@ export function itemCounts(i: AdminAiItem): string {
   return [hold, parts.join(', ')].filter(Boolean).join(' · ');
 }
 
-/** A kata check of a version that waits or is held: the one an admin can release. */
+/** A kata check of a version that waits or is held (acknowledged or not): the one an admin can release. */
 export function releasable(i: AdminAiItem): boolean {
-  return i.kind === 'kata_check' && !!i.subject.kata && !!i.subject.version && (i.status === 'pending' || i.status === 'held');
+  return i.kind === 'kata_check' && !!i.subject.kata && !!i.subject.version && (i.status === 'pending' || i.status === 'held' || i.status === 'acknowledged');
+}
+
+/** A held version's check: it can be acknowledged (kept held, out of the lists) or, once acknowledged, un-acknowledged. */
+export function acknowledgeable(i: AdminAiItem): boolean {
+  return i.kind === 'kata_check' && !!i.subject.kata && !!i.subject.version && (i.status === 'held' || i.status === 'acknowledged');
+}
+
+export function acknowledgeUrl(i: AdminAiItem): string {
+  return releaseUrl(i).replace(/\/release$/, '/acknowledge');
+}
+
+/** "Acknowledged by @carol: author knows" (time shown apart); '' when not acknowledged. */
+export function acknowledgedText(i: AdminAiItem): string {
+  const a = i.acknowledged;
+  if (!a) return '';
+  return `Acknowledged by ${a.by?.handle ? '@' + a.by.handle : 'a deleted account'}${a.note ? ': ' + a.note : ''}`;
+}
+
+/** A kata check whose result versions reused: "Dry run · also used for publishing v1.0.0"; '' otherwise. */
+export function usedFor(i: AdminAiItem): string {
+  const u = i.kind === 'kata_check' ? usedForText(i.usedFor) : '';
+  if (!u) return '';
+  const t = i.trigger === 'dry_run' ? 'Dry run' : i.trigger === 'publish' ? 'Publish check' : i.trigger === 'recheck' ? 'Re-check' : 'Check';
+  return `${t} · ${u}`;
 }
 
 export function releaseUrl(i: AdminAiItem): string {
@@ -63,7 +88,7 @@ export function detailLink(i: AdminAiItem): string[] {
 }
 
 /** The Submissions list's query parameters a detail page may carry back (`back`) to its breadcrumb. */
-export const LIST_PARAMS = ['q', 'kind', 'status', 'flagged', 'from', 'to', 'page', 'size'] as const;
+export const LIST_PARAMS = ['q', 'kind', 'status', 'flagged', 'acknowledged', 'from', 'to', 'page', 'size'] as const;
 
 /** `back` for a detail link from the list: its filters and page as a query string, or null for the plain list. */
 export function backParam(params: Partial<Record<(typeof LIST_PARAMS)[number], string | null | undefined>>): string | null {
