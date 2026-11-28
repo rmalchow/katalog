@@ -72,10 +72,23 @@
     </div>
   </kt-section>
 
+  <kt-section heading="Invalid answers" icon="warn">
+    @if (invalidRates().length) {
+      <div class="tiles" data-testid="invalid-rates">
+        @for (r of invalidRates(); track r.task) {
+          <kt-stat [attr.data-testid]="'invalid-' + r.task" [value]="r.value" [label]="r.label" [secondary]="r.secondary" />
+        }
+      </div>
+      <p class="muted">Invalid answers of all answers per task in this range: an invalid answer costs a repair call or the next model.</p>
+    } @else {
+      <p class="muted" data-testid="invalid-empty">No answers in this range.</p>
+    }
+  </kt-section>
+
   <kt-section heading="By model and task" icon="dashboard">
     @if (d.breakdown.length) {
       <div class="table-scroll" tabindex="0" role="group" aria-label="By model and task">
-        <table data-testid="breakdown">
+        <table class="breakdown" data-testid="breakdown">
           <thead>
             <tr>
               <th scope="col">Model</th><th scope="col">Task</th><th scope="col" class="num">Calls</th><th scope="col" class="num">Failed</th>
@@ -112,7 +125,7 @@
   </kt-section>
 }
 
-<kt-list label="Calls" style="--cols: 9.5rem 7rem 7rem minmax(10rem, 2fr) minmax(8rem, 1fr) 6rem 5rem minmax(7rem, 1fr)"
+<kt-list label="Calls" style="--cols: 9.5rem 7rem minmax(10rem, 2fr) minmax(10rem, 1.2fr) 5.5rem minmax(9rem, 1.5fr)"
          [state]="list.state()" [error]="list.error()" [busy]="list.busy()" [count]="calls().length"
          emptyText="No calls yet." [filtered]="filtered()" (retry)="list.reload()" (clear)="clear()">
   <div band class="calls-band">
@@ -120,23 +133,30 @@
     <kt-pager top [page]="list.page()" [pages]="list.last()" [size]="list.size()" [total]="list.total()" [shown]="calls().length" (pageChange)="list.goTo($event)" />
   </div>
   <div head>
-    <span>Time (UTC)</span><span>Task</span><span>Kind</span><span>Model</span><span>Tokens (in / cached / out / reasoning)</span>
-    <span>Cost</span><span>Latency</span><span>Outcome</span>
+    <span>Time (UTC)</span><span>Task</span><span>Kind · model</span><span>Tokens (in / cached / out / reasoning) · duration</span>
+    <span>Cost</span><span>Outcome</span>
   </div>
   @for (c of calls(); track c.id) {
     <li ktRow class="cols" data-testid="call">
       <span data-label="Time"><time class="kit-num" [attr.datetime]="c.startedAt">{{ utcTime(c.startedAt) }}</time></span>
       <span data-label="Task">{{ taskLabel[c.task] ?? c.task }}</span>
-      <span data-label="Kind" class="muted">{{ c.jobKind ?? '—' }}</span>
-      <span data-label="Model" class="model">{{ c.model }}@if (c.providerModel && c.providerModel !== c.model) { <span class="muted"> → {{ c.providerModel }}</span> }</span>
-      <span data-label="Tokens" class="kit-num">{{ callTokens(c) }}</span>
+      <span data-label="Kind" class="two-line">
+        <span>{{ c.jobKind ?? '—' }}</span>
+        <span class="muted model" data-testid="call-model">{{ c.model }}@if (c.providerModel && c.providerModel !== c.model) { → {{ c.providerModel }} }</span>
+      </span>
+      <span data-label="Tokens" class="two-line kit-num">
+        <span>{{ callTokens(c) }}</span>
+        <span class="muted" data-testid="call-duration">{{ latency(c.latencyMs) }}</span>
+      </span>
       <span data-label="Cost" class="kit-num">
         @if (c.costSource === 'unknown') { unknown } @else { {{ usdFine(c.costUsd) }} }
       </span>
-      <span data-label="Latency" class="kit-num">{{ latency(c.latencyMs) }}</span>
       <span data-label="Outcome" class="outcome">
-        @if (c.outcome; as o) { <kt-badge [tone]="outcomeTone[o]">{{ outcomeLabel[o] }}</kt-badge> } @else { <kt-badge>running</kt-badge> }
-        @if (c.error; as e) { <span class="muted"><code>{{ e.code }}</code> {{ e.message }}</span> }
+        <span class="badges">
+          @if (c.outcome; as o) { <kt-badge [tone]="outcomeTone[o]">{{ outcomeLabel[o] }}</kt-badge> } @else { <kt-badge>running</kt-badge> }
+          @if (cutOff(c)) { <kt-badge tone="warn" data-testid="call-cut-off">cut off</kt-badge> }
+        </span>
+        @if (c.error; as e) { <span class="muted error"><code>{{ e.code }}</code> {{ e.message }}</span> }
       </span>
     </li>
   }

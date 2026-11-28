@@ -486,6 +486,8 @@ export interface Attempt {
   /** How the pass was earned (platform-reviews Decision 14): null unless passed; absent from an older api. */
   passedTrust?: Trust | null;
   submissionCount: number;
+  /** Set while the learner has abandoned (hidden) the attempt (attempt-abandon); absent from an older api. */
+  abandonedAt?: string | null;
 }
 
 /** GET /api/v1/katas/{owner}/{name}/attempts. */
@@ -972,6 +974,17 @@ export interface AdminAiUsage {
   series: AiUsageBucket[];
   /** By costUsd descending, then model, then task. */
   breakdown: AiUsageBreakdownRow[];
+  /** Per task with answers in the range, in task order: invalid answers of the answers (ok or invalid); not filtered by outcome. */
+  invalidRates: AiInvalidRate[];
+}
+
+/** How often a task's answers were invalid (ai-answer-tolerance design.md Decision 6). */
+export interface AiInvalidRate {
+  task: AiUsageTask;
+  answers: number;
+  invalid: number;
+  /** invalid / answers, 0 to 1, rounded to 3 decimals; null without answers. */
+  rate: number | null;
 }
 
 /** Item of GET /api/v1/admin/ai/calls → {calls, total, nextOffset}, newest first (Decision 9). */
@@ -999,6 +1012,8 @@ export interface AiCall {
   /** null while the call is in flight. */
   outcome: AiCallOutcome | null;
   error: { code: string; message: string } | null;
+  /** The provider's reason the answer ended ("stop", "length", "end_turn", "max_tokens", …); null without an answer. */
+  finishReason: string | null;
 }
 
 export interface AdminAiCallList {

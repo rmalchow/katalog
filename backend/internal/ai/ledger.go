@@ -260,11 +260,16 @@ func (t *ticket) End(ctx context.Context, e provider.CallEnd) {
 		outcome = provider.OutcomeError
 	}
 	u := e.Response.Usage
+	var finish *string
+	if f := e.Response.FinishReason; f != "" {
+		f = truncate300(f)
+		finish = &f
+	}
 	if err := t.g.s.DB.WithContext(ctx).Exec(`UPDATE ai_calls SET ended_at = now(), latency_ms = ?, provider_model = ?,
 		input_tokens = ?, cached_input_tokens = ?, output_tokens = ?, reasoning_tokens = ?, cost_usd = ?, cost_source = ?,
-		outcome = ?, error_code = ?, error_message = ? WHERE id = ? AND outcome IS NULL`,
+		outcome = ?, error_code = ?, error_message = ?, finish_reason = ? WHERE id = ? AND outcome IS NULL`,
 		e.Latency.Milliseconds(), e.Response.Model, u.Input, u.CachedInput, u.Output, u.Reasoning,
-		math.Round(usd*1e6)/1e6, costSources[rank], string(outcome), code, msg, t.id).Error; err != nil {
+		math.Round(usd*1e6)/1e6, costSources[rank], string(outcome), code, msg, finish, t.id).Error; err != nil {
 		t.g.s.log.Warn("ai ledger: ending a call", "call", t.id, "err", err)
 		return
 	}

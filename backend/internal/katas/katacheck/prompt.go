@@ -1,6 +1,9 @@
 package katacheck
 
-import "gitlab.rand0m.me/share/katalog/backend/internal/ai/untrusted"
+import (
+	"gitlab.rand0m.me/share/katalog/backend/internal/ai/provider"
+	"gitlab.rand0m.me/share/katalog/backend/internal/ai/untrusted"
+)
 
 // PromptVersion names the prompt layout; it goes into the input digest and every kata_checks row.
 // kata_check/2 added the quality flags (kata-check-quality-gate).
@@ -9,8 +12,14 @@ const PromptVersion = "kata_check/2"
 // SchemaName is the name of the answer schema.
 const SchemaName = "katalog_kata_check"
 
-// MaxOutputTokens is the output limit of a check call (headroom for thinking models).
-const MaxOutputTokens = 4000
+// MaxOutputTokens is the output limit of a check call (ai-answer-tolerance design.md Decision 3): room
+// for reasoning and the longest answer the limits allow, below the 21,333 tokens from which the
+// Anthropic SDK refuses a request that does not stream. Tokens are paid as used, not as allowed.
+const MaxOutputTokens = 16000
+
+// Effort is the reasoning effort of a check call: medium, a structured judgement and no open-ended
+// problem (Decision 3).
+const Effort = provider.EffortMedium
 
 // System is the fixed system text of a kata check (Decision 5). It never contains author text.
 const System = `You check a kata, a coding lesson on Katalog, before learners and their AI agents use it. You only read it.

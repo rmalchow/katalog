@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/ai/tidy"
 )
 
 // workedAnswer is the answer of design Decision 11 for bob's submission/2.
@@ -165,7 +167,6 @@ func TestDeriveLowConfidencePass(t *testing.T) {
 
 func TestValidateRules(t *testing.T) {
 	base := func() Answer { return allSatisfied("high", nil) }
-	str := func(s string) *string { return &s }
 	cases := map[string]struct {
 		edit func(*Answer)
 		want string
@@ -178,41 +179,16 @@ func TestValidateRules(t *testing.T) {
 			`objective "bounded-concurrency": missing`},
 		"duplicate objective": {func(a *Answer) { a.Objectives = append(a.Objectives, a.Objectives[0]) }, "listed twice"},
 		"unknown objective":   {func(a *Answer) { a.Objectives[0].ID = "error-handling" }, `unknown objective "error-handling"`},
-		"empty summary":       {func(a *Answer) { a.Summary = " " }, "summary: must not be empty"},
-		"long summary":        {func(a *Answer) { a.Summary = strings.Repeat("x", 1501) }, "summary: 1501 characters"},
-		"long comment":        {func(a *Answer) { a.Objectives[0].Comment = strings.Repeat("x", 601) }, "comment: 601 characters"},
 		"empty reasoning":     {func(a *Answer) { a.Objectives[0].Checks[0].Reasoning = "" }, "reasoning: must not be empty"},
-		"bad lines":           {func(a *Answer) { a.Objectives[0].Checks[0].Evidence[0].Lines = "52-41" }, "is not a line number"},
-		"too much evidence": {func(a *Answer) {
-			e := a.Objectives[0].Checks[0].Evidence[0]
-			a.Objectives[0].Checks[0].Evidence = []AnswerEvidence{e, e, e, e, e, e}
-		}, "6 evidence entries"},
-		"too many recommendations": {func(a *Answer) {
-			for range 9 {
-				a.Recommendations = append(a.Recommendations, AnswerRecommendation{Objective: "all-results", Priority: "low", Hint: "Why?"})
-			}
-		}, "recommendations: 9 entries"},
-		"unknown recommendation objective": {func(a *Answer) {
-			a.Recommendations = []AnswerRecommendation{{Objective: "x", Priority: "low", Hint: "Why?"}}
-		}, `recommendations[0].objective: unknown objective "x"`},
-		"code in a hint": {func(a *Answer) {
-			a.Recommendations = []AnswerRecommendation{{Objective: "all-results", Priority: "low",
-				Hint: "Try:\n```go\n" + lines(12, "x%d()") + "```", Path: str("pool.go")}}
-		}, "recommendations[0].hint: fenced code block of 12 lines (at most 3)"},
-		"long note": {func(a *Answer) {
-			a.Flags = []AnswerFlag{{Kind: FlagCannotJudge, Note: strings.Repeat("x", 301)}}
-		}, "note: 301 characters"},
-		"too many flags": {func(a *Answer) {
-			for range 11 {
-				a.Flags = append(a.Flags, AnswerFlag{Kind: FlagCannotJudge, Note: "?"})
-			}
-		}, "flags: 11 entries"},
-		"bad confidence": {func(a *Answer) { a.Confidence = "certain" }, "confidence:"},
+		"unreadable lines":    {func(a *Answer) { a.Objectives[0].Checks[0].Evidence[0].Lines = "the loop" }, "is not a line number"},
+		"empty evidence path": {func(a *Answer) { a.Objectives[0].Checks[0].Evidence[0].Path = " " }, "evidence[0].path: must not be empty"},
+		"unknown flag": {func(a *Answer) { a.Flags = []AnswerFlag{{Kind: "suspicious", Note: "?"}} },
+			`flags[0].kind: "suspicious" is not`},
 	}
 	for name, c := range cases {
 		a := base()
 		c.edit(&a)
-		v := ValidateAnswer(a, poolObjectives)
+		v := ValidateAnswer(NormalizeAnswer(a, poolObjectives), poolObjectives)
 		if !strings.Contains(strings.Join(v, "\n"), c.want) {
 			t.Errorf("%s: violations %v, want %q", name, v, c.want)
 		}
@@ -220,9 +196,79 @@ func TestValidateRules(t *testing.T) {
 	if v := ValidateAnswer(base(), poolObjectives); len(v) != 0 {
 		t.Errorf("valid answer: %v", v)
 	}
-	short := base()
-	short.Summary = "Use:\n```\nselect {}\n```"
-	if v := ValidateAnswer(short, poolObjectives); len(v) != 0 {
-		t.Errorf("a 1-line code block is allowed: %v", v)
+}
+
+// What the server can make usable is normalised, never sent back for repair (ai-answer-tolerance
+// design.md Decision 2).
+func TestNormalizeAnswer(t *testing.T) {
+	base := func() Answer { return allSatisfied("high", nil) }
+	str := func(s string) *string { return &s }
+	norm := func(edit func(*Answer)) Answer {
+		t.Helper()
+		a := base()
+		edit(&a)
+		n := NormalizeAnswer(a, poolObjectives)
+		if v := ValidateAnswer(n, poolObjectives); len(v) != 0 {
+			t.Fatalf("normalised answer still invalid: %v", v)
+		}
+		return n
+	}
+	// Dev ledger 2026-11-28: recommendations[1].lines "18,32".
+	n := norm(func(a *Answer) {
+		a.Recommendations = []AnswerRecommendation{{Objective: "all-results", Priority: "High", Hint: "Why?", Lines: str("18,32")}}
+	})
+	if r := n.Recommendations[0]; *r.Lines != "18" || r.Priority != "high" {
+		t.Errorf("%+v", r)
+	}
+	for in, want := range map[string]string{"41": "41", "52-41": "41-52", "L41-L52": "41-52", "lines 41–52": "41-52", "41 - 52": "41-52"} {
+		if got, ok := NormalizeLines(in); !ok || got != want {
+			t.Errorf("%q: %q %v", in, got, ok)
+		}
+	}
+	if _, ok := NormalizeLines("the loop"); ok {
+		t.Error("prose read as lines")
+	}
+	// Evidence lines are read leniently, extra evidence dropped.
+	n = norm(func(a *Answer) {
+		e := a.Objectives[0].Checks[0].Evidence[0]
+		e.Lines = "L3-L5"
+		a.Objectives[0].Checks[0].Evidence = []AnswerEvidence{e, e, e, e, e, e}
+	})
+	if ev := n.Objectives[0].Checks[0].Evidence; len(ev) != 5 || ev[0].Lines != "3-5" {
+		t.Errorf("%+v", ev)
+	}
+	// Empty summary: derived; long texts and fenced code shortened.
+	n = norm(func(a *Answer) {
+		a.Summary = " "
+		a.Objectives[0].Comment = strings.Repeat("x", 700)
+		a.Objectives[0].Checks[0].Reasoning = "Look:\n```go\n" + lines(12, "x%d()") + "```"
+	})
+	if !strings.HasPrefix(n.Summary, "7 of 7 checks are marked as satisfied.") {
+		t.Errorf("summary %q", n.Summary)
+	}
+	if len([]rune(n.Objectives[0].Comment)) > maxComment || tidy.LongestFence(n.Objectives[0].Checks[0].Reasoning) > maxFenceLines {
+		t.Errorf("comment %d, reasoning %q", len([]rune(n.Objectives[0].Comment)), n.Objectives[0].Checks[0].Reasoning)
+	}
+	// Recommendations: unknown objective and empty hint dropped, unknown priority medium, beyond 8 the lowest go.
+	n = norm(func(a *Answer) {
+		a.Recommendations = []AnswerRecommendation{{Objective: "x", Priority: "low", Hint: "Why?"},
+			{Objective: "all-results", Priority: "low", Hint: " "}, {Objective: "all-results", Priority: "urgent", Hint: "Why?"}}
+		for range 8 {
+			a.Recommendations = append(a.Recommendations, AnswerRecommendation{Objective: "all-results", Priority: "low", Hint: "Why?"})
+		}
+	})
+	if len(n.Recommendations) != 8 || n.Recommendations[0].Priority != "medium" {
+		t.Errorf("%+v", n.Recommendations)
+	}
+	// Flags: beyond 10 the injection flag stays; notes shortened; unknown confidence is low.
+	n = norm(func(a *Answer) {
+		for range 11 {
+			a.Flags = append(a.Flags, AnswerFlag{Kind: FlagCannotJudge, Note: strings.Repeat("x", 400)})
+		}
+		a.Flags = append(a.Flags, AnswerFlag{Kind: FlagInjection, Note: "hidden"})
+		a.Confidence = "certain"
+	})
+	if len(n.Flags) != maxFlags || n.Flags[0].Kind != FlagInjection || len([]rune(n.Flags[1].Note)) > maxNote || n.Confidence != "low" {
+		t.Errorf("%d flags, first %s, confidence %s", len(n.Flags), n.Flags[0].Kind, n.Confidence)
 	}
 }

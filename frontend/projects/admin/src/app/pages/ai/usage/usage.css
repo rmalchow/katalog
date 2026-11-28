@@ -8,8 +8,19 @@ h3 { font-size: var(--font-size-m); }
 .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); gap: var(--space-4); }
 figure { margin: 0; min-width: 0; }
 figcaption { margin-bottom: var(--space-2); font-size: var(--font-size-s); color: var(--color-text-muted); }
-.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The breakdown fills its card: text columns left, numbers right in tabular digits. */
+.table-scroll { max-width: 100%; overflow-x: auto; }
+table.breakdown { width: 100%; border-collapse: collapse; }
+.breakdown th, .breakdown td { padding: var(--space-2) var(--space-3); text-align: left; vertical-align: top; border-top: 1px solid var(--color-border); }
+.breakdown thead th { border-top: 0; color: var(--color-text-muted); font-size: var(--font-size-s); font-weight: 600; }
+.breakdown tfoot th, .breakdown tfoot td { font-weight: 600; }
+.breakdown .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .model { overflow-wrap: anywhere; }
+/* Call cells may shrink below their content, so long models and error texts wrap inside their column. */
+[data-label] { min-width: 0; }
+.two-line { display: flex; flex-direction: column; gap: 2px; }
 .calls-band { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .calls-band h2 { font-size: var(--font-size-l); }
-.outcome { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); overflow-wrap: anywhere; }
+.outcome { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+.badges { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.error { max-width: 100%; overflow-wrap: anywhere; font-size: var(--font-size-s); }

@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
-	"unicode/utf8"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/ai/tidy"
 )
 
 // Answer is the model's answer as the schema describes it.
@@ -27,7 +29,7 @@ type AnswerFinding struct {
 	Recommendation *string `json:"recommendation"`
 }
 
-// Limits of Validate (Decision 6), in characters or entries.
+// Limits of an answer (Decision 6), in characters or entries; Normalize holds an answer to them.
 const (
 	MaxSummary        = 1000
 	MaxMessage        = 400
@@ -36,9 +38,11 @@ const (
 	maxFenceLines     = 3
 )
 
-// Validate returns the repairable violations of raw, as readable lines for the one repair call; nil
-// when the answer is usable. Paths, lines and refs that do not fit are not violations: Derive drops
-// them.
+// Validate returns the violations of raw that the server cannot normalise, as readable lines for the
+// one repair call; nil when the answer is usable (ai-answer-tolerance design.md Decision 2). It
+// expects a normalised answer (Normalize): lengths, fenced code, the summary, a flag outside the flag
+// categories, a kind that does not fit and a missing recommendation are Normalize's business, and
+// paths, lines and refs that do not fit are dropped by Derive.
 func Validate(raw []byte) []string {
 	var a Answer
 	if err := json.Unmarshal(raw, &a); err != nil {
@@ -47,32 +51,11 @@ func Validate(raw []byte) []string {
 	return ValidateAnswer(a)
 }
 
-// ValidateAnswer is Validate on a decoded answer.
+// ValidateAnswer is Validate on a decoded answer: only what no normalisation can decide is a
+// violation, an unknown category or severity, and a flag without a message.
 func ValidateAnswer(a Answer) []string {
 	var v []string
 	add := func(format string, args ...any) { v = append(v, fmt.Sprintf(format, args...)) }
-	summary := SanitizeSummary(a.Summary)
-	n := utf8.RuneCountInString(summary)
-	switch {
-	case summary == "":
-		add("summary: must not be empty")
-	case n > MaxSummary:
-		add("summary: %d characters (at most %d)", n, MaxSummary)
-	}
-	if l := longestFence(summary); l > maxFenceLines {
-		add("summary: fenced code block of %d lines (at most %d)", l, maxFenceLines)
-	}
-	if frag := jsonFragment.FindString(summary); frag != "" {
-		add("summary: contains JSON (%q); write the summary as plain prose", frag)
-	}
-	switch a.Confidence {
-	case "low", "medium", "high":
-	default:
-		add("confidence: %q is not low, medium or high", a.Confidence)
-	}
-	if len(a.Findings) > MaxFindings {
-		add("findings: %d entries (at most %d)", len(a.Findings), MaxFindings)
-	}
 	for i, f := range a.Findings {
 		field := fmt.Sprintf("findings[%d]", i)
 		if !slices.Contains(Categories, f.Category) {
@@ -81,60 +64,122 @@ func ValidateAnswer(a Answer) []string {
 		if !slices.Contains(Severities, f.Severity) {
 			add("%s.severity: %q is not info, advice or flag", field, f.Severity)
 		}
-		if f.Severity == SeverityFlag && slices.Contains(Categories, f.Category) && !slices.Contains(FlagCategories, f.Category) {
-			add("%s: severity flag is only allowed for categories %s", field, strings.Join(FlagCategories, ", "))
-		}
-		// A kind that does not fit the category is no violation: Derive drops it.
-		if f.Kind != nil && !slices.Contains(Kinds, *f.Kind) {
-			add("%s.kind: %q is not one of %s", field, *f.Kind, strings.Join(Kinds, ", "))
-		}
-		m := utf8.RuneCountInString(f.Message)
-		switch {
-		case strings.TrimSpace(f.Message) == "":
+		if strings.TrimSpace(f.Message) == "" {
 			add("%s.message: must not be empty", field)
-		case m > MaxMessage:
-			add("%s.message: %d characters (at most %d)", field, m, MaxMessage)
-		}
-		if l := longestFence(f.Message); l > maxFenceLines {
-			add("%s.message: fenced code block of %d lines (at most %d)", field, l, maxFenceLines)
-		}
-		switch {
-		case f.Recommendation == nil || strings.TrimSpace(*f.Recommendation) == "":
-			// An info finding without a recommendation is no violation: Derive drops it.
-			if f.Severity == SeverityAdvice || f.Severity == SeverityFlag {
-				add("%s: severity %s needs a recommendation", field, f.Severity)
-			}
-		default:
-			if r := utf8.RuneCountInString(*f.Recommendation); r > MaxRecommendation {
-				add("%s.recommendation: %d characters (at most %d)", field, r, MaxRecommendation)
-			}
-			if l := longestFence(*f.Recommendation); l > maxFenceLines {
-				add("%s.recommendation: fenced code block of %d lines (at most %d)", field, l, maxFenceLines)
-			}
 		}
 	}
 	return v
 }
 
-// longestFence returns the number of content lines of the longest fenced code block (``` or ~~~,
-// indented at most 3 spaces) in s; an unclosed block runs to the end.
-func longestFence(s string) int {
-	longest, n := 0, -1
-	marker := ""
-	for _, line := range strings.Split(s, "\n") {
-		t := strings.TrimLeft(line, " ")
-		indented := len(line)-len(t) > 3
-		if n < 0 {
-			if !indented && (strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~")) {
-				marker, n = t[:3], 0
-			}
-			continue
-		}
-		if !indented && strings.HasPrefix(t, marker) && strings.TrimSpace(strings.TrimLeft(t, marker[:1])) == "" {
-			longest, n = max(longest, n), -1
-			continue
-		}
-		n++
+// Normalize is the request's Normalize hook: raw decoded, NormalizeAnswer, encoded again; nil when raw
+// is not a kata check object.
+func Normalize(raw []byte) []byte {
+	var a Answer
+	if json.Unmarshal(raw, &a) != nil {
+		return nil
 	}
-	return max(longest, n)
+	b, err := json.Marshal(NormalizeAnswer(a))
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// NormalizeAnswer makes usable what the server can (ai-answer-tolerance design.md Decision 2):
+// category, severity and confidence trimmed and lower-cased, an unknown confidence low; a finding
+// without a message takes its recommendation as message and is dropped without either, unless it is a
+// flag (Validate rejects that); a flag outside the flag categories becomes advice; a kind that does
+// not fit the category and severity is cleared; an empty recommendation is null; message,
+// recommendation and summary are shortened and their fenced code cut to 3 lines; findings beyond 30
+// are dropped after sorting by severity; JSON left in the summary is cut away, and an empty summary is
+// derived from the findings.
+func NormalizeAnswer(a Answer) Answer {
+	out := Answer{Confidence: strings.ToLower(strings.TrimSpace(a.Confidence)), Findings: []AnswerFinding{}}
+	if !slices.Contains([]string{"low", "medium", "high"}, out.Confidence) {
+		out.Confidence = "low"
+	}
+	for _, f := range a.Findings {
+		f.Category = strings.ToLower(strings.TrimSpace(f.Category))
+		f.Severity = strings.ToLower(strings.TrimSpace(f.Severity))
+		if f.Recommendation != nil {
+			r := tidy.Text(*f.Recommendation, MaxRecommendation, maxFenceLines)
+			f.Recommendation = &r
+			if r == "" {
+				f.Recommendation = nil
+			}
+		}
+		f.Message = tidy.Text(f.Message, MaxMessage, maxFenceLines)
+		if f.Message == "" && f.Recommendation != nil {
+			f.Message = *f.Recommendation
+		}
+		if f.Message == "" && f.Severity != SeverityFlag {
+			continue
+		}
+		if f.Severity == SeverityFlag && slices.Contains(Categories, f.Category) && !slices.Contains(FlagCategories, f.Category) {
+			f.Severity = SeverityAdvice
+		}
+		if f.Kind != nil && !kindFits(f.Category, f.Severity, strings.TrimSpace(*f.Kind)) {
+			f.Kind = nil
+		} else if f.Kind != nil {
+			k := strings.TrimSpace(*f.Kind)
+			f.Kind = &k
+		}
+		out.Findings = append(out.Findings, f)
+	}
+	if len(out.Findings) > MaxFindings {
+		sort.SliceStable(out.Findings, func(i, j int) bool {
+			return severityRank[out.Findings[i].Severity] < severityRank[out.Findings[j].Severity]
+		})
+		out.Findings = out.Findings[:MaxFindings]
+	}
+	summary := SanitizeSummary(a.Summary)
+	if loc := jsonFragment.FindStringIndex(summary); loc != nil {
+		summary = SanitizeSummary(summary[:loc[0]])
+		if j := strings.LastIndexAny(summary, ".!?"); j >= 0 {
+			summary = summary[:j+1]
+		}
+	}
+	out.Summary = tidy.Text(summary, MaxSummary, maxFenceLines)
+	if out.Summary == "" {
+		out.Summary = DerivedSummary(out.Findings)
+	}
+	return out
+}
+
+// DerivedSummary is the summary the server writes when the model gave none: the number of findings per
+// severity and the most important finding's message.
+func DerivedSummary(fs []AnswerFinding) string {
+	if len(fs) == 0 {
+		return "The check found no problems."
+	}
+	var c Counts
+	top := fs[0]
+	for _, f := range fs {
+		switch f.Severity {
+		case SeverityFlag:
+			c.Flag++
+		case SeverityAdvice:
+			c.Advice++
+		default:
+			c.Info++
+		}
+		if severityRank[f.Severity] < severityRank[top.Severity] {
+			top = f
+		}
+	}
+	var parts []string
+	for _, p := range []struct {
+		n    int
+		name string
+	}{{c.Flag, "flag"}, {c.Advice, "advice"}, {c.Info, "info"}} {
+		if p.n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", p.n, p.name))
+		}
+	}
+	noun := "findings"
+	if len(fs) == 1 {
+		noun = "finding"
+	}
+	s := fmt.Sprintf("The check found %d %s (%s). Most important: %s", len(fs), noun, strings.Join(parts, ", "), top.Message)
+	return tidy.Shorten(s, MaxSummary)
 }

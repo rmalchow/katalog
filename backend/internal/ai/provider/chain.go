@@ -119,9 +119,21 @@ func (c Chain) Run(ctx context.Context, req Request, validate func(raw []byte) [
 			continue
 		}
 		raw, viol := evaluate(rs, r, resp, validate)
+		if len(viol) > 0 && resp.Truncated {
+			// Cut off at the output limit and not recoverable: the same model with the same limit would
+			// only be asked to write it again, so no repair call; the next model is tried
+			// (ai-answer-tolerance design.md Decision 4).
+			tk.end(ctx, OutcomeInvalid, viol[0])
+			res.FailedRaw = string(resp.Raw)
+			last = &Error{Kind: KindInvalidOutput, Message: Redact(viol[0], "")}
+			continue
+		}
 		if len(viol) > 0 {
 			tk.end(ctx, OutcomeInvalid, viol[0])
 			r.Repair = &Repair{Answer: TrimDegenerate(string(resp.Raw)), Violations: viol}
+			if r.Effort != "" {
+				r.Effort = EffortLow // a repair fixes listed violations; it needs no deep reasoning
+			}
 			resp, tk, perr, gerr = c.try(ctx, &res, r)
 			if gerr != nil {
 				return res, gerr

@@ -168,6 +168,15 @@ export function modelChoices(configured: readonly string[], seen: readonly strin
   return [...all].sort();
 }
 
+/** "12.5 %", "0 %": a share of 0 to 1 as a percentage with at most one decimal. */
+export function percentText(rate: number): string {
+  const p = Math.round(rate * 1000) / 10;
+  return `${p % 1 ? p.toFixed(1) : p.toFixed(0)} %`;
+}
+
+/** The provider's finish reasons of an answer cut off at the output limit (OpenAI-compatible, Anthropic). */
+export const CUT_OFF_REASONS: readonly string[] = ['length', 'max_tokens'];
+
 /** Reload on activity at most this often (Decision 12). */
 export const REFRESH_MS = 5000;
 
@@ -246,6 +255,16 @@ export class AiUsage {
   protected readonly costGroups = computed(() => (this.data() ? chartGroups(this.data()!, 'costUsd') : []));
   protected readonly tokenGroups = computed(() => (this.data() ? chartGroups(this.data()!, 'tokens') : []));
   protected readonly rangeLabel = computed(() => RANGES.find((r) => r.value === this.currentRange())!.label);
+
+  /** One tile per task with answers (ai-answer-tolerance design.md Decision 6). */
+  protected readonly invalidRates = computed(() =>
+    (this.data()?.invalidRates ?? []).map((r) => ({
+      task: r.task,
+      label: TASK_LABEL[r.task] ?? r.task,
+      value: r.rate === null ? '—' : percentText(r.rate),
+      secondary: `${r.invalid} of ${r.answers} ${r.answers === 1 ? 'answer' : 'answers'} invalid`,
+    })),
+  );
 
   protected readonly breakdownTotal = computed(() => {
     const rows = this.data()?.breakdown ?? [];
@@ -348,6 +367,11 @@ export class AiUsage {
 
   protected callTokens(c: AiCall): string {
     return `${c.inputTokens} / ${c.cachedInputTokens} / ${c.outputTokens} / ${c.reasoningTokens}`;
+  }
+
+  /** The provider says the answer stopped at the output limit. */
+  protected cutOff(c: AiCall): boolean {
+    return c.finishReason !== null && c.finishReason !== undefined && CUT_OFF_REASONS.includes(c.finishReason);
   }
 
   protected latency(ms: number | null): string {

@@ -44,13 +44,19 @@ func TrimDegenerate(raw string) string {
 }
 
 // evaluate is what the chain does with every answer: salvage it when it is not JSON and the request
-// can, validate it, and name a cut-off or degenerate answer first among the violations. It returns
-// the answer to use (salvaged or not) and the violations.
+// can, normalise it when the request can, validate it, and name a cut-off or degenerate answer first
+// among the violations. It returns the answer to use (salvaged and normalised, or not) and the
+// violations.
 func evaluate(rs *jsonschema.Resolved, req Request, resp Response, validate func([]byte) []string) (json.RawMessage, []string) {
 	raw := resp.Raw
 	if req.Salvage != nil && len(raw) > 0 && !json.Valid(raw) {
 		if s := req.Salvage(raw); s != nil {
 			raw = s
+		}
+	}
+	if req.Normalize != nil && len(raw) > 0 && json.Valid(raw) {
+		if n := req.Normalize(raw); n != nil {
+			raw = n
 		}
 	}
 	viol := check(rs, raw, validate)
@@ -59,8 +65,8 @@ func evaluate(rs *jsonschema.Resolved, req Request, resp Response, validate func
 	}
 	switch {
 	case resp.Truncated:
-		viol = append([]string{fmt.Sprintf("the answer was cut off at the output limit of %d tokens before the JSON was "+
-			"complete; answer completely and more briefly", req.MaxOutputTokens)}, viol...)
+		viol = append([]string{fmt.Sprintf("the answer was cut off at the output limit of %d tokens before it was "+
+			"complete", req.MaxOutputTokens)}, viol...)
 	case degenerateAt(string(resp.Raw)) >= 0:
 		viol = append([]string{"the answer ended in a long run of closing brackets instead of closing its last " +
 			"string; it is shown cut before that run"}, viol...)

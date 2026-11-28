@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"sort"
 	"strconv"
@@ -146,6 +147,16 @@ type seriesBucket struct {
 	ByTask map[string]taskPoint `json:"byTask"`
 }
 
+// invalidRate is how often a task's answers were invalid (ai-answer-tolerance design.md Decision 6):
+// Invalid of Answers, the calls that returned an answer (outcome ok or invalid). Rate is null without
+// answers.
+type invalidRate struct {
+	Task    string   `json:"task"`
+	Answers int64    `json:"answers"`
+	Invalid int64    `json:"invalid"`
+	Rate    *float64 `json:"rate"`
+}
+
 type breakdownRow struct {
 	Model             string   `json:"model"`
 	Task              string   `json:"task"`
@@ -272,8 +283,32 @@ func (s *Service) Usage(w http.ResponseWriter, r *http.Request) {
 	if breakdown == nil {
 		breakdown = []breakdownRow{}
 	}
+	// The outcome filter is left out: a rate over only ok or only invalid answers says nothing.
+	tf := callFilter{task: f.task, model: f.model}
+	tw, targs := tf.where()
+	var counts []struct {
+		Task    string
+		Answers int64
+		Invalid int64
+	}
+	if err := db.Raw(`SELECT task, count(*) AS answers, count(*) FILTER (WHERE outcome = 'invalid') AS invalid
+		FROM ai_calls WHERE ended_at >= ? AND ended_at < ? AND outcome IN ('ok', 'invalid')`+tw+` GROUP BY task`,
+		append([]any{rg.from, rg.to}, targs...)...).Scan(&counts).Error; err != nil {
+		httpx.Internal(w, err)
+		return
+	}
+	rates := []invalidRate{}
+	for _, t := range usageTasks {
+		for _, c := range counts {
+			if c.Task == t && c.Answers > 0 {
+				r := math.Round(float64(c.Invalid)/float64(c.Answers)*1000) / 1000
+				rates = append(rates, invalidRate{Task: t, Answers: c.Answers, Invalid: c.Invalid, Rate: &r})
+			}
+		}
+	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"range": rg.name, "bucket": rg.bucket, "totals": totals,
-		"budget": budget, "limits": limits, "tasks": usageTasks, "series": series, "breakdown": breakdown})
+		"budget": budget, "limits": limits, "tasks": usageTasks, "series": series, "breakdown": breakdown,
+		"invalidRates": rates})
 }
 
 type callErrorView struct {
@@ -302,6 +337,7 @@ type callView struct {
 	CostSource        string         `json:"costSource"`
 	Outcome           *string        `json:"outcome"` // null while in flight
 	Error             *callErrorView `json:"error"`
+	FinishReason      *string        `json:"finishReason"` // the provider's reason; null without an answer
 }
 
 // callRow is an ai_calls row as read.
@@ -327,6 +363,7 @@ type callRow struct {
 	Outcome           *string
 	ErrorCode         *string
 	ErrorMessage      *string
+	FinishReason      *string
 }
 
 // Calls: GET /api/v1/admin/ai/calls?range=&task=&model=&outcome=&job=&offset=&limit=, newest first.
@@ -385,7 +422,7 @@ func (s *Service) Calls(w http.ResponseWriter, r *http.Request) {
 	var rows []callRow
 	if err := db.Raw(`SELECT id, job_id, job_kind, task, attempt, provider, protocol, model, provider_model,
 		started_at, ended_at, latency_ms, input_tokens, cached_input_tokens, output_tokens, reasoning_tokens,
-		cost_usd::float8 AS cost_usd, cost_source, outcome, error_code, error_message
+		cost_usd::float8 AS cost_usd, cost_source, outcome, error_code, error_message, finish_reason
 		FROM ai_calls WHERE `+where+` ORDER BY started_at DESC, id DESC OFFSET ? LIMIT ?`,
 		append(args, offset, limit)...).Scan(&rows).Error; err != nil {
 		httpx.Internal(w, err)
@@ -397,7 +434,7 @@ func (s *Service) Calls(w http.ResponseWriter, r *http.Request) {
 			Protocol: c.Protocol, Model: c.Model, ProviderModel: c.ProviderModel, StartedAt: c.StartedAt.UTC(),
 			EndedAt: c.EndedAt, LatencyMs: c.LatencyMs, InputTokens: c.InputTokens, CachedInputTokens: c.CachedInputTokens,
 			OutputTokens: c.OutputTokens, ReasoningTokens: c.ReasoningTokens, CostUSD: round4(c.CostUSD),
-			CostSource: c.CostSource, Outcome: c.Outcome}
+			CostSource: c.CostSource, Outcome: c.Outcome, FinishReason: c.FinishReason}
 		if cv.EndedAt != nil {
 			t := cv.EndedAt.UTC()
 			cv.EndedAt = &t

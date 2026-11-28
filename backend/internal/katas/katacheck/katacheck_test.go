@@ -350,33 +350,143 @@ func TestValidate(t *testing.T) {
 	if v := Validate([]byte(goodAnswer)); len(v) != 0 {
 		t.Fatal(v)
 	}
-	fence := "```\na\nb\nc\nd\n```"
 	for _, tc := range []struct {
 		answer, want string
 	}{
-		{`{"summary":"","confidence":"high","findings":[]}`, "summary: must not be empty"},
-		{`{"summary":"` + strings.Repeat("a", 1001) + `","confidence":"high","findings":[]}`, "summary: 1001 characters"},
-		{`{"summary":"s","confidence":"sure","findings":[]}`, "confidence"},
-		{`{"summary":"s","confidence":"high","findings":[{"category":"plausibility","severity":"flag","kind":null,"path":null,"line":null,"ref":null,"message":"m","recommendation":"r"}]}`,
-			"findings[0]: severity flag is only allowed for categories safety, coherence, checkability"},
-		{`{"summary":"s","confidence":"high","findings":[{"category":"coherence","severity":"advice","kind":null,"path":null,"line":null,"ref":null,"message":"m","recommendation":null}]}`,
-			"findings[0]: severity advice needs a recommendation"},
-		{`{"summary":"s","confidence":"high","findings":[{"category":"licence","severity":"info","kind":"bogus","path":null,"line":null,"ref":null,"message":"m","recommendation":null}]}`,
-			`findings[0].kind: "bogus" is not one of`},
-		{`{"summary":"The kata is fine. {\"findings\": []}","confidence":"high","findings":[]}`, "summary: contains JSON"},
-		{`{"summary":"}}]","confidence":"high","findings":[]}`, "summary: must not be empty"},
-		{`{"summary":"s","confidence":"high","findings":[{"category":"licence","severity":"info","kind":null,"path":null,"line":null,"ref":null,"message":"` + strings.Repeat("m", 401) + `","recommendation":null}]}`,
-			"message: 401 characters"},
-		{`{"summary":` + mustJSON(fence) + `,"confidence":"high","findings":[]}`, "fenced code block of 4 lines"},
+		{`{"summary":"s","confidence":"high","findings":[{"category":"style","severity":"advice","kind":null,"path":null,"line":null,"ref":null,"message":"m","recommendation":"r"}]}`,
+			`findings[0].category: "style" is not one of`},
+		{`{"summary":"s","confidence":"high","findings":[{"category":"licence","severity":"warning","kind":null,"path":null,"line":null,"ref":null,"message":"m","recommendation":"r"}]}`,
+			`findings[0].severity: "warning" is not info, advice or flag`},
+		{`{"summary":"s","confidence":"high","findings":[{"category":"safety","severity":"flag","kind":null,"path":null,"line":null,"ref":null,"message":" ","recommendation":null}]}`,
+			"findings[0].message: must not be empty"},
+		{`{"summary":"s","confidence":"high","findings":{}}`, "not a kata check object"},
 	} {
-		v := Validate([]byte(tc.answer))
+		v := Validate(Normalize([]byte(tc.answer)))
+		if tc.want == "not a kata check object" {
+			v = Validate([]byte(tc.answer))
+		}
 		if len(v) == 0 || !strings.Contains(strings.Join(v, "\n"), tc.want) {
 			t.Errorf("want %q, got %v", tc.want, v)
 		}
 	}
-	many := `{"summary":"s","confidence":"low","findings":[` + strings.TrimSuffix(strings.Repeat(
-		`{"category":"licence","severity":"info","kind":null,"path":null,"line":null,"ref":null,"message":"m","recommendation":null},`, 31), ",") + `]}`
-	if v := Validate([]byte(many)); !strings.Contains(strings.Join(v, "\n"), "31 entries") {
+}
+
+// What the server can make usable is normalised, never sent back for repair (ai-answer-tolerance
+// design.md Decision 2).
+func TestNormalize(t *testing.T) {
+	norm := func(answer string) Answer {
+		t.Helper()
+		raw := Normalize([]byte(answer))
+		if raw == nil {
+			t.Fatalf("not normalised: %s", answer)
+		}
+		if v := Validate(raw); len(v) != 0 {
+			t.Fatalf("normalised answer still invalid: %v\n%s", v, raw)
+		}
+		var a Answer
+		if err := json.Unmarshal(raw, &a); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	finding := func(category, severity, kind, message, rec string) string {
+		k, r := "null", "null"
+		if kind != "" {
+			k = mustJSON(kind)
+		}
+		if rec != "" {
+			r = mustJSON(rec)
+		}
+		return `{"category":"` + category + `","severity":"` + severity + `","kind":` + k +
+			`,"path":null,"line":null,"ref":null,"message":` + mustJSON(message) + `,"recommendation":` + r + `}`
+	}
+	answer := func(summary string, findings ...string) string {
+		return `{"summary":` + mustJSON(summary) + `,"confidence":"high","findings":[` + strings.Join(findings, ",") + `]}`
+	}
+
+	// Dev ledger 2026-11-28: "findings[1]: kind must be null for category checkability".
+	a := norm(answer("s", finding("checkability", "advice", "unjudgeable_check", "m", "r")))
+	if a.Findings[0].Kind != nil {
+		t.Errorf("kind kept: %v", *a.Findings[0].Kind)
+	}
+	// A fitting kind stays.
+	if a := norm(answer("s", finding("coherence", "flag", "contradiction", "m", "r"))); a.Findings[0].Kind == nil {
+		t.Error("fitting kind dropped")
+	}
+	// Dev ledger: "summary: must not be empty" → derived from the findings.
+	a = norm(answer("", finding("coherence", "flag", "contradiction", "README asks for COBOL.", "r"),
+		finding("licence", "advice", "", "No licence.", "Add one.")))
+	if a.Summary != "The check found 2 findings (1 flag, 1 advice). Most important: README asks for COBOL." {
+		t.Errorf("summary %q", a.Summary)
+	}
+	if a := norm(answer("}}]")); a.Summary != "The check found no problems." {
+		t.Errorf("summary %q", a.Summary)
+	}
+	// A flag outside the flag categories becomes advice.
+	if a := norm(answer("s", finding("plausibility", "flag", "", "m", "r"))); a.Findings[0].Severity != SeverityAdvice {
+		t.Errorf("severity %s", a.Findings[0].Severity)
+	}
+	// Advice without a recommendation is kept as it is.
+	if a := norm(answer("s", finding("coherence", "advice", "", "m", ""))); len(a.Findings) != 1 || a.Findings[0].Recommendation != nil {
+		t.Errorf("%+v", a.Findings)
+	}
+	// Lengths and fenced code.
+	fence := "```\na\nb\nc\nd\ne\n```"
+	a = norm(answer(strings.Repeat("Long sentence here. ", 80)+fence, finding("licence", "info", "", strings.Repeat("m", 450), "r")))
+	if n := len([]rune(a.Summary)); n > MaxSummary || !strings.HasSuffix(a.Summary, ".") {
+		t.Errorf("summary of %d characters: %q", n, a.Summary[len(a.Summary)-20:])
+	}
+	if n := len([]rune(a.Findings[0].Message)); n > MaxMessage || !strings.HasSuffix(a.Findings[0].Message, "…") {
+		t.Errorf("message of %d characters", n)
+	}
+	if a := norm(answer("See:\n" + fence)); !strings.Contains(a.Summary, "c\n…\n```") || strings.Contains(a.Summary, "d\n") {
+		t.Errorf("fence %q", a.Summary)
+	}
+	// JSON in the summary is cut away with the sentence it starts in.
+	if a := norm(answer(`The kata is fine. Nothing else {"findings": []}`)); a.Summary != "The kata is fine." {
+		t.Errorf("summary %q", a.Summary)
+	}
+	// Case, space, unknown confidence.
+	a = norm(`{"summary":"s","confidence":"Sure","findings":[` + finding(" Safety ", "FLAG", " reviewer_steering ", "m", "r") + `]}`)
+	if a.Confidence != "low" || a.Findings[0].Category != CategorySafety || a.Findings[0].Severity != SeverityFlag ||
+		*a.Findings[0].Kind != "reviewer_steering" {
+		t.Errorf("%+v %+v", a, a.Findings[0])
+	}
+	// A finding with neither message nor recommendation is dropped; with a recommendation only, that is its message.
+	a = norm(answer("s", finding("licence", "info", "", " ", ""), finding("licence", "advice", "", "", "Name a licence.")))
+	if len(a.Findings) != 1 || a.Findings[0].Message != "Name a licence." {
+		t.Errorf("%+v", a.Findings)
+	}
+	// Beyond 30 findings the least severe go; a flag at the end stays.
+	many := make([]string, 0, 32)
+	for range 31 {
+		many = append(many, finding("licence", "info", "", "m", "r"))
+	}
+	many = append(many, finding("safety", "flag", "other", "hidden", "r"))
+	if a := norm(answer("s", many...)); len(a.Findings) != MaxFindings || a.Findings[0].Severity != SeverityFlag {
+		t.Errorf("%d findings, first %+v", len(a.Findings), a.Findings[0])
+	}
+	if Normalize([]byte(`{"findings":"none"}`)) != nil {
+		t.Error("a findings string is not normalised")
+	}
+}
+
+// The dev ledger's costly case: a summary that turned into brackets up to the output limit, findings
+// complete. Salvaged and normalised, it is used without a repair call.
+func TestSalvagedAndNormalised(t *testing.T) {
+	raw := `{"confidence":"high","findings":[{"category":"coherence","kind":null,"line":1,"message":"README asks for COBOL.",` +
+		`"path":"README.md","recommendation":"Rewrite README.md.","ref":null,"severity":"advice"}],"summary":"` +
+		strings.Repeat("}", 200)
+	s := Salvage([]byte(raw))
+	if s == nil {
+		t.Fatal("not salvaged")
+	}
+	n := Normalize(s)
+	var a Answer
+	if err := json.Unmarshal(n, &a); err != nil || a.Summary != "The check found 1 finding (1 advice). Most important: README asks for COBOL." {
+		t.Fatalf("%v %q", err, a.Summary)
+	}
+	if v := Validate(n); len(v) != 0 {
 		t.Fatal(v)
 	}
 }

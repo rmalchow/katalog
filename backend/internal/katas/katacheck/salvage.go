@@ -14,7 +14,8 @@ import (
 //   - a complete answer object followed by stray text ("…}}}`"): the object alone;
 //   - an answer whose findings are complete and whose summary, the last field, was never closed: the
 //     model either ran into the output limit in prose, or lost track and repeated "}" until the limit.
-//     The summary is cut before the run of brackets (or after its last full sentence) and closed.
+//     The summary is cut before the run of brackets (or after its last full sentence) and closed,
+//     empty when the run starts it.
 //
 // The recovered answer must hold findings, summary and confidence; nothing is ever added that the
 // model did not write, and a finding that was not complete is never recovered.
@@ -67,9 +68,8 @@ func closeSummary(raw string) []byte {
 	for strings.HasSuffix(content, `\`) && !strings.HasSuffix(content, `\\`) {
 		content = strings.TrimSuffix(content, `\`)
 	}
-	if strings.TrimSpace(content) == "" {
-		return nil
-	}
+	// A summary that was brackets from its first character is closed empty: Normalize derives one from
+	// the findings (ai-answer-tolerance design.md Decision 2).
 	out := []byte(raw[:start] + content + `"}`)
 	if !json.Valid(out) || !complete(out) {
 		return nil

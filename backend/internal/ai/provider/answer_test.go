@@ -8,26 +8,54 @@ import (
 	"testing"
 )
 
-// A cut-off, degenerate answer that cannot be salvaged: the repair call is told that it was cut off
-// and why it is invalid, and sees the answer without its run of brackets.
-func TestChainRepairOfTruncatedAnswer(t *testing.T) {
+// A cut-off answer that cannot be salvaged is not repaired (the same model with the same limit would
+// only write it again): the next model is asked afresh, and the call records why.
+func TestChainTruncatedNotRepaired(t *testing.T) {
 	broken := `{"ok":"never closed` + strings.Repeat("}", 3000)
 	f := NewFake(FakeStep{Response: Response{Raw: json.RawMessage(broken), Truncated: true}}, Answer(`{"ok":true}`))
-	res, err := chain(f, &sleeps{}, "a").Run(t.Context(), testRequest(), nil)
-	if err != nil || string(res.Raw) != `{"ok":true}` {
-		t.Fatal(err, string(res.Raw))
+	res, err := chain(f, &sleeps{}, "a", "b").Run(t.Context(), testRequest(), nil)
+	if err != nil || string(res.Raw) != `{"ok":true}` || res.Requested != "b" {
+		t.Fatal(err, string(res.Raw), res.Requested)
 	}
-	rep := f.Requests()[1].Repair
-	if rep == nil || rep.Answer != `{"ok":"never closed` {
-		t.Fatalf("repair answer %+v", rep)
+	if reqs := f.Requests(); len(reqs) != 2 || reqs[1].Repair != nil || reqs[1].Model != "b" {
+		t.Fatalf("%+v", reqs)
 	}
-	if len(rep.Violations) < 2 || !strings.Contains(rep.Violations[0], "cut off at the output limit of 64 tokens") ||
-		!strings.Contains(rep.Violations[1], "not valid JSON") {
-		t.Fatalf("violations %q", rep.Violations)
+	// With one model the run fails with invalid_output naming the cut-off, still without a repair.
+	f = NewFake(FakeStep{Response: Response{Raw: json.RawMessage(broken), Truncated: true}})
+	_, err = chain(f, &sleeps{}, "a").Run(t.Context(), testRequest(), nil)
+	pe, ok := err.(*Error)
+	if !ok || pe.Kind != KindInvalidOutput || !strings.Contains(pe.Message, "cut off at the output limit of 64 tokens") ||
+		len(f.Requests()) != 1 {
+		t.Fatal(err, len(f.Requests()))
 	}
-	text := repairText(rep.Violations)
-	if !strings.Contains(text, "- the answer was cut off") || !strings.Contains(text, "close every string") {
-		t.Fatal(text)
+}
+
+// Normalize runs before validation and its answer is the one used: no repair call.
+func TestChainNormalize(t *testing.T) {
+	f := NewFake(Answer(`{"ok":"yes"}`))
+	r := testRequest()
+	r.Normalize = func(raw []byte) []byte { return []byte(`{"ok":true}`) }
+	res, err := chain(f, &sleeps{}, "a").Run(t.Context(), r, func(raw []byte) []string {
+		if string(raw) != `{"ok":true}` {
+			return []string{"not normalised"}
+		}
+		return nil
+	})
+	if err != nil || string(res.Raw) != `{"ok":true}` || len(f.Requests()) != 1 {
+		t.Fatal(err, string(res.Raw), len(f.Requests()))
+	}
+}
+
+// A repair call asks for low effort when the request asked for any.
+func TestChainRepairEffort(t *testing.T) {
+	f := NewFake(Answer(`{"ok":"x"}`), Answer(`{"ok":true}`))
+	r := testRequest()
+	r.Effort = EffortMedium
+	if _, err := chain(f, &sleeps{}, "a").Run(t.Context(), r, nil); err != nil {
+		t.Fatal(err)
+	}
+	if reqs := f.Requests(); reqs[0].Effort != EffortMedium || reqs[1].Effort != EffortLow || reqs[1].Repair == nil {
+		t.Fatalf("%+v", reqs)
 	}
 }
 
@@ -74,7 +102,47 @@ func TestTruncatedFromProviders(t *testing.T) {
 	r := testRequest()
 	r.Model = "m"
 	resp, err := NewOpenAI(rec.srv.URL, "", PolicyNone, nil).Complete(t.Context(), r)
-	if err != nil || !resp.Truncated {
-		t.Fatal(err, resp.Truncated)
+	if err != nil || !resp.Truncated || resp.FinishReason != "length" {
+		t.Fatal(err, resp.Truncated, resp.FinishReason)
+	}
+}
+
+// The effort goes to OpenRouter as reasoning.effort; Anthropic gets output_config.effort and, when the
+// model refuses it, the request once more without it.
+func TestEffort(t *testing.T) {
+	rec := newRecorder(t, func(_ int, w http.ResponseWriter) {
+		io.WriteString(w, `{"model":"m","choices":[{"finish_reason":"stop","message":{"content":"{\"ok\":true}"}}]}`)
+	})
+	r := testRequest()
+	r.Model, r.Effort = "m", EffortMedium
+	c := NewOpenAI(rec.srv.URL, "", PolicyNone, nil)
+	if _, err := c.Complete(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := rec.bodies[0]["reasoning"]; ok {
+		t.Fatal("reasoning sent to a provider that is not OpenRouter")
+	}
+	an := newRecorder(t, func(i int, w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "application/json")
+		if i == 0 {
+			w.WriteHeader(400)
+			io.WriteString(w, `{"type":"error","error":{"type":"invalid_request_error","message":"effort is not supported by this model"}}`)
+			return
+		}
+		io.WriteString(w, `{"id":"m","type":"message","role":"assistant","model":"c","stop_reason":"end_turn",
+			"content":[{"type":"text","text":"{\"ok\":true}"}],"usage":{"input_tokens":1,"output_tokens":1}}`)
+	})
+	a := NewAnthropic(an.srv.URL, testKey, nil)
+	r.Model = "c"
+	resp, err := a.Complete(t.Context(), r)
+	if err != nil || resp.FinishReason != "end_turn" {
+		t.Fatal(err, resp.FinishReason)
+	}
+	effort := func(b map[string]any) any { return b["output_config"].(map[string]any)["effort"] }
+	if len(an.bodies) != 2 || effort(an.bodies[0]) != "medium" || effort(an.bodies[1]) != nil {
+		t.Fatalf("%v", an.bodies)
+	}
+	if _, err := a.Complete(t.Context(), r); err != nil || effort(an.bodies[2]) != nil {
+		t.Fatal(err, an.bodies[2])
 	}
 }

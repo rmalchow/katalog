@@ -54,10 +54,11 @@ type usageResp struct {
 		Monthly     capView
 		Exhausted   *string
 	}
-	Limits    struct{ CallsPerMinute, CallsLastMinute, CallsPerJob int }
-	Tasks     []string
-	Series    []seriesBucket
-	Breakdown []breakdownRow
+	Limits       struct{ CallsPerMinute, CallsLastMinute, CallsPerJob int }
+	Tasks        []string
+	Series       []seriesBucket
+	Breakdown    []breakdownRow
+	InvalidRates []invalidRate
 }
 
 func TestUsageReport(t *testing.T) {
@@ -89,6 +90,18 @@ func TestUsageReport(t *testing.T) {
 	if len(u.Breakdown) != 3 || u.Breakdown[0].Task != TaskKataCheck { // sorted by cost
 		t.Fatalf("%+v", u.Breakdown)
 	}
+	// Invalid rate per task over the answers (ok or invalid) of the range: one of the two reviews of the
+	// month was invalid; an error is no answer.
+	inv := insertCall(t, s, nil, TaskReview, 0.1, budgetNow.Add(-30*time.Minute))
+	s.DB.Exec(`UPDATE ai_calls SET outcome = 'invalid', error_code = 'invalid_output' WHERE id = ?`, inv)
+	errCall := insertCall(t, s, nil, TaskReview, 0, budgetNow.Add(-20*time.Minute))
+	s.DB.Exec(`UPDATE ai_calls SET outcome = 'error', error_code = 'provider_server' WHERE id = ?`, errCall)
+	u = decode[usageResp](t, serve(s, admin, "GET", "/api/v1/admin/ai/usage?range=7d", ""))
+	if len(u.InvalidRates) == 0 || u.InvalidRates[0].Task != TaskReview || u.InvalidRates[0].Answers != 3 ||
+		u.InvalidRates[0].Invalid != 1 || *u.InvalidRates[0].Rate != 0.333 {
+		t.Fatalf("%+v", u.InvalidRates)
+	}
+	s.DB.Exec(`DELETE FROM ai_calls WHERE id IN (?, ?)`, inv, errCall)
 
 	// Filters apply to series and breakdown, not to totals.
 	u = decode[usageResp](t, serve(s, admin, "GET", "/api/v1/admin/ai/usage?range=today&task=repair", ""))

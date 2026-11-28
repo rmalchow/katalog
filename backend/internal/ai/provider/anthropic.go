@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go"
@@ -22,6 +23,9 @@ type Anthropic struct {
 	client anthropic.Client
 	key    string
 	now    func() time.Time
+
+	mu       sync.Mutex
+	noEffort map[string]bool // models that refused output_config.effort: sent without it from then on
 }
 
 // NewAnthropic returns a client; baseURL "" means DefaultAnthropicURL, httpClient may be nil. The SDK
@@ -40,13 +44,13 @@ func NewAnthropic(baseURL, key string, httpClient *http.Client) *Anthropic {
 		option.WithMaxRetries(0),
 		option.WithHTTPClient(httpClient),
 	)
-	return &Anthropic{client: c, key: key, now: time.Now}
+	return &Anthropic{client: c, key: key, now: time.Now, noEffort: map[string]bool{}}
 }
 
 // String never shows the key.
 func (c *Anthropic) String() string { return "provider.Anthropic" }
 
-func (c *Anthropic) params(r Request) (anthropic.MessageNewParams, error) {
+func (c *Anthropic) params(r Request, effort bool) (anthropic.MessageNewParams, error) {
 	var schema map[string]any
 	if err := json.Unmarshal(r.Schema, &schema); err != nil {
 		return anthropic.MessageNewParams{}, fmt.Errorf("provider: schema: %w", err)
@@ -69,18 +73,40 @@ func (c *Anthropic) params(r Request) (anthropic.MessageNewParams, error) {
 	if max <= 0 {
 		max = 4096
 	}
+	oc := anthropic.OutputConfigParam{Format: anthropic.JSONOutputFormatParam{Schema: schema}}
+	if effort && r.Effort != "" {
+		oc.Effort = anthropic.OutputConfigEffort(r.Effort)
+	}
 	return anthropic.MessageNewParams{
 		Model:        anthropic.Model(r.Model),
 		MaxTokens:    int64(max),
 		System:       []anthropic.TextBlockParam{{Text: r.System}},
 		Messages:     msgs,
-		OutputConfig: anthropic.OutputConfigParam{Format: anthropic.JSONOutputFormatParam{Schema: schema}},
+		OutputConfig: oc,
 	}, nil
 }
 
-// Complete sends r.
+// Complete sends r. A 400 naming the effort (a model without effort support) is sent once more
+// without it, and that is remembered for the model.
 func (c *Anthropic) Complete(ctx context.Context, r Request) (Response, error) {
-	p, err := c.params(r)
+	c.mu.Lock()
+	effort := r.Effort != "" && !c.noEffort[r.Model]
+	c.mu.Unlock()
+	resp, pe := c.complete(ctx, r, effort)
+	if pe != nil && effort && pe.Status == 400 && strings.Contains(strings.ToLower(pe.Message), "effort") {
+		c.mu.Lock()
+		c.noEffort[r.Model] = true
+		c.mu.Unlock()
+		resp, pe = c.complete(ctx, r, false)
+	}
+	if pe != nil {
+		return resp, pe
+	}
+	return resp, nil
+}
+
+func (c *Anthropic) complete(ctx context.Context, r Request, effort bool) (Response, *Error) {
+	p, err := c.params(r, effort)
 	if err != nil {
 		return Response{}, &Error{Kind: KindBadRequest, Message: err.Error()}
 	}
@@ -88,7 +114,11 @@ func (c *Anthropic) Complete(ctx context.Context, r Request) (Response, error) {
 	if err != nil {
 		return Response{}, c.callError(ctx, err)
 	}
-	return messageResponse(msg)
+	resp, err := messageResponse(msg)
+	if err != nil {
+		return resp, asError(err)
+	}
+	return resp, nil
 }
 
 // callError maps an SDK error: an API status to its kind, anything else a transport error.
@@ -108,7 +138,8 @@ func (c *Anthropic) callError(ctx context.Context, err error) *Error {
 // error with the usage kept.
 func messageResponse(msg *anthropic.Message) (Response, error) {
 	res := Response{
-		Model: string(msg.Model),
+		Model:        string(msg.Model),
+		FinishReason: string(msg.StopReason),
 		Usage: Usage{
 			Input:       int(msg.Usage.InputTokens + msg.Usage.CacheCreationInputTokens),
 			CachedInput: int(msg.Usage.CacheReadInputTokens),

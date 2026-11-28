@@ -157,7 +157,8 @@ func runReview(ctx context.Context, job ai.Job, call ai.Caller) (ai.Outcome, err
 	}
 	res, err := call(ctx, provider.Request{Task: provider.TaskReview, System: in.System, Stable: in.Stable,
 		Volatile: in.Volatile, SchemaName: aireview.SchemaName, Schema: aireview.Schema(in.Objectives),
-		MaxOutputTokens: aireview.MaxOutputTokens},
+		MaxOutputTokens: aireview.MaxOutputTokens, Effort: aireview.Effort,
+		Normalize: func(raw []byte) []byte { return aireview.Normalize(raw, in.Objectives) }},
 		func(raw []byte) []string { return aireview.Validate(raw, in.Objectives) })
 	if err != nil {
 		return ai.Outcome{}, err

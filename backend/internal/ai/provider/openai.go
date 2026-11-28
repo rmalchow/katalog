@@ -48,8 +48,9 @@ type oaRequest struct {
 	Messages       []oaMessage    `json:"messages"`
 	ResponseFormat map[string]any `json:"response_format"`
 	MaxTokens      int            `json:"max_tokens,omitempty"`
-	Provider       map[string]any `json:"provider,omitempty"` // OpenRouter only
-	Usage          map[string]any `json:"usage,omitempty"`    // OpenRouter only
+	Provider       map[string]any `json:"provider,omitempty"`  // OpenRouter only
+	Reasoning      map[string]any `json:"reasoning,omitempty"` // OpenRouter only
+	Usage          map[string]any `json:"usage,omitempty"`     // OpenRouter only
 }
 
 type oaResponse struct {
@@ -100,6 +101,10 @@ func (c *OpenAI) body(r Request, jsonObject bool) oaRequest {
 	if IsOpenRouter(c.baseURL) {
 		b.Provider = openRouterProvider(c.baseURL, c.dataPolicy)
 		b.Usage = map[string]any{"include": true}
+		if r.Effort != "" {
+			// OpenRouter maps it to each model's own control and ignores it for models without one.
+			b.Reasoning = map[string]any{"effort": r.Effort}
+		}
 	}
 	return b
 }
@@ -180,6 +185,7 @@ func parseChat(data []byte, status int) (Response, error) {
 		res.Raw = json.RawMessage(*ch.Message.Content)
 	}
 	res.Truncated = ch.FinishReason == "length"
+	res.FinishReason = ch.FinishReason
 	return res, nil
 }
 

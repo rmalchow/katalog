@@ -34,6 +34,9 @@ type Request struct {
 	SchemaName      string          // "katalog_review"
 	Schema          json.RawMessage // JSON Schema of the answer
 	MaxOutputTokens int
+	// Effort is the reasoning effort asked of the model ("low", "medium"; "" sends none): Anthropic's
+	// output_config.effort, OpenRouter's reasoning.effort (ai-answer-tolerance design.md Decision 3).
+	Effort string
 	// Repair, when set, makes this the one repair call: the model's previous answer goes back as an
 	// assistant message followed by the violations (filled by the chain).
 	Repair *Repair
@@ -41,7 +44,18 @@ type Request struct {
 	// the answer's own complete parts (kata-check-quality-gate design.md Decision 4); it returns nil
 	// when it cannot. Never sent to a provider.
 	Salvage func(raw []byte) []byte `json:"-"`
+	// Normalize, when set, returns the answer with everything the server can make usable made usable
+	// (texts shortened, fields that do not apply cleared, a missing summary derived), or nil when it
+	// cannot decode the answer (ai-answer-tolerance design.md Decision 1). It runs after Salvage and
+	// before validation; the normalised answer is the one used. Never sent to a provider.
+	Normalize func(raw []byte) []byte `json:"-"`
 }
+
+// Reasoning efforts of a Request.
+const (
+	EffortLow    = "low"
+	EffortMedium = "medium"
+)
 
 // Repair is the previous answer and what was wrong with it.
 type Repair struct {
@@ -68,6 +82,9 @@ type Response struct {
 	// Truncated: the provider says the answer stopped at the output limit (finish_reason "length",
 	// stop_reason "max_tokens").
 	Truncated bool
+	// FinishReason is the provider's own word for why the answer ended ("stop", "length", "end_turn",
+	// "max_tokens", …), "" when it gave none; recorded on the call.
+	FinishReason string
 }
 
 // Provider is one configured backend.

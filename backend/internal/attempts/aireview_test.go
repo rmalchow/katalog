@@ -172,7 +172,7 @@ func TestPlatformReviewStored(t *testing.T) {
 
 	reqs := rf.fake.Requests()
 	if len(reqs) != 1 || !strings.Contains(reqs[0].System, untrusted.FenceRules) ||
-		!strings.Contains(reqs[0].Volatile, `<untrusted path="pool.go" nonce="`) || reqs[0].MaxOutputTokens != 6000 {
+		!strings.Contains(reqs[0].Volatile, `<untrusted path="pool.go" nonce="`) || reqs[0].MaxOutputTokens != 16000 || reqs[0].Effort != "medium" || reqs[0].Normalize == nil {
 		t.Fatalf("request: %+v", reqs)
 	}
 	st := rf.state(t, rf.sub, "")

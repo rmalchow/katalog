@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/ai/tidy"
 )
 
 // Answer is the model's answer as the schema describes it.
@@ -51,7 +54,7 @@ type AnswerFlag struct {
 	Note  string  `json:"note"`
 }
 
-// Limits of Validate (design Decision 10), in characters or entries.
+// Limits of an answer (design Decision 10), in characters or entries; Normalize holds an answer to them.
 const (
 	maxSummary         = 1500
 	maxComment         = 600
@@ -82,8 +85,173 @@ func ParseLines(s string) (start, end int, ok bool) {
 	return start, end, start <= end
 }
 
-// Validate returns the consistency violations of raw for the version's objectives, as readable
-// lines for A1's one repair call; nil when the answer is usable.
+// NormalizeLines reads a line reference the way a model may write it ("41", "41-52", "L41-L52",
+// "lines 41–52", "41 - 52", "52-41", "18,32") as "41" or "41-52"; ok is false when no line number
+// can be read. Of a list only the first item is kept: it is a line the model named.
+func NormalizeLines(s string) (string, bool) {
+	t := strings.ToLower(strings.TrimSpace(s))
+	for _, p := range []string{"lines", "line", "l."} {
+		t = strings.TrimSpace(strings.TrimPrefix(t, p))
+	}
+	for _, d := range []string{"–", "—", "..", " to "} {
+		t = strings.ReplaceAll(t, d, "-")
+	}
+	if i := strings.IndexAny(t, ",;"); i >= 0 {
+		t = t[:i]
+	}
+	t = strings.ReplaceAll(strings.ReplaceAll(t, " ", ""), "l", "")
+	start, end, ok := ParseLines(t)
+	if !ok {
+		a, b, found := strings.Cut(t, "-")
+		x, ex := strconv.Atoi(a)
+		y, ey := strconv.Atoi(b)
+		if !found || ex != nil || ey != nil || x < 1 || y < 1 {
+			return s, false
+		}
+		start, end = min(x, y), max(x, y)
+	}
+	if start == end {
+		return strconv.Itoa(start), true
+	}
+	return fmt.Sprintf("%d-%d", start, end), true
+}
+
+// Normalize is the request's Normalize hook: raw decoded, NormalizeAnswer, encoded again; nil when raw
+// is not a review object.
+func Normalize(raw []byte, objectives []Objective) []byte {
+	var a Answer
+	if json.Unmarshal(raw, &a) != nil {
+		return nil
+	}
+	b, err := json.Marshal(NormalizeAnswer(a, objectives))
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// text is the treatment of every prose field: trimmed, fenced code cut to 3 lines, shortened.
+func text(s string, maxLen int) string { return tidy.Text(s, maxLen, maxFenceLines) }
+
+// optLines normalises an optional line reference; one that cannot be read becomes null.
+func optLines(l *string) *string {
+	if l == nil {
+		return nil
+	}
+	n, ok := NormalizeLines(*l)
+	if !ok {
+		return nil
+	}
+	return &n
+}
+
+// optPath trims an optional path; an empty or overlong one becomes null.
+func optPath(p *string) *string {
+	if p == nil {
+		return nil
+	}
+	t := strings.TrimSpace(*p)
+	if t == "" || utf8.RuneCountInString(t) > maxPath {
+		return nil
+	}
+	return &t
+}
+
+// NormalizeAnswer makes usable what the server can (ai-answer-tolerance design.md Decision 2): every
+// text trimmed, fenced code cut to 3 lines and shortened to its limit; line references read leniently;
+// evidence beyond 5 per check dropped; recommendations naming an unknown objective or without a hint
+// dropped, an unknown priority medium, an unreadable path or lines null, beyond 8 the lowest
+// priorities dropped; flag notes shortened, beyond 10 flags injection flags kept first; confidence
+// lower-cased, unknown low; an empty summary derived from the checks and comments. Objectives, check
+// indices, reasoning and evidence paths are left for Validate to judge.
+func NormalizeAnswer(a Answer, objectives []Objective) Answer {
+	known := map[string]bool{}
+	for _, o := range objectives {
+		known[o.ID] = true
+	}
+	out := Answer{Confidence: strings.ToLower(strings.TrimSpace(a.Confidence)), Objectives: []AnswerObjective{},
+		Recommendations: []AnswerRecommendation{}, Flags: []AnswerFlag{}}
+	if out.Confidence != "low" && out.Confidence != "medium" && out.Confidence != "high" {
+		out.Confidence = "low"
+	}
+	satisfied, total := 0, 0
+	var comments []string
+	for _, o := range a.Objectives {
+		o.ID = strings.TrimSpace(o.ID)
+		o.Comment = text(o.Comment, maxComment)
+		if o.Comment != "" {
+			comments = append(comments, o.Comment)
+		}
+		checks := make([]AnswerCheck, 0, len(o.Checks))
+		for _, c := range o.Checks {
+			c.Reasoning = text(c.Reasoning, maxReasoning)
+			if len(c.Evidence) > maxEvidence {
+				c.Evidence = c.Evidence[:maxEvidence]
+			}
+			ev := make([]AnswerEvidence, 0, len(c.Evidence))
+			for _, e := range c.Evidence {
+				e.Path = strings.TrimSpace(e.Path)
+				if n, ok := NormalizeLines(e.Lines); ok {
+					e.Lines = n
+				}
+				ev = append(ev, e)
+			}
+			c.Evidence = ev
+			if c.Satisfied {
+				satisfied++
+			}
+			total++
+			checks = append(checks, c)
+		}
+		o.Checks = checks
+		out.Objectives = append(out.Objectives, o)
+	}
+	rank := map[string]int{"high": 0, "medium": 1, "low": 2}
+	for _, r := range a.Recommendations {
+		r.Objective = strings.TrimSpace(r.Objective)
+		r.Hint = text(r.Hint, maxHint)
+		if !known[r.Objective] || r.Hint == "" {
+			continue
+		}
+		r.Priority = strings.ToLower(strings.TrimSpace(r.Priority))
+		if _, ok := rank[r.Priority]; !ok {
+			r.Priority = "medium"
+		}
+		r.Path, r.Lines = optPath(r.Path), optLines(r.Lines)
+		out.Recommendations = append(out.Recommendations, r)
+	}
+	if len(out.Recommendations) > maxRecommendations {
+		sort.SliceStable(out.Recommendations, func(i, j int) bool {
+			return rank[out.Recommendations[i].Priority] < rank[out.Recommendations[j].Priority]
+		})
+		out.Recommendations = out.Recommendations[:maxRecommendations]
+	}
+	for _, f := range a.Flags {
+		f.Kind = strings.ToLower(strings.TrimSpace(f.Kind))
+		f.Note = text(f.Note, maxNote)
+		f.Path, f.Lines = optPath(f.Path), optLines(f.Lines)
+		out.Flags = append(out.Flags, f)
+	}
+	if len(out.Flags) > maxFlags {
+		sort.SliceStable(out.Flags, func(i, j int) bool {
+			return out.Flags[i].Kind == FlagInjection && out.Flags[j].Kind != FlagInjection
+		})
+		out.Flags = out.Flags[:maxFlags]
+	}
+	out.Summary = text(a.Summary, maxSummary)
+	if out.Summary == "" {
+		s := fmt.Sprintf("%d of %d checks are marked as satisfied.", satisfied, total)
+		if len(comments) > 0 {
+			s += " " + strings.Join(comments, " ")
+		}
+		out.Summary = tidy.Shorten(s, maxSummary)
+	}
+	return out
+}
+
+// Validate returns the violations of raw that the server cannot normalise, for the version's
+// objectives, as readable lines for A1's one repair call; nil when the answer is usable. It expects a
+// normalised answer (Normalize).
 func Validate(raw []byte, objectives []Objective) []string {
 	var a Answer
 	if err := json.Unmarshal(raw, &a); err != nil {
@@ -92,28 +260,12 @@ func Validate(raw []byte, objectives []Objective) []string {
 	return ValidateAnswer(a, objectives)
 }
 
-// ValidateAnswer is Validate on a decoded answer.
+// ValidateAnswer is Validate on a decoded answer: exactly one result per objective of the version and
+// per check of each objective, a reasoning for every check, evidence with a path and readable lines,
+// and flags of a known kind (ai-answer-tolerance design.md Decision 2).
 func ValidateAnswer(a Answer, objectives []Objective) []string {
 	var v []string
 	add := func(format string, args ...any) { v = append(v, fmt.Sprintf(format, args...)) }
-	length := func(field, s string, minLen, maxLen int) {
-		n := utf8.RuneCountInString(s)
-		if minLen > 0 && strings.TrimSpace(s) == "" {
-			add("%s: must not be empty", field)
-		} else if n > maxLen {
-			add("%s: %d characters (at most %d)", field, n, maxLen)
-		}
-	}
-	fences := func(field, s string) {
-		if n := longestFence(s); n > maxFenceLines {
-			add("%s: fenced code block of %d lines (at most %d)", field, n, maxFenceLines)
-		}
-	}
-	lines := func(field string, s string) {
-		if _, _, ok := ParseLines(s); !ok {
-			add("%s: %q is not a line number or range like \"41\" or \"41-52\" with start <= end", field, s)
-		}
-	}
 	known := map[string]Objective{}
 	for _, o := range objectives {
 		known[o.ID] = o
@@ -130,8 +282,6 @@ func ValidateAnswer(a Answer, objectives []Objective) []string {
 			continue
 		}
 		seen[o.ID] = true
-		length(fmt.Sprintf("objective %q: comment", o.ID), o.Comment, 0, maxComment)
-		fences(fmt.Sprintf("objective %q: comment", o.ID), o.Comment)
 		idx := map[int]bool{}
 		for _, c := range o.Checks {
 			field := fmt.Sprintf("objective %q: check %d", o.ID, c.Index)
@@ -144,14 +294,16 @@ func ValidateAnswer(a Answer, objectives []Objective) []string {
 				continue
 			}
 			idx[c.Index] = true
-			length(field+": reasoning", c.Reasoning, 1, maxReasoning)
-			fences(field+": reasoning", c.Reasoning)
-			if len(c.Evidence) > maxEvidence {
-				add("%s: %d evidence entries (at most %d)", field, len(c.Evidence), maxEvidence)
+			if strings.TrimSpace(c.Reasoning) == "" {
+				add("%s: reasoning: must not be empty", field)
 			}
 			for j, e := range c.Evidence {
-				length(fmt.Sprintf("%s: evidence[%d].path", field, j), e.Path, 1, maxPath)
-				lines(fmt.Sprintf("%s: evidence[%d].lines", field, j), e.Lines)
+				if strings.TrimSpace(e.Path) == "" {
+					add("%s: evidence[%d].path: must not be empty", field, j)
+				}
+				if _, _, ok := ParseLines(e.Lines); !ok {
+					add("%s: evidence[%d].lines: %q is not a line number or range like \"41\" or \"41-52\"", field, j, e.Lines)
+				}
 			}
 		}
 		for i := range def.Checks {
@@ -165,76 +317,10 @@ func ValidateAnswer(a Answer, objectives []Objective) []string {
 			add("objective %q: missing", o.ID)
 		}
 	}
-	length("summary", a.Summary, 1, maxSummary)
-	fences("summary", a.Summary)
-	switch a.Confidence {
-	case "low", "medium", "high":
-	default:
-		add("confidence: %q is not low, medium or high", a.Confidence)
-	}
-	if len(a.Recommendations) > maxRecommendations {
-		add("recommendations: %d entries (at most %d)", len(a.Recommendations), maxRecommendations)
-	}
-	for i, r := range a.Recommendations {
-		field := fmt.Sprintf("recommendations[%d]", i)
-		if _, ok := known[r.Objective]; !ok {
-			add("%s.objective: unknown objective %q", field, r.Objective)
-		}
-		switch r.Priority {
-		case "high", "medium", "low":
-		default:
-			add("%s.priority: %q is not high, medium or low", field, r.Priority)
-		}
-		length(field+".hint", r.Hint, 1, maxHint)
-		fences(field+".hint", r.Hint)
-		if r.Path != nil {
-			length(field+".path", *r.Path, 0, maxPath)
-		}
-		if r.Lines != nil {
-			lines(field+".lines", *r.Lines)
-		}
-	}
-	if len(a.Flags) > maxFlags {
-		add("flags: %d entries (at most %d)", len(a.Flags), maxFlags)
-	}
 	for i, f := range a.Flags {
-		field := fmt.Sprintf("flags[%d]", i)
 		if f.Kind != FlagInjection && f.Kind != FlagCannotJudge {
-			add("%s.kind: %q is not %s or %s", field, f.Kind, FlagInjection, FlagCannotJudge)
-		}
-		length(field+".note", f.Note, 0, maxNote)
-		if f.Path != nil {
-			length(field+".path", *f.Path, 0, maxPath)
-		}
-		if f.Lines != nil {
-			lines(field+".lines", *f.Lines)
+			add("flags[%d].kind: %q is not %s or %s", i, f.Kind, FlagInjection, FlagCannotJudge)
 		}
 	}
 	return v
-}
-
-// longestFence returns the number of content lines of the longest fenced code block (``` or ~~~,
-// indented at most 3 spaces) in s; an unclosed block runs to the end.
-func longestFence(s string) int {
-	longest, n := 0, -1
-	marker := ""
-	for _, line := range strings.Split(s, "\n") {
-		t := strings.TrimLeft(line, " ")
-		indented := len(line)-len(t) > 3
-		if n < 0 {
-			if !indented && (strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~")) {
-				marker, n = t[:3], 0
-			}
-			continue
-		}
-		if !indented && strings.HasPrefix(t, marker) && strings.TrimSpace(strings.TrimLeft(t, marker[:1])) == "" {
-			longest, n = max(longest, n), -1
-			continue
-		}
-		n++
-	}
-	if n > longest {
-		longest = n
-	}
-	return longest
 }

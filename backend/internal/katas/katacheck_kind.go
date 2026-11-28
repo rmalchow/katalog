@@ -229,7 +229,7 @@ func prepareCheck(ctx context.Context, job ai.Job) (preparedCheck, error) {
 	return preparedCheck{
 		Request: provider.Request{Task: provider.TaskKataCheck, System: in.System, Stable: in.Stable, Volatile: in.Volatile,
 			SchemaName: katacheck.SchemaName, Schema: katacheck.Schema(in), MaxOutputTokens: katacheck.MaxOutputTokens,
-			Salvage: katacheck.Salvage},
+			Effort: katacheck.Effort, Salvage: katacheck.Salvage, Normalize: katacheck.Normalize},
 		Validate: katacheck.Validate,
 		State:    &prepared{in: in, set: set},
 	}, nil

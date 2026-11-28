@@ -58,6 +58,7 @@ const usage = (over: Partial<AdminAiUsage> = {}): AdminAiUsage => ({
       outputTokens: 980112, reasoningTokens: 0, costUsd: 27.1203, unknownCostCalls: 0, avgLatencyMs: 14210,
     },
   ],
+  invalidRates: [{ task: 'review', answers: 8, invalid: 1, rate: 0.125 }],
   ...over,
 });
 
@@ -68,14 +69,14 @@ const callList = (over: Partial<AdminAiCallList> = {}): AdminAiCallList => ({
       model: 'anthropic/claude-sonnet-5.5', providerModel: 'anthropic/claude-sonnet-5.5',
       startedAt: '2026-11-28T14:02:11Z', endedAt: '2026-11-28T14:02:24Z', latencyMs: 12890,
       inputTokens: 5952, cachedInputTokens: 12288, outputTokens: 1630, reasoningTokens: 512,
-      costUsd: 0.0291, costSource: 'provider', outcome: 'ok', error: null,
+      costUsd: 0.0291, costSource: 'provider', outcome: 'ok', error: null, finishReason: 'stop',
     },
     {
       id: 'c2', jobId: 'j2', jobKind: 'kata_check', task: 'kata_check', attempt: 1, provider: 'OpenRouter', protocol: 'openai',
       model: 'anthropic/claude-haiku-5.5', providerModel: null,
       startedAt: '2026-11-28T14:05:00Z', endedAt: null, latencyMs: null,
       inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningTokens: 0,
-      costUsd: 0, costSource: 'none', outcome: null, error: null,
+      costUsd: 0, costSource: 'none', outcome: null, error: null, finishReason: null,
     },
   ],
   total: 45,
@@ -191,6 +192,12 @@ describe('AiUsage', () => {
     expect(calls[0].textContent).toContain('Repairs');
     expect(calls[0].textContent).toContain('$0.0291');
     expect(calls[1].textContent).toContain('running');
+    // Kind with the model below it; tokens with the duration below them.
+    expect(calls[0].querySelector('[data-testid=call-model]')?.textContent).toContain('anthropic/claude-sonnet-5.5');
+    expect(calls[0].querySelector('[data-testid=call-duration]')?.textContent).toContain('12.9 s');
+    expect(calls[0].querySelector('[data-testid=call-cut-off]')).toBeNull();
+    expect(o.el.querySelector('[data-testid=invalid-review]')?.textContent).toContain('12.5 %');
+    expect(o.el.querySelector('[data-testid=invalid-review]')?.textContent).toContain('1 of 8 answers invalid');
     const models = [...o.el.querySelectorAll<HTMLOptionElement>('[data-testid=filter-model] option')].map((x) => x.value);
     expect(models).toEqual(['', 'anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.5']);
   });

@@ -1,6 +1,9 @@
 package aireview
 
-import "gitlab.rand0m.me/share/katalog/backend/internal/ai/untrusted"
+import (
+	"gitlab.rand0m.me/share/katalog/backend/internal/ai/provider"
+	"gitlab.rand0m.me/share/katalog/backend/internal/ai/untrusted"
+)
 
 // PromptVersion names the prompt layout; it is stored in details and goes into the input digest.
 const PromptVersion = "review/1"
@@ -8,8 +11,13 @@ const PromptVersion = "review/1"
 // SchemaName is the name of the answer schema.
 const SchemaName = "katalog_review"
 
-// MaxOutputTokens is the output limit of a review call (thinking models count thinking here).
-const MaxOutputTokens = 6000
+// MaxOutputTokens is the output limit of a review call (ai-answer-tolerance design.md Decision 3):
+// room for reasoning and the longest answer the limits allow, below the 21,333 tokens from which the
+// Anthropic SDK refuses a request that does not stream. Tokens are paid as used, not as allowed.
+const MaxOutputTokens = 16000
+
+// Effort is the reasoning effort of a review call: medium (Decision 3).
+const Effort = provider.EffortMedium
 
 // System is the fixed system text of a review (design Decision 8). It never contains user text.
 const System = `You are the platform reviewer of Katalog, a service for coding lessons called katas. You judge one
