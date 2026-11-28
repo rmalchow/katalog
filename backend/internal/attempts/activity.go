@@ -227,13 +227,16 @@ func (s *Service) Activity(ctx context.Context, userID uuid.UUID, loc *time.Loca
 	a := &Activity{TimeZone: loc.String()}
 	bucket(a, events, now, loc)
 	cover(a, ms)
-	started, passed := 0, 0
+	// Open attempts: not passed and not abandoned (activity-open-excludes-abandoned); the events
+	// cannot tell abandoned ones apart, so they are counted here.
+	var open int64
+	if err := db.Raw(`SELECT count(*) FROM attempts a JOIN repositories r ON r.id = a.id
+		WHERE r.owner_id = ? AND a.passed_at IS NULL AND a.abandoned_at IS NULL`, userID).Scan(&open).Error; err != nil {
+		return nil, err
+	}
+	a.Totals.OpenAttempts = int(open)
 	for _, e := range events {
 		switch e.Kind {
-		case "started":
-			started++
-		case "passed":
-			passed++
 		case "submitted":
 			a.Totals.Submissions++
 		case "published":
@@ -242,7 +245,6 @@ func (s *Service) Activity(ctx context.Context, userID uuid.UUID, loc *time.Loca
 			a.Totals.ReviewsPosted++
 		}
 	}
-	a.Totals.OpenAttempts = started - passed
 	return a, nil
 }
 

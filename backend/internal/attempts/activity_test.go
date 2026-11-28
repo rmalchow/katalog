@@ -227,6 +227,19 @@ func TestActivityWindow(t *testing.T) {
 	}
 }
 
+// An abandoned attempt keeps its days but is no open attempt.
+func TestActivityAbandonedNotOpen(t *testing.T) {
+	f := newActivityFixture(t)
+	a := f.attempt(t, f.bob, f.v1, "2026-11-20T12:00:00Z", "")
+	f.attempt(t, f.bob, f.v1, "2026-11-21T12:00:00Z", "")
+	stamp(t, f, "attempts", a, "abandoned_at", "2026-11-22T12:00:00Z")
+
+	got := f.activity(t, f.bob, "UTC")
+	if got.Totals.OpenAttempts != 1 || day(got, "2026-11-20").Started != 1 {
+		t.Fatalf("%+v", got.Totals)
+	}
+}
+
 func TestActivityAuthorAndReviewer(t *testing.T) {
 	f := newActivityFixture(t)
 	a := f.attempt(t, f.bob, f.v1, "2026-11-10T10:00:00Z", "")

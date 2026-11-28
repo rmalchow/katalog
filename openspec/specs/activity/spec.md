@@ -35,7 +35,7 @@ A signed-in user SHALL be able to read an aggregate of their own activity with `
 - **THEN** it receives status 401
 
 ### Requirement: Activity totals and streaks
-The activity aggregate SHALL carry, over all time: the number of distinct katas the user has passed, of the user's open attempts, of submissions on the user's attempts, of kata versions published of katas the user owns and of `human` reviews the user posted, and an estimated practice time in minutes, the sum of the estimated minutes of the passed katas, each counted once at its most recently passed version. It SHALL carry the longest run of consecutive days with any activity, and the current run: the run ending on the current day, or on the day before when the current day has no activity yet, otherwise 0.
+The activity aggregate SHALL carry, over all time: the number of distinct katas the user has passed, of the user's open attempts (neither passed nor abandoned), of submissions on the user's attempts, of kata versions published of katas the user owns and of `human` reviews the user posted, and an estimated practice time in minutes, the sum of the estimated minutes of the passed katas, each counted once at its most recently passed version. It SHALL carry the longest run of consecutive days with any activity, and the current run: the run ending on the current day, or on the day before when the current day has no activity yet, otherwise 0.
 
 #### Scenario: Kata passed twice
 - **WHEN** `bob` passed `alice/go-worker-pool` at 1.0.0 (estimated 45 minutes) and again at 1.1.0 (estimated 60 minutes)
@@ -48,6 +48,10 @@ The activity aggregate SHALL carry, over all time: the number of distinct katas 
 #### Scenario: Streak broken
 - **WHEN** `bob` was last active two days ago
 - **THEN** his current streak is 0 and his longest streak is unchanged
+
+#### Scenario: Abandoned attempt not open
+- **WHEN** `bob` has started three attempts, passed none and abandoned one
+- **THEN** the totals count 2 open attempts
 
 ### Requirement: Coverage of passed katas
 The activity aggregate SHALL carry the coverage of the katas the user has passed, each kata counted once at its most recently passed version: per language, per tool and per topic the number of katas listing it, ordered by count descending and then by slug, and per difficulty the number of katas.
@@ -92,7 +96,7 @@ The api SHALL serve a user's activity by handle with `GET /api/v1/users/{handle}
 - **THEN** it receives status 400 with code `bad_request`, as for any existing handle
 
 ### Requirement: Activity of abandoned and deleted attempts
-The activity of an abandoned attempt SHALL count as before. A deleted attempt SHALL count in no activity, total or streak.
+The activity of an abandoned attempt SHALL count as before, except that it SHALL NOT count as an open attempt. A deleted attempt SHALL count in no activity, total or streak.
 
 #### Scenario: Abandoned
 - **WHEN** `bob` started and submitted an attempt on 2026-11-20 and abandons it
