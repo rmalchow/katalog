@@ -14,8 +14,27 @@ import (
 // handful of levels at its end.
 const minDegenerateRun = 24
 
+// A trailing repetition of one unit of 1 to maxRepeatUnit bytes, at least minRepeatCount times and
+// minRepeatSpan bytes long, is degenerate too: a model looping on a token or a short phrase
+// (ai-degenerate-stop design.md Decision 1).
+const (
+	maxRepeatUnit  = 32
+	minRepeatCount = 16
+	minRepeatSpan  = 256
+)
+
 // degenerateAt returns where a trailing degenerate run of raw starts, or -1 when there is none.
 func degenerateAt(raw string) int {
+	at := bracketRunAt(raw)
+	if r := repeatAt(raw); r >= 0 && (at < 0 || r < at) {
+		at = r
+	}
+	return at
+}
+
+// bracketRunAt returns where a trailing run of at least minDegenerateRun closing brackets, backticks
+// and quotes (space between them allowed) starts, or -1.
+func bracketRunAt(raw string) int {
 	i := len(raw)
 	brackets := 0
 	for i > 0 {
@@ -34,20 +53,37 @@ func degenerateAt(raw string) int {
 	return i
 }
 
-// TrimDegenerate cuts a trailing degenerate run from an answer, so that the repair call does not show
-// the model thousands of "}" to continue; other answers are returned unchanged.
+// repeatAt returns where the longest trailing repetition of one short unit starts, or -1 when none
+// is long enough.
+func repeatAt(raw string) int {
+	best := -1
+	for p := 1; p <= maxRepeatUnit && 2*p <= len(raw); p++ {
+		unit := raw[len(raw)-p:]
+		i := len(raw) - p
+		for i >= p && raw[i-p:i] == unit {
+			i -= p
+		}
+		if span := len(raw) - i; span/p >= minRepeatCount && span >= minRepeatSpan && (best < 0 || i < best) {
+			best = i
+		}
+	}
+	return best
+}
+
+// TrimDegenerate cuts a trailing degenerate run from an answer and says how much it cut, so that the
+// answer kept for admins does not hold thousands of "}"; other answers are returned unchanged.
 func TrimDegenerate(raw string) string {
 	if i := degenerateAt(raw); i >= 0 {
-		return raw[:i]
+		return raw[:i] + fmt.Sprintf("\n[%d bytes of repeated text removed]", len(raw)-i)
 	}
 	return raw
 }
 
 // evaluate is what the chain does with every answer: salvage it when it is not JSON and the request
 // can, normalise it when the request can, validate it, and name a cut-off or degenerate answer first
-// among the violations. It returns the answer to use (salvaged and normalised, or not) and the
-// violations.
-func evaluate(rs *jsonschema.Resolved, req Request, resp Response, validate func([]byte) []string) (json.RawMessage, []string) {
+// among the violations. It returns the answer to use (salvaged and normalised, or not), the
+// violations, and whether an invalid answer ended in a degenerate run.
+func evaluate(rs *jsonschema.Resolved, req Request, resp Response, validate func([]byte) []string) (json.RawMessage, []string, bool) {
 	raw := resp.Raw
 	if req.Salvage != nil && len(raw) > 0 && !json.Valid(raw) {
 		if s := req.Salvage(raw); s != nil {
@@ -61,15 +97,19 @@ func evaluate(rs *jsonschema.Resolved, req Request, resp Response, validate func
 	}
 	viol := check(rs, raw, validate)
 	if len(viol) == 0 {
-		return raw, nil
+		return raw, nil, false
 	}
+	degenerate := degenerateAt(string(resp.Raw)) >= 0
 	switch {
+	case degenerate && resp.Truncated:
+		viol = append([]string{fmt.Sprintf("the answer degenerated into a long run of repeated text and was cut off at "+
+			"the output limit of %d tokens", req.MaxOutputTokens)}, viol...)
+	case degenerate:
+		viol = append([]string{"the answer degenerated into a long run of repeated text instead of finishing its JSON"},
+			viol...)
 	case resp.Truncated:
 		viol = append([]string{fmt.Sprintf("the answer was cut off at the output limit of %d tokens before it was "+
 			"complete", req.MaxOutputTokens)}, viol...)
-	case degenerateAt(string(resp.Raw)) >= 0:
-		viol = append([]string{"the answer ended in a long run of closing brackets instead of closing its last " +
-			"string; it is shown cut before that run"}, viol...)
 	}
-	return raw, viol
+	return raw, viol, degenerate
 }

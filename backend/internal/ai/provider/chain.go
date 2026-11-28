@@ -118,19 +118,20 @@ func (c Chain) Run(ctx context.Context, req Request, validate func(raw []byte) [
 			last = perr
 			continue
 		}
-		raw, viol := evaluate(rs, r, resp, validate)
-		if len(viol) > 0 && resp.Truncated {
-			// Cut off at the output limit and not recoverable: the same model with the same limit would
-			// only be asked to write it again, so no repair call; the next model is tried
-			// (ai-answer-tolerance design.md Decision 4).
-			tk.end(ctx, OutcomeInvalid, viol[0])
-			res.FailedRaw = string(resp.Raw)
+		raw, viol, degen := evaluate(rs, r, resp, validate)
+		if len(viol) > 0 && (resp.Truncated || degen) {
+			// Cut off at the output limit, or degenerated into a run of repeated text, and not
+			// recoverable: the same model would only be asked to write it again, so no repair call; the
+			// next model is tried (ai-answer-tolerance design.md Decision 4, ai-degenerate-stop
+			// design.md Decision 2).
+			tk.end(ctx, OutcomeInvalid, viol[0], degen)
+			res.FailedRaw = TrimDegenerate(string(resp.Raw))
 			last = &Error{Kind: KindInvalidOutput, Message: Redact(viol[0], "")}
 			continue
 		}
 		if len(viol) > 0 {
-			tk.end(ctx, OutcomeInvalid, viol[0])
-			r.Repair = &Repair{Answer: TrimDegenerate(string(resp.Raw)), Violations: viol}
+			tk.end(ctx, OutcomeInvalid, viol[0], false)
+			r.Repair = &Repair{Answer: string(resp.Raw), Violations: viol}
 			if r.Effort != "" {
 				r.Effort = EffortLow // a repair fixes listed violations; it needs no deep reasoning
 			}
@@ -145,15 +146,15 @@ func (c Chain) Run(ctx context.Context, req Request, validate func(raw []byte) [
 				last = perr
 				continue
 			}
-			raw, viol = evaluate(rs, r, resp, validate)
+			raw, viol, degen = evaluate(rs, r, resp, validate)
 		}
 		if len(viol) > 0 {
-			tk.end(ctx, OutcomeInvalid, viol[0])
-			res.FailedRaw = string(resp.Raw)
+			tk.end(ctx, OutcomeInvalid, viol[0], degen)
+			res.FailedRaw = TrimDegenerate(string(resp.Raw))
 			last = &Error{Kind: KindInvalidOutput, Message: Redact("the answer did not match the schema: "+viol[0], "")}
 			continue
 		}
-		tk.end(ctx, OutcomeOK, "")
+		tk.end(ctx, OutcomeOK, "", false)
 		res.Raw, res.Model, res.Requested = raw, resp.Model, m
 		if res.Model == "" {
 			res.Model = m
@@ -171,16 +172,17 @@ type pending struct {
 	latency time.Duration
 }
 
-// end records the outcome; it runs with the cancellation of ctx removed, so a call answered just
-// before shutdown is still recorded.
-func (p pending) end(ctx context.Context, o Outcome, invalid string) {
+// end records the outcome; degenerate marks an invalid answer that ended in a degenerate run. It runs
+// with the cancellation of ctx removed, so a call answered just before shutdown is still recorded.
+func (p pending) end(ctx context.Context, o Outcome, invalid string, degenerate bool) {
 	if p.t == nil {
 		return
 	}
 	if invalid != "" {
 		invalid = Redact(invalid, "")
 	}
-	p.t.End(context.WithoutCancel(ctx), CallEnd{Response: p.resp, Outcome: o, Invalid: invalid, Latency: p.latency})
+	p.t.End(context.WithoutCancel(ctx), CallEnd{Response: p.resp, Outcome: o, Invalid: invalid,
+		Degenerate: degenerate, Latency: p.latency})
 }
 
 // try sends r up to Tries times, recording every call in res. Each try first passes the gate; a gate

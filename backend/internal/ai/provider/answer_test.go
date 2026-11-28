@@ -59,16 +59,25 @@ func TestChainRepairEffort(t *testing.T) {
 	}
 }
 
-// Without the provider saying so, a long trailing run of brackets is named as degenerate.
-func TestChainDegenerateNamed(t *testing.T) {
+// Without the provider saying so, a long trailing run of brackets is named as degenerate and, like a
+// cut-off answer, not repaired: the next model is asked afresh.
+func TestChainDegenerateNotRepaired(t *testing.T) {
 	broken := `{"ok":"x` + strings.Repeat("}]`", 20)
 	f := NewFake(Answer(broken), Answer(`{"ok":true}`))
-	if _, err := chain(f, &sleeps{}, "a").Run(t.Context(), testRequest(), nil); err != nil {
-		t.Fatal(err)
+	res, err := chain(f, &sleeps{}, "a", "b").Run(t.Context(), testRequest(), nil)
+	if err != nil || res.Requested != "b" {
+		t.Fatal(err, res.Requested)
 	}
-	rep := f.Requests()[1].Repair
-	if rep.Answer != `{"ok":"x` || !strings.Contains(rep.Violations[0], "long run of closing brackets") {
-		t.Fatalf("%+v", rep)
+	if reqs := f.Requests(); len(reqs) != 2 || reqs[1].Repair != nil || reqs[1].Model != "b" {
+		t.Fatalf("%+v", reqs)
+	}
+	// A model looping on a phrase is degenerate too; with one model the run fails with invalid_output.
+	f = NewFake(Answer(`{"ok":"` + strings.Repeat("and so on ", 40)))
+	res, err = chain(f, &sleeps{}, "a").Run(t.Context(), testRequest(), nil)
+	pe, ok := err.(*Error)
+	if !ok || pe.Kind != KindInvalidOutput || !strings.Contains(pe.Message, "repeated text") || len(f.Requests()) != 1 ||
+		!strings.HasSuffix(res.FailedRaw, "bytes of repeated text removed]") {
+		t.Fatal(err, len(f.Requests()), res.FailedRaw)
 	}
 }
 
@@ -85,9 +94,11 @@ func TestChainSalvage(t *testing.T) {
 
 func TestTrimDegenerate(t *testing.T) {
 	for in, want := range map[string]string{
-		`{"a":1}`:                           `{"a":1}`,
-		`{"a":{"b":[{"c":1}]}}`:             `{"a":{"b":[{"c":1}]}}`,
-		`{"s":"x` + strings.Repeat("}", 30): `{"s":"x`,
+		`{"a":1}`:                                  `{"a":1}`,
+		`{"a":{"b":[{"c":1}]}}`:                    `{"a":{"b":[{"c":1}]}}`,
+		`{"s":"x` + strings.Repeat("}", 30):        `{"s":"x` + "\n[30 bytes of repeated text removed]",
+		`{"s":"x` + strings.Repeat("ab", 200):      `{"s":"x` + "\n[400 bytes of repeated text removed]",
+		`{"s":"` + strings.Repeat("-", 100) + `"}`: `{"s":"` + strings.Repeat("-", 100) + `"}`,
 	} {
 		if got := TrimDegenerate(in); got != want {
 			t.Errorf("%q: %q", in, got)

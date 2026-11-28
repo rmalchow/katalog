@@ -116,14 +116,14 @@ func TestOpenRouterDataPolicy(t *testing.T) {
 		policy string
 		want   string
 	}{
-		{PolicyNone, ""},
-		{PolicyNoTraining, `{"data_collection":"deny"}`},
-		{PolicyZDR, `{"data_collection":"deny","zdr":true}`},
+		{PolicyNone, `{"require_parameters":true}`},
+		{PolicyNoTraining, `{"data_collection":"deny","require_parameters":true}`},
+		{PolicyZDR, `{"data_collection":"deny","require_parameters":true,"zdr":true}`},
 	} {
 		c := NewOpenAI("https://openrouter.ai/api/v1", testKey, tc.policy, nil)
 		b := c.body(Request{Model: "x", Schema: okSchema}, false)
 		got, _ := json.Marshal(b.Provider)
-		if (tc.want == "" && b.Provider != nil) || (tc.want != "" && string(got) != tc.want) {
+		if string(got) != tc.want {
 			t.Errorf("%s: %s", tc.policy, got)
 		}
 		if b.Usage["include"] != true {

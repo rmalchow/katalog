@@ -27,11 +27,14 @@ type CallStart struct {
 
 // CallEnd is how a call ended.
 type CallEnd struct {
-	Response Response      // usage, cost, reported model (zero on error)
-	Err      *Error        // nil unless Outcome is error or refused
-	Outcome  Outcome       //
-	Invalid  string        // first violation for an invalid answer
-	Latency  time.Duration //
+	Response Response // usage, cost, reported model (zero on error)
+	Err      *Error   // nil unless Outcome is error or refused
+	Outcome  Outcome  //
+	Invalid  string   // first violation for an invalid answer
+	// Degenerate: the invalid answer ended in a long run of repeated text (ai-degenerate-stop design.md
+	// Decision 3); recorded with code degenerate_output instead of invalid_output.
+	Degenerate bool
+	Latency    time.Duration //
 }
 
 // Gate decides whether a request may be sent and records it (Decision 4). Begin blocks while the rate

@@ -253,6 +253,9 @@ func (t *ticket) End(ctx context.Context, e provider.CallEnd) {
 		code, msg = &c, &m
 	case e.Outcome == provider.OutcomeInvalid:
 		c, m := "invalid_output", truncate300(e.Invalid)
+		if e.Degenerate {
+			c = "degenerate_output"
+		}
 		code, msg = &c, &m
 	}
 	outcome := e.Outcome
