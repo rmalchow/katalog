@@ -1,0 +1,84 @@
+# Traefik (v3) dynamic configuration for the katalog stack on vps-euc.
+# Installed as /docker/traefik/dynamic/katalog.yml; the file provider
+# watches that directory, so Traefik picks it up without a restart.
+#
+# Traefik runs on its own bridge. On vps-euc every routed stack publishes its ports on the host-only interface
+# proxy0 (10.254.0.1, reachable only from Traefik's bridge and the host): set KATALOG_BIND=10.254.0.1 in
+# /docker/katalog/.env, and Traefik reaches the services at 10.254.0.1:3020-3023. The file provider does not
+# interpolate variables: the domain (ktlg.dev) is written out.
+#
+# Certificate: one Let's Encrypt certificate for ktlg.dev + www.ktlg.dev from the
+# existing `letsEncrypt` resolver (DNS-01 at IONOS, where the zone is hosted).
+# To move to the `acmealias` resolver later, publish the _acme-challenge CNAME
+# for ktlg.dev and change certResolver below.
+#
+# Routing on www (no admin. host: the admin app is served under /admin by `web`):
+#   /api, /oauth/, /.well-known/oauth-*, /k/, /install.sh, /downloads/  -> api
+#   /mcp                                                                -> mcp
+#   /git/                                                               -> git
+#   everything else (incl. /admin/)                                     -> web
+# The apex redirects to www.
+http:
+  routers:
+    katalog-api:
+      rule: Host(`www.ktlg.dev`) && (PathPrefix(`/api`) || PathPrefix(`/oauth/`) || Path(`/.well-known/oauth-authorization-server`) || PathPrefix(`/.well-known/oauth-protected-resource/`) || PathPrefix(`/k/`) || Path(`/install.sh`) || PathPrefix(`/downloads/`))
+      entrypoints: https
+      tls: &katalog-tls
+        certResolver: letsEncrypt
+        domains:
+          - main: "ktlg.dev"
+            sans:
+              - "www.ktlg.dev"
+      service: katalog-api
+
+    katalog-mcp:
+      rule: Host(`www.ktlg.dev`) && PathPrefix(`/mcp`)
+      entrypoints: https
+      tls: *katalog-tls
+      service: katalog-mcp
+
+    katalog-git:
+      rule: Host(`www.ktlg.dev`) && PathPrefix(`/git/`)
+      entrypoints: https
+      tls: *katalog-tls
+      service: katalog-git
+
+    katalog-web:
+      rule: Host(`www.ktlg.dev`)
+      entrypoints: https
+      priority: 1
+      tls: *katalog-tls
+      service: katalog-web
+
+    katalog-apex:
+      rule: Host(`ktlg.dev`)
+      entrypoints: https
+      tls: *katalog-tls
+      middlewares:
+        - katalog-apex-to-www
+      service: katalog-web
+
+  middlewares:
+    katalog-apex-to-www:
+      redirectRegex:
+        regex: "^https://ktlg\\.dev/(.*)"
+        replacement: "https://www.ktlg.dev/${1}"
+        permanent: true
+
+  services:
+    katalog-api:
+      loadBalancer:
+        servers:
+          - url: "http://10.254.0.1:3020"
+    katalog-mcp:
+      loadBalancer:
+        servers:
+          - url: "http://10.254.0.1:3021"
+    katalog-git:
+      loadBalancer:
+        servers:
+          - url: "http://10.254.0.1:3022"
+    katalog-web:
+      loadBalancer:
+        servers:
+          - url: "http://10.254.0.1:3023"

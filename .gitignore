@@ -1,8 +1,18 @@
 # local dev secrets (committed as *.example)
 development/.env
 development/traefik.env
+development/secrets-key.env
+development/ai.env
 development/data/
 
 # Angular mount points (contents live in development/data/ui/)
 frontend/node_modules/
 frontend/.angular/
+
+# production build output and secrets (committed as *.example)
+deployment/out/
+deployment/.env
+deployment/smtp.env
+deployment/smtp-password.env
+deployment/secrets-key.env
+deployment/ai.env

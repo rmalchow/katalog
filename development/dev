@@ -76,7 +76,12 @@ usage: development/dev <command>
   check                 the structural checks, as CI runs them (backend, then ui-check)
   ui-check              frontend build and unit tests (frontend/scripts/check.sh)
   seed                  publish examples/katas/go-worker-pool as katalog/go-worker-pool v1.0.0
-  cli [args...]         build the katalog CLI into development/data/bin/ and run it
+  ai-openrouter         DEV ONLY: preset AI settings for OpenRouter (no key) while AI is unconfigured
+  e2e [playwright args] the Playwright suite in e2e/ against https://www.katalog.localhost (stack must be up);
+                        its users are created per run and deleted at its end; report in e2e/playwright-report/
+  e2e-clean [--older-than 3h] [--emails FILE] [--dry-run]
+                        delete e2e users (*@e2e.katalog.test) and all they own: db, git dirs, qdrant, mailpit
+  cli [args...]        build the katalog CLI into development/data/bin/ and run it
   downloads             cross-build the CLI (linux, darwin x amd64, arm64) into development/data/downloads/
                         for /install.sh; `up` runs it when no build exists
 USAGE
@@ -112,15 +117,15 @@ status)
 	compose ps
 	echo
 	domain=$(setting BASE_DOMAIN katalog.acmealias.org)
-	echo "site      https://www.$domain   (traefik: /api, /mcp, everything else the ui)"
-	echo "admin     https://admin.$domain   (traefik: /api, everything else the admin ui)"
+	echo "site      https://www.$domain   (traefik: /api, /mcp, /admin the admin ui, everything else the ui)"
+	echo "admin     https://www.$domain/admin   (https://admin.$domain redirects there)"
 	echo "mail      https://mail.$domain"
 	echo "api       http://127.0.0.1:$(setting DEV_API_PORT 8280)   (/livez, /readyz)"
 	echo "mcp       http://127.0.0.1:$(setting DEV_MCP_PORT 8281)/mcp"
 	echo "git       http://127.0.0.1:$(setting DEV_GIT_PORT 8282)   (/readyz; clone via https://www.$domain/git/)"
 	if [ -n "$COMPOSE_PROFILES" ]; then
 		echo "ui        http://127.0.0.1:$(setting DEV_UI_PORT 4400)"
-		echo "admin-ui  http://127.0.0.1:$(setting DEV_ADMIN_UI_PORT 4401)"
+		echo "admin-ui  http://127.0.0.1:$(setting DEV_ADMIN_UI_PORT 4401)/admin/"
 	else
 		echo "ui        off   (no frontend/ yet; admin-ui too)"
 	fi
@@ -157,6 +162,12 @@ ui-check)
 	# The one-off container inherits the ui service's Traefik labels; without this Traefik would
 	# balance live site requests onto it while the check runs (intermittent 502s).
 	compose --profile ui run --rm --no-deps --label traefik.enable=false ui sh scripts/check.sh
+	;;
+ai-openrouter)
+	# DEV ONLY: preset AI settings for OpenRouter (no key) while AI is still unconfigured;
+	# see seed/ai-openrouter.sql. Afterwards paste your OpenRouter key in /admin/ai.
+	"$dev/dev" psql -v ON_ERROR_STOP=1 < "$dev/seed/ai-openrouter.sql"
+	echo "AI preset for OpenRouter (if it was unconfigured); add your key at https://www.$(setting BASE_DOMAIN katalog.acmealias.org)/admin/ai"
 	;;
 seed)
 	api="http://127.0.0.1:$(setting DEV_API_PORT 8280)"
@@ -211,6 +222,32 @@ seed)
 		curl -sS -H @- "$api/api/v1/katas/katalog/go-worker-pool" >"$body"
 	echo "title    $(sed -n 's/^{[^{]*"title":"\([^"]*\)".*/\1/p' "$body")"
 	echo "version  $(sed -n 's/.*"latestVersion":{"version":"\([^"]*\)".*/\1/p' "$body")"
+	;;
+e2e)
+	prepare
+	# The suite signs in only on *.localhost (KATALOG_EXTRA_ORIGINS) with users it creates. It
+	# invites them through the admin api as `katalog-e2e`, a dev-only admin without email or
+	# password, given here a two-hour session directly in the database (the admin api takes
+	# sessions, not tokens). The session reaches Playwright through the environment only.
+	token=$(head -c32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')
+	hash=$(printf %s "$token" | sha256sum | cut -d' ' -f1)
+	printf '%s\n' \
+		"INSERT INTO users (id, handle, display_name, role, status, created_at, updated_at)" \
+		"VALUES (gen_random_uuid(), 'katalog-e2e', 'Katalog e2e', 'admin', 'active', now(), now())" \
+		"ON CONFLICT (handle) DO UPDATE SET role = 'admin', status = 'active', updated_at = now();" \
+		"DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE handle = 'katalog-e2e');" \
+		"INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at, updated_at)" \
+		"SELECT gen_random_uuid(), id, decode('$hash', 'hex'), now() + interval '2 hours', now(), now()" \
+		"  FROM users WHERE handle = 'katalog-e2e';" |
+		"$dev/dev" psql -q -v ON_ERROR_STOP=1 >/dev/null ||
+		{ echo "e2e: could not create the e2e admin; is the stack up (development/dev status)?" >&2; exit 1; }
+	cd "$root/e2e"
+	[ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund
+	KATALOG_E2E_ADMIN_SESSION=$token KATALOG_E2E_MAILPIT="http://127.0.0.1:$(setting DEV_MAILPIT_PORT 8290)" \
+		exec node_modules/.bin/playwright test "$@"
+	;;
+e2e-clean)
+	exec "$dev/e2e-clean" "$@"
 	;;
 cli)
 	prepare

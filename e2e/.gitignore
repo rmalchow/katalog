@@ -1,0 +1,8 @@
+node_modules/
+test-results/
+playwright-report/
+# Session state of the users a run creates (cookies, no passwords).
+.auth/
+screenshots/
+# Addresses of the users a run creates, deleted by global-teardown.ts.
+.runs/

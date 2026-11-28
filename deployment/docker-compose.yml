@@ -1,0 +1,131 @@
+# Production stack. Prebuilt images from the registry (deployment/build.sh), no
+# source mounts, everything restart: unless-stopped.
+#
+#   cp .env.example .env                    # generate the secrets (README.md)
+#   cp smtp.env.example smtp.env            # the mail relay (api only)
+#   cp smtp-password.env.example smtp-password.env   # its password (api only)
+#   docker compose up -d
+#
+# Every published port is bound to ${KATALOG_BIND} (loopback by default). On the
+# production server it is the host-only interface 10.254.0.1 (proxy0), which only the
+# reverse proxy's bridge can reach; Traefik routes by path to 10.254.0.1:3020-3023, see
+# traefik-katalog.example.yml. Inside, the services reach each other by name.
+#
+# Each service gets only the variables it reads: the database password reaches
+# postgres and the api, the internal secret the api and git, the mail settings
+# the api. There is no shared env_file.
+#
+# Not deployed (yet): Qdrant + Ollama. Without KATALOG_EMBEDDINGS_URL and
+# KATALOG_QDRANT_URL the api serves keyword search only. No OIDC providers:
+# KATALOG_OIDC_PROVIDERS is unset, so only password sign-in exists.
+#
+# State: bind mounts under ${KATALOG_DATA} (default ./data): postgres/ and git/.
+# Back up both, database first.
+
+name: katalog
+
+x-go-env: &go-env
+  KATALOG_LOG_FORMAT: json
+  KATALOG_LOG_LEVEL: ${KATALOG_LOG_LEVEL:-info}
+  KATALOG_SHUTDOWN_GRACE: 20s
+  TZ: ${TZ:-Europe/Berlin}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: katalog
+      POSTGRES_DB: katalog
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    volumes:
+      - ${KATALOG_DATA:-./data}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U katalog -d katalog"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  # HTTP api: migrations run at startup (KATALOG_MIGRATE defaults to true).
+  api:
+    image: ${REGISTRY:-harbor.rand0m.me/public}/katalog-api:${TAG:-latest}
+    restart: unless-stopped
+    # The code reads KATALOG_SMTP_PASSWORD; the password file holds SMTP_PASSWORD
+    # (kept apart from smtp.env so the settings can be shown and the secret not),
+    # copied across here at exec time. Empty or missing: left unset.
+    entrypoint: ["/bin/sh", "-c", "export KATALOG_SMTP_PASSWORD=\"$${SMTP_PASSWORD:-}\"; [ -n \"$$KATALOG_SMTP_PASSWORD\" ] || unset KATALOG_SMTP_PASSWORD; exec /usr/local/bin/api"]
+    env_file:
+      - path: ./smtp.env
+        required: false
+      - path: ./smtp-password.env
+        required: false
+      # AI (README.md, "AI"): KATALOG_SECRETS_KEY encrypts the provider key stored in the
+      # admin app; ai.env pins AI settings as locked overrides. Both optional, api only.
+      - path: ./secrets-key.env
+        required: false
+      - path: ./ai.env
+        required: false
+    environment:
+      <<: *go-env
+      KATALOG_PUBLIC_URL: https://www.${BASE_DOMAIN:?set in .env}
+      KATALOG_DATABASE_URL: postgres://katalog:${POSTGRES_PASSWORD}@postgres:5432/katalog?sslmode=disable
+      KATALOG_GIT_INTERNAL_URL: http://git:8082
+      KATALOG_INTERNAL_SECRET: ${KATALOG_INTERNAL_SECRET:?set in .env}
+      # Instance settings: seeds, applied on the very first start only; afterwards
+      # they live in the database and change in the admin app.
+      KATALOG_PROFILE: saas
+      KATALOG_INSTANCE_NAME: ${KATALOG_INSTANCE_NAME:-Katalog}
+      KATALOG_PASSWORD_AUTH: "true"
+      KATALOG_SELF_SIGNUP: "true"
+      # First admin, optional: an address listed here becomes admin on its first
+      # verified sign-in while no active admin exists (README.md, "First admin").
+      KATALOG_BOOTSTRAP_ADMINS: ${KATALOG_BOOTSTRAP_ADMINS:-}
+    ports:
+      - "${KATALOG_BIND:-127.0.0.1}:${KATALOG_API_PORT:-3020}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  mcp:
+    image: ${REGISTRY:-harbor.rand0m.me/public}/katalog-mcp:${TAG:-latest}
+    restart: unless-stopped
+    environment:
+      <<: *go-env
+      KATALOG_PUBLIC_URL: https://www.${BASE_DOMAIN}
+      KATALOG_API_INTERNAL_URL: http://api:8080
+    ports:
+      - "${KATALOG_BIND:-127.0.0.1}:${KATALOG_MCP_PORT:-3021}:8081"
+    depends_on:
+      api:
+        condition: service_started
+
+  git:
+    image: ${REGISTRY:-harbor.rand0m.me/public}/katalog-git:${TAG:-latest}
+    restart: unless-stopped
+    environment:
+      <<: *go-env
+      KATALOG_API_INTERNAL_URL: http://api:8080
+      KATALOG_INTERNAL_SECRET: ${KATALOG_INTERNAL_SECRET}
+    volumes:
+      # Owned by uid 1000 (the image's user): chown -R 1000:1000 it once.
+      - ${KATALOG_DATA:-./data}/git:/var/lib/katalog/git
+    ports:
+      - "${KATALOG_BIND:-127.0.0.1}:${KATALOG_GIT_PORT:-3022}:8082"
+    depends_on:
+      api:
+        condition: service_started
+
+  # Both Angular apps: / (www) and /admin/ (admin).
+  web:
+    image: ${REGISTRY:-harbor.rand0m.me/public}/katalog-web:${TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "${KATALOG_BIND:-127.0.0.1}:${KATALOG_WEB_PORT:-3023}:8080"
+
+networks:
+  default:
+    ipam:
+      driver: default
+      config:
+        - subnet: ${KATALOG_SUBNET:-192.168.235.144/28}

@@ -1,0 +1,143 @@
+# Katalog — GitLab CI. Two stages:
+#
+#   check    every pipeline: the same scripts `development/dev check` / `dev test`
+#            run locally (backend/scripts/*.sh, frontend/scripts/check.sh), plus
+#            `openspec validate --strict --all`.
+#   publish  default branch, mvp and release tags (vX.Y.Z) only, after every check
+#            passed: deployment/build.sh builds and pushes the images. All build
+#            logic lives in that script; this job only supplies tag and push flags.
+#
+# Tags pushed by "images" (harbor.rand0m.me/public/katalog-{api,mcp,git,web}):
+#   :<CI_COMMIT_SHORT_SHA>   always — what production pins (TAG= in /docker/katalog/.env)
+#   :latest                  default branch only
+#   :<tag>                   release tags vX.Y.Z only
+#
+# Nothing deploys automatically; see deployment/README.md ("Update").
+#
+# Runner: the instance's runners only take jobs tagged "shared" and bind-mount the
+# host's /var/run/docker.sock (no dind service, no DOCKER_HOST).
+# CONFIG_JSON: CI file variable with a Harbor robot account's config.json
+# ({"auths":{"harbor.rand0m.me":{"auth":"..."}}}) with push rights on "public".
+# If it is protected, mvp must be a protected branch and v* protected tags.
+
+workflow:
+  # A newer pipeline on the same ref cancels an older one's interruptible jobs, so
+  # an older pipeline can never push :latest after a newer one has.
+  auto_cancel:
+    on_new_commit: interruptible
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/        # release pipeline
+    # mvp publishes from its branch pipeline, so for mvp the branch pipeline wins
+    # over an MR pipeline; for every other branch the MR pipeline wins.
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "mvp"
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_COMMIT_BRANCH != "mvp"
+      when: never                                    # no duplicate branch+MR pipelines
+    - if: $CI_COMMIT_BRANCH
+
+default:
+  tags: [shared]
+  interruptible: true
+
+stages: [check, publish]
+
+variables:
+  # Module and build caches inside deployment/out/ (gitignored, outside backend/
+  # so gofmt -l . never walks them); only the module cache is kept between runs.
+  GOMODCACHE: $CI_PROJECT_DIR/deployment/out/.gocache/mod
+  GOCACHE: $CI_PROJECT_DIR/deployment/out/.gocache/build
+  GOTOOLCHAIN: local
+
+.go:
+  # The development image's base and packages (development/go-dev/Dockerfile):
+  # gcc + musl-dev for `go test -race`, git + git-daemon for `git http-backend`.
+  image: golang:1.26-alpine
+  cache:
+    key: go-mod
+    paths: [deployment/out/.gocache/mod]
+  before_script:
+    - apk add --no-cache git git-daemon gcc musl-dev
+
+# gofmt, go vet, go mod tidy -diff.
+backend:check:
+  extends: .go
+  stage: check
+  cache:
+    key: go-mod
+    paths: [deployment/out/.gocache/mod]
+    policy: pull
+  script:
+    - backend/scripts/check.sh
+
+# go test -race against a throwaway PostgreSQL (each test migrates its own schema).
+backend:test:
+  extends: .go
+  stage: check
+  services:
+    - name: postgres:17-alpine
+      alias: postgres
+      command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+  variables:
+    POSTGRES_USER: katalog
+    POSTGRES_PASSWORD: katalog-ci
+    POSTGRES_DB: katalog
+    KATALOG_TEST_DATABASE_URL: postgres://katalog:katalog-ci@postgres:5432/katalog?sslmode=disable
+  script:
+    - backend/scripts/test.sh
+
+# Both Angular apps: production build, then the unit tests (vitest + jsdom).
+frontend:check:
+  stage: check
+  image: node:24-bookworm-slim
+  variables:
+    npm_config_cache: $CI_PROJECT_DIR/.npm
+    NG_CLI_ANALYTICS: "false"
+  cache:
+    key: { files: [frontend/package-lock.json] }
+    paths: [.npm]
+  script:
+    - sh frontend/scripts/check.sh
+
+openspec:validate:
+  stage: check
+  image: node:24-bookworm-slim
+  variables:
+    npm_config_cache: $CI_PROJECT_DIR/.npm
+  script:
+    - npx -y @fission-ai/openspec@1.5.0 validate --all --strict
+
+# The four images, through the one build definition. build.sh compiles every Go
+# binary once with this image's toolchain and drives the host daemon through the
+# docker CLI. It refuses to push from a dirty tree, so nothing may write into the
+# checkout outside gitignored paths before it runs.
+images:
+  stage: publish
+  image: golang:1.26-alpine
+  needs: [backend:check, backend:test, frontend:check, openspec:validate]
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
+      variables: { EXTRA_TAGS: $CI_COMMIT_TAG }
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      variables: { LATEST: "1" }
+    - if: $CI_COMMIT_BRANCH == "mvp"
+  variables:
+    REGISTRY: harbor.rand0m.me/public
+    PUSH: "1"
+    LATEST: "0"
+    DOCKER_BUILDKIT: "1"
+    # TAG stays unset: build.sh takes CI_COMMIT_SHORT_SHA.
+  cache:
+    key: go-mod
+    paths: [deployment/out/.gocache/mod]
+    policy: pull
+  before_script:
+    # buildx too: DOCKER_BUILDKIT=1 makes `docker build` dispatch to the buildx
+    # plugin, and the bare docker-cli package does not ship it. git for build.sh's
+    # clean-tree check.
+    - apk add --no-cache git docker-cli docker-cli-buildx
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+    - mkdir -p ~/.docker
+    - cp "$CONFIG_JSON" ~/.docker/config.json
+  script:
+    - deployment/build.sh

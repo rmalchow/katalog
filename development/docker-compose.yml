@@ -1,8 +1,8 @@
 name: katalog
 
 # The local stack: PostgreSQL, Mailpit, the api, mcp and git binaries built from
-# source and hot-reloaded by air, the Angular dev servers (www and admin), and
-# Traefik in front at https://www.${BASE_DOMAIN} and https://admin.${BASE_DOMAIN}.
+# source and hot-reloaded by air, the Angular dev servers (www, and admin at /admin), and
+# Traefik in front at https://www.${BASE_DOMAIN} (the former admin host redirects to /admin).
 # Plus Qdrant (vector database) and Ollama (embedding model server) for
 # semantic search; only the api talks to them.
 # Run it through
@@ -11,9 +11,10 @@ name: katalog
 #
 # Credentials, ports, the domain and log settings come from development/.env
 # (compose reads it for interpolation). Routing is on docker labels, because
-# labels interpolate ${BASE_DOMAIN} and Traefik's file provider does not. There is no env_file for the app services: each gets
+# labels interpolate ${BASE_DOMAIN} and Traefik's file provider does not. The app services get
 # only the variables listed for it, so the database password never reaches mcp
-# or git, and mcp gets no internal secret (api and git share it).
+# or git, and mcp gets no internal secret (api and git share it). The one app env_file
+# is the api's optional ai.env; its KATALOG_SECRETS_KEY is a dev-only placeholder.
 #
 # Images: Traefik from harbor.rand0m.me/public; the upstream bases (golang,
 # postgres, node, mailpit, qdrant, ollama) from Docker Hub until they are mirrored there.
@@ -123,9 +124,21 @@ services:
   api:
     <<: *go-service
     command: air -c ../development/air/api.toml
+    # AI is off by default: no KATALOG_AI_* is set here. KATALOG_SECRETS_KEY below is a
+    # throwaway DEV-ONLY key (base64 of "katalog-dev-only-NOT-A-SECRET!!!") so the API key field
+    # of /admin/ai works locally; production never uses it and requires the operator's own key
+    # in deployment/secrets-key.env. Override it here via development/.env if you like.
+    # ai.env is optional and untracked (copy ai.env.example): it pins AI settings. To try AI
+    # against this stack's Ollama, pull a chat model (docker exec katalog-ollama-1 ollama pull qwen3:4b) and either choose OpenAI-compatible
+    # with base URL http://ollama:11434/v1 in /admin/ai, or uncomment the Ollama block of
+    # ai.env.example in ai.env and recreate the api.
+    env_file:
+      - path: ./ai.env
+        required: false
     environment:
       <<: *go-env
       KATALOG_LISTEN_ADDR: ":8080"
+      KATALOG_SECRETS_KEY: ${KATALOG_SECRETS_KEY:-a2F0YWxvZy1kZXYtb25seS1OT1QtQS1TRUNSRVQhISE=}
       KATALOG_PUBLIC_URL: https://www.${BASE_DOMAIN:?set in development/.env}
       KATALOG_DATABASE_URL: postgres://${DEV_POSTGRES_USER}:${DEV_POSTGRES_PASSWORD}@postgres:5432/${DEV_POSTGRES_DB}?sslmode=disable
       KATALOG_SMTP_HOST: mailpit
@@ -154,12 +167,12 @@ services:
       KATALOG_CLI_INSTALL: ${KATALOG_CLI_INSTALL:-}
       # The CLI builds of `dev downloads`, served at /install.sh and /downloads/.
       KATALOG_DOWNLOADS_DIR: /var/lib/katalog/downloads
-      # One session for www and admin: the session cookie is a domain cookie
-      # and the admin URL is a safe return destination after sign-in. The
-      # cookie reaches every sibling host; here that is only Mailpit and Dex,
-      # both local. In production set these only if every sibling is trusted.
-      KATALOG_COOKIE_DOMAIN: ${BASE_DOMAIN}
-      KATALOG_ADMIN_URL: https://admin.${BASE_DOMAIN}
+      # The admin app is served at /admin of the same host, so the host-only
+      # session cookie reaches it; no KATALOG_COOKIE_DOMAIN (admin-path).
+      # The same site on *.katalog.localhost for browser automation (Playwright, `dev e2e`):
+      # Chromium resolves *.localhost to 127.0.0.1 without DNS. Requests there get their own
+      # host-only session cookie; links in emails, clone URLs and the like keep KATALOG_PUBLIC_URL.
+      KATALOG_EXTRA_ORIGINS: https://www.katalog.localhost
     ports:
       - "127.0.0.1:${DEV_API_PORT:-8280}:8080"
     # The anchor's three entries again (a YAML merge replaces lists), plus the
@@ -169,21 +182,26 @@ services:
       - ${KATALOG_DEV_CACHE:?run through development/dev}/go:/go
       - ${KATALOG_DEV_CACHE}/go-build:/go-build
       - ./data/downloads:/var/lib/katalog/downloads:ro
-    # /api on both hosts: the admin app uses the same api (admin endpoints
-    # check the role); OAuth paths on www only (the issuer is www). Prefixes
-    # are passed through, not stripped.
+    # /api serves www and the admin app at /admin alike (admin endpoints check
+    # the role); prefixes are passed through, not stripped. Every www rule
+    # also matches www.katalog.localhost (KATALOG_EXTRA_ORIGINS; Traefik's
+    # default certificate there, which automated browsers accept).
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.katalog-api.rule=(Host(`www.${BASE_DOMAIN}`) || Host(`admin.${BASE_DOMAIN}`)) && PathPrefix(`/api`)"
+      - "traefik.http.routers.katalog-api.rule=(Host(`www.${BASE_DOMAIN}`) || Host(`www.katalog.localhost`)) && PathPrefix(`/api`)"
       - "traefik.http.routers.katalog-api.tls=true"
       - "traefik.http.routers.katalog-api.service=katalog-api"
-      - "traefik.http.routers.katalog-oauth.rule=Host(`www.${BASE_DOMAIN}`) && (PathPrefix(`/oauth/`) || Path(`/.well-known/oauth-authorization-server`) || PathPrefix(`/.well-known/oauth-protected-resource/`))"
+      - "traefik.http.routers.katalog-oauth.rule=(Host(`www.${BASE_DOMAIN}`) || Host(`www.katalog.localhost`)) && (PathPrefix(`/oauth/`) || Path(`/.well-known/oauth-authorization-server`) || PathPrefix(`/.well-known/oauth-protected-resource/`))"
       - "traefik.http.routers.katalog-oauth.tls=true"
       - "traefik.http.routers.katalog-oauth.service=katalog-api"
       # The installer and the CLI binaries are served by the api, not the ui.
-      - "traefik.http.routers.katalog-downloads.rule=Host(`www.${BASE_DOMAIN}`) && (Path(`/install.sh`) || PathPrefix(`/downloads/`))"
+      - "traefik.http.routers.katalog-downloads.rule=(Host(`www.${BASE_DOMAIN}`) || Host(`www.katalog.localhost`)) && (Path(`/install.sh`) || PathPrefix(`/downloads/`))"
       - "traefik.http.routers.katalog-downloads.tls=true"
       - "traefik.http.routers.katalog-downloads.service=katalog-api"
+      # Short kata links /k/<id> redirect to the kata page; the api resolves them.
+      - "traefik.http.routers.katalog-shortlinks.rule=(Host(`www.${BASE_DOMAIN}`) || Host(`www.katalog.localhost`)) && PathPrefix(`/k/`)"
+      - "traefik.http.routers.katalog-shortlinks.tls=true"
+      - "traefik.http.routers.katalog-shortlinks.service=katalog-api"
       - "traefik.http.services.katalog-api.loadbalancer.server.port=8080"
     healthcheck:
       <<: *go-healthcheck
@@ -252,7 +270,7 @@ services:
       - "127.0.0.1:${DEV_MCP_PORT:-8281}:8081"
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.katalog-mcp.rule=Host(`www.${BASE_DOMAIN}`) && PathPrefix(`/mcp`)"
+      - "traefik.http.routers.katalog-mcp.rule=(Host(`www.${BASE_DOMAIN}`) || Host(`www.katalog.localhost`)) && PathPrefix(`/mcp`)"
       - "traefik.http.routers.katalog-mcp.tls=true"
       - "traefik.http.routers.katalog-mcp.service=katalog-mcp"
       - "traefik.http.services.katalog-mcp.loadbalancer.server.port=8081"
@@ -284,7 +302,7 @@ services:
       - ./data/git:/var/lib/katalog/git
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.katalog-git.rule=Host(`www.${BASE_DOMAIN:?set in development/.env}`) && PathPrefix(`/git/`)"
+      - "traefik.http.routers.katalog-git.rule=(Host(`www.${BASE_DOMAIN:?set in development/.env}`) || Host(`www.katalog.localhost`)) && PathPrefix(`/git/`)"
       - "traefik.http.routers.katalog-git.tls=true"
       - "traefik.http.routers.katalog-git.service=katalog-git"
       - "traefik.http.services.katalog-git.loadbalancer.server.port=8082"
@@ -323,20 +341,22 @@ services:
     # npm ci only when the lockfile is newer than the last install.
     # node_modules/.bin/ng rather than npx: npx as PID 1 logs "npm error
     # signal SIGTERM" on every stop. $$ defers expansion to the container.
-    command: ["sh", "-c", "[ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; exec node_modules/.bin/ng serve www --host 0.0.0.0 --port 4400 --allowed-hosts www.${BASE_DOMAIN} $${NG_POLL:+--poll $$NG_POLL}"]
+    command: ["sh", "-c", "[ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; exec node_modules/.bin/ng serve www --host 0.0.0.0 --port 4400 --allowed-hosts www.${BASE_DOMAIN} --allowed-hosts www.katalog.localhost $${NG_POLL:+--poll $$NG_POLL}"]
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.katalog-ui.rule=Host(`www.${BASE_DOMAIN}`)"
+      - "traefik.http.routers.katalog-ui.rule=Host(`www.${BASE_DOMAIN}`) || Host(`www.katalog.localhost`)"
       - "traefik.http.routers.katalog-ui.tls=true"
       # Lowest priority, so /api and /mcp win.
       - "traefik.http.routers.katalog-ui.priority=1"
       - "traefik.http.routers.katalog-ui.service=katalog-ui"
       - "traefik.http.services.katalog-ui.loadbalancer.server.port=4400"
 
-  # The admin Angular app (project `admin` of the same workspace) on
-  # https://admin.${BASE_DOMAIN}. Shares node_modules with `ui`, so it never
-  # installs: it waits until ui's npm ci is done. Its own Angular cache, so two
-  # dev servers don't write the same one.
+  # The admin Angular app (project `admin` of the same workspace) at
+  # https://www.${BASE_DOMAIN}/admin/. Its baseHref /admin/ (angular.json) is
+  # also the dev server's serve path, so Traefik passes /admin through
+  # unstripped and hot reload works over the same path. Shares node_modules
+  # with `ui`, so it never installs: it waits until ui's npm ci is done. Its
+  # own Angular cache, so two dev servers don't write the same one.
   admin-ui:
     image: node:24-bookworm-slim
     profiles: [ui]
@@ -353,16 +373,25 @@ services:
       - ../frontend:/app
       - ./data/ui/node_modules:/app/node_modules
       - ./data/ui/angular-cache-admin:/app/.angular
-    command: ["sh", "-c", "until [ node_modules/.package-lock.json -nt package-lock.json ]; do sleep 2; done; exec node_modules/.bin/ng serve admin --host 0.0.0.0 --port 4401 --allowed-hosts admin.${BASE_DOMAIN} $${NG_POLL:+--poll $$NG_POLL}"]
+    command: ["sh", "-c", "until [ node_modules/.package-lock.json -nt package-lock.json ]; do sleep 2; done; exec node_modules/.bin/ng serve admin --host 0.0.0.0 --port 4401 --allowed-hosts www.${BASE_DOMAIN} --allowed-hosts www.katalog.localhost $${NG_POLL:+--poll $$NG_POLL}"]
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.katalog-admin-ui.rule=Host(`admin.${BASE_DOMAIN}`)"
+      # /admin and everything below it; beats the ui's catch-all (priority 1).
+      # `/administrator` is not matched: the rule needs `/admin` or `/admin/`.
+      - "traefik.http.routers.katalog-admin-ui.rule=(Host(`www.${BASE_DOMAIN}`) || Host(`www.katalog.localhost`)) && (Path(`/admin`) || PathPrefix(`/admin/`))"
       - "traefik.http.routers.katalog-admin-ui.tls=true"
-      - "traefik.http.routers.katalog-admin-ui.priority=1"
       - "traefik.http.routers.katalog-admin-ui.service=katalog-admin-ui"
       - "traefik.http.services.katalog-admin-ui.loadbalancer.server.port=4401"
+      # The former admin host: every path redirects to the same path below
+      # www/admin/ (302, so browsers cache nothing while this may change).
+      - "traefik.http.routers.katalog-admin-old.rule=Host(`admin.${BASE_DOMAIN}`) || Host(`admin.katalog.localhost`)"
+      - "traefik.http.routers.katalog-admin-old.tls=true"
+      - "traefik.http.routers.katalog-admin-old.service=noop@internal"
+      - "traefik.http.routers.katalog-admin-old.middlewares=katalog-admin-old"
+      - "traefik.http.middlewares.katalog-admin-old.redirectregex.regex=^https?://admin\\.([^/:]+)(:[0-9]+)?/?(.*)$$"
+      - "traefik.http.middlewares.katalog-admin-old.redirectregex.replacement=https://www.$${1}/admin/$${3}"
 
-  # https://www.${BASE_DOMAIN} and https://admin.${BASE_DOMAIN} on :443. Reads
+  # https://www.${BASE_DOMAIN} (and the redirecting admin.${BASE_DOMAIN}) on :443. Reads
   # the routers from the other services' labels through the docker socket and
   # reaches them on the compose network. Binds the same :443 as the selfservice
   # and portal stacks: run one stack at a time. The certificate is kept in
@@ -380,8 +409,7 @@ services:
     ports:
       - "443:443"
       - "127.0.0.1:8295:8080"
-    # The only env_file in the stack: lego's HTTPREQ_* credentials, which
-    # nothing else receives. Without it Traefik still routes, on its own
+    # lego's HTTPREQ_* credentials, which nothing else receives. Without it Traefik still routes, on its own
     # self-signed certificate; `dev up` says so.
     env_file:
       - path: ./traefik.env

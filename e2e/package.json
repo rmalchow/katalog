@@ -1,0 +1,13 @@
+{
+  "name": "katalog-e2e",
+  "private": true,
+  "description": "Playwright end-to-end suite against the local stack on https://www.katalog.localhost (development/dev e2e).",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.0",
+    "@types/node": "24.10.1"
+  }
+}
