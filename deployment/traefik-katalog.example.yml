@@ -21,7 +21,7 @@
 http:
   routers:
     katalog-api:
-      rule: Host(`www.ktlg.dev`) && (PathPrefix(`/api`) || PathPrefix(`/oauth/`) || Path(`/.well-known/oauth-authorization-server`) || PathPrefix(`/.well-known/oauth-protected-resource/`) || PathPrefix(`/k/`) || Path(`/install.sh`) || Path(`/uninstall.sh`) || PathPrefix(`/downloads/`))
+      rule: Host(`www.ktlg.dev`) && (PathPrefix(`/api`) || PathPrefix(`/oauth/`) || Path(`/.well-known/oauth-authorization-server`) || PathPrefix(`/.well-known/oauth-protected-resource/`) || PathPrefix(`/k/`) || Path(`/install.sh`) || Path(`/uninstall.sh`) || Path(`/uninstall.sh`) || PathPrefix(`/downloads/`))
       entrypoints: https
       tls: &katalog-tls
         certResolver: letsEncrypt
