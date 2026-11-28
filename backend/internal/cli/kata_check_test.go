@@ -99,7 +99,7 @@ func TestKataCheckAdvice(t *testing.T) {
 		fakeDisclosure+"\n",
 		"Queued (4 of 10 dry runs used in the last 24 hours). Waiting up to 100 s …\n",
 		"main (3f9ab27): advice · 1 advice · anthropic/claude-haiku-5.5 via OpenRouter\n",
-		"ADVICE", "checkability", "katalog.yaml:31", "clean-cancellation#2: ", "→ Name the synchronisation you expect.\n",
+		"ADVICE", "Checkability", "katalog.yaml:31", "clean-cancellation#2: ", "→ Name the synchronisation you expect.\n",
 		"Summary: Clear task and fitting starter code.\n")
 	if strings.Contains(stdout, "\x1b") {
 		t.Errorf("control character in output: %q", stdout)

@@ -83,7 +83,9 @@ backend:test:
     POSTGRES_DB: katalog
     KATALOG_TEST_DATABASE_URL: postgres://katalog:katalog-ci@postgres:5432/katalog?sslmode=disable
   script:
-    - backend/scripts/test.sh
+    # The runner is far slower than a laptop: the database-backed packages (-race, migrations per
+    # test) take several minutes each there, so Go's default 10-minute package timeout is too short.
+    - backend/scripts/test.sh -timeout 45m
 
 # Both Angular apps: production build, then the unit tests (vitest + jsdom).
 frontend:check:
