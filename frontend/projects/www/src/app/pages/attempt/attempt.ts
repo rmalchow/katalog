@@ -17,18 +17,13 @@ import {
   List,
   Notice,
   NotFound,
-  ObjectivesProgress,
-  progressHint,
   Page,
   Passed,
-  Props,
   Row,
   Section,
   Session,
   Status,
   Time,
-  formatDate,
-  formatRelative,
   leadTech,
   messageFor,
   type AttemptDetail,
@@ -37,28 +32,20 @@ import {
   type QueryParams,
   type SearchResponse,
   type SharedActivity,
-  type Prop,
   type QuestionnairePage,
   type Review,
   type Questionnaire,
   type Submission,
-  type Trust,
   UnsavedInput,
 } from '@katalog/shared';
 import { PageTitle } from '../../title-strategy';
 import { QUESTIONNAIRE_STATUS } from '../profile/questionnaires/status';
+import { AttemptSummary } from './attempt-summary';
 import { markPassedSeen, onDay, passedSeen } from './passed-moment';
 import { PlatformReview } from './platform-review';
 import { ReviewForm } from './review-form';
 import { ReviewWaiting, type ReviewStrip } from './review-waiting';
 import { kindLabels, trust, verdict } from './review-labels';
-
-/** "Pass" in the props (platform-reviews Decision 18). */
-const passTrust: Record<Trust, string> = {
-  self_reported: 'Self-reported',
-  trusted: 'Trusted (platform review)',
-  reviewer: 'Reviewer',
-};
 
 /**
  * Refusals of POST …/ai-review (platform-reviews Decision 4). The api's message carries the numbers and
@@ -82,7 +69,7 @@ const REVIEW_POLL_MS = 15 * 1000;
 @Component({
   selector: 'kt-attempt-page',
   imports: [
-    RouterLink, Action, Badge, Confirm, CopyCommand, Field, ErrorAlert, Icon, Identifier, List, NotFound, Notice, ObjectivesProgress, Page, Passed, Props, Row, Section,
+    RouterLink, Action, AttemptSummary, Badge, Confirm, CopyCommand, Field, ErrorAlert, Icon, Identifier, List, NotFound, Notice, Page, Passed, Row, Section,
     Status, Time, ReviewForm, PlatformReview, ReviewWaiting,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -102,7 +89,6 @@ export class AttemptPage {
   protected readonly notFound = signal(false);
   protected readonly ATTEMPT_STATUS = ATTEMPT_STATUS;
   protected readonly trust = trust;
-  protected readonly progressHint = progressHint;
   protected readonly kindLabels = kindLabels;
   protected readonly verdict = verdict;
   protected readonly QUESTIONNAIRE_STATUS = QUESTIONNAIRE_STATUS;
@@ -248,22 +234,11 @@ export class AttemptPage {
     return a ? a.cloneUrl || `${location.origin}/git/${a.learner}/${a.name}.git` : '';
   });
   protected readonly titles = computed(() => new Map((this.attempt()?.objectives ?? []).map((o) => [o.id, o.title])));
-  protected readonly lede = computed(() => {
+  /** The page heading names whose attempt it is; the kata's title heads the summary card (attempt-summary Decision 1). */
+  protected readonly heading = computed(() => {
     const a = this.attempt();
-    return a ? `Attempt by @${a.learner} · started ${formatRelative(new Date(a.startedAt), new Date())}` : '';
-  });
-  protected readonly props = computed<Prop[]>(() => {
-    const a = this.attempt();
-    if (!a) return [];
-    return [
-      { label: 'Kata', value: `${a.kata.owner}/${a.kata.name}`, mono: true },
-      { label: 'Version', value: a.version, mono: true },
-      { label: 'Progress', value: `${a.progress.met} of ${a.progress.total} objectives met` },
-      { label: 'Submissions', value: a.submissionCount },
-      { label: 'Started', value: formatDate(new Date(a.startedAt), true) },
-      { label: 'Last activity', value: formatRelative(new Date(a.lastActivityAt), new Date()) },
-      ...(a.status === 'passed' && a.passedTrust ? [{ label: 'Pass', value: passTrust[a.passedTrust] }] : []),
-    ];
+    if (!a) return 'Attempt';
+    return this.isLearner() ? 'Your attempt' : `Attempt by @${a.learner}`;
   });
 
   constructor() {

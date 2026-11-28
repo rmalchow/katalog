@@ -2,22 +2,13 @@
   <kt-not-found><a ktAction icon="kata" routerLink="/katas">Browse katas</a></kt-not-found>
 } @else {
   @let a = attempt();
+  <!-- attempt-summary design.md Decision 1: the kata's title, link and progress live in the summary card. -->
   <kt-page
-    [heading]="a?.kata?.title ?? 'Attempt'"
-    [lede]="lede()"
+    [heading]="heading()"
     [crumbs]="[{ label: 'Attempts', link: '/katas/attempts' }, { label: a?.name ?? id() }]"
   >
     @if (a) {
       <kt-status badges [value]="a.status" [map]="ATTEMPT_STATUS" />
-    }
-    @if (a && a.kata.available !== false) {
-      <a ktAction actions icon="kata" [routerLink]="['/katas', a.kata.owner, a.kata.name]">Kata page</a>
-    }
-    @if (a && a.kata.available === false) {
-      <p meta class="muted" data-testid="kata-private">{{ a.kata.owner }}/{{ a.kata.name }}: {{ a.kata.title }}. The author has made this kata private.</p>
-    }
-    @if (a) {
-      <kt-objectives-progress meta class="progress" [met]="a.progress.met" [total]="a.progress.total" [hint]="progressHint(a)" />
     }
 
     <kt-error-alert [error]="error()" />
@@ -48,7 +39,7 @@
         </kt-passed>
       }
 
-      <kt-props [items]="props()" [columns]="3" />
+      <kt-attempt-summary [attempt]="a" [own]="isLearner()" />
 
       @if (isLearner()) {
         <kt-section heading="Continue" icon="terminal">

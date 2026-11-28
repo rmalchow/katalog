@@ -693,4 +693,58 @@ describe('AttemptPage platform reviews', () => {
     });
     expect(el.textContent).toContain('Trusted (platform review)');
   });
+
+  describe('summary card (attempt-summary)', () => {
+    it('heads the page by whose attempt it is', async () => {
+      const { el } = await openAi('bob', onRequest);
+      expect(el.querySelector('h1')?.textContent?.trim()).toBe('Your attempt');
+      TestBed.resetTestingModule();
+      const { el: other } = await openAi('alice', onRequest);
+      expect(other.querySelector('h1')?.textContent?.trim()).toBe('Attempt by @bob');
+    });
+
+    it('shows the kata title, links owner/name and version to the kata, and the facts as term/value pairs', async () => {
+      const { el } = await openAi('bob', onRequest, (a) => (a.kata.languages = ['go']));
+      const card = el.querySelector('[data-testid="attempt-summary"]')!;
+      expect(card.querySelector('h2')?.textContent?.trim()).toBe('Worker pool with channels');
+      const link = card.querySelector<HTMLAnchorElement>('[data-testid="attempt-summary-kata"]')!;
+      expect(link.getAttribute('href')).toBe('/katas/alice/go-worker-pool');
+      expect(link.textContent).toContain('alice/go-worker-pool');
+      expect(link.textContent).toContain('v1.0.0');
+      expect(card.querySelector('kt-tech-tile')?.getAttribute('data-tech')).toBe('go');
+      const terms = [...card.querySelectorAll('dl dt')].map((d) => d.textContent?.trim());
+      expect(terms).toEqual(['Submissions', 'Started', 'Last activity']);
+      expect(card.querySelector('dl dd')?.textContent?.trim()).toBe('1');
+      expect(card.querySelectorAll('dl dd time[datetime]').length).toBe(2);
+    });
+
+    it('draws the progress as a labelled ring, in the warm accent for the learner only', async () => {
+      const { el } = await openAi('bob', onRequest);
+      const ring = el.querySelector('[data-testid="attempt-summary"] kt-objectives-progress')!;
+      expect(ring.getAttribute('data-size')).toBe('lg');
+      expect(ring.getAttribute('data-tone')).toBe('ember');
+      const bar = ring.querySelector('[role=progressbar]')!;
+      expect(bar.getAttribute('aria-valuenow')).toBe('2');
+      expect(bar.getAttribute('aria-valuemax')).toBe('3');
+      expect(bar.getAttribute('aria-label')).toBe('2 of 3 objectives met');
+      TestBed.resetTestingModule();
+      const { el: other } = await openAi('alice', onRequest);
+      expect(other.querySelector('[data-testid="attempt-summary"] kt-objectives-progress')?.getAttribute('data-tone')).toBe('primary');
+    });
+
+    it('marks a passed attempt with the rosette, a Passed badge and the pass trust', async () => {
+      const { el } = await openAi('alice', onRequest, (a) => {
+        a.status = 'passed';
+        a.passedAt = '2026-11-28T15:42:41Z';
+        a.passedTrust = 'trusted';
+        a.progress = { met: 3, total: 3 };
+      });
+      const card = el.querySelector('[data-testid="attempt-summary"]')!;
+      expect(card.getAttribute('data-passed')).toBe('true');
+      expect(card.querySelector('kt-illustration[data-name="pass"]')).not.toBeNull();
+      expect(card.querySelector('[data-testid="attempt-summary-passed"]')?.textContent).toContain('Passed');
+      expect(card.querySelector('kt-objectives-progress')?.getAttribute('data-tone')).toBe('ok');
+      expect(card.textContent).toContain('Trusted (platform review)');
+    });
+  });
 });
