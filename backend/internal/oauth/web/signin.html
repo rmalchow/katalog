@@ -1,21 +1,25 @@
 {{template "head" "Sign in"}}
-<h1>Sign in to continue to {{.ClientName}}</h1>
+<h1>Sign in</h1>
+<p class="muted">to continue to <strong>{{.ClientName}}</strong></p>
+{{if .Error}}<p class="notice bad" role="alert">{{icon "alert"}}<span>{{.Error}}</span></p>{{end}}
 {{if .PasswordAuth}}
-<form id="signin" method="post" action="/api/v1/auth/login"><!-- without JS nothing leaks into the URL; oauth.js submits JSON -->
+<form id="signin" class="stack" method="post" action="/oauth/signin">
+  {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+  {{end}}
   <label for="email">Email</label>
-  <input id="email" name="email" type="email" autocomplete="username" required>
+  <input id="email" name="email" type="email" autocomplete="username" value="{{.Email}}" required>
   <label for="password">Password</label>
   <input id="password" name="password" type="password" autocomplete="current-password" required>
-  <p id="signin-message" class="error" role="alert" hidden></p>
-  <button type="submit">Sign in</button>
+  <button type="submit" class="primary wide">Sign in</button>
 </form>
 {{end}}
 {{if .Providers}}
+{{if .PasswordAuth}}<p class="divider"><span>or</span></p>{{end}}
 <ul class="providers">
-  {{range .Providers}}<li><a class="button" href="{{.URL}}">Sign in with {{.Name}}</a></li>
+  {{range .Providers}}<li><a class="button wide" href="{{.URL}}">Sign in with {{.Name}}</a></li>
   {{end}}
 </ul>
 {{end}}
 {{if not (or .PasswordAuth .Providers)}}<p>No sign-in method is available on this instance.</p>{{end}}
-{{if .SignupURL}}<p><a href="{{.SignupURL}}">Create an account</a></p>{{end}}
+{{if .SignupURL}}<p class="muted small">No account yet? <a href="{{.SignupURL}}">Create an account</a></p>{{end}}
 {{template "foot"}}

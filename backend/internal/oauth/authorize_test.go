@@ -108,6 +108,14 @@ func TestAuthorizeSignInPage(t *testing.T) {
 	if !strings.Contains(body, `id="signin"`) || !strings.Contains(body, "https://www.katalog.test/signup") {
 		t.Error("password form or signup link missing")
 	}
+	for _, want := range []string{`action="/oauth/signin"`, `name="code_challenge" value="` + testChallenge + `"`, `class="card"`, `class="brand"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("sign-in page lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "<script") || rec.Header().Get("Content-Security-Policy") != pageCSP {
+		t.Errorf("sign-in page has a script or another CSP: %q", rec.Header().Get("Content-Security-Policy"))
+	}
 
 	if err := s.DB.Model(&instance.Settings{}).Where("true").Updates(map[string]any{"password_auth": false, "self_signup": false}).Error; err != nil {
 		t.Fatal(err)
@@ -128,14 +136,28 @@ func TestAuthorizeConsentPage(t *testing.T) {
 	u := createUser(t, s, "ruben")
 	rec := authDo(s, u, http.MethodGet, authQuery())
 	body := rec.Body.String()
-	for _, want := range []string{"app", "ruben", "not verified", "Katalog MCP server", "127.0.0.1:19876", scopeDescription(ScopeGitWrite), `name="code_challenge" value="` + testChallenge + `"`} {
+	for _, want := range []string{
+		`<h1 class="client-name">app</h1>`, "@ruben", `<span class="avatar" aria-hidden="true">R</span>`, "not verified", "Unverified application",
+		"For: Katalog MCP server", "<strong>127.0.0.1:19876</strong> (an app on this computer)", "Push to the repositories you can write to",
+		"Cannot change your account security", `formaction="/oauth/signout"`, `form="consent"`, `id="consent"`,
+		`name="decision" value="allow" class="primary"`, `name="decision" value="deny" class="secondary"`,
+		`name="code_challenge" value="` + testChallenge + `"`, `class="brand"`,
+	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("consent page lacks %q", want)
 		}
 	}
+	if strings.Contains(body, "<script") || strings.Contains(body, " style=") || strings.Contains(body, `class="origin verified"`) {
+		t.Errorf("consent page has a script, an inline style or a verified mark for a dynamic client:\n%s", body)
+	}
 	h := rec.Header()
-	if !strings.Contains(h.Get("Content-Security-Policy"), "frame-ancestors 'none'") || h.Get("X-Frame-Options") != "DENY" || h.Get("Cache-Control") != "no-store" {
+	if h.Get("Content-Security-Policy") != pageCSP || h.Get("X-Frame-Options") != "DENY" || h.Get("Cache-Control") != "no-store" {
 		t.Errorf("security headers: %v", h)
+	}
+	for _, d := range []string{"frame-ancestors 'none'", "default-src 'none'"} {
+		if !strings.Contains(pageCSP, d) || strings.Contains(pageCSP, "script-src") {
+			t.Errorf("CSP %q: wants %q and no script-src", pageCSP, d)
+		}
 	}
 
 	now := time.Now()
@@ -144,8 +166,31 @@ func TestAuthorizeConsentPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	body = authDo(s, u, http.MethodGet, authQuery(func(q url.Values) { q.Set("client_id", md.ClientID) })).Body.String()
-	if !strings.Contains(body, "tools.example.org") || strings.Contains(body, "not verified") {
+	if !strings.Contains(body, `class="origin verified"`) || !strings.Contains(body, "from tools.example.org") || strings.Contains(body, "not verified") {
 		t.Errorf("metadata-document consent page:\n%s", body)
+	}
+
+	body = authDo(s, u, http.MethodGet, authQuery(func(q url.Values) {
+		q.Set("client_id", "katalog-cli")
+		q.Set("redirect_uri", "http://127.0.0.1:49731/callback")
+		q.Set("resource", "https://www.katalog.test/api")
+	})).Body.String()
+	if !strings.Contains(body, `class="origin verified"`) || !strings.Contains(body, "Built into Katalog") || !strings.Contains(body, "For: Katalog API") {
+		t.Errorf("built-in client consent page:\n%s", body)
+	}
+}
+
+func TestRedirectTarget(t *testing.T) {
+	for raw, want := range map[string][2]string{
+		"http://127.0.0.1:61489/callback":              {"127.0.0.1:61489", "an app on this computer"},
+		"http://localhost:61489/callback":              {"localhost:61489", "an app on this computer"},
+		"http://[::1]:5000/cb":                         {"[::1]:5000", "an app on this computer"},
+		"cursor://anysphere.cursor-mcp/oauth/callback": {"cursor://anysphere.cursor-mcp", "an app on this computer"},
+		"https://claude.ai/api/mcp/auth_callback":      {"claude.ai", "a website"},
+	} {
+		if target, note := redirectTarget(raw); target != want[0] || note != want[1] {
+			t.Errorf("%s: %q %q", raw, target, note)
+		}
 	}
 }
 
@@ -177,7 +222,7 @@ func TestAssets(t *testing.T) {
 	s := newTestServer(t)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /oauth/assets/{file}", s.Assets)
-	for file, status := range map[string]int{"oauth.css": 200, "oauth.js": 200, "signin.html": 404} {
+	for file, status := range map[string]int{"oauth.css": 200, "oauth.js": 404, "signin.html": 404} {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/oauth/assets/"+file, nil))
 		if rec.Code != status {

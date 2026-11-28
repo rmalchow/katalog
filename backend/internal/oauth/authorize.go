@@ -143,33 +143,75 @@ type signInData struct {
 	PasswordAuth bool
 	Providers    []providerLink
 	SignupURL    string
+	Hidden       []hiddenField
+	Email, Error string // after a failed sign-in: the address typed and what went wrong
+}
+
+// authorizeURL is the authorization request as a same-origin URL, rebuilt from the parameters
+// the pages carry; sign-in and sign-out return there.
+func authorizeURL(p url.Values) string {
+	q := url.Values{}
+	for _, k := range authParams {
+		if v, ok := p[k]; ok {
+			q[k] = v
+		}
+	}
+	return "/oauth/authorize?" + q.Encode()
+}
+
+// hiddenFields carries the authorization request through a form.
+func hiddenFields(p url.Values) []hiddenField {
+	var out []hiddenField
+	for _, k := range authParams {
+		for _, v := range p[k] {
+			out = append(out, hiddenField{k, v})
+		}
+	}
+	return out
 }
 
 func (s *Server) signInPage(w http.ResponseWriter, r *http.Request, ar *authRequest) {
+	s.renderSignIn(w, r, ar, http.StatusOK, "", "")
+}
+
+func (s *Server) renderSignIn(w http.ResponseWriter, r *http.Request, ar *authRequest, status int, email, problem string) {
 	st, err := instance.Get(r.Context(), s.DB)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "instance settings", "err", err)
 		renderError(w, http.StatusInternalServerError, "Something went wrong", "Please try again.")
 		return
 	}
-	d := signInData{ClientName: ar.client.Name, PasswordAuth: st.PasswordAuth}
-	returnTo := url.QueryEscape(r.URL.RequestURI())
+	d := signInData{ClientName: ar.client.Name, PasswordAuth: st.PasswordAuth, Hidden: hiddenFields(ar.params), Email: email, Error: problem}
+	returnTo := url.QueryEscape(authorizeURL(ar.params))
 	for _, p := range s.Cfg.Providers {
 		d.Providers = append(d.Providers, providerLink{p.Name, "/api/v1/auth/oidc/" + url.PathEscape(p.ID) + "/start?returnTo=" + returnTo})
 	}
 	if st.SelfSignup {
 		d.SignupURL = s.Cfg.PublicURL + "/signup"
 	}
-	render(w, http.StatusOK, "signin.html", d)
+	render(w, status, "signin.html", d)
 }
 
 type hiddenField struct{ Name, Value string }
 
+// clientOrigin is the line under the client's name: where the client comes from, and whether
+// Katalog has verified that (design.md "Verified clients").
+type clientOrigin struct {
+	Text     string
+	Verified bool
+}
+
+type permission struct {
+	Icon, Text string
+	Denied     bool
+}
+
 type consentData struct {
-	InstanceName, ClientName, VerifiedHost, Handle, ResourceName, RedirectTarget string
-	Unverified                                                                   bool
-	Scopes                                                                       []string
-	Hidden                                                                       []hiddenField
+	InstanceName, ClientName, Handle, Initial, ResourceName, RedirectTarget, RedirectNote string
+	Origin                                                                                clientOrigin
+	Unverified                                                                            bool
+	Permissions                                                                           []permission
+	Hidden                                                                                []hiddenField
 }
 
 func (s *Server) consentPage(w http.ResponseWriter, r *http.Request, ar *authRequest, user *identity.User) {
@@ -179,14 +221,11 @@ func (s *Server) consentPage(w http.ResponseWriter, r *http.Request, ar *authReq
 		renderError(w, http.StatusInternalServerError, "Something went wrong", "Please try again.")
 		return
 	}
+	target, note := redirectTarget(ar.redirectURI)
 	d := consentData{
-		InstanceName: name, ClientName: ar.client.Name, Handle: user.Handle,
-		Unverified: ar.client.Kind == KindDynamic, RedirectTarget: redirectTarget(ar.redirectURI),
-	}
-	if ar.client.Kind == KindMetadataDocument {
-		if u, err := url.Parse(ar.client.ClientID); err == nil {
-			d.VerifiedHost = u.Host
-		}
+		InstanceName: name, ClientName: ar.client.Name, Handle: user.Handle, Initial: initial(user.Handle),
+		Origin: originOf(ar.client, name), Unverified: ar.client.Kind == KindDynamic,
+		RedirectTarget: target, RedirectNote: note, Hidden: hiddenFields(ar.params),
 	}
 	if ar.resource != nil {
 		d.ResourceName = name + " API"
@@ -195,25 +234,133 @@ func (s *Server) consentPage(w http.ResponseWriter, r *http.Request, ar *authReq
 		}
 	}
 	for _, sc := range ar.scopes {
-		d.Scopes = append(d.Scopes, scopeDescription(sc))
+		d.Permissions = append(d.Permissions, scopePermission(sc, name))
 	}
-	for _, k := range authParams {
-		for _, v := range ar.params[k] {
-			d.Hidden = append(d.Hidden, hiddenField{k, v})
-		}
-	}
+	d.Permissions = append(d.Permissions, permission{Icon: "shield-off", Denied: true,
+		Text: "Cannot change your account security: password, sign-in methods, tokens and connected applications"})
 	render(w, http.StatusOK, "consent.html", d)
 }
 
-// redirectTarget is how the consent page names where the user goes next: host and port for http(s)
-// ("127.0.0.1:19876"), scheme and host for private-use schemes ("cursor://anysphere.cursor-mcp").
-func redirectTarget(raw string) string {
+// scopePermission is a scope as one line of the consent page's permission list.
+func scopePermission(sc, instanceName string) permission {
+	switch sc {
+	case ScopeKatalog:
+		return permission{Icon: "book", Text: "Use " + instanceName + " as you: katas, attempts, reviews and your profile"}
+	case ScopeGitRead:
+		return permission{Icon: "download", Text: "Clone and fetch the repositories you can read"}
+	case ScopeGitWrite:
+		return permission{Icon: "upload", Text: "Push to the repositories you can write to"}
+	}
+	return permission{Icon: "info", Text: scopeDescription(sc)}
+}
+
+// originOf says where a client comes from. Only what Katalog itself established counts as verified:
+// its own built-in clients, and the host a client ID metadata document was fetched from over https.
+// A dynamically registered client asserted everything about itself, so no host is shown for it.
+func originOf(c *Client, instanceName string) clientOrigin {
+	switch c.Kind {
+	case KindBuiltin:
+		return clientOrigin{"Built into " + instanceName, true}
+	case KindMetadataDocument:
+		if u, err := url.Parse(c.ClientID); err == nil && u.Host != "" {
+			return clientOrigin{"from " + u.Host, true}
+		}
+	}
+	return clientOrigin{"Unverified application: it registered itself", false}
+}
+
+// initial is the avatar letter of a handle.
+func initial(handle string) string {
+	for _, r := range handle {
+		return strings.ToUpper(string(r))
+	}
+	return "?"
+}
+
+// redirectTarget is how the consent page names where the user goes next, and what that is: host and
+// port for http(s) ("127.0.0.1:19876"), scheme and host for private-use schemes
+// ("cursor://anysphere.cursor-mcp"). Loopback hosts and private-use schemes reach an app on the
+// user's own computer; any other https host is a website.
+func redirectTarget(raw string) (target, note string) {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return raw
+		return raw, ""
 	}
-	if u.Scheme == "http" || u.Scheme == "https" {
-		return u.Host
+	switch u.Scheme {
+	case "http", "https":
+		switch u.Hostname() {
+		case "localhost", "127.0.0.1", "::1":
+			return u.Host, "an app on this computer"
+		}
+		return u.Host, "a website"
 	}
-	return u.Scheme + "://" + u.Host
+	return u.Scheme + "://" + u.Host, "an app on this computer"
+}
+
+// SignIn serves POST /oauth/signin: the sign-in page's password form, carrying the authorization
+// request as hidden fields. Success returns to the request (303); failure shows the page again.
+// Wrap like Authorize (cross-origin protection).
+func (s *Server) SignIn(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := r.ParseForm(); err != nil {
+		renderError(w, http.StatusBadRequest, "Invalid request", "The sign-in form could not be read.")
+		return
+	}
+	ar, ok := s.parseAuthRequest(w, r, r.PostForm)
+	if !ok {
+		return
+	}
+	if s.Sessions == nil {
+		renderError(w, http.StatusInternalServerError, "Something went wrong", "Please try again.")
+		return
+	}
+	email := r.PostForm.Get("email")
+	status, problem := http.StatusForbidden, ""
+	switch err := s.Sessions.PasswordSignIn(w, r, email, r.PostForm.Get("password")); {
+	case err == nil:
+		setPageHeaders(w.Header())
+		http.Redirect(w, r, authorizeURL(ar.params), http.StatusSeeOther)
+		return
+	case errors.Is(err, identity.ErrInvalidCredentials):
+		status, problem = http.StatusUnauthorized, "Wrong email or password."
+	case errors.Is(err, identity.ErrEmailUnverified):
+		problem = "Your email address is not verified yet. Please use the link in the email we sent you."
+	case errors.Is(err, identity.ErrPending):
+		problem = "Your account is waiting for approval by an administrator."
+	case errors.Is(err, identity.ErrDisabled):
+		problem = "Your account is disabled."
+	case errors.Is(err, identity.ErrPasswordAuthDisabled):
+		problem = "Password sign-in is disabled on this instance."
+	default:
+		slog.ErrorContext(r.Context(), "password sign-in", "err", err)
+		renderError(w, http.StatusInternalServerError, "Something went wrong", "Please try again.")
+		return
+	}
+	s.renderSignIn(w, r, ar, status, email, problem)
+}
+
+// SignOut serves POST /oauth/signout: the consent page's "Not you? Sign out", submitting the consent
+// form's hidden fields. It ends the session and returns to the request (303), which then shows the
+// sign-in page. Wrap like Authorize (cross-origin protection and session authentication).
+func (s *Server) SignOut(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := r.ParseForm(); err != nil {
+		renderError(w, http.StatusBadRequest, "Invalid request", "The sign-out form could not be read.")
+		return
+	}
+	ar, ok := s.parseAuthRequest(w, r, r.PostForm)
+	if !ok {
+		return
+	}
+	if s.Sessions == nil {
+		renderError(w, http.StatusInternalServerError, "Something went wrong", "Please try again.")
+		return
+	}
+	if err := s.Sessions.SignOut(w, r); err != nil {
+		slog.ErrorContext(r.Context(), "sign out", "err", err)
+		renderError(w, http.StatusInternalServerError, "Something went wrong", "Please try again.")
+		return
+	}
+	setPageHeaders(w.Header())
+	http.Redirect(w, r, authorizeURL(ar.params), http.StatusSeeOther)
 }

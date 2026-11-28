@@ -1,0 +1,20 @@
+{{/* The layout every OAuth page shares: top bar with the Katalog mark, one centred card. No scripts. */}}
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{.}} · Katalog</title>
+<link rel="stylesheet" href="/oauth/assets/oauth.css">
+</head>
+<body>
+<header class="top">
+  <span class="brand">{{icon "mark"}}<span>Katalog</span></span>
+</header>
+<main>
+<div class="card">{{end}}
+{{define "foot"}}</div>
+</main>
+</body>
+</html>{{end}}

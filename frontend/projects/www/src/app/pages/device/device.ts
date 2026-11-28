@@ -18,7 +18,7 @@ type State = 'enter' | 'confirm' | 'done' | 'problem';
             @case ('enter') {
               <form class="kit-form" (ngSubmit)="lookup(code)">
                 <kt-field label="Code from your terminal" [error]="fieldError()" required>
-                  <input name="code" [(ngModel)]="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+                  <input class="code-input kit-mono" name="code" [(ngModel)]="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
                 </kt-field>
                 <button ktAction tone="primary" type="submit" [busy]="busy()">Continue</button>
               </form>
@@ -55,6 +55,8 @@ type State = 'enter' | 'confirm' | 'done' | 'problem';
   styles: `
     :host { display: contents; }
     .code { font-size: 2.25rem; letter-spacing: 0.2em; margin: 0; }
+    /* consent-page: the code is typed as large and monospaced as it is shown. */
+    .code-input { height: auto; padding-block: var(--space-2); font-size: var(--font-size-2xl); letter-spacing: 0.2em; text-transform: uppercase; }
   `,
 })
 export class DevicePage {

@@ -1,19 +1,26 @@
 {{template "head" "Authorize application"}}
-<h1>{{.ClientName}}</h1>
-{{if .VerifiedHost}}<p>from <strong>{{.VerifiedHost}}</strong></p>{{end}}
-<p>wants to use your {{.InstanceName}} account <strong>{{.Handle}}</strong></p>
-<ul class="scopes">
-  {{range .Scopes}}<li>{{.}}</li>
+<div class="client">
+  <h1 class="client-name">{{.ClientName}}</h1>
+  {{if .Origin.Verified}}<p class="origin verified">{{icon "verified"}}<span>{{.Origin.Text}}</span></p>
+  {{else}}<p class="origin">{{icon "info"}}<span>{{.Origin.Text}}</span></p>{{end}}
+</div>
+<p class="lead">wants to access your account</p>
+<div class="account">
+  <span class="avatar" aria-hidden="true">{{.Initial}}</span>
+  <span class="handle">@{{.Handle}}</span>
+  <span class="signout">Not you? <button type="submit" form="consent" formaction="/oauth/signout" class="link">Sign out</button></span>
+</div>
+<h2 class="perms-title">What it can do</h2>
+<ul class="perms">
+  {{range .Permissions}}<li{{if .Denied}} class="denied"{{end}}>{{icon .Icon}}<span>{{.Text}}</span></li>
   {{end}}
 </ul>
-{{if .ResourceName}}<p>For: {{.ResourceName}}</p>{{end}}
-<p>You will be sent back to {{.RedirectTarget}}</p>
-{{if .Unverified}}<p class="warning">"{{.ClientName}}" is the name the application gave itself; {{.InstanceName}} has not verified it.</p>{{end}}
-<form method="post" action="/oauth/authorize">
+{{if .Unverified}}<p class="notice warn">{{icon "warn"}}<span>"{{.ClientName}}" is the name the application gave itself; {{.InstanceName}} has not verified it.</span></p>{{end}}
+<p class="details">{{if .ResourceName}}For: {{.ResourceName}} · {{end}}You will be sent back to <strong>{{.RedirectTarget}}</strong>{{if .RedirectNote}} ({{.RedirectNote}}){{end}}</p>
+<form id="consent" class="actions" method="post" action="/oauth/authorize">
   {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
   {{end}}
-  <button type="submit" name="decision" value="allow">Allow</button>
+  <button type="submit" name="decision" value="allow" class="primary">Allow</button>
   <button type="submit" name="decision" value="deny" class="secondary">Deny</button>
 </form>
-<p class="signout">Not {{.Handle}}? <button type="button" id="signout" class="link">Sign out</button></p>
 {{template "foot"}}

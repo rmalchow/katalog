@@ -1,20 +1,184 @@
-:root { color-scheme: light dark; --fg: #1b1b1f; --bg: #fafafa; --muted: #5c5c66; --accent: #2457c5; --warn: #8a5300; --err: #b3261e; --line: #d4d4da; }
-@media (prefers-color-scheme: dark) {
-  :root { --fg: #e6e6ea; --bg: #141418; --muted: #a0a0aa; --accent: #8fb0ff; --warn: #f0b860; --err: #ff8a80; --line: #3a3a42; }
+/* The OAuth pages (sign-in, consent, errors): Katalog's tokens from frontend/projects/shared/src/styles/_tokens.scss,
+   copied by hand (consent-page design.md). Fonts: the web app's self-hosted fonts are not served here; the stack
+   uses them when installed locally and falls back to the system UI fonts. */
+:root {
+  color-scheme: light dark;
+  --color-bg: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-surface-sunken: #fbfcfd;
+  --color-surface-hover: #eceef2;
+  --color-border: #dde1e7;
+  --color-border-strong: #868f9c;
+  --color-text: #161a20;
+  --color-text-muted: #525b68;
+  --color-text-inverse: #ffffff;
+  --color-primary: #0b5cad;
+  --color-primary-hover: #094a8c;
+  --color-primary-subtle: #eaf2fb;
+  --color-link: #0b5cad;
+  --color-topbar-bg: #ffffff;
+  --tone-ok: #1e7d3a;
+  --tone-warn: #985a00;
+  --tone-warn-bg: #fdf6e7;
+  --tone-bad: #c22f2f;
+  --tone-bad-bg: #fdeeee;
+  --tone-neutral: #525b68;
+  --shadow-section: 0 1px 2px rgb(22 26 32 / 0.04), 0 1px 3px rgb(22 26 32 / 0.06);
+  --font-sans: 'Roboto Condensed', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --radius-m: 6px;
 }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
-main { max-width: 28rem; margin: 3rem auto; padding: 0 1rem; }
-h1 { font-size: 1.5rem; margin: 0 0 .5rem; }
-label { display: block; margin-top: .75rem; font-weight: 600; }
-input { width: 100%; padding: .5rem; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 4px; }
-button, .button { display: inline-block; margin: 1rem .5rem 0 0; padding: .5rem 1rem; font: inherit; border: 1px solid var(--accent); border-radius: 4px; background: var(--accent); color: var(--bg); text-decoration: none; cursor: pointer; }
-button.secondary { background: transparent; color: var(--accent); }
-button.link { margin: 0; padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; }
-a { color: var(--accent); }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.providers { list-style: none; padding: 0; }
-.scopes li { margin: .25rem 0; }
-.warning { color: var(--warn); }
-.error { color: var(--err); }
-.signout { margin-top: 2rem; color: var(--muted); }
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #0e1116;
+    --color-surface: #161a20;
+    --color-surface-sunken: #1b2027;
+    --color-surface-hover: #232932;
+    --color-border: #2c333d;
+    --color-border-strong: #626c79;
+    --color-text: #e6e9ee;
+    --color-text-muted: #9aa3b0;
+    --color-text-inverse: #0e1116;
+    --color-primary: #7ab4ff;
+    --color-primary-hover: #9cc7ff;
+    --color-primary-subtle: #16243a;
+    --color-link: #7ab4ff;
+    --color-topbar-bg: #161a20;
+    --tone-ok: #5cc47a;
+    --tone-warn: #e0a040;
+    --tone-warn-bg: #33270f;
+    --tone-bad: #f07070;
+    --tone-bad-bg: #3a1c1c;
+    --tone-neutral: #aab2bf;
+    --shadow-section: 0 1px 2px rgb(0 0 0 / 0.3);
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: 15px/1.5 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--color-link); text-underline-offset: 0.15em; }
+a:hover { color: var(--color-primary-hover); }
+:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+svg.icon { flex: none; width: 1.125rem; height: 1.125rem; }
+
+/* Top bar: the dumbbell on its own (no tile) and the name, like the web app's shell. */
+.top {
+  display: flex;
+  align-items: center;
+  height: 3.25rem;
+  padding: 0 1rem;
+  background: var(--color-topbar-bg);
+  border-bottom: 1px solid var(--color-border);
+}
+.brand { display: flex; align-items: center; gap: 0.5rem; font-size: 1rem; font-weight: 600; }
+.brand svg { width: 1.625rem; height: 1.625rem; color: var(--color-primary); }
+
+/* One centred card. */
+main { display: flex; justify-content: center; padding: 2.5rem 1rem 4rem; }
+.card {
+  width: 100%;
+  max-width: 28rem;
+  padding: 1.5rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-section);
+}
+h1 { margin: 0 0 0.5rem; font-size: 1.625rem; line-height: 1.25; font-weight: 600; overflow-wrap: anywhere; }
+h2 { margin: 0 0 0.5rem; font-size: 0.875rem; font-weight: 600; color: var(--color-text-muted); }
+p { margin: 0 0 1rem; }
+.muted { color: var(--color-text-muted); }
+.small { font-size: 0.875rem; }
+
+/* Notices: icon and text in the tone's colour. */
+.notice { display: flex; gap: 0.5rem; align-items: flex-start; padding: 0.625rem 0.75rem; border-radius: var(--radius-m); font-size: 0.875rem; }
+.notice svg { margin-top: 0.1rem; }
+.notice.bad { color: var(--tone-bad); background: var(--tone-bad-bg); }
+.notice.warn { color: var(--tone-warn); background: var(--tone-warn-bg); }
+
+/* Controls, after _forms.scss. */
+label { display: block; margin: 0.75rem 0 0.25rem; font-weight: 600; font-size: 0.875rem; }
+input {
+  display: block;
+  width: 100%;
+  height: 2.25rem;
+  padding: 0 0.625rem;
+  font: inherit;
+  color: inherit;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-m);
+}
+button, .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.25rem;
+  padding: 0 1.25rem;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-m);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+button:hover, .button:hover { background: var(--color-surface-hover); color: var(--color-text); }
+button.primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-text-inverse); }
+button.primary:hover { background: var(--color-primary-hover); border-color: var(--color-primary-hover); }
+button.link { display: inline; min-height: 0; padding: 0; border: 0; background: none; color: var(--color-link); font-weight: inherit; text-decoration: underline; text-underline-offset: 0.15em; }
+button.link:hover { background: none; color: var(--color-primary-hover); }
+.wide { width: 100%; }
+.stack button { margin-top: 1.25rem; }
+.providers { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.5rem; }
+.divider { display: flex; align-items: center; gap: 0.75rem; margin: 1.25rem 0; color: var(--color-text-muted); font-size: 0.875rem; }
+.divider::before, .divider::after { content: ''; flex: 1; border-top: 1px solid var(--color-border); }
+
+/* Consent card. */
+.client { margin-bottom: 1rem; }
+.client-name { font-size: 2rem; margin-bottom: 0.125rem; }
+.origin { display: flex; align-items: center; gap: 0.375rem; margin: 0; font-size: 0.875rem; color: var(--color-text-muted); }
+.origin svg { width: 1rem; height: 1rem; color: var(--tone-neutral); }
+.origin.verified svg { color: var(--tone-ok); }
+.lead { margin-bottom: 0.5rem; }
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 1.25rem;
+  padding: 0.625rem 0.75rem;
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-m);
+}
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--color-primary-subtle);
+  color: var(--color-primary);
+  font-weight: 600;
+}
+.handle { font-weight: 600; }
+.signout { margin-left: auto; font-size: 0.875rem; color: var(--color-text-muted); }
+.perms { list-style: none; margin: 0 0 1.25rem; padding: 0; display: grid; gap: 0.5rem; }
+.perms li { display: flex; gap: 0.625rem; align-items: flex-start; }
+.perms svg { margin-top: 0.15rem; color: var(--color-primary); }
+.perms li.denied { color: var(--color-text-muted); }
+.perms li.denied svg { color: var(--tone-neutral); }
+.details { font-size: 0.8125rem; color: var(--color-text-muted); overflow-wrap: anywhere; }
+.details strong { color: var(--color-text); font-weight: 600; }
+.actions { display: flex; gap: 0.75rem; margin-top: 1.5rem; }
+.actions button { flex: 1; }

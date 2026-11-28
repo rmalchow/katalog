@@ -6,8 +6,9 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 )
 
-// MountRoot registers the OAuth routes on the root mux, outside /api/v1. session wraps the two
-// browser-facing authorize routes (cross-origin protection plus session authentication).
+// MountRoot registers the OAuth routes on the root mux, outside /api/v1. session wraps the
+// browser-facing routes: authorize, sign-in and sign-out (cross-origin protection plus session
+// authentication).
 func MountRoot(root *http.ServeMux, s *Server, session func(http.Handler) http.Handler) {
 	for p, h := range map[string]http.Handler{
 		"/.well-known/oauth-authorization-server":   s.ASMetadata(),
@@ -24,6 +25,8 @@ func MountRoot(root *http.ServeMux, s *Server, session func(http.Handler) http.H
 	authorize := session(http.HandlerFunc(s.Authorize))
 	root.Handle("GET /oauth/authorize", authorize)
 	root.Handle("POST /oauth/authorize", authorize)
+	root.Handle("POST /oauth/signin", session(http.HandlerFunc(s.SignIn)))
+	root.Handle("POST /oauth/signout", session(http.HandlerFunc(s.SignOut)))
 	root.HandleFunc("GET /oauth/assets/{file}", s.Assets)
 }
 

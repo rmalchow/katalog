@@ -157,6 +157,47 @@ func (s *Service) Signup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
+// Errors of PasswordSignIn besides ErrPending and ErrDisabled.
+var (
+	ErrPasswordAuthDisabled = errors.New("password sign-in is disabled")
+	ErrInvalidCredentials   = errors.New("wrong email or password")
+	ErrEmailUnverified      = errors.New("email address not verified")
+)
+
+// PasswordSignIn checks email and password and starts a session (sets the cookie). It fails with
+// ErrPasswordAuthDisabled, ErrInvalidCredentials, and only after a correct password with
+// ErrEmailUnverified, ErrPending or ErrDisabled; anything else is an internal error. Used by Login
+// and by the sign-in form of the OAuth pages.
+func (s *Service) PasswordSignIn(w http.ResponseWriter, r *http.Request, email, password string) error {
+	ctx := r.Context()
+	st, err := s.settings(ctx)
+	if err != nil {
+		return err
+	}
+	if !st.PasswordAuth {
+		return ErrPasswordAuthDisabled
+	}
+	u, err := s.findByEmail(ctx, s.DB, strings.ToLower(strings.TrimSpace(email)))
+	if err != nil {
+		return err
+	}
+	hash := DummyHash // a miss costs the same as a wrong password
+	if u != nil && u.PasswordHash != nil {
+		hash = *u.PasswordHash
+	}
+	ok, err := CheckPassword(hash, password)
+	if err != nil {
+		return err
+	}
+	if !ok || u == nil || u.PasswordHash == nil {
+		return ErrInvalidCredentials
+	}
+	if u.EmailVerifiedAt == nil {
+		return ErrEmailUnverified
+	}
+	return s.signIn(w, r, u)
+}
+
 // Login handles POST /api/v1/auth/login {"email","password"}: 204 with the session cookie, or
 // 403 password_auth_disabled, 401 invalid_credentials, and only after a correct password
 // 403 email_unverified / account_pending / account_disabled.
@@ -166,39 +207,13 @@ func (s *Service) Login(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	ctx := r.Context()
-	st, err := s.settings(ctx)
-	if err != nil {
-		httpx.Internal(w, err)
-		return
-	}
-	if !st.PasswordAuth {
+	switch err := s.PasswordSignIn(w, r, in.Email, in.Password); {
+	case errors.Is(err, ErrPasswordAuthDisabled):
 		httpx.Error(w, http.StatusForbidden, "password_auth_disabled", "password sign-in is disabled")
-		return
-	}
-	u, err := s.findByEmail(ctx, s.DB, strings.ToLower(strings.TrimSpace(in.Email)))
-	if err != nil {
-		httpx.Internal(w, err)
-		return
-	}
-	hash := DummyHash // a miss costs the same as a wrong password
-	if u != nil && u.PasswordHash != nil {
-		hash = *u.PasswordHash
-	}
-	ok, err := CheckPassword(hash, in.Password)
-	if err != nil {
-		httpx.Internal(w, err)
-		return
-	}
-	if !ok || u == nil || u.PasswordHash == nil {
+	case errors.Is(err, ErrInvalidCredentials):
 		httpx.Error(w, http.StatusUnauthorized, "invalid_credentials", "wrong email or password")
-		return
-	}
-	if u.EmailVerifiedAt == nil {
+	case errors.Is(err, ErrEmailUnverified):
 		httpx.Error(w, http.StatusForbidden, "email_unverified", "email address not verified")
-		return
-	}
-	switch err := s.signIn(w, r, u); {
 	case errors.Is(err, ErrPending):
 		httpx.Error(w, http.StatusForbidden, "account_pending", err.Error())
 	case errors.Is(err, ErrDisabled):
@@ -210,8 +225,9 @@ func (s *Service) Login(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Logout handles POST /api/v1/auth/logout: deletes the current session (if any), clears the cookie, 204.
-func (s *Service) Logout(w http.ResponseWriter, r *http.Request) {
+// SignOut deletes the request's session (if any) and clears the cookie. Used by Logout and by the
+// sign-out form of the OAuth pages.
+func (s *Service) SignOut(w http.ResponseWriter, r *http.Request) error {
 	if id, ok := currentSessionID(r.Context()); ok {
 		err := s.DB.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 			res := tx.Delete(&Session{}, "id = ?", id)
@@ -222,11 +238,19 @@ func (s *Service) Logout(w http.ResponseWriter, r *http.Request) {
 			return notifySessionsEnded(r.Context(), tx, u.ID)
 		})
 		if err != nil {
-			httpx.Internal(w, err)
-			return
+			return err
 		}
 	}
 	s.clearSessionCookie(w)
+	return nil
+}
+
+// Logout handles POST /api/v1/auth/logout: deletes the current session (if any), clears the cookie, 204.
+func (s *Service) Logout(w http.ResponseWriter, r *http.Request) {
+	if err := s.SignOut(w, r); err != nil {
+		httpx.Internal(w, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

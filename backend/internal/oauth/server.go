@@ -29,6 +29,13 @@ type Server struct {
 	DB             *gorm.DB
 	Cfg            Config
 	MetadataClient *http.Client // fetches client metadata documents; guarded default is set by cimd.go
+	Sessions       Sessions     // the sign-in and sign-out forms of the OAuth pages; identity.Service in cmd/api
+}
+
+// Sessions signs a browser in and out; *identity.Service implements it.
+type Sessions interface {
+	PasswordSignIn(w http.ResponseWriter, r *http.Request, email, password string) error
+	SignOut(w http.ResponseWriter, r *http.Request) error
 }
 
 func New(gdb *gorm.DB, cfg Config) *Server {

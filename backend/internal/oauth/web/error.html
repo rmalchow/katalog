@@ -1,4 +1,4 @@
 {{template "head" .Title}}
 <h1>{{.Title}}</h1>
-<p>{{.Message}}</p>
+<p class="notice bad" role="alert">{{icon "alert"}}<span>{{.Message}}</span></p>
 {{template "foot"}}

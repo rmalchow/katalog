@@ -92,6 +92,7 @@ func run(cfg config.API) error {
 	}
 	oauthSrv := oauth.New(gdb, oauth.Config{PublicURL: cfg.PublicURL, AccessTTL: cfg.OAuthAccessTokenTTL,
 		RefreshTTL: cfg.OAuthRefreshTokenTTL, Providers: providers})
+	oauthSrv.Sessions = svc
 	slog.Info("oauth", "oauthIssuer", cfg.PublicURL)
 	slog.Info("origins", "adminURL", cfg.PublicURL+"/admin", "cookieDomain", cfg.CookieDomain, "extraOrigins", cfg.ExtraOrigins)
 	if os.Getenv("KATALOG_ADMIN_URL") != "" {
