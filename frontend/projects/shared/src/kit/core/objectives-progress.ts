@@ -5,9 +5,9 @@ import { Progress } from './progress';
  * <kt-objectives-progress [met]="0" [total]="3" [hint]="'not reviewed yet'" />: an attempt's progress as a bar
  * with its label beside it ("0 of 3 objectives met", tabular digits in a stable width), review-on-submit
  * design.md Decision 10. With nothing met and a `hint`, the hint takes the empty bar's place. `compact` reads
- * "0 of 3 met" for list rows. `size="lg"` (the attempt page's summary card, attempt-summary design.md Decision 3)
- * draws a ring with the count in it instead of the bar, the label in a larger type beside it and the hint under
- * the label; the ring stays, empty, while nothing is met.
+ * "0 of 3 met" for list rows. `size="lg"` (the attempt page's summary card, attempt-summary design.md Decision 3,
+ * made compact by attempt-summary-compact) draws a small ring (2.5rem) with the count in it instead of the bar,
+ * the label in semibold beside it and the hint under the label; the ring stays, empty, while nothing is met.
  */
 @Component({
   selector: 'kt-objectives-progress',
@@ -55,19 +55,19 @@ import { Progress } from './progress';
     .label { white-space: nowrap; }
     .hint { color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-    :host([data-size='lg']) { gap: var(--space-4); font-size: var(--font-size-m); }
-    .ring { position: relative; flex: none; display: grid; place-items: center; width: 4.5rem; height: 4.5rem; }
+    :host([data-size='lg']) { gap: var(--space-2); font-size: var(--font-size-s); }
+    .ring { position: relative; flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; }
     .ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-    .track, .fill { fill: none; stroke-width: 4.5; }
+    .track, .fill { fill: none; stroke-width: 5; }
     .track { stroke: var(--color-border-strong); opacity: 0.55; }
     .fill { stroke: var(--color-primary); stroke-linecap: round; transition: stroke-dasharray var(--transition-fast); }
     :host([data-tone='ember']) .fill { stroke: var(--color-ember); }
     :host([data-tone='ok']) .fill { stroke: var(--tone-ok); }
-    .count { position: relative; font-size: var(--font-size-xl); font-weight: 700; line-height: 1; color: var(--color-text); }
-    .of { font-size: var(--font-size-s); font-weight: 600; color: var(--color-text-muted); }
-    .words { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-    :host([data-size='lg']) .label { font-size: var(--font-size-l); font-weight: 600; color: var(--color-text); white-space: normal; }
-    :host([data-size='lg']) .hint { font-size: var(--font-size-s); white-space: normal; }
+    .count { position: relative; font-size: var(--font-size-xs); font-weight: 700; line-height: 1; color: var(--color-text); }
+    .of { font-size: 0.6875rem; font-weight: 600; color: var(--color-text-muted); }
+    .words { display: flex; flex-direction: column; gap: 0; min-width: 0; line-height: 1.3; }
+    :host([data-size='lg']) .label { font-size: var(--font-size-s); font-weight: 600; color: var(--color-text); white-space: normal; }
+    :host([data-size='lg']) .hint { font-size: var(--font-size-xs); white-space: normal; }
     @media (prefers-reduced-motion: reduce) { .fill { transition: none; } }
   `,
 })
@@ -79,7 +79,7 @@ export class ObjectivesProgress {
   readonly compact = input(false);
   /** `ember`: the viewer's own open attempt; `ok`: a passed attempt. */
   readonly tone = input<'primary' | 'ember' | 'ok'>('primary');
-  /** `lg`: a ring with the count in it and a larger label, for the attempt page's summary card. */
+  /** `lg`: a small ring with the count in it and a semibold label, for the attempt page's summary card. */
   readonly size = input<'m' | 'lg'>('m');
 
   protected readonly showBar = computed(() => !(this.met() === 0 && this.hint()));
