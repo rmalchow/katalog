@@ -152,7 +152,7 @@
           <label><input type="radio" formControlName="batchKataCheck" value="auto" /><span>Auto<span class="muted">Use the provider's batch interface when it has one.</span></span></label>
           <label><input type="radio" formControlName="batchKataCheck" value="off" /><span>Off<span class="muted">Every check is sent on its own.</span></span></label>
         </fieldset>
-        <p class="muted">Half price for re-checks, results within minutes to hours. Used with Anthropic, and with OpenRouter while the data policy is None. Publish checks and dry runs are never batched.</p>
+        <p class="muted">Half price for an admin's re-check of a kata and for the later checks of versions published unchecked, results within minutes to hours. Used with Anthropic, and with OpenRouter while the data policy is None. Publish checks and dry runs are never batched.</p>
         <fieldset class="kit-choices" data-testid="unchecked-publish">
           <legend>When no check can run @if (isLocked('uncheckedPublish')) { <span class="locked">Set by environment</span> }</legend>
           <label><input type="radio" formControlName="uncheckedPublish" value="hold" /><span>Hold the version<span class="muted">It waits until the check runs or an admin releases it (default).</span></span></label>

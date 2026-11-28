@@ -11,8 +11,8 @@ A kata check SHALL judge one commit of a kata by reading its files as bytes, nev
 - **THEN** the check of `v1.2.0` is sent as a single request
 
 #### Scenario: Re-check batched
-- **WHEN** an admin re-checks the latest versions on the same instance
-- **THEN** the checks are sent through the batch interface
+- **WHEN** an admin re-checks the latest version of `alice/go-worker-pool` on the same instance
+- **THEN** the check is sent through the batch interface
 
 #### Scenario: Model changed
 - **WHEN** an admin changes the kata check model
@@ -154,11 +154,19 @@ A check of a version whose commit already has a done check with the same prompt 
 - **THEN** `v1.2.0` is published at once with the dry run's findings and no model call is made
 
 ### Requirement: Kata re-checks
-An admin SHALL be able to queue checks of the latest version of every kata that has one, or of the katas listed, with `POST /api/v1/admin/kata-checks/recheck`, skipping versions with a queued or running check and answering status 202 with the numbers queued and skipped and whether they go through a batch interface. While kata checks are not configured the request SHALL be refused with status 409 and code `ai_off`.
+An admin SHALL be able to queue a check of the latest version of one kata with `POST /api/v1/admin/katas/{owner}/{name}/recheck`, answering status 202 with whether it was queued and whether it goes through a batch interface; a latest version with a queued or running check SHALL NOT be checked again and the answer SHALL say it was not queued. A kata without a latest version SHALL be refused with status 409 and code `no_version`, and while kata checks are not configured the request SHALL be refused with status 409 and code `ai_off`. There SHALL be no request that re-checks every kata at once.
 
 #### Scenario: Re-check
-- **WHEN** admin `carol` re-checks with 42 katas that have a latest version, one of them with a running check
-- **THEN** she receives status 202 with `queued` 41 and `skipped` 1
+- **WHEN** admin `carol` re-checks `alice/go-worker-pool`, whose latest version `v1.2.0` has no queued or running check
+- **THEN** she receives status 202 with `queued` true and a check of `v1.2.0` with trigger `recheck` is queued
+
+#### Scenario: Check already running
+- **WHEN** `carol` re-checks `alice/go-worker-pool` again while that check is still queued
+- **THEN** she receives status 202 with `queued` false and no second check is queued
+
+#### Scenario: Kata without a version
+- **WHEN** `carol` re-checks a kata that has no published version
+- **THEN** she receives status 409 with code `no_version`
 
 ### Requirement: AI submissions list
 Admins SHALL be able to list everything the instance's AI judged, kata checks and platform review jobs, as one list, newest first and paged, with `GET /api/v1/admin/ai/submissions`, filtered by kind (`kata_check` or `review`), status (`pending`, `held`, `ok`, `advice`, `flagged`, `needs_work`, `passed` or `failed`), flagged only, a text matching the kata, its owner or the learner, and a date range; each item SHALL carry its kind, subject, status, whether it is flagged, its counts and its time. `GET /api/v1/admin/ai/submissions/{kind}/{id}` SHALL return one item with the full check or review. A kata check SHALL count as flagged when its outcome is `flagged`, and a platform review when it carries the flag `possible_prompt_injection`. Admins SHALL also be able to read an overview with `GET /api/v1/admin/ai/overview`: the number and the newest of the versions waiting or held, the spend of today and of the month against the monthly cap with whether the warning threshold is reached, the newest flagged items, and the AI status.

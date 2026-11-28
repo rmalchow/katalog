@@ -316,13 +316,11 @@ export interface AdminAiItemDetail extends AdminAiItem {
   versionState?: KataVersionState | null;
 }
 
-/** GET /api/v1/admin/ai/submissions → items, total, nextOffset, publishedKatas. */
+/** GET /api/v1/admin/ai/submissions → items, total, nextOffset. */
 export interface AdminAiItemList {
   items: AdminAiItem[];
   total: number;
   nextOffset: number | null;
-  /** Katas with a latest version: the re-check confirmation's number. */
-  publishedKatas: number;
 }
 
 /** GET /api/v1/admin/ai/overview (Decision 22). */
@@ -347,11 +345,11 @@ export interface AdminAiOverview {
   status: { state: 'off' | 'ready' | 'not_ready'; problems: AiProblem[]; breaker: { state: 'closed' | 'open'; openUntil: string | null } };
 }
 
-/** 202 of POST /api/v1/admin/kata-checks/recheck (Decision 16). */
+/** 202 of POST /api/v1/admin/katas/{owner}/{name}/recheck (drop-bulk-recheck Decision 2). */
 export interface AdminRecheckResult {
-  queued: number;
-  skipped: number;
-  /** The effective settings send them through the provider's batch interface. */
+  /** False when the kata's latest version already has a queued or running check. */
+  queued: boolean;
+  /** The effective settings send it through the provider's batch interface. */
   batch: boolean;
 }
 

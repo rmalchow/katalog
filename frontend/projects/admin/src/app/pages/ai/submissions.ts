@@ -2,27 +2,20 @@ import { Component, computed, effect, inject, input, signal } from '@angular/cor
 import { Router } from '@angular/router';
 import {
   ApiClient,
-  ApiError,
   Badge,
-  Confirm,
   FilterBar,
   List,
-  Notice,
   PagedList,
   Pager,
   Row,
   SearchInput,
   Time,
   Toggle,
-  messageFor,
   type AdminAiItem,
   type AdminAiItemList,
-  type AdminRecheckResult,
 } from '@katalog/shared';
 import { ITEM_STATUS, KIND_LABEL, WAIT_REASON, backParam, detailLink, itemCounts, itemSubject } from './items';
 import { onAiActivity } from './live';
-
-const texts: Record<string, string> = { ai_off: 'Kata checks are not enabled on this instance.' };
 
 /** The status filter's choices; `pending,held` is sent as two `status` parameters. */
 export const STATUS_CHOICES: { value: string; label: string }[] = [
@@ -37,27 +30,14 @@ export const STATUS_CHOICES: { value: string; label: string }[] = [
   { value: 'failed', label: 'Failed' },
 ];
 
-export function recheckText(r: AdminRecheckResult): string {
-  const skipped = r.skipped ? ` (${r.skipped} skipped)` : '';
-  const how = r.batch ? "through the provider's batch interface" : 'one by one';
-  return `Queued ${r.queued} ${r.queued === 1 ? 'check' : 'checks'}${skipped} ${how}.`;
-}
-
 /**
  * `/ai/submissions`: every kata check and platform review job (kata-checks design.md Decisions 20, 22), filters in
- * the query string, numbered pages; "Re-check latest versions" (Decision 16).
+ * the query string, numbered pages. No bulk re-check (drop-bulk-recheck): a kata is re-checked from its detail.
  */
 @Component({
   selector: 'kt-ai-submissions',
-  imports: [Badge, Confirm, FilterBar, List, Notice, Pager, Row, SearchInput, Time, Toggle],
+  imports: [Badge, FilterBar, List, Pager, Row, SearchInput, Time, Toggle],
   template: `
-    <div class="recheck">
-      <kt-confirm label="Re-check latest versions" [confirmLabel]="recheckLabel()" tone="primary" icon="refresh" [busy]="rechecking()" (confirmed)="recheck()" />
-      <span class="muted">Runs the current prompt and model on the latest version of every kata that has one.</span>
-    </div>
-    @if (recheckResult(); as r) { <kt-notice tone="ok" icon="ok" data-testid="recheck-result">{{ recheckText(r) }}</kt-notice> }
-    @if (actionError(); as m) { <kt-notice tone="bad" icon="alert" data-testid="action-error">{{ m }}</kt-notice> }
-
     <kt-list label="AI submissions" style="--cols: minmax(12rem, 2fr) 8rem 7rem minmax(8rem, 1fr) 7rem" [state]="list.state()" [error]="list.error()" [busy]="list.busy()"
              [count]="items().length" emptyText="No AI submissions match." [filtered]="filtered()" (retry)="list.reload()" (clear)="clear()">
       <kt-filter-bar band [active]="filtered()" (clear)="clear()">
@@ -92,7 +72,6 @@ export function recheckText(r: AdminRecheckResult): string {
   `,
   styles: `
     .muted { color: var(--color-text-muted); }
-    .recheck { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
     kt-search-input { flex: 1 1 12rem; }
     .date { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--font-size-s); color: var(--color-text-muted); }
     .subject { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); overflow-wrap: anywhere; }
@@ -119,7 +98,6 @@ export class AiSubmissions {
   protected readonly subject = itemSubject;
   protected readonly counts = itemCounts;
   protected readonly detailLink = detailLink;
-  protected readonly recheckText = recheckText;
   /** The detail's breadcrumb returns to this filtered page of the list. */
   protected readonly backQuery = computed(() => {
     const back = backParam({
@@ -128,10 +106,6 @@ export class AiSubmissions {
     return back ? { back } : null;
   });
   protected readonly filtered = computed(() => !!(this.q() || this.kind() || this.status() || this.flagged() || this.from() || this.to()));
-  protected readonly publishedKatas = signal<number | null>(null);
-  protected readonly rechecking = signal(false);
-  protected readonly recheckResult = signal<AdminRecheckResult | null>(null);
-  protected readonly actionError = signal<string | null>(null);
 
   protected readonly list = new PagedList<AdminAiItem>({
     id: 'admin.ai.submissions',
@@ -140,7 +114,6 @@ export class AiSubmissions {
     watch: () => [this.q(), this.kind(), this.status(), this.flagged(), this.from(), this.to()],
     fetch: async (offset, limit) => {
       const r = await this.api.get<AdminAiItemList>(this.apiUrl(), { ...this.scalarFilters(), offset, limit });
-      this.publishedKatas.set(r.publishedKatas);
       return { rows: r.items, total: r.total };
     },
     url: () => ({ commands: ['/ai/submissions'], queryParams: this.filters() }),
@@ -184,26 +157,5 @@ export class AiSubmissions {
       queryParams: { ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, v || null])), page: null },
       queryParamsHandling: 'merge',
     });
-  }
-
-  protected recheckLabel(): string {
-    const n = this.publishedKatas();
-    return n === null ? 'Queue checks of the latest version of every kata' : `Queue checks of the latest version of ${n} ${n === 1 ? 'kata' : 'katas'}`;
-  }
-
-  /** POST …/recheck: every kata's latest version (Decision 16). */
-  protected async recheck(): Promise<void> {
-    if (this.rechecking()) return;
-    this.rechecking.set(true);
-    this.actionError.set(null);
-    this.recheckResult.set(null);
-    try {
-      this.recheckResult.set(await this.api.post<AdminRecheckResult>('/api/v1/admin/kata-checks/recheck', {}));
-      void this.list.refresh();
-    } catch (e) {
-      this.actionError.set((e instanceof ApiError && texts[e.code]) || messageFor(e));
-    } finally {
-      this.rechecking.set(false);
-    }
   }
 }

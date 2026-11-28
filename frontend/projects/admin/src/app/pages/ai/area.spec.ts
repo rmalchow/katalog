@@ -215,14 +215,14 @@ describe('AiSubmissions', () => {
 
   it('filters live in the query string; kind Review and Flagged only reach the api; the pager shows the pages of total', async () => {
     const { harness, http, el, router } = await open('/ai/submissions');
-    http.expectOne((r) => r.url === '/api/v1/admin/ai/submissions').flush({ items: [held()], total: 1, nextOffset: null, publishedKatas: 42 });
+    http.expectOne((r) => r.url === '/api/v1/admin/ai/submissions').flush({ items: [held()], total: 1, nextOffset: null });
     await tick(harness.fixture);
     const kind = el.querySelector<HTMLSelectElement>('[data-testid=filter-kind]')!;
     kind.value = 'review';
     kind.dispatchEvent(new Event('change'));
     await tick(harness.fixture);
     expect(router.url).toBe('/ai/submissions?kind=review');
-    http.match(() => true).forEach((r) => r.flush({ items: [], total: 0, nextOffset: null, publishedKatas: 42 }));
+    http.match(() => true).forEach((r) => r.flush({ items: [], total: 0, nextOffset: null }));
     el.querySelector<HTMLButtonElement>('[data-testid=filter-flagged]')!.click();
     await tick(harness.fixture);
     expect(router.url).toBe('/ai/submissions?kind=review&flagged=true');
@@ -230,21 +230,21 @@ describe('AiSubmissions', () => {
     expect(req.request.params.get('kind')).toBe('review');
     expect(req.request.params.get('flagged')).toBe('true');
     expect(req.request.params.get('limit')).toBe('10');
-    req.flush({ items: Array.from({ length: 10 }, (_, n) => held({ id: `c${n}` })), total: 45, nextOffset: 10, publishedKatas: 42 });
+    req.flush({ items: Array.from({ length: 10 }, (_, n) => held({ id: `c${n}` })), total: 45, nextOffset: 10 });
     await tick(harness.fixture);
     expect(el.querySelector('kt-pager .compact')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('1 / 5');
   });
 
   it('rows link to the detail with the filters and page as back; no back for the plain list', async () => {
     const { harness, http, el } = await open('/ai/submissions?kind=review&flagged=true');
-    http.expectOne((r) => r.url === '/api/v1/admin/ai/submissions').flush({ items: [held()], total: 1, nextOffset: null, publishedKatas: 1 });
+    http.expectOne((r) => r.url === '/api/v1/admin/ai/submissions').flush({ items: [held()], total: 1, nextOffset: null });
     await tick(harness.fixture);
     const href = el.querySelector('li[ktRow] a')?.getAttribute('href') ?? '';
     expect(href.startsWith('/ai/submissions/kata_check/c7?back=')).toBe(true);
     expect(new URLSearchParams(href.split('?')[1]).get('back')).toBe('kind=review&flagged=true');
     TestBed.resetTestingModule();
     const plain = await open('/ai/submissions');
-    plain.http.expectOne((r) => r.url === '/api/v1/admin/ai/submissions').flush({ items: [held()], total: 1, nextOffset: null, publishedKatas: 1 });
+    plain.http.expectOne((r) => r.url === '/api/v1/admin/ai/submissions').flush({ items: [held()], total: 1, nextOffset: null });
     await tick(plain.harness.fixture);
     expect(plain.el.querySelector('li[ktRow] a')?.getAttribute('href')).toBe('/ai/submissions/kata_check/c7');
   });
@@ -253,27 +253,14 @@ describe('AiSubmissions', () => {
     const { http } = await open('/ai/submissions?status=pending,held');
     const req = http.expectOne((r) => r.url.startsWith('/api/v1/admin/ai/submissions'));
     expect(req.request.urlWithParams).toContain('status=pending&status=held');
-    req.flush({ items: [], total: 0, nextOffset: null, publishedKatas: 0 });
+    req.flush({ items: [], total: 0, nextOffset: null });
   });
 
-  it('re-checks latest versions after a confirmation naming their number and shows the result', async () => {
+  it('offers no bulk re-check', async () => {
     const { harness, http, el } = await open('/ai/submissions');
-    http.expectOne((r) => r.url === '/api/v1/admin/ai/submissions').flush({ items: [], total: 0, nextOffset: null, publishedKatas: 42 });
+    http.expectOne((r) => r.url === '/api/v1/admin/ai/submissions').flush({ items: [], total: 0, nextOffset: null });
     await tick(harness.fixture);
-    const button = (t: string) => [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === t);
-    const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
-    button('Re-check latest versions')!.click();
-    await tick(harness.fixture);
-    http.expectNone('/api/v1/admin/kata-checks/recheck');
-    now.mockReturnValue(1000 + CONFIRM_GUARD_MS);
-    button('Queue checks of the latest version of 42 katas')!.click();
-    await tick(harness.fixture);
-    const req = http.expectOne('/api/v1/admin/kata-checks/recheck');
-    expect(req.request.body).toEqual({});
-    req.flush({ queued: 41, skipped: 1, batch: true }, { status: 202, statusText: 'Accepted' });
-    await tick(harness.fixture);
-    http.match(() => true).forEach((r) => r.flush({ items: [], total: 0, nextOffset: null, publishedKatas: 42 }));
-    expect(el.querySelector('[data-testid=recheck-result]')?.textContent).toContain("Queued 41 checks (1 skipped) through the provider's batch interface");
+    expect([...el.querySelectorAll('button')].some((b) => /re-check/i.test(b.textContent ?? ''))).toBe(false);
   });
 });
 
@@ -357,7 +344,7 @@ describe('AiSubmission', () => {
     expect([...el.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Re-check')).toBe(true);
   });
 
-  it('Re-check sends this kata only', async () => {
+  it("Re-check queues this kata's latest version", async () => {
     const { f, el, http } = render();
     await tick(f);
     const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
@@ -366,8 +353,11 @@ describe('AiSubmission', () => {
     now.mockReturnValue(1000 + CONFIRM_GUARD_MS);
     [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Re-check alice/go-worker-pool')!.click();
     await tick(f);
-    const req = http.expectOne('/api/v1/admin/kata-checks/recheck');
-    expect(req.request.body).toEqual({ katas: ['alice/go-worker-pool'] });
+    const req = http.expectOne('/api/v1/admin/katas/alice/go-worker-pool/recheck');
+    expect(req.request.method).toBe('POST');
+    req.flush({ queued: true, batch: true }, { status: 202, statusText: 'Accepted' });
+    await tick(f);
+    expect(el.querySelector('[data-testid=recheck-result]')?.textContent).toContain("Re-check queued through the provider's batch interface");
     vi.restoreAllMocks();
   });
 });

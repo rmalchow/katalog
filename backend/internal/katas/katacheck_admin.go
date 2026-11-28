@@ -2,7 +2,6 @@ package katas
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"sort"
 	"strings"
@@ -276,12 +275,6 @@ func (s *Service) items(ctx context.Context, iq itemQuery) ([]AdminAiItem, int64
 	return all[iq.offset:min(len(all), need)], total, nil
 }
 
-func (s *Service) publishedKatas(ctx context.Context) (int64, error) {
-	var n int64
-	err := s.DB.WithContext(ctx).Model(&Kata{}).Where("latest_version_id IS NOT NULL").Count(&n).Error
-	return n, err
-}
-
 // AdminSubmissions: GET /api/v1/admin/ai/submissions.
 func (h *Handlers) AdminSubmissions(w http.ResponseWriter, r *http.Request) {
 	iq, ok := parseItemQuery(w, r)
@@ -293,17 +286,12 @@ func (h *Handlers) AdminSubmissions(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, err)
 		return
 	}
-	pk, err := h.S.publishedKatas(r.Context())
-	if err != nil {
-		httpx.Internal(w, err)
-		return
-	}
 	var next *int
 	if int64(iq.offset+len(items)) < total {
 		n := iq.offset + len(items)
 		next = &n
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "total": total, "nextOffset": next, "publishedKatas": pk})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "total": total, "nextOffset": next})
 }
 
 // adminDetail is an item plus its check (with the version's state) or its review (Decision 7).
@@ -497,21 +485,19 @@ func (h *Handlers) ReleaseVersion(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, items[0])
 }
 
-// Recheck: POST /api/v1/admin/kata-checks/recheck, body {} or {"katas": [...]} (Decision 16).
-func (h *Handlers) Recheck(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Katas *[]string `json:"katas"`
-	}
-	if err := httpx.ReadJSON(w, r, &body); err != nil && err.Error() != "request body is empty" {
-		httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
-		return
-	}
-	if body.Katas != nil && (len(*body.Katas) < 1 || len(*body.Katas) > 100) {
-		httpx.Error(w, http.StatusBadRequest, "bad_request", "katas must list 1 to 100 katas")
-		return
-	}
+// RecheckKata: POST /api/v1/admin/katas/{owner}/{name}/recheck queues a check of the kata's latest version
+// (drop-bulk-recheck design.md Decision 2; the bulk re-check of every kata is gone). A version with a queued or
+// running check is not checked twice: the answer is 202 with queued false.
+func (h *Handlers) RecheckKata(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	admin, _ := identity.UserFrom(ctx)
+	repo, err := h.S.Repos.Lookup(ctx, identity.NormalizeHandle(r.PathValue("owner")), r.PathValue("name"))
+	if err == nil && repo.Kind != repos.KindKata {
+		err = ErrNotFound
+	}
+	if fail(w, err) {
+		return
+	}
 	d, _, on, err := h.S.checkSettings(ctx, h.S.DB)
 	if failCheck(w, err) {
 		return
@@ -520,72 +506,48 @@ func (h *Handlers) Recheck(w http.ResponseWriter, r *http.Request) {
 		failCheck(w, errChecksOff())
 		return
 	}
-	var ids []uuid.UUID
-	if body.Katas != nil {
-		for _, ref := range *body.Katas {
-			owner, name, _ := strings.Cut(ref, "/")
-			repo, err := h.S.Repos.Lookup(ctx, identity.NormalizeHandle(owner), name)
-			if err != nil || repo.Kind != repos.KindKata {
-				if err == nil || errors.Is(err, repos.ErrNotFound) {
-					httpx.Error(w, http.StatusNotFound, "not_found", "kata "+ref+" not found")
-					return
-				}
-				httpx.Internal(w, err)
-				return
-			}
-			ids = append(ids, repo.ID)
-		}
-	}
-	queued, skipped := 0, 0
+	queued := false
 	err = h.S.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		q := tx.Model(&Kata{}).Where("latest_version_id IS NOT NULL")
-		if ids != nil {
-			q = q.Where("id IN ?", ids)
-		}
-		var ks []Kata
-		if err := q.Order("created_at").Find(&ks).Error; err != nil {
+		var k Kata
+		if err := tx.Select("id", "latest_version_id").Take(&k, "id = ?", repo.ID).Error; err != nil {
 			return err
 		}
-		for _, k := range ks {
-			var active int64
-			if err := tx.Raw(`SELECT count(*) FROM kata_checks c JOIN ai_jobs j ON j.id = c.job_id
-				WHERE c.version_id = ? AND j.state IN ('queued', 'running')`, *k.LatestVersionID).Scan(&active).Error; err != nil {
-				return err
-			}
-			if active > 0 {
-				skipped++
-				continue
-			}
-			var repo repos.Repository
-			if err := tx.Take(&repo, "id = ?", k.ID).Error; err != nil {
-				return err
-			}
-			ref, err := Ref(ctx, tx, &repo)
-			if err != nil {
-				return err
-			}
-			var v KataVersion
-			if err := tx.Select("id", "commit_sha").Take(&v, "id = ?", *k.LatestVersionID).Error; err != nil {
-				return err
-			}
-			vid, aid := v.ID, admin.ID
-			if _, err := h.S.queueCheck(ctx, tx, d, checkRequest{repo: &repo, ref: ref, trigger: TriggerRecheck,
-				versionID: &vid, commit: v.CommitSHA, requestedBy: &aid, jobUser: &aid, batch: true}); err != nil {
-				return err
-			}
-			queued++
+		if k.LatestVersionID == nil {
+			return &checkError{http.StatusConflict, "no_version", "The kata has no published version to re-check."}
 		}
+		var active int64
+		if err := tx.Raw(`SELECT count(*) FROM kata_checks c JOIN ai_jobs j ON j.id = c.job_id
+			WHERE c.version_id = ? AND j.state IN ('queued', 'running')`, *k.LatestVersionID).Scan(&active).Error; err != nil {
+			return err
+		}
+		if active > 0 {
+			return nil
+		}
+		ref, err := Ref(ctx, tx, repo)
+		if err != nil {
+			return err
+		}
+		var v KataVersion
+		if err := tx.Select("id", "commit_sha").Take(&v, "id = ?", *k.LatestVersionID).Error; err != nil {
+			return err
+		}
+		vid, aid := v.ID, admin.ID
+		if _, err := h.S.queueCheck(ctx, tx, d, checkRequest{repo: repo, ref: ref, trigger: TriggerRecheck,
+			versionID: &vid, commit: v.CommitSHA, requestedBy: &aid, jobUser: &aid, batch: true}); err != nil {
+			return err
+		}
+		queued = true
 		return nil
 	})
 	if failCheck(w, err) {
 		return
 	}
-	if queued > 0 {
+	if queued {
 		d.ai.Poke()
 	}
 	batch, err := d.ai.WillBatch(ctx, h.S.DB, provider.TaskKataCheck)
 	if failCheck(w, err) {
 		return
 	}
-	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"queued": queued, "skipped": skipped, "batch": batch})
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"queued": queued, "batch": batch})
 }

@@ -32,7 +32,7 @@ func Mount(api *http.ServeMux, s *Service) {
 	admin("GET /api/v1/admin/ai/submissions", h.AdminSubmissions)
 	admin("GET /api/v1/admin/ai/submissions/{kind}/{id}", h.AdminSubmission)
 	admin("POST /api/v1/admin/katas/{owner}/{name}/versions/{version}/release", h.ReleaseVersion)
-	admin("POST /api/v1/admin/kata-checks/recheck", h.Recheck)
+	admin("POST /api/v1/admin/katas/{owner}/{name}/recheck", h.RecheckKata)
 }
 
 // MountShortLinks registers GET /k/{id}[/{rest...}] on the outer mux; session identifies the

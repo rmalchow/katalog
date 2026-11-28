@@ -409,7 +409,7 @@ func TestFailedCheckUnderAllow(t *testing.T) {
 
 func TestRecheckAndAdminLists(t *testing.T) {
 	e := newCheckEnv(t, true)
-	_, r := newKata(t, e.s)
+	alice, r := newKata(t, e.s)
 	admin := createUser(t, e.s.DB, "carol", identity.RoleAdmin)
 	e.f.tag("refs/tags/v1.0.0", kataDir(t, nil))
 	if err := e.s.Sync(t.Context(), r); err != nil {
@@ -417,15 +417,26 @@ func TestRecheckAndAdminLists(t *testing.T) {
 	}
 	e.fake.Push(provider.Answer(answerOK))
 	runWorker(t, e)
-	w := call(e.s, admin, "POST", "/api/v1/admin/kata-checks/recheck", `{}`)
-	if w.Code != 202 || !strings.Contains(w.Body.String(), `"queued":1`) {
+	w := call(e.s, admin, "POST", "/api/v1/admin/katas/alice/go-worker-pool/recheck", "")
+	if w.Code != 202 || !strings.Contains(w.Body.String(), `"queued":true`) {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	w = call(e.s, admin, "POST", "/api/v1/admin/kata-checks/recheck", `{"katas":["alice/go-worker-pool"]}`)
-	if !strings.Contains(w.Body.String(), `"skipped":1`) {
-		t.Fatal(w.Body.String())
+	// The re-check is still queued: a second one is not queued twice.
+	w = call(e.s, admin, "POST", "/api/v1/admin/katas/alice/go-worker-pool/recheck", "")
+	if w.Code != 202 || !strings.Contains(w.Body.String(), `"queued":false`) {
+		t.Fatal(w.Code, w.Body.String())
 	}
-	if w := call(e.s, admin, "POST", "/api/v1/admin/kata-checks/recheck", `{"katas":["alice/nope"]}`); w.Code != 404 {
+	if w := call(e.s, admin, "POST", "/api/v1/admin/katas/alice/nope/recheck", ""); w.Code != 404 {
+		t.Fatal(w.Code)
+	}
+	if _, err := e.s.Create(t.Context(), alice, "", "untagged"); err != nil {
+		t.Fatal(err)
+	}
+	if w := call(e.s, admin, "POST", "/api/v1/admin/katas/alice/untagged/recheck", ""); w.Code != 409 || errorCode(t, w) != "no_version" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	// The bulk re-check of every kata is gone (drop-bulk-recheck).
+	if w := call(e.s, admin, "POST", "/api/v1/admin/kata-checks/recheck", `{}`); w.Code != 404 && w.Code != 405 {
 		t.Fatal(w.Code)
 	}
 	// A flagged re-check holds the published version; nothing else is published, so the kata is a draft
@@ -556,7 +567,7 @@ func TestCheckRecheckNeverEscalates(t *testing.T) {
 	}
 	e.fake.Push(provider.Answer(answerOK))
 	runWorker(t, e)
-	if w := call(e.s, admin, "POST", "/api/v1/admin/kata-checks/recheck", `{}`); w.Code != 202 {
+	if w := call(e.s, admin, "POST", "/api/v1/admin/katas/alice/go-worker-pool/recheck", ""); w.Code != 202 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	e.fake.Push(provider.Answer(lowFlagged), provider.Answer(answerOK))

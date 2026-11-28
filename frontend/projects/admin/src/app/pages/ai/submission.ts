@@ -22,7 +22,6 @@ import { AiCrumbs } from './crumbs';
 import { ITEM_STATUS, KIND_LABEL, WAIT_REASON, crumbLabel, itemCounts, itemSubject, listQuery, releasable } from './items';
 import { onAiActivity } from './live';
 import { AiRelease } from './release';
-import { recheckText } from './submissions';
 
 const SEVERITY: Record<KataCheckSeverity, { label: string; tone: 'bad' | 'warn' | 'neutral' }> = {
   flag: { label: 'Flag', tone: 'bad' },
@@ -30,7 +29,16 @@ const SEVERITY: Record<KataCheckSeverity, { label: string; tone: 'bad' | 'warn' 
   info: { label: 'Info', tone: 'neutral' },
 };
 const ORDER: KataCheckSeverity[] = ['flag', 'advice', 'info'];
-const texts: Record<string, string> = { ai_off: 'Kata checks are not enabled on this instance.' };
+const texts: Record<string, string> = {
+  ai_off: 'Kata checks are not enabled on this instance.',
+  no_version: 'The kata has no published version to re-check.',
+};
+
+/** The notice after Re-check (drop-bulk-recheck Decision 2). */
+export function recheckText(r: AdminRecheckResult): string {
+  if (!r.queued) return 'The latest version already has a check queued or running.';
+  return r.batch ? "Re-check queued through the provider's batch interface (results within minutes to hours)." : 'Re-check queued.';
+}
 
 /** The "Escalation" row of the detail (review-escalation Decision 9); model ids are shown as plain text. */
 export function escalationText(e: AiEscalation | null | undefined): string {
@@ -227,7 +235,7 @@ export class AiSubmission {
     }
   }
 
-  /** The detail page's Re-check sends this kata only (Decision 16). */
+  /** Re-check queues a check of this kata's latest version (drop-bulk-recheck Decision 2). */
   protected async recheck(): Promise<void> {
     const k = this.item()?.subject.kata;
     if (!k || this.rechecking()) return;
@@ -235,7 +243,7 @@ export class AiSubmission {
     this.actionError.set(null);
     this.recheckResult.set(null);
     try {
-      this.recheckResult.set(await this.api.post<AdminRecheckResult>('/api/v1/admin/kata-checks/recheck', { katas: [`${k.owner}/${k.name}`] }));
+      this.recheckResult.set(await this.api.post<AdminRecheckResult>(`/api/v1/admin/katas/${encodeURIComponent(k.owner)}/${encodeURIComponent(k.name)}/recheck`, {}));
       void this.load();
     } catch (e) {
       this.actionError.set((e instanceof ApiError && texts[e.code]) || messageFor(e));
