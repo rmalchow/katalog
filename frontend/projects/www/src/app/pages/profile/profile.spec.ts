@@ -58,6 +58,11 @@ describe('Profile layout', () => {
     expect(el().textContent).toContain('@alice');
     expect(tabs()).toEqual([['Overview', '/alice'], ['Katas', '/alice/katas']]);
     expect(el().querySelector('kt-subnav a[aria-current="page"]')?.textContent?.trim()).toBe('Overview');
+    // page-header-band: `Profiles / @alice`, "Profiles" not a link; the tab row in kt-page's [tabs].
+    const crumbs = el().querySelector('nav[aria-label=Breadcrumb]')!;
+    expect([...crumbs.querySelectorAll('li')].map((li) => li.textContent?.trim())).toEqual(['Profiles', '@alice']);
+    expect(crumbs.querySelector('a')).toBeNull();
+    expect(el().querySelector('kt-page .tabs kt-subnav')).toBeTruthy();
   });
 
   it('own profile: seven tabs, Inbox labelled with the unread count', async () => {

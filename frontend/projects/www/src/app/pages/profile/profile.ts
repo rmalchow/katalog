@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { ActivatedRoute, NavigationEnd, Router, RouterOutlet, UrlSegment } from '@angular/router';
-import { ApiClient, ApiError, Avatar, ErrorAlert, Page, Session, Subnav, Time, type Profile, type SubnavLink } from '@katalog/shared';
+import { ApiClient, ApiError, Avatar, ErrorAlert, Page, Session, Subnav, Time, type Crumb, type Profile, type SubnavLink } from '@katalog/shared';
 import { NotificationsService } from '../../shell/notifications';
 import { PageTitle } from '../../title-strategy';
 import { NotFoundPage } from '../not-found/not-found';
@@ -22,26 +22,26 @@ const HANDLE = /^(?=.{2,39}$)[a-z0-9]+(-[a-z0-9]+)*$/;
     @if (notFound()) {
       <kt-not-found-page />
     } @else {
-      <kt-page [heading]="profile()?.displayName || '@' + handle()">
+      <kt-page [heading]="profile()?.displayName || '@' + handle()" [crumbs]="crumbs()">
         <kt-avatar media size="l" [handle]="lower()" />
+        <!-- The handle beside the name, one line below (page-header-band design.md Decision 7): the head keeps the
+             height of every other page's. -->
+        @if (profile()?.displayName) { <span badges class="handle">&#64;{{ profile()!.handle }}</span> }
         @if (profile(); as p) {
-          <span meta class="meta">
-            @if (p.displayName) { <span>&#64;{{ p.handle }}</span> }
-            <span class="line">@if (p.tagline) {{{ p.tagline }} | }Joined <kt-time [value]="p.createdAt" mode="month" /></span>
-          </span>
+          <span meta class="meta line">@if (p.tagline) {{{ p.tagline }} | }Joined <kt-time [value]="p.createdAt" mode="month" /></span>
         }
         <kt-error-alert [error]="error()" />
-        @if (profile()) {
-          <kt-subnav label="Profile" [links]="tabs()" />
-          <router-outlet />
-        }
+        <!-- One element per block: only then is it projected into kt-page's [tabs] (page-header-band design.md Decision 5). -->
+        @if (profile()) { <kt-subnav tabs label="Profile" [links]="tabs()" /> }
+        @if (profile()) { <router-outlet /> }
       </kt-page>
     }
   `,
   styles: `
     /* The outlet element is an empty flex item of the page body: without this it adds a second gap above the tab content. */
     router-outlet { display: none; }
-    .meta { display: flex; flex-direction: column; gap: var(--space-1); color: var(--color-text-muted); }
+    .meta { color: var(--color-text-muted); }
+    .handle { color: var(--color-text-muted); font-size: var(--font-size-l); }
   `,
 })
 export class ProfileLayout {
@@ -62,6 +62,8 @@ export class ProfileLayout {
   private readonly profileMissing = signal(false);
   protected readonly notFound = computed(() => this.missing() || this.profileMissing() || !HANDLE.test(this.lower()));
 
+  /** `Profiles / @alice`; "Profiles" is plain text until a profiles directory exists (page-header-band design.md Decision 5). */
+  protected readonly crumbs = computed<Crumb[]>(() => [{ label: 'Profiles' }, { label: '@' + (this.profile()?.handle ?? this.lower()) }]);
   protected readonly tabs = computed<SubnavLink[]>(() => {
     const h = this.profile()?.handle ?? this.lower();
     const tabs: SubnavLink[] = [

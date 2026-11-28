@@ -182,11 +182,8 @@ export class KataPage {
     return t ? renderMarkdown(t, { headingLevel: 3 }) : null;
   });
   readonly prerequisites = computed(() => this.meta()?.prerequisites ?? []);
-  protected readonly crumbs = computed<Crumb[]>(() => [
-    { label: 'Katas', link: '/katas' },
-    { label: this.owner(), link: ['/', this.owner()] },
-    { label: this.name() },
-  ]);
+  /** `Katas / <name>` (page-header-band design.md Decision 4): the author is in the line under the title. */
+  protected readonly crumbs = computed<Crumb[]>(() => [{ label: 'Katas', link: '/katas' }, { label: this.name() }]);
   protected readonly tabs = computed<KataTab[]>(() => {
     const v = this.version() || null;
     const open = this.kata()?.stats?.openReviewRequests ?? 0;

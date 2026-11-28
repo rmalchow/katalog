@@ -3,12 +3,13 @@
 } @else {
   <kt-page tinted [heading]="meta()?.title || owner() + '/' + name()" [crumbs]="crumbs()"
            [style.--tech-hue]="accent()?.hue ?? null" [style.--tech-tint]="accent()?.tint ?? null" [style.--tech-ink]="accent()?.ink ?? null">
-    @if (kata()) { <kt-tech-tile media size="lg" [value]="lead()" /> }
+    <kt-tech-tile media size="lg" [value]="lead()" />
     @if (kata()?.draft) { <kt-badge badges tone="warn">Draft</kt-badge> } @else if (kata()?.visibility === 'private') { <kt-badge badges tone="warn">Private</kt-badge> }
 
-    @if (selectedItem(); as v) {
+    @if (kata(); as k) {
+      <!-- page-header-band design.md Decision 4: the author left the breadcrumb for this line. -->
       <p meta class="version-meta" data-testid="version-meta">
-        {{ v.version }} · @if (v.publishedAt) { published <span class="kit-num">{{ v.publishedAt.slice(0, 10) }}</span> } @else { not published } · commit <span class="kit-mono">{{ v.commit.slice(0, 7) }}</span>
+        by <a [routerLink]="['/', k.owner]">&#64;{{ k.owner }}</a>@if (selectedItem(); as v) { · {{ v.version }} ·@if (v.publishedAt) { published <span class="kit-num">{{ v.publishedAt.slice(0, 10) }}</span> } @else { not published } · commit <span class="kit-mono">{{ v.commit.slice(0, 7) }}</span>}
       </p>
     }
 

@@ -179,7 +179,10 @@ describe('KataPage', () => {
     expect(sections.slice(0, 3).map((x) => x.querySelector('h2')?.textContent?.trim())).toEqual(['Clone', 'Summary', 'README']);
     expect(sections[1].contains(summary)).toBe(true);
     // The selected version's published date and commit stay on the Overview.
-    expect(el.querySelector('[data-testid=version-meta]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('v1.2.0 · published 2026-11-20 · commit 5c0ffee');
+    // page-header-band: the author is linked in that line, the breadcrumb is `Katas / <name>`.
+    expect(el.querySelector('[data-testid=version-meta]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('by @alice · v1.2.0 · published 2026-11-20 · commit 5c0ffee');
+    expect(el.querySelector('[data-testid=version-meta] a')?.getAttribute('href')).toBe('/alice');
+    expect([...el.querySelectorAll('nav[aria-label=Breadcrumb] li')].map((li) => li.textContent?.trim())).toEqual(['Katas', 'go-worker-pool']);
     expect(header.querySelector('.lock, #kata-version-lock')).toBeNull();
     expect(el.querySelector('.lede')).toBeNull(); // no empty lede row under the title
     // The content comes first in the DOM, the sidebar after it (phone order without CSS reordering).

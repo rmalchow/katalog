@@ -10,12 +10,17 @@ export interface Crumb {
 /**
  * <kt-page heading="alice/worker-pool" lede="…" [crumbs]="…">: the page head (crumbs row, title with
  * [media] and [badges], [actions] right, lede row, [meta]) and the body (default slot, a column of
- * sections). The crumbs row, and the lede row of a page that binds [lede], keep their height when empty,
- * so nothing jumps; a page that never sets [lede] or [ledePlaceholder] has no lede row. [tabs] (a kt-subnav)
- * sits between head and body; [aside] comes above the body, or stands beside it when the shell's `aside` layout
- * gives room for it beyond the content column. `tinted` draws head and tabs as one band washed in `--tech-tint`
- * under a `--tech-hue` strip, the current tab underlined in `--tech-ink` (the kata page, colour-accents design.md
- * Decision 6); without those properties the band is neutral.
+ * sections). The crumbs row is always there, one line high, also without crumbs, and the lede row of a page that
+ * binds [lede] keeps its height when empty, so nothing jumps; a page that never sets [lede] or [ledePlaceholder]
+ * has no lede row. [media] sits in a box of fixed width, so a tile and an avatar put the title at the same place.
+ * [tabs] (a kt-subnav) sits between head and body; [aside] comes above the body, or stands beside it when the
+ * shell's `aside` layout gives room for it beyond the content column.
+ *
+ * Every head is a band of one geometry (page-header-band design.md Decisions 1–3): a 4px strip on top, a 1px
+ * frame, the same paddings; with [tabs] head and tabs are one band, closed below the tab row, without [tabs] the
+ * head closes itself. The band is neutral (a strip in the border colour, no tint); `tinted` washes it in
+ * `--tech-tint` under a `--tech-hue` strip and underlines the current tab in `--tech-ink` (the kata page,
+ * colour-accents design.md Decision 6), each falling back to the neutral value when the property is not set.
  */
 @Component({
   selector: 'kt-page',
@@ -45,7 +50,7 @@ export interface Crumb {
         <div class="crumbs"></div>
       }
       <div class="main">
-        <ng-content select="[media]" />
+        <div class="media"><ng-content select="[media]" /></div>
         <div class="text">
           <div class="title">
             <h1 tabindex="-1">{{ heading() }}</h1>
@@ -89,13 +94,43 @@ export interface Crumb {
       .body { grid-area: body; }
       .aside { grid-area: aside; align-self: start; margin-bottom: 0; }
     }
-    .head { margin-bottom: var(--space-5); }
-    .crumbs { min-height: 1.25rem; margin-bottom: var(--space-1); font-size: var(--font-size-s); color: var(--color-text-muted); }
-    ol { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
+    /* The band (page-header-band design.md Decision 1): one geometry for every page, neutral unless tinted. */
+    :host { --band-strip: var(--color-border); --band-wash: var(--color-surface); --subnav-accent: var(--color-primary); --subnav-border: transparent; }
+    :host(.tinted) {
+      --band-strip: var(--tech-hue, var(--color-border));
+      --band-wash: var(--tech-tint, var(--color-surface));
+      --subnav-accent: var(--tech-ink, var(--color-primary));
+    }
+    .head {
+      margin-bottom: 0;
+      padding: var(--space-5) var(--space-5) var(--space-4);
+      background: linear-gradient(180deg, var(--band-wash), var(--color-surface) 92%);
+      border: 1px solid var(--color-border);
+      border-top: 4px solid var(--band-strip);
+      border-bottom: 0;
+      border-radius: var(--radius-m) var(--radius-m) 0 0;
+    }
+    /* Without a tab row the head closes itself (Decision 2). */
+    .head:has(+ .tabs:empty) {
+      margin-bottom: var(--space-5);
+      border-bottom: 1px solid var(--color-border);
+      border-radius: var(--radius-m);
+      box-shadow: var(--shadow-section);
+    }
+    /* One line, always (Decision 3): the title below never moves, whether a page has crumbs or not. */
+    .crumbs { height: 1.25rem; line-height: 1.25rem; margin-bottom: var(--space-3); font-size: var(--font-size-s); color: var(--color-text-muted); }
+    ol { display: flex; flex-wrap: nowrap; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
+    li { flex: none; }
+    li:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     li + li::before { content: '/'; padding: 0 var(--space-2); color: var(--color-text-muted); }
     a { color: var(--color-text-muted); }
     a:hover { color: var(--color-link); }
-    .main { display: flex; align-items: flex-start; gap: var(--space-4); }
+    /* At least the media's height on every page, with media or without: a title with one line under it fits, so the
+       tab row below starts at the same height (page-header-band design.md Decision 2). */
+    .main { display: flex; align-items: flex-start; gap: var(--space-4); min-height: 4rem; }
+    /* The widest media (the kata tile, 4rem): an avatar sits in the same box, so the title starts at the same x. */
+    .media { flex: none; display: flex; width: 4rem; }
+    .media:empty { display: none; }
     .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
     .title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
     h1 { margin: 0; font-size: var(--font-size-2xl); overflow-wrap: anywhere; }
@@ -106,20 +141,9 @@ export interface Crumb {
     /* A wrapper projected as [actions] (<div actions>…</div>) lays its children out like the slot does. */
     .actions > ::ng-deep [actions] { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
     .body { display: flex; flex-direction: column; gap: var(--space-5); }
-    /* Tinted: head and tabs read as one band, the tint fading into the surface above the tab row. */
-    :host(.tinted) { --subnav-accent: var(--tech-ink, var(--color-primary)); --subnav-border: transparent; }
-    :host(.tinted) .head {
-      margin-bottom: 0;
-      padding: var(--space-5) var(--space-5) var(--space-4);
-      background: linear-gradient(180deg, var(--tech-tint, var(--color-surface-sunken)), var(--color-surface) 92%);
-      border: 1px solid var(--color-border);
-      border-top: 4px solid var(--tech-hue, var(--color-border-strong));
-      border-bottom: 0;
-      border-radius: var(--radius-m) var(--radius-m) 0 0;
-    }
     /* The tab row keeps the column's full width (the tab's content lines up with it): its frame is drawn with inset
        shadows, which take no room, and the tabs are inset inside the subnav's own row. */
-    :host(.tinted) .tabs {
+    .tabs {
       --subnav-inset: var(--space-4);
       background: var(--color-surface);
       border-radius: 0 0 var(--radius-m) var(--radius-m);
@@ -128,8 +152,8 @@ export interface Crumb {
     @media (max-width: 40rem) {
       .main { flex-wrap: wrap; }
       .actions { justify-content: flex-start; width: 100%; }
-      :host(.tinted) .head { padding: var(--space-4) var(--space-4) var(--space-3); }
-      :host(.tinted) .tabs { --subnav-inset: var(--space-2); }
+      .head { padding: var(--space-4) var(--space-4) var(--space-3); }
+      .tabs { --subnav-inset: var(--space-2); }
     }
   `,
 })

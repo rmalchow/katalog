@@ -103,9 +103,9 @@ test.describe('kata settings tab', () => {
     for (const w of [1920, 1440, 1100]) {
       await page.setViewportSize({ width: w, height: 1000 });
       await page.goto('/dashboard');
-      const ref = (await page.locator('kt-page h1').first().boundingBox())!;
+      // Every page head is a band (page-header-band): compare the bands' edges, not the inset titles.
+      const ref = (await page.locator('kt-page .head').first().boundingBox())!;
       await page.goto(`/katas/${published.owner}/${published.name}`);
-      // The kata header is a tinted band (colour-accents design.md Decision 6): its edge, not the inset title, is the column's.
       const band = (await page.locator('kt-page .head').first().boundingBox())!;
       expect(Math.abs(band.x - ref.x), `left edge at ${w}px`).toBeLessThan(1);
     }
