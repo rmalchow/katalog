@@ -100,7 +100,11 @@ export function versionBadge(v: KataVersionItem, newest: KataCheck | undefined):
     table { width: 100%; border-collapse: collapse; }
     th, td { padding: var(--space-2); text-align: start; vertical-align: top; border-top: 1px solid var(--color-border); }
     thead th { border-top: 0; color: var(--color-text-muted); font-size: var(--font-size-s); font-weight: 600; }
-    td { overflow-wrap: anywhere; }
+    /* The short columns (severity, category, source, where) size to their content and never break inside a
+       word; only the finding text takes the remaining width and wraps. */
+    th:not(:last-child), td:not(:last-child) { width: 1%; white-space: nowrap; }
+    td:nth-child(4) .kit-mono { display: block; }
+    td:last-child { overflow-wrap: anywhere; }
   `,
 })
 export class KataChecks {

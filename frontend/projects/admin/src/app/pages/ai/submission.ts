@@ -149,7 +149,10 @@ export function escalationText(e: AiEscalation | null | undefined): string {
     table { width: 100%; border-collapse: collapse; }
     th, td { padding: var(--space-2); text-align: start; vertical-align: top; border-top: 1px solid var(--color-border); }
     thead th { border-top: 0; color: var(--color-text-muted); font-size: var(--font-size-s); font-weight: 600; }
-    td { overflow-wrap: anywhere; }
+    /* Short columns size to their content and never break inside a word; the finding text takes the rest. */
+    th:not(:last-child), td:not(:last-child) { width: 1%; white-space: nowrap; }
+    td:nth-child(4) code { display: block; }
+    td:last-child { overflow-wrap: anywhere; }
   `,
 })
 export class AiSubmission {

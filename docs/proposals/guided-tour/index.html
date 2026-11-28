@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guided Tour</title>
+<link rel="stylesheet" href="../proposal.css">
+<style>
+/* Mockups only: a sketch of the player and the help popover, not the kit's real styles. */
+.mock { --m-surface: #f7f8fa; --m-tint: #eef3ff; --m-ember: #b4501e; --m-line: #3b434e; --m-soft: #9aa3b2; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .mock { --m-surface: #1b1f27; --m-tint: #1b2236; --m-ember: #f08a4b; --m-line: #c6ccd5; --m-soft: #5d6677; }
+}
+:root[data-theme="dark"] .mock { --m-surface: #1b1f27; --m-tint: #1b2236; --m-ember: #f08a4b; --m-line: #c6ccd5; --m-soft: #5d6677; }
+.mock { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); margin: 1em 0; overflow: hidden; font-size: .9rem; }
+.mock-label { font-size: .78rem; color: var(--muted); padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--code-bg); }
+.player { display: grid; grid-template-columns: 1fr 210px; }
+.stage { padding: 14px; border-right: 1px solid var(--line); }
+.scene { aspect-ratio: 16 / 9; background: var(--m-surface); border-radius: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 16px; align-items: center; }
+.scene svg { width: 100%; max-width: 160px; justify-self: center; }
+.scene .card { background: var(--bg); border: 1px solid var(--line); border-top: 3px solid #00add8; border-radius: 6px; padding: 8px 10px; font-size: .78rem; }
+.scene .card b { display: block; font-size: .85rem; }
+.scene .card ul { list-style: none; padding: 0; margin: 6px 0 0; }
+.scene .card li::before { content: "✓ "; color: #2e7d32; }
+.scene .card li.todo::before { content: "○ "; color: var(--muted); }
+.caption { margin: 10px 0 8px; padding: 8px 10px; background: var(--m-tint); border-radius: 6px; }
+.controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.controls button, .pop button { font: inherit; font-size: .82rem; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 6px; padding: 4px 9px; }
+.controls .play { background: var(--m-ember); border-color: var(--m-ember); color: #fff; font-weight: 600; }
+.bar { flex: 1 1 120px; height: 6px; background: var(--line); border-radius: 3px; position: relative; min-width: 100px; }
+.bar i { position: absolute; inset: 0 62% 0 0; background: var(--accent); border-radius: 3px; }
+.time { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
+.chapters { padding: 10px 0; margin: 0; list-style: none; font-size: .82rem; }
+.chapters li { padding: 4px 12px; margin: 0; color: var(--muted); }
+.chapters li.done { color: var(--fg); }
+.chapters li.now { color: var(--fg); font-weight: 600; border-left: 3px solid var(--accent); padding-left: 9px; background: var(--m-tint); }
+.transcript { padding: 6px 14px 12px; border-top: 1px solid var(--line); font-size: .82rem; color: var(--muted); }
+@media (max-width: 640px) {
+  .player { grid-template-columns: 1fr; }
+  .stage { border-right: 0; }
+  .chapters { display: flex; gap: 4px; overflow-x: auto; padding: 0 14px 12px; }
+  .chapters li { white-space: nowrap; border: 1px solid var(--line); border-radius: 12px; padding: 2px 8px; }
+  .chapters li.now { border: 1px solid var(--accent); padding-left: 8px; }
+  .scene { grid-template-columns: 1fr; aspect-ratio: auto; }
+  .scene svg { max-width: 110px; }
+}
+.helpdemo { padding: 16px; display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+.helpdemo h4 { margin: 0; font-size: 1.05rem; display: flex; align-items: center; gap: 6px; }
+.q { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--accent); color: var(--accent); font-size: .75rem; font-weight: 700; }
+.pop { width: min(320px, 100%); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.12); background: var(--bg); padding: 10px 12px; }
+.pop strong { display: block; margin-bottom: 4px; }
+.pop p { margin: 0 0 8px; font-size: .84rem; }
+.pop .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pop a { font-size: .82rem; }
+</style>
+</head>
+<body>
+<main>
+<p class="back"><a href="../index.html">← Proposals in shaping</a></p>
+<h1>Guided tour</h1>
+<p class="status">Shaping · started 2026-11-28 · OpenSpec changes: not split yet</p>
+<div class="banner">
+  Shaping proposal. It has no authority. Keep it brief: only <em>Proposed solution</em> may grow.
+  Once the shape is clear, split it into OpenSpec changes, then move it to
+  <code>docs/proposals/archive/</code>.
+</div>
+
+<h2>Goal</h2>
+<ul>
+  <li>A <strong>2–4 minute narrated slideshow</strong> ("Take a tour") that explains Katalog to a
+    first-time visitor: what a kata is, pick one, work on it with your own AI agent in a workspace,
+    submit, get reviewed (platform review, questionnaires, following your agent), then write and
+    publish your own kata.</li>
+  <li>The landing page tells the story in text and drawings; a tour <em>shows and says</em> it, for
+    visitors who would rather watch than read, and before they install anything.</li>
+  <li>Each tour <strong>segment</strong> (one slide plus its narration, 15–25 s) is reusable as
+    <strong>help</strong>: a <code>?</code> icon next to a concept in the UI (workspace, platform
+    review, questionnaire, Follow your agent, kata check…) plays just that segment, with its caption.</li>
+  <li>Voice from the owner's <strong>Phonon</strong> text-to-speech server, rendered ahead of time,
+    so production needs no TTS at all.</li>
+</ul>
+
+<h2>Affected services</h2>
+<ul>
+  <li><strong>Components:</strong> <code>www</code> (new <code>/tour</code> page, "Take a tour"
+    entry points on the home page and the dashboard, help icons on several pages); shared kit (tour
+    player, help icon + popover); <code>development/dev</code> (new <code>tour-audio</code> command);
+    frontend checks (tour lint); e2e (one tour test). <strong>No backend change</strong>: api, mcp,
+    cli untouched.</li>
+  <li><strong>Outside this repo:</strong> Phonon on the owner's LAN
+    (<code>http://192.168.71.236:8880</code>), used <em>only</em> on an author's machine. Nothing in
+    hosting, DNS, registries or package indexes. The audio ships inside the existing web image.</li>
+</ul>
+
+<h2>New entities and API surfaces</h2>
+<ul>
+  <li><strong>Tables / endpoints / MCP tools / CLI commands:</strong> none.</li>
+  <li><strong>UI page:</strong> <code>/tour</code> (signed in and out), with a deep link per segment
+    (<code>/tour/workspace</code>).</li>
+  <li><strong>Kit components:</strong> <code>kt-tour-player</code>, <code>kt-help</code>
+    (<code>&lt;kt-help topic="workspace"/&gt;</code> → <code>?</code> button with popover).</li>
+  <li><strong>Content files:</strong> tour sources <code>frontend/projects/www/src/tour/en/NN-&lt;id&gt;.md</code>
+    (front matter + narration); generated, committed manifest <code>tour.en.json</code>; generated
+    audio + captions under <code>frontend/projects/www/public/tour/en/</code>.</li>
+  <li><strong>Dev command:</strong> <code>development/dev tour-audio [--segment ID] [--force] [--audition VOICES]</code>.</li>
+</ul>
+
+<h2>Additional deployments</h2>
+<ul>
+  <li>None at runtime. Phonon stays an author-side tool; production serves static files from the web
+    image it already has.</li>
+</ul>
+
+<h2>Integration tasks</h2>
+<ul>
+  <li><code>PHONON_URL</code> in untracked <code>development/.env</code> (empty in
+    <code>.env.example</code>); read only by <code>dev tour-audio</code>.</li>
+  <li><code>ffmpeg</code> for loudness normalisation and encoding: local binary if present, else a
+    pinned container image (see open questions).</li>
+  <li><code>dev check</code> / CI: verify every segment's audio is fresh (hash matches its narration)
+    or explicitly absent; CI never calls Phonon.</li>
+  <li>Web image: long cache headers for <code>/tour/**</code> (file names carry a content hash).</li>
+</ul>
+
+<h2>Proposed solution</h2>
+
+<h3>1. What Phonon can do (probed 2026-11-28)</h3>
+<ul>
+  <li><strong>API:</strong> OpenAI-compatible <code>POST /v1/audio/speech</code>; <code>GET /v1/models</code>
+    lists one model, <code>gradium/phonon-31m-en</code>, <strong>English only</strong>;
+    <code>GET /v1/audio/voices</code> lists 38 voices (<code>default</code>, plain voices like
+    <code>Hadley</code>, <code>Miles</code>, <code>Imogen</code>, <code>Harper</code>, <code>Hugh</code>,
+    and character voices such as <code>The Snow Queen</code> or <code>Grub the Ogre</code>);
+    <code>GET /health</code> → <code>{"status":"ok"}</code>.</li>
+  <li><strong>Formats:</strong> <code>wav</code> (16-bit PCM, 24 kHz, mono), <code>mp3</code> (64 kbps,
+    24 kHz, mono), <code>opus</code> (Ogg, ~32 kbps, mono), <code>pcm</code>. <code>flac</code> is
+    rejected. <code>speed</code> other than 1.0 is rejected ("this model has no rate control yet"),
+    so pace is controlled by the text (short sentences, commas), not a parameter.</li>
+  <li><strong>Latency:</strong> a 26-word sentence (8.6 s of audio) took 4.9–6.3 s, i.e. about
+    0.65× real time, whole file at once (no streaming needed). A 3-minute tour renders from scratch
+    in about two minutes; an edit to one segment in seconds.</li>
+  <li><strong>Size:</strong> the same 8.6 s: wav 415 KB, mp3 71 KB, opus 35 KB. A full 3-minute tour
+    is roughly 0.7 MB Opus + 1.1 MB MP3 per language.</li>
+  <li><strong>Loudness:</strong> raw output measured −23.6 LUFS integrated, true peak −5.1 dBTP:
+    quieter than typical web speech, so it must be normalised.</li>
+  <li><strong>Quality:</strong> not judged here (no listening on the agent side). Samples of one
+    tour sentence in <code>default</code>, <code>Hadley</code>, <code>Miles</code> and
+    <code>Imogen</code> were rendered for the owner to audition; picking the voice is an open question.</li>
+</ul>
+
+<h3>2. Content model: the tour is text in the repo</h3>
+<ul>
+  <li>One Markdown file per segment, file name gives the order, front matter gives the rest, the
+    body is the narration (plain sentences; one caption cue per sentence):</li>
+</ul>
+<pre><code>frontend/projects/www/src/tour/
+  tour.yaml                 # voice, model, pronunciation dictionary, pipeline version
+  en/
+    01-welcome.md
+    02-kata.md
+    …
+    tour.en.json            # GENERATED by dev tour-audio, committed, imported by the app
+frontend/projects/www/public/tour/en/
+  workspace.3f9a1c2e.webm   # GENERATED: Opus in WebM
+  workspace.3f9a1c2e.mp3    # GENERATED: MP3 fallback
+  workspace.3f9a1c2e.vtt    # GENERATED: WebVTT captions with real timings</code></pre>
+<pre><code>---
+id: workspace                 # stable; deep link /tour/workspace; help topic key
+title: Work in a workspace
+scene: workspace              # name of a scene component (see §4)
+help: [workspace-page, workspace-new]   # UI help points that play this segment
+---
+Your agent works in a workspace: a folder with the kata, its instructions and agent roles,
+prepared for you.
+You decide how much the agent does.
+Ask it to explain, to give a hint, or to pair with you, and commit as you go.</code></pre>
+<ul>
+  <li><strong>Why files in the repo:</strong> the tour describes the product, so it is versioned
+    with it; a change that renames "Follow your agent" can update the narration in the same diff,
+    and the reviewer sees text, not a binary.</li>
+  <li><strong>Manifest</strong> <code>tour.en.json</code>: per segment the id, title, scene, help
+    topics, sentences, audio file names, duration, cue timings and the hash it was rendered from.
+    The app imports this one JSON; it never parses Markdown or YAML at runtime.</li>
+  <li><strong>Help mapping is declared by the segment</strong> (<code>help:</code>), so
+    <code>&lt;kt-help topic="workspace-page"&gt;</code> finds its segment by lookup and the lint fails
+    on a topic used in a template but declared by no segment, or declared twice.</li>
+</ul>
+
+<h3>3. Audio pipeline: <code>development/dev tour-audio</code></h3>
+<ul>
+  <li><strong>Pre-rendered at authoring time, never at runtime.</strong> Production (ktlg.dev on the
+    VPS) cannot reach the LAN, and runtime TTS would add a server, latency and a failure mode to a
+    page that should just play.</li>
+  <li>Per segment:
+    <ol>
+      <li>Apply the pronunciation dictionary to each sentence (captions keep the original text).</li>
+      <li>Hash = SHA-256 of (spoken sentences, voice, model id, locale, pipeline version). If the
+        manifest already holds this hash and the files exist, skip: <strong>only changed segments are
+        rendered</strong>.</li>
+      <li>Request each sentence from Phonon as <code>wav</code> (lossless, so we normalise once).</li>
+      <li>Concatenate with 300 ms pauses; since each sentence is its own file, the
+        <strong>caption timings fall out exactly</strong> (cue <em>n</em> starts where sentence
+        <em>n</em> starts), no forced alignment needed.</li>
+      <li><code>ffmpeg</code> two-pass <code>loudnorm</code> to −16 LUFS, −1.5 dBTP (common target
+        for spoken web audio), then encode Opus 32 kbps mono in WebM and MP3 48 kbps mono.</li>
+      <li>Write <code>&lt;id&gt;.&lt;hash8&gt;.{webm,mp3,vtt}</code>, delete the segment's older files,
+        update the manifest.</li>
+    </ol></li>
+  <li><strong>Pronunciation dictionary</strong> in <code>tour.yaml</code>, applied as whole-word
+    replacements before sending (Phonon has no SSML):
+    <table>
+      <tr><th>Written</th><th>Sent to Phonon</th><th>Why</th></tr>
+      <tr><td>Katalog</td><td>Kah-tah-log</td><td>German name; otherwise read as "catalog" (open question)</td></tr>
+      <tr><td>kata / katas</td><td>kah-tah / kah-tahs</td><td>avoid "kayta"</td></tr>
+      <tr><td>CLI</td><td>C L I</td><td>spelled out</td></tr>
+      <tr><td>MCP</td><td>M C P</td><td>spelled out</td></tr>
+      <tr><td>ktlg.dev</td><td>k t l g dot dev</td><td>domain</td></tr>
+      <tr><td>AGENTS.md</td><td>agents dot M D</td><td>file name</td></tr>
+    </table></li>
+  <li><strong>Voice audition:</strong> <code>dev tour-audio --audition Hadley,Miles,Imogen</code>
+    renders segment 1 in each voice to a scratch folder (not the repo) for listening.</li>
+  <li><strong>Phonon unavailable</strong> (no <code>PHONON_URL</code>, health check fails, or a
+    contributor without LAN access): the command still rebuilds the manifest, marks changed segments
+    <code>audio: none</code> and estimates cue timings from word count (~2.8 words/s, measured on the
+    sample). The tour then plays as a <strong>captions-only slideshow</strong> for those segments.</li>
+  <li><strong>Freshness check in <code>dev check</code> / CI</strong> (offline, no Phonon): recompute
+    every hash; fail when a segment's audio was rendered from different text ("narration of
+    <code>workspace</code> changed, run <code>dev tour-audio</code>"). Absent audio is allowed;
+    <em>stale</em> audio is not, so voice and caption never disagree.</li>
+  <li><strong>Where the audio lives: committed to git</strong> (recommended). ~1.8 MB per language,
+    regenerated a segment at a time (~50–150 KB per edit); no LFS needed. It ships in the web image
+    like the favicon does. Rejected:
+    <ul class="rejected">
+      <li>Generated in CI: CI cannot reach Phonon; a LAN runner would make every pipeline depend on
+        the owner's box being on.</li>
+      <li>Harbor (OCI artifact) or object storage: a second deploy path and a fetch step for under
+        2 MB; no object storage exists today.</li>
+      <li>Committing WAV: 10× the size for no audible gain.</li>
+    </ul></li>
+</ul>
+
+<h3>4. Visuals: scenes built from the kit</h3>
+<table>
+  <tr><th>Option</th><th>For</th><th>Against</th></tr>
+  <tr><td><strong>A. Kit illustrations + live mini-scenes</strong> (recommended)</td>
+    <td>Real kit components (kata card, objectives list, terminal block, verdict badge, "Following
+      your agent" pill) with fixed demo data, like the home page's example attempt
+      (<code>example-attempt.ts</code>). Always current, crisp, follow light/dark, translatable text,
+      tiny. Animations step with the caption cues and drop to the end state under reduced motion.</td>
+    <td>Each scene is a small component to build (≈ 8–10). Not pixel-identical to the full page.</td></tr>
+  <tr><td>B. Playwright screenshots of the dev stack with seeded demo data</td>
+    <td>Shows the real page; the e2e suite already captures pages in both themes and widths.</td>
+    <td>Four images per slide (2 themes × 2 widths), stale after any UI change, text in images is
+      not translatable or readable by screen readers, blurry on zoom, heavier.</td></tr>
+  <tr><td>C. Pure illustrations</td>
+    <td>Cheapest; on-brand.</td>
+    <td>Only five drawings exist (<code>desk</code>, <code>pick</code>, <code>work</code>,
+      <code>pass</code>, <code>empty</code>); too abstract for "workspace" or "platform review".</td></tr>
+</table>
+<ul>
+  <li>Recommendation: <strong>A</strong>, drawing on <code>kt-illustration</code> for the welcome,
+    pick, work and pass slides, plus two or three new drawings in the same line-art rules
+    (questionnaire, author). Screenshots (B) only where a scene would be a page clone, and then
+    generated by a Playwright script, never hand-made.</li>
+  <li>Scenes are decorative (<code>aria-hidden</code>); meaning lives in the caption, matching the
+    Illustrations requirement that drawings never carry meaning alone.</li>
+</ul>
+
+<h3>5. Draft tour script (10 segments, ≈ 410 words, ≈ 2.5 min)</h3>
+<table>
+  <tr><th>#</th><th>id · title</th><th>Narration</th><th>Scene</th><th>Help points</th></tr>
+  <tr><td>1</td><td><code>welcome</code><br>Welcome to Katalog</td>
+    <td>Katalog is a library of coding katas that you work through together with your own AI agent.
+      Any language, any tool, beginners included. Here is how it works, in under three minutes.</td>
+    <td><code>desk</code> drawing, language chips</td><td>–</td></tr>
+  <tr><td>2</td><td><code>kata</code><br>What a kata is</td>
+    <td>A kata is a small, focused exercise with a clear goal. It lists objectives you can tick off,
+      a difficulty, an estimated time and the files to start from. Katas are written by the
+      community and checked before they are published.</td>
+    <td>kata card <code>katalog/go-worker-pool</code> + objectives</td><td>kata page objectives</td></tr>
+  <tr><td>3</td><td><code>pick</code><br>Pick a kata</td>
+    <td>Browse the catalogue by language, topic or difficulty, or ask your agent to find one for you.
+      When you start, Katalog creates an attempt: your own copy of the kata in a git repository.</td>
+    <td><code>pick</code> drawing, filter bar</td><td>Start attempt button</td></tr>
+  <tr><td>4</td><td><code>connect</code><br>Connect your agent</td>
+    <td>Install the Katalog command-line tool and run katalog setup once. It connects your coding
+      agent, such as Claude Code, through MCP, the Model Context Protocol. From then on your agent
+      can read katas and submit work for you.</td>
+    <td>terminal block: install line, <code>katalog setup</code></td><td>install band, device approval page</td></tr>
+  <tr><td>5</td><td><code>workspace</code><br>Work in a workspace</td>
+    <td>Your agent works in a workspace: a folder with the kata, its instructions and agent roles,
+      prepared for you. You decide how much the agent does. Ask it to explain, to give a hint, or to
+      pair with you, and commit as you go.</td>
+    <td><code>work</code> drawing, file tree with <code>AGENTS.md</code></td><td>workspace pages</td></tr>
+  <tr><td>6</td><td><code>review</code><br>Submit and get reviewed</td>
+    <td>When you are ready, submit. A platform review reads your work against the kata's objectives
+      and says what is met, what is missing, and why. You can also ask a person for a review.</td>
+    <td>objectives ticking, verdict badge</td><td>platform review section, review requests</td></tr>
+  <tr><td>7</td><td><code>questionnaire</code><br>Your agent asks you</td>
+    <td>Sometimes your agent needs your judgement. It can send you a short questionnaire to answer
+      in the browser, and it waits for your answers.</td>
+    <td>questionnaire card, toast</td><td>questionnaire page, Questionnaires tab</td></tr>
+  <tr><td>8</td><td><code>follow</code><br>Follow your agent</td>
+    <td>Turn on Follow your agent, and this browser tab opens whatever page your agent wants to show
+      you: an attempt, a review, a kata.</td>
+    <td>"Following your agent" pill, page sliding in</td><td>user menu item, pill</td></tr>
+  <tr><td>9</td><td><code>author</code><br>Write your own kata</td>
+    <td>Know something worth practising? A kata is a git repository with a katalog.yaml manifest.
+      Push a version tag, and a kata check reads it for contradictions and unclear objectives before
+      it goes public.</td>
+    <td>manifest snippet, check result</td><td>My katas page, kata settings check</td></tr>
+  <tr><td>10</td><td><code>start</code><br>Your turn</td>
+    <td>That is Katalog. Create an account, install the CLI, and pick your first kata. Happy
+      practising.</td>
+    <td><code>pass</code> drawing, sign-up + browse buttons</td><td>–</td></tr>
+</table>
+
+<h3>6. Player</h3>
+<div class="mock" role="img" aria-label="Sketch of the tour player at desktop width">
+  <div class="mock-label">/tour/review · desktop sketch (resize below 640 px for the phone layout)</div>
+  <div class="player">
+    <div class="stage">
+      <div class="scene">
+        <svg viewBox="0 0 120 90" fill="none" stroke="var(--m-line)" stroke-width="2" stroke-linecap="round">
+          <rect x="18" y="14" width="84" height="56" rx="4"/><path d="M18 26h84"/>
+          <path d="M30 40l6 6 12-12" stroke="var(--m-ember)" stroke-width="3"/>
+          <path d="M56 40h34M56 52h26" stroke="var(--m-soft)"/><path d="M40 78h40M60 70v8"/>
+        </svg>
+        <div class="card"><b>Worker pool with channels</b>@katalog · 1.0.0
+          <ul><li>Pool of N workers</li><li>Results in order</li><li>Graceful shutdown</li><li class="todo">Context cancel</li></ul>
+        </div>
+      </div>
+      <div class="caption">A platform review reads your work against the kata's objectives and says
+        what is met, what is missing, and why.</div>
+      <div class="controls">
+        <button aria-label="Previous segment">⏮</button>
+        <button class="play">▶ Play</button>
+        <button aria-label="Next segment">⏭</button>
+        <span class="bar" aria-hidden="true"><i></i></span>
+        <span class="time">0:58 / 2:34</span>
+        <button aria-pressed="true">CC</button>
+        <button>Transcript</button>
+      </div>
+    </div>
+    <ol class="chapters">
+      <li class="done">1 Welcome</li><li class="done">2 What a kata is</li><li class="done">3 Pick a kata</li>
+      <li class="done">4 Connect your agent</li><li class="done">5 Workspace</li><li class="now">6 Submit and get reviewed</li>
+      <li>7 Your agent asks you</li><li>8 Follow your agent</li><li>9 Write your own</li><li>10 Your turn</li>
+    </ol>
+  </div>
+  <div class="transcript">Transcript ▸ all ten segments as headed paragraphs, current sentence highlighted.</div>
+</div>
+<ul>
+  <li><strong>Where:</strong> a page <code>/tour</code>, not an overlay: shareable, deep-linkable
+    (<code>/tour/workspace</code>), back button works, no focus trap over another page.</li>
+  <li><strong>Entry points:</strong> "Take a tour (3 min)" in the home hero next to "How it works"
+    and at the end of the "How it works" section; on the dashboard a dismissible card for a user
+    with no attempts yet ("New here? Take the 3-minute tour"). Never opened automatically.</li>
+  <li><strong>No autoplay with sound:</strong> the page opens on segment 1 with a large Play button;
+    after the user presses Play, segments advance on their own until the end or Pause.</li>
+  <li><strong>Controls:</strong> play/pause, previous/next segment, a progress bar across the whole
+    tour with segment ticks, chapter list (click to jump), captions toggle, transcript.</li>
+  <li><strong>Captions on by default</strong> (many watch muted); always available; WebVTT cues drive
+    a caption box in the page (not the browser's native overlay, which we cannot style per theme).
+    <strong>Full transcript</strong> below the player, also the content of the page for screen
+    readers and search engines.</li>
+  <li><strong>Keyboard:</strong> every control is a labelled button; when the player has focus,
+    <kbd>Space</kbd>/<kbd>K</kbd> play/pause, <kbd>←</kbd>/<kbd>→</kbd> previous/next segment,
+    <kbd>C</kbd> captions. Segment changes are announced in a polite live region (title only, not
+    every caption).</li>
+  <li><strong>Reduced motion:</strong> scenes show their end state; slide transitions become cuts;
+    audio and captions unchanged.</li>
+  <li><strong>Captions-only mode:</strong> segments without audio (or a muted user) advance by the
+    manifest's duration; the Play button reads "Play (no sound)" for such segments.</li>
+  <li><strong>Remembered:</strong> <code>localStorage</code> key <code>katalog.tour</code> =
+    <code>{ "seen": "2026-11-28", "segment": "review" }</code>; "seen" hides the dashboard card and
+    offers "Resume at Submit and get reviewed" on <code>/tour</code>. Wrapped in try/catch: storage
+    unavailable means the card shows and the tour starts at 1, no error.</li>
+  <li><strong>Phone:</strong> scene above caption above controls; chapters become a horizontally
+    scrolling chip row; no horizontal page scroll at 390 px.</li>
+  <li><strong>Audio element:</strong> one <code>&lt;audio&gt;</code> with
+    <code>&lt;source type="audio/webm; codecs=opus"&gt;</code> then MP3; <code>preload="none"</code>
+    until Play, then the next segment is preloaded.</li>
+</ul>
+
+<h3>7. Help icons</h3>
+<div class="mock" role="img" aria-label="Sketch of a help icon and its popover">
+  <div class="mock-label">workspace page heading with <code>&lt;kt-help topic="workspace-page"&gt;</code>, popover open</div>
+  <div class="helpdemo">
+    <h4>Workspaces <span class="q">?</span></h4>
+    <div class="pop">
+      <strong>Work in a workspace</strong>
+      <p>Your agent works in a workspace: a folder with the kata, its instructions and agent roles,
+        prepared for you. You decide how much the agent does.</p>
+      <div class="row"><button>▶ Listen (0:17)</button><a href="#">Watch the whole tour from here</a></div>
+    </div>
+  </div>
+</div>
+<ul>
+  <li><code>?</code> is a button named "Help: Work in a workspace"; it opens a non-modal popover
+    (Escape or outside click closes; focus returns to the button). The popover shows the segment
+    title and full narration text; audio plays only on "Listen", and the caption cue under playback
+    is highlighted.</li>
+  <li>"Watch the whole tour from here" links to <code>/tour/workspace</code>.</li>
+  <li>Placed sparingly: next to a concept's heading, never inside form labels. First set: workspace
+    pages, platform review section, review requests, questionnaire page, Follow your agent menu item,
+    kata settings check, install band.</li>
+  <li>Segment without audio: the popover shows the text and no Listen button.</li>
+</ul>
+
+<h3>8. Other languages</h3>
+<ul>
+  <li>English first, and only English now (the app is English-only).</li>
+  <li>A language is a folder: <code>src/tour/de/</code> with the same file names and ids (lint:
+    same ids, same help topics), its own dictionary section in <code>tour.yaml</code>, audio under
+    <code>public/tour/de/</code>, manifest <code>tour.de.json</code>. Untranslated segments fall back
+    to English.</li>
+  <li>Audio needs a TTS model for that language: Phonon currently serves only
+    <code>phonon-31m-en</code>. Until another model exists, a translated tour plays captions-only,
+    which the pipeline already supports.</li>
+</ul>
+
+<h3>9. Rejected alternatives</h3>
+<ul class="rejected">
+  <li><strong>A video file recorded once</strong> (screen capture + voice): stale after every UI
+    change, re-recording is a whole afternoon, captions and light/dark not per user, 10–50 MB, and
+    segments are not reusable as help without cutting the video.</li>
+  <li><strong>Runtime TTS</strong> (api calls Phonon or a cloud TTS per request): production cannot
+    reach Phonon; a cloud TTS adds cost, a key, latency before speech starts and a privacy question,
+    for text that changes only when we edit it.</li>
+  <li><strong>Third-party tour libraries</strong> (Shepherd, Intro.js, driver.js): they do
+    "spotlight this element" walkthroughs of the live UI, which assume a signed-in user with data
+    on the page; the visitor we target has neither. They add a dependency and their own look; audio
+    is not their concern.</li>
+  <li><strong>Browser <code>speechSynthesis</code></strong>: free and offline, but the voice
+    differs per browser and OS (robotic on many Linux and Android setups, missing on some),
+    pronunciation of "Katalog"/"kata" cannot be fixed consistently, and timing for captions is
+    unreliable. Not the first impression we want.</li>
+  <li><strong>Rendering MP3/Opus directly from Phonon</strong>: skips one step but leaves loudness at
+    −23.6 LUFS and gives us lossy-to-lossy if we normalise afterwards; fetch WAV, encode once.</li>
+</ul>
+
+<div class="open">
+<h2>Open</h2>
+<ul>
+  <li><strong>Which voice?</strong> Recommend the owner listens to the four samples and picks one
+    plain voice (not a character voice), recorded in <code>tour.yaml</code>; if unsure,
+    <code>dev tour-audio --audition</code> with a longer passage.</li>
+  <li><strong>How should "Katalog" be pronounced?</strong> Recommend the German "kah-tah-LOHG" via
+    the dictionary, since the name is German and the narration otherwise says "catalog"; fallback:
+    accept "catalog" if Phonon mangles the respelling.</li>
+  <li><strong>Commit audio to git?</strong> Recommend yes (≈ 1.8 MB per language, no LFS); revisit
+    only if the tour grows past ~10 MB.</li>
+  <li><strong>Where do tour sources live?</strong> Recommend <code>frontend/projects/www/src/tour/</code>
+    next to its only consumer; alternative a top-level <code>tour/</code> if the CLI or docs ever
+    reuse the texts.</li>
+  <li><strong>ffmpeg: local or container?</strong> Recommend container by default (pinned image,
+    same output on every machine), local binary when <code>TOUR_FFMPEG=local</code>.</li>
+  <li><strong>Generator language?</strong> Recommend a Node script under <code>frontend/scripts/</code>
+    (the frontend toolchain is already there and it writes frontend files), invoked by
+    <code>development/dev tour-audio</code>; not a new <code>backend/cmd/</code> binary, which are
+    server binaries.</li>
+  <li><strong>Stale audio in CI: fail or warn?</strong> Recommend fail, with the fix in the message;
+    an author without Phonon can mark the segment captions-only on purpose.</li>
+  <li><strong>Dashboard card for new users?</strong> Recommend yes, dismissible, hidden once the tour
+    was seen or the user has an attempt.</li>
+  <li><strong>Background music or sound effects?</strong> Recommend none: voice only.</li>
+  <li><strong>Visual scenes vs screenshots:</strong> recommend live mini-scenes (option A); confirm
+    before splitting, as it decides most of the frontend effort.</li>
+</ul>
+</div>
+</main>
+</body>
+</html>
