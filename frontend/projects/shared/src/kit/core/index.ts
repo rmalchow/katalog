@@ -15,3 +15,4 @@ export * from './section';
 export * from './state';
 export * from './status';
 export * from './time';
+export * from './objectives-progress';

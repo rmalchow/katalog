@@ -576,12 +576,17 @@ func sameDir(a, b string) bool {
 func runSubmit(c *ctx, args []string) error {
 	fs := newFlags(c, "submit")
 	commit := fs.String("commit", "HEAD", "the `rev` to submit; it must be on the attempt's branch")
+	noWait := fs.Bool("no-wait", false, "do not wait for a platform review queued on submit")
+	timeout := fs.Duration("timeout", reviewWaitTimeout, "stop waiting for the platform review after this `duration` (0 = until it ends)")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
 	}
-	if len(pos) > 0 {
+	switch {
+	case len(pos) > 0:
 		return usageErr("submit takes no arguments (use --commit <rev>)")
+	case *timeout < 0:
+		return usageErr("--timeout %s: want a duration of 0 or more", *timeout)
 	}
 	s, err := c.session(true)
 	if err != nil {
@@ -651,60 +656,104 @@ func runSubmit(c *ctx, args []string) error {
 		c.warn("could not read the platform review state: %s", err)
 		st = nil
 	}
+	// A platform review queued on submit is waited for (review-on-submit Decision 4).
+	wait := st != nil && st.pending() && !*noWait
+	if !c.json {
+		fmt.Fprintf(c.Stdout, "Submitted %s as %s of %s (%s %s).\n", short(full), sub.Tag, a.Name, a.kataRef(), a.Version)
+		if wait && st.Disclosure != nil && *st.Disclosure != "" {
+			fmt.Fprintln(c.Stdout, *st.Disclosure)
+		}
+	}
+	var reviewFiles []string
+	if wait {
+		if !c.json {
+			fmt.Fprintf(c.Stdout, "A platform review of %s is %s. Waiting for it (%s; --no-wait skips this)...\n", sub.Tag, st.State, waitLimit(*timeout))
+		}
+		d := attemptDetail{attemptItem: a}
+		fRaw, fSt, err := c.pollAIReview(s, sub, st.State, *timeout)
+		if err != nil {
+			// The submission stands; only the wait failed.
+			c.warn("could not wait for the platform review: %s (katalog review wait waits again)", err)
+		} else {
+			stRaw, st = fRaw, &fSt
+			if fSt.State == "done" {
+				if !c.json {
+					return c.showDoneAIReview(s, d, sub, dir, fRaw, fSt)
+				}
+				_, _, _, reviewFiles = c.doneAIReview(s, d, sub, dir, fSt)
+			}
+		}
+	}
 	if c.json {
 		var aiReview any // null when the state could not be read
 		if st != nil {
 			aiReview = stRaw
 		}
-		out, err := withFields(raw, map[string]any{"attempt": map[string]string{"id": a.ID, "name": a.Name}, "pushed": true, "aiReview": aiReview})
+		extra := map[string]any{"attempt": map[string]string{"id": a.ID, "name": a.Name}, "pushed": true, "aiReview": aiReview}
+		if reviewFiles != nil {
+			extra["reviewFiles"] = reviewFiles
+		}
+		out, err := withFields(raw, extra)
 		if err != nil {
 			return err
 		}
 		return c.printJSON(out)
 	}
-	fmt.Fprintf(c.Stdout, "Submitted %s as %s of %s (%s %s).\n", short(full), sub.Tag, a.Name, a.kataRef(), a.Version)
-	for _, line := range submitNext(st) {
+	for _, line := range submitNext(st, wait) {
 		fmt.Fprintln(c.Stdout, line)
 	}
 	return nil
 }
 
-// submitNext is what submit prints after "Submitted …", by the platform review state of the new
-// submission (Decision 5's table); st nil when it could not be read.
-func submitNext(st *aiReviewState) []string {
+// waitLimit is "up to 1m40s", or "until it ends" for 0.
+func waitLimit(d time.Duration) string {
+	if d == 0 {
+		return "until it ends"
+	}
+	return "up to " + d.String()
+}
+
+// submitNext is what submit prints after "Submitted …" when no review was shown, by the platform
+// review state of the new submission (review-on-submit Decision 4); st nil when it could not be
+// read, waited whether submit waited for a queued review.
+func submitNext(st *aiReviewState, waited bool) []string {
 	const ownReview = "Next: review it against the kata's checks (katalog review post), or wait for a review."
 	if st == nil {
 		return []string{ownReview}
 	}
-	daily := func() (string, bool) {
-		if q := st.Quota; q != nil && q.PerDay > 0 && q.UsedToday >= q.PerDay {
-			return fmt.Sprintf("%d of %d", q.UsedToday, q.PerDay), true
+	switch st.State {
+	case "queued", "running":
+		if waited {
+			return []string{fmt.Sprintf("The platform review is not ready yet (%s). Wait for it: katalog review wait", st.State)}
 		}
-		return "", false
-	}
-	switch st.Mode {
-	case "on_submit":
-		if st.pending() {
-			var lines []string
-			if st.Disclosure != nil && *st.Disclosure != "" {
-				lines = append(lines, *st.Disclosure)
-			}
-			return append(lines, "A platform review was queued. Wait for it: katalog review wait")
+		var lines []string
+		if st.Disclosure != nil && *st.Disclosure != "" {
+			lines = append(lines, *st.Disclosure)
 		}
-		if st.State == "none" {
-			if used, ok := daily(); ok {
-				return []string{"No platform review was queued (quota " + used + " used today). Next: review it yourself (katalog review post)."}
-			}
-			return []string{"No platform review was queued. Next: review it yourself (katalog review post)."}
+		return append(lines, "A platform review was queued. Wait for it: katalog review wait")
+	case "failed":
+		msg := "The platform review failed."
+		if st.Error != nil && st.Error.Message != "" {
+			msg = "The platform review failed: " + st.Error.Message
 		}
-	case "on_request":
+		next := "Next: review it yourself (katalog review post)."
 		if st.CanRequest {
-			return []string{"Next: request a platform review (katalog review request --ai --wait), or review it yourself (katalog review post)."}
+			next = "Next: request it again (katalog review request --ai --wait), or review it yourself (katalog review post)."
 		}
-		if used, ok := daily(); ok {
-			return []string{"Next: review it yourself (katalog review post); no platform review left today (" + used + ")."}
-		}
-		return []string{"Next: review it yourself (katalog review post); no platform review can be requested for it now."}
+		return []string{msg, next}
+	case "done":
+		return []string{"The platform review is stored: katalog review show"}
+	}
+	// none: say why no review is coming.
+	why := st.noReviewText()
+	if why == "" {
+		why = "No platform review is coming for this submission."
+	}
+	switch {
+	case st.CanRequest:
+		return []string{why, "Next: request a platform review (katalog review request --ai --wait), or review it yourself (katalog review post)."}
+	case st.Reason != nil:
+		return []string{"No platform review is coming: " + why, "Next: review it yourself (katalog review post)."}
 	}
 	return []string{ownReview}
 }

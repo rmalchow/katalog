@@ -15,7 +15,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
   },
   template: `<span class="fill" [style.width.%]="percent()"></span>`,
   styles: `
-    :host { display: block; height: 6px; overflow: hidden; background: var(--color-surface-sunken); border: 1px solid var(--color-border); border-radius: var(--radius-pill); }
+    :host { display: block; height: 6px; overflow: hidden; background: var(--color-surface-sunken); border: 1px solid var(--color-border-strong); border-radius: var(--radius-pill); }
     .fill { display: block; height: 100%; background: var(--color-primary); border-radius: inherit; transition: width var(--transition-fast); }
     :host([data-tone='ember']) .fill { background: var(--color-ember); }
     :host([data-tone='warn']) .fill { background: var(--tone-warn); }

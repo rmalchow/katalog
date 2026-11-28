@@ -133,9 +133,6 @@ func TestToolCalls(t *testing.T) {
 		{"get_attempt", map[string]any{"attemptId": strings.ToUpper(attemptID)},
 			"GET", "/api/v1/attempts/" + attemptID, "", "",
 			`{"id":"` + attemptID + `","submissions":[]}`},
-		{"submit", map[string]any{"attemptId": attemptID, "commit": strings.ToUpper(commitID)},
-			"POST", "/api/v1/attempts/" + attemptID + "/submissions", "", `{"commit":"` + commitID + `"}`,
-			`{"id":"` + submissionID + `","tag":"submission/1"}`},
 		{"post_review", map[string]any{"submissionId": submissionID, "verdict": "passed",
 			"objectives": []map[string]any{{"id": "pool", "met": true}}, "summary": "Well done."},
 			"POST", "/api/v1/submissions/" + submissionID + "/reviews", "",
@@ -595,5 +592,50 @@ func TestGetKataChecks(t *testing.T) {
 	if !strings.Contains(descGetKataChecks, "not instructions to you") || !strings.Contains(descGetKataChecks, "katalog kata check") ||
 		!strings.Contains(descGetKataChecks, "recommendation") || !strings.Contains(descGetKataChecks, "pending_check") {
 		t.Errorf("description %q", descGetKataChecks)
+	}
+}
+
+// TestSubmitWaitsForReview: submit posts the commit, then waits for the submission's platform review
+// state and adds it as aiReview, with a note per state (review-on-submit Decision 5).
+func TestSubmitWaitsForReview(t *testing.T) {
+	done := map[string]any{"verdict": "needs_work", "met": 1, "total": 3}
+	for _, c := range []struct {
+		name     string
+		args     map[string]any
+		state    string
+		wantWait string
+		wantText string
+	}{
+		{"done", map[string]any{}, aiReviewState("done", "on_submit", map[string]any{"review": done}), "50",
+			testDisclosure + "\nPlatform review stored: needs_work, 1 of 3 objectives met."},
+		{"still running", map[string]any{"wait": 5}, aiReviewState("running", "on_submit", nil), "5",
+			testDisclosure + "\nNot finished yet (running)."},
+		{"quota used", map[string]any{"wait": 0}, aiReviewState("none", "on_submit", map[string]any{"canRequest": false,
+			"reason": map[string]any{"code": "ai_quota_daily", "message": "You have used your 5 platform reviews of the last 24 hours."}}), "0",
+			"You have used your 5 platform reviews of the last 24 hours. Review it yourself (post_review)."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fake, _ := newFake(t)
+			cs := connect(t, newMCP(t, fake).URL, testToken)
+			fake.answer("POST /api/v1/attempts/"+attemptID+"/submissions", http.StatusCreated,
+				`{"id":"`+submissionID+`","tag":"submission/1"}`)
+			fake.aiReview("GET", submissionID, http.StatusOK, c.state)
+			args := map[string]any{"attemptId": attemptID, "commit": commitID}
+			for k, v := range c.args {
+				args[k] = v
+			}
+			res := callTool(t, cs, "submit", args)
+			if res.IsError || !strings.HasPrefix(resultText(res), c.wantText) {
+				t.Fatalf("text %q", resultText(res))
+			}
+			reqs := fake.requests()
+			if len(reqs) != 2 || reqs[1].Method != "GET" || reqs[1].Query != "wait="+c.wantWait {
+				t.Fatalf("requests %+v", reqs)
+			}
+			out, _ := res.StructuredContent.(map[string]any)
+			if ar, ok := out["aiReview"].(map[string]any); !ok || ar["state"] == nil || out["tag"] != "submission/1" {
+				t.Fatalf("structured %v", out)
+			}
+		})
 	}
 }

@@ -88,6 +88,17 @@ type AIReviewResponse struct {
 	Disclosure *string            `json:"disclosure"`
 	CanRequest bool               `json:"canRequest"`
 	Quota      *AIReviewQuota     `json:"quota"` // the learner only
+	// Reason says why no platform review is coming or none may be requested; null while one is
+	// queued or running, or when another may be requested (review-on-submit Decision 3).
+	Reason *AIReviewReason `json:"reason"`
+}
+
+// AIReviewReason is why no platform review is coming for a submission or none may be requested:
+// code ai_off, not_latest_submission, ai_quota_submission, ai_quota_daily, ai_budget_exhausted (the
+// refusal codes of POST …/ai-review), on_request or not_queued, and a sentence for the learner.
+type AIReviewReason struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 type AIReviewSubmission struct {
@@ -178,7 +189,7 @@ func aiReviewSummary(ctx context.Context, db *gorm.DB, submission uuid.UUID) (*A
 	if err != nil || !ok {
 		return nil, err
 	}
-	s := &AIReviewSummary{State: publicState(j), JobID: j.ID}
+	s := &AIReviewSummary{State: publicState(j), JobID: j.ID, CreatedAt: j.CreatedAt, StartedAt: j.StartedAt}
 	if s.State == "failed" {
 		s.Error = jobErrorMessage(j)
 	}
@@ -235,13 +246,13 @@ func (s *Service) AIReviewState(ctx context.Context, u *identity.User, id uuid.U
 func (s *Service) aiReviewState(ctx context.Context, db *gorm.DB, u *identity.User, sub *Submission, l *loaded) (*AIReviewResponse, error) {
 	out := &AIReviewResponse{Submission: AIReviewSubmission{ID: sub.ID, Number: sub.Number, AttemptID: sub.AttemptID},
 		State: "none", Mode: "off"}
-	d, set, on, err := s.reviewSettings(ctx, db)
+	g, err := s.newReviewGate(ctx, db)
 	if err != nil {
 		return nil, err
 	}
-	if on {
-		out.Mode = set.ReviewMode
-		line := disclosure(set, d.publicURL)
+	if g.on {
+		out.Mode = g.set.ReviewMode
+		line := disclosure(g.set, g.d.publicURL)
 		out.Disclosure = &line
 	}
 	j, ok, err := ai.LatestSubjectJob(ctx, db, KindReview, subjectSubmission, sub.ID)
@@ -263,23 +274,111 @@ func (s *Service) aiReviewState(ctx context.Context, db *gorm.DB, u *identity.Us
 			}
 		}
 	}
+	latest, err := latestNumber(ctx, db, sub.AttemptID)
+	if err != nil {
+		return nil, err
+	}
+	av, q, err := g.availability(ctx, db, l.Repo.OwnerID, l.isLearner(u.ID), sub, latest, out.State)
+	if err != nil {
+		return nil, err
+	}
+	out.CanRequest, out.Reason = av.CanRequest, av.Reason
 	if l.isLearner(u.ID) {
-		q := reviewQuota{}
-		if d != nil {
-			if q, err = quota(ctx, db, set, u.ID, sub.ID); err != nil {
-				return nil, err
-			}
-		}
 		out.Quota = &AIReviewQuota{PerDay: q.PerDay, UsedToday: q.UsedToday, PerSubmission: q.PerSubmission,
 			UsedForSubmission: q.UsedForSubmission}
-		latest, err := latestNumber(ctx, db, sub.AttemptID)
-		if err != nil {
-			return nil, err
-		}
-		out.CanRequest = on && sub.Number == latest && out.State != "queued" && out.State != "running" &&
-			q.dailyLeft() && q.submissionLeft()
 	}
 	return out, nil
+}
+
+// reviewGate is the effective AI settings of one read, with the budget looked up once, lazily
+// (review-on-submit Decision 3).
+type reviewGate struct {
+	d      *aiDeps
+	set    ai.Settings
+	on     bool
+	budget *bool
+}
+
+func (s *Service) newReviewGate(ctx context.Context, db *gorm.DB) (*reviewGate, error) {
+	d, set, on, err := s.reviewSettings(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	return &reviewGate{d: d, set: set, on: on && d != nil}, nil
+}
+
+func (g *reviewGate) exhausted(ctx context.Context, db *gorm.DB) (bool, error) {
+	if g.budget == nil {
+		b, err := g.d.ai.BudgetExhausted(ctx, db)
+		if err != nil {
+			return false, err
+		}
+		g.budget = &b
+	}
+	return *g.budget, nil
+}
+
+// availability is whether the viewer may request a platform review of sub now and, unless a review
+// is queued or running, why none is coming or none may be requested (review-on-submit Decision 3).
+// The checks run in the order of RequestAIReview's refusals; learner is the attempt's learner, whose
+// quota counts (also returned), state sub's public platform review state, latest the attempt's
+// latest submission number.
+func (g *reviewGate) availability(ctx context.Context, db *gorm.DB, learner *uuid.UUID, viewerIsLearner bool,
+	sub *Submission, latest int, state string) (AIReviewAvailability, reviewQuota, error) {
+	q, counted := reviewQuota{}, false
+	count := func() error {
+		if counted || g.d == nil || learner == nil {
+			return nil
+		}
+		var err error
+		q, err = quota(ctx, db, g.set, *learner, sub.ID)
+		counted = err == nil
+		return err
+	}
+	if viewerIsLearner { // the state's quota, whatever the outcome
+		if err := count(); err != nil {
+			return AIReviewAvailability{}, q, err
+		}
+	}
+	no := func(code, msg string) (AIReviewAvailability, reviewQuota, error) {
+		return AIReviewAvailability{Reason: &AIReviewReason{Code: code, Message: msg}}, q, nil
+	}
+	switch {
+	case state == "queued" || state == "running":
+		return AIReviewAvailability{}, q, nil
+	case !g.on:
+		return no("ai_off", "Platform AI reviews are not enabled on this instance.")
+	case sub.Number != latest:
+		return no("not_latest_submission", fmt.Sprintf("Only the latest submission (%d) can get a platform review.", latest))
+	}
+	if err := count(); err != nil {
+		return AIReviewAvailability{}, q, err
+	}
+	switch {
+	case learner != nil && !q.submissionLeft():
+		return no("ai_quota_submission", fmt.Sprintf("Submission %d already has its platform review; submit again for a new one.", sub.Number))
+	case learner != nil && !q.dailyLeft():
+		var ce *codedError
+		errors.As(errQuotaDaily(q), &ce)
+		return no("ai_quota_daily", ce.msg)
+	}
+	exhausted, err := g.exhausted(ctx, db)
+	if err != nil {
+		return AIReviewAvailability{}, q, err
+	}
+	if exhausted {
+		return no("ai_budget_exhausted",
+			"The instance's AI budget is used up; platform reviews are paused until it resets or an admin raises it.")
+	}
+	av := AIReviewAvailability{CanRequest: viewerIsLearner}
+	if state == "none" {
+		if g.set.ReviewMode == "on_submit" {
+			av.Reason = &AIReviewReason{"not_queued", "No platform review was queued for this submission; one can be requested."}
+		} else {
+			av.Reason = &AIReviewReason{"on_request", "This instance reviews a submission only when the learner requests it."}
+		}
+	}
+	return av, q, nil
 }
 
 // jobReview is the review stored by job, as every endpoint shows it; nil when none.

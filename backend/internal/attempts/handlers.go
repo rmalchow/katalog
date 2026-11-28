@@ -257,6 +257,16 @@ func (h *Handlers) detail(r *http.Request, id uuid.UUID) (*Detail, error) {
 	}
 
 	var latest *Review // deciding review of the latest reviewed submission
+	gate, err := h.S.newReviewGate(r.Context(), db)
+	if err != nil {
+		return nil, err
+	}
+	viewer, _ := identity.UserFrom(r.Context())
+	latestNo := 0
+	for _, s := range subs {
+		latestNo = max(latestNo, s.Number)
+	}
+	learner := rows[0].LearnerID
 	for _, s := range subs {
 		dec := deciding(bySub[s.ID])
 		views := []ReviewView{}
@@ -270,6 +280,15 @@ func (h *Handlers) detail(r *http.Request, id uuid.UUID) (*Detail, error) {
 		if sv.AIReview, err = aiReviewSummary(r.Context(), db, s.ID); err != nil {
 			return nil, err
 		}
+		state := "none"
+		if sv.AIReview != nil {
+			state = sv.AIReview.State
+		}
+		av, _, err := gate.availability(r.Context(), db, &learner, viewer != nil && viewer.ID == learner, &s, latestNo, state)
+		if err != nil {
+			return nil, err
+		}
+		sv.AIReviewAvailability = &av
 		d.Submissions = append(d.Submissions, sv)
 		if dec != nil {
 			latest = dec

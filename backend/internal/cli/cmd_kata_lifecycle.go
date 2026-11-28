@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -93,8 +92,8 @@ func runKataRename(c *ctx, args []string) error {
 	return nil
 }
 
-// isTerminal reports whether r is a character device (a terminal), the way os.Stdin is one.
-func isTerminal(r io.Reader) bool {
+// isTerminal reports whether r (a reader or writer) is a character device (a terminal), the way os.Stdin is one.
+func isTerminal(r any) bool {
 	f, ok := r.(interface{ Stat() (os.FileInfo, error) })
 	if !ok {
 		return false

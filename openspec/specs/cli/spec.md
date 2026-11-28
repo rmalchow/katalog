@@ -251,7 +251,7 @@ Commands taking an attempt SHALL accept its repository name or its id. Commands 
 - **THEN** the clone is fast-forwarded to it
 
 ### Requirement: Submitting
-`katalog submit` SHALL, in an attempt folder on the attempt's branch, push that branch to `origin` and submit the full object id of `HEAD`, or of the commit given with `--commit`, through the api. On another branch or a detached `HEAD` it SHALL fail with code `wrong_branch` without pushing. Uncommitted changes SHALL produce a warning that they are not part of the submission. After submitting it SHALL read the new submission's platform review state: when a platform review was queued it SHALL print the state's disclosure line and how to wait for the review, when the review mode is `on_request` it SHALL name `katalog review request --ai`, and otherwise how to post an own review. Failing to read the state SHALL produce a warning and SHALL NOT fail the command. With `--json` the state SHALL be added as `aiReview`.
+`katalog submit` SHALL, in an attempt folder on the attempt's branch, push that branch to `origin` and submit the full object id of `HEAD`, or of the commit given with `--commit`, through the api. On another branch or a detached `HEAD` it SHALL fail with code `wrong_branch` without pushing. Uncommitted changes SHALL produce a warning that they are not part of the submission. After submitting it SHALL read the new submission's platform review state. While a platform review is queued or running it SHALL print the state's disclosure line and wait for the review as `katalog review wait` does, for `--timeout` (default 100 seconds; 0 waits until it ends), unless `--no-wait` is given; a finished review SHALL be shown and its review files written, a failed one SHALL be reported with its error message and how to request it again, and one still queued or running SHALL be named with `katalog review wait`, each exiting 0. Otherwise it SHALL print the state's reason and, when the user may request a platform review, name `katalog review request --ai`, else how to post an own review. Failing to read the state or to wait SHALL produce a warning and SHALL NOT fail the command. With `--json` the last state read SHALL be added as `aiReview` and written review files as `reviewFiles`.
 
 #### Scenario: Submit
 - **WHEN** `bob` commits in `attempts/go-worker-pool-1/` on `main` and runs `katalog submit`
@@ -266,8 +266,16 @@ Commands taking an attempt SHALL accept its repository name or its id. Commands 
 - **THEN** the api receives the full 40-character id
 
 #### Scenario: Review queued on submit
-- **WHEN** `bob` runs `katalog submit` on an instance whose review mode is `on_submit` and the state of `submission/2` is `queued`
-- **THEN** the output names `submission/2`, the disclosure line and `katalog review wait`
+- **WHEN** `bob` runs `katalog submit` on an instance whose review mode is `on_submit` and the platform review of `submission/2` is stored after 40 seconds
+- **THEN** the output names `submission/2` and the disclosure line, stderr says the review is queued, then running, with the elapsed seconds, and the output shows the review and names `.katalog/reviews/2.server_ai.md`
+
+#### Scenario: Not waiting
+- **WHEN** `bob` runs `katalog submit --no-wait` and the state of `submission/2` is `queued`
+- **THEN** the output names the disclosure line and `katalog review wait` and the command ends at once
+
+#### Scenario: No review coming
+- **WHEN** `bob` runs `katalog submit` on an instance whose review mode is `on_submit` after using his platform reviews of the last 24 hours
+- **THEN** the output says that no platform review is coming and gives the state's reason
 
 #### Scenario: Review offered on request
 - **WHEN** `bob` runs `katalog submit` on an instance whose review mode is `on_request`
@@ -600,7 +608,7 @@ The client SHALL offer `open [target] [ref]`, requiring a login, with the naviga
 - **THEN** the exit code is 1, the message names `not_confirmed` and the workspace remains
 
 ### Requirement: Waiting for and showing platform reviews
-`katalog review wait [<attempt>]` SHALL wait for the platform review of the attempt's latest submission, or of the submission given with `--submission`, in rounds of at most 50 seconds until its state is `done` or `failed` or `--timeout` has passed (default 100 seconds; 0 waits until it ends), allowing each round's api request its wait plus 10 seconds. On `done` it SHALL write the review files and show the review; on `failed` it SHALL print the state's error message and exit 1 with the state's error code; while still `queued` or `running` at the timeout it SHALL say so and exit 0; without any platform review it SHALL fail with code `no_platform_review`. `katalog review show [<attempt>]` SHALL show every review of the latest submission, or of the one given with `--submission`, the deciding one marked and a platform review with its checks' reasoning, its recommendations and, when it was escalated, the model and confidence of the first answer, and SHALL write the review files. With `--json` both SHALL print the api's platform review state of that submission, `review show` adding the submission's reviews as `reviews` and both adding the written files as `reviewFiles`.
+`katalog review wait [<attempt>]` SHALL wait for the platform review of the attempt's latest submission, or of the submission given with `--submission`, in rounds of at most 50 seconds until its state is `done` or `failed` or `--timeout` has passed (default 100 seconds; 0 waits until it ends), allowing each round's api request its wait plus 10 seconds. Without `--json` it SHALL show on stderr while it waits whether the review is queued or running and the elapsed seconds. On `done` it SHALL write the review files and show the review; on `failed` it SHALL print the state's error message and exit 1 with the state's error code; while still `queued` or `running` at the timeout it SHALL say so and exit 0; without any platform review it SHALL fail with code `no_platform_review` and the state's reason. `katalog review show [<attempt>]` SHALL show every review of the latest submission, or of the one given with `--submission`, the deciding one marked and a platform review with its checks' reasoning, its recommendations and, when it was escalated, the model and confidence of the first answer, and SHALL write the review files. With `--json` both SHALL print the api's platform review state of that submission, `review show` adding the submission's reviews as `reviews` and both adding the written files as `reviewFiles`.
 
 #### Scenario: Wait until done
 - **WHEN** `bob` runs `katalog review wait` and the platform review of `submission/2` is stored after 40 seconds
@@ -617,6 +625,10 @@ The client SHALL offer `open [target] [ref]`, requiring a login, with the naviga
 #### Scenario: Nothing requested
 - **WHEN** `bob` runs `katalog review wait` and the latest submission has no platform review
 - **THEN** the exit code is 1, the code is `no_platform_review`, and the message names `katalog review request --ai`
+
+#### Scenario: No review on request only
+- **WHEN** `bob` runs `katalog review wait` and the state of the latest submission is `none` with `reason.code` `on_request`
+- **THEN** the message gives the reason's message and the hint names `katalog review request --ai`
 
 #### Scenario: Escalated review shown
 - **WHEN** `bob` runs `katalog review show` and the platform review was escalated from `anthropic/claude-haiku-5.5` with confidence `low`

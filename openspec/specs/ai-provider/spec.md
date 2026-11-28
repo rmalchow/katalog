@@ -4,11 +4,11 @@
 TBD - created by archiving change ai-provider. Update Purpose after archive.
 ## Requirements
 ### Requirement: AI settings
-The api SHALL keep the AI settings in the instance settings: protocol (`off`, `openai` or `anthropic`), provider name, base URL, an ordered list of models per task (`review`, `kataCheck`), an escalation model per task for answers of low confidence (empty by default, meaning off), per-model prices with optional batch prices, a batch mode for the kata check task (`auto` or `off`, default `auto`), the unchecked-publish policy (`hold` or `allow`, default `hold`), data policy (`none`, `no_training` or `zdr`), timeout, maximum input tokens, review mode (`off`, `on_request` or `on_submit`), whether kata checks are on, the review and check quotas, an optional monthly and an optional daily budget cap with one warning threshold for both, the maximum number of model calls per minute for the instance (default 20) and the maximum number of model calls per job (default 12). The protocol SHALL default to `off` and the model lists to empty; the system SHALL ship no default provider or model. Admins SHALL read the effective settings with `GET /api/v1/admin/ai` and change any subset with `PATCH /api/v1/admin/ai`. A change SHALL increase a settings version and take effect for every job claimed afterwards in every api process, without restart; a job already running SHALL finish with the settings it started with.
+The api SHALL keep the AI settings in the instance settings: protocol (`off`, `openai` or `anthropic`), provider name, base URL, an ordered list of models per task (`review`, `kataCheck`), an escalation model per task for answers of low confidence (empty by default, meaning off), per-model prices with optional batch prices, a batch mode for the kata check task (`auto` or `off`, default `auto`), the unchecked-publish policy (`hold` or `allow`, default `hold`), data policy (`none`, `no_training` or `zdr`), timeout, maximum input tokens, review mode (`off`, `on_request` or `on_submit`, default `on_submit`), whether kata checks are on, the review and check quotas, an optional monthly and an optional daily budget cap with one warning threshold for both, the maximum number of model calls per minute for the instance (default 20) and the maximum number of model calls per job (default 12). The protocol SHALL default to `off` and the model lists to empty; the system SHALL ship no default provider or model. A review mode that no admin and no environment variable set SHALL follow its default. Admins SHALL read the effective settings with `GET /api/v1/admin/ai` and change any subset with `PATCH /api/v1/admin/ai`. A change SHALL increase a settings version and take effect for every job claimed afterwards in every api process, without restart; a job already running SHALL finish with the settings it started with.
 
 #### Scenario: Unconfigured instance
 - **WHEN** an admin requests `GET /api/v1/admin/ai` on a fresh instance
-- **THEN** `settings.provider` is `off`, both model lists are empty, `settings.reviewMode` is `on_request`, `settings.uncheckedPublish` is `hold` and `status.state` is `off`
+- **THEN** `settings.provider` is `off`, both model lists are empty, `settings.reviewMode` is `on_submit`, `settings.uncheckedPublish` is `hold` and `status.state` is `off`
 
 #### Scenario: Batch mode
 - **WHEN** an admin patches `{"batch":{"kataCheck":"off"}}`
@@ -29,6 +29,14 @@ The api SHALL keep the AI settings in the instance settings: protocol (`off`, `o
 #### Scenario: Escalation model
 - **WHEN** an admin patches `{"escalation":{"review":"anthropic/claude-sonnet-5.5"}}` on a fresh instance
 - **THEN** `GET /api/v1/admin/ai` has `settings.escalation.review` `anthropic/claude-sonnet-5.5` and `settings.escalation.kataCheck` empty, and the settings history records the field `ai.escalation.review`
+
+#### Scenario: Old default review mode
+- **WHEN** an instance whose review mode is `on_request` and whose settings history has no change of `ai.reviewMode` is upgraded
+- **THEN** `GET /api/v1/admin/ai` has `settings.reviewMode` `on_submit`
+
+#### Scenario: Chosen review mode kept
+- **WHEN** an admin patched `{"reviewMode":"on_request"}` before the upgrade
+- **THEN** `settings.reviewMode` stays `on_request`
 
 ### Requirement: AI settings validation
 The api SHALL reject a change whose resulting effective settings are inconsistent with status 400 and code `invalid_settings`, naming the offending fields in `error.fields`, and SHALL change nothing. The `openai` protocol SHALL require a base URL; `anthropic` SHALL default its base URL to `https://api.anthropic.com` and require an API key; an enabled feature SHALL require a model for its task.

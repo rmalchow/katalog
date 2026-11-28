@@ -3,7 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   ATTEMPT_STATUS, Action, Avatar, Badge, Card, Confirm, CopyCommand, DangerOp, DangerZone, Dialog, Field,
-  FilterBar, ICON_NAMES, Icon, Identifier, List, Menu, MenuItem, Page, Progress, Props, Row, SearchInput,
+  FilterBar, ICON_NAMES, Icon, Identifier, List, Menu, MenuItem, ObjectivesProgress, Page, Progress, Props, Row, SearchInput,
   Section, State, Combobox, ConnectionHint, FollowPill, type ComboOption, Status, Subnav, Time, Toasts, Toggle, Tooltip, USER_STATUS, Pager, Notice, Segmented,
   ChoiceGroup, type ChoiceOption, type ChoiceValue, Scale, Stepper, type StepperStep,
   FileTree, FileView, type RepoFile, type RepoTreeEntry, Prose, Heatmap, type HeatmapDay, StackedBars, type BarGroup, Stat, TagCloud, type Tag, type TagCategory, TECH, TECH_ACCENT_TOKENS, TECH_TOKEN_READER, TechColours, TechIcon, TechPill, TechTile, Difficulty, contrastRatio, type ThemeMode,
@@ -128,7 +128,7 @@ function readCodeTokens() {
   selector: 'kt-kit-page',
   imports: [
     Action, Avatar, Badge, Card, Confirm, CopyCommand, DangerOp, DangerZone, Dialog, Field, FilterBar, Icon,
-    Identifier, List, Menu, Pager, Notice, Page, Segmented, Progress, Props, Row, SearchInput, Section, State, Status, Subnav, Time,
+    Identifier, List, Menu, Pager, Notice, ObjectivesProgress, Page, Segmented, Progress, Props, Row, SearchInput, Section, State, Status, Subnav, Time,
     Toggle, Tooltip, Combobox, ChoiceGroup, Scale, Stepper, Heatmap, StackedBars, Stat, TagCloud, ConnectionHint, FollowPill, ReactiveFormsModule, TechIcon, TechPill, TechTile, Difficulty, Prose, FileTree, FileView, Illustration, KataCard, Passed,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,

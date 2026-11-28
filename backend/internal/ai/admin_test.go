@@ -15,7 +15,7 @@ func TestAdminGetFresh(t *testing.T) {
 	admin := createUser(t, s.DB, identity.RoleAdmin)
 	w := serve(s, admin, "GET", "/api/v1/admin/ai", "")
 	v := decode[adminView](t, w)
-	if w.Code != 200 || v.Settings.Provider != "off" || len(v.Settings.Models.Review) != 0 || v.Settings.ReviewMode != "on_request" ||
+	if w.Code != 200 || v.Settings.Provider != "off" || len(v.Settings.Models.Review) != 0 || v.Settings.ReviewMode != "on_submit" ||
 		v.Status.State != "off" || v.APIKey.Set || v.SecretsKey || len(v.Locked) != 0 || v.Version != 1 {
 		t.Fatal(w.Body.String())
 	}

@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 )
@@ -300,6 +301,7 @@ func age(d time.Duration) string {
 
 const (
 	reviewWaitRound   = 50 * time.Second  // longest wait of one api request
+	reviewWaitQueued  = 10 * time.Second  // longest wait while queued: the api answers only at the end
 	reviewWaitSlack   = 10 * time.Second  // what a request is allowed beyond its wait
 	reviewWaitTimeout = 100 * time.Second // default --timeout, below agents' shell limits
 )
@@ -329,6 +331,24 @@ type aiReviewState struct {
 		PerSubmission     int `json:"perSubmission"`
 		UsedForSubmission int `json:"usedForSubmission"`
 	} `json:"quota"`
+	// Reason says why no platform review is coming or none may be requested (review-on-submit
+	// Decision 3); nil from an older api.
+	Reason *aiReviewReason `json:"reason"`
+}
+
+// aiReviewReason is the state's reason: ai_off, on_request, not_latest_submission,
+// ai_quota_submission, ai_quota_daily, ai_budget_exhausted or not_queued, and a sentence.
+type aiReviewReason struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// noReviewText is the sentence saying why no platform review is coming, "" when the state does not say.
+func (st *aiReviewState) noReviewText() string {
+	if st.Reason == nil {
+		return ""
+	}
+	return plainText(st.Reason.Message)
 }
 
 func (st *aiReviewState) pending() bool { return st.State == "queued" || st.State == "running" }
@@ -500,16 +520,34 @@ func (c *ctx) requestAIReview(s *session, d attemptDetail, sub submissionView, d
 	return c.waitAIReview(s, d, sub, dir, timeout)
 }
 
-// waitAIReview long-polls the platform review state of sub in rounds of at most 50 s until it is
-// done or failed or timeout has passed (0: no limit), then reports it (Decision 3). dir is the
+// waitAIReview long-polls the platform review state of sub until it is done or failed or timeout
+// has passed (0: no limit), showing progress on stderr, then reports it (Decision 3). dir is the
 // attempt's clone ("" when not cloned here), where the review files go.
 func (c *ctx) waitAIReview(s *session, d attemptDetail, sub submissionView, dir string, timeout time.Duration) error {
+	raw, st, err := c.pollAIReview(s, sub, "", timeout)
+	if err != nil {
+		return err
+	}
+	return c.reportAIReview(s, d, sub, dir, raw, st)
+}
+
+// pollAIReview asks for the state of sub's platform review in rounds of at most 50 s (10 s while
+// queued, so the start shows) until it is no longer queued or running or timeout has passed (0: no
+// limit). known is the state already read ("" when none was). Without --json it shows
+// "Review queued… / Review running… (12 s)" on stderr (review-on-submit Decision 4).
+func (c *ctx) pollAIReview(s *session, sub submissionView, known string, timeout time.Duration) (json.RawMessage, aiReviewState, error) {
 	start := time.Now()
 	path := "/api/v1/submissions/" + url.PathEscape(sub.ID) + "/ai-review"
 	var raw json.RawMessage
 	var st aiReviewState
+	p := c.newReviewProgress(start, known)
+	defer p.stop()
+	last := known
 	for {
 		round := reviewWaitRound
+		if last == "queued" {
+			round = reviewWaitQueued
+		}
 		if timeout > 0 {
 			round = min(round, max(timeout-time.Since(start), time.Second))
 		}
@@ -524,23 +562,31 @@ func (c *ctx) waitAIReview(s *session, d attemptDetail, sub submissionView, dir 
 		api.http = &hc
 		began := time.Now()
 		if err := api.do(c.Ctx, http.MethodGet, path, url.Values{"wait": {strconv.Itoa(secs)}}, nil, &raw); err != nil {
-			return err
+			return nil, st, err
 		}
 		st = aiReviewState{}
 		if err := json.Unmarshal(raw, &st); err != nil {
-			return unreachableErr("unexpected platform review answer: %s", err)
+			return nil, st, unreachableErr("unexpected platform review answer: %s", err)
 		}
 		if !st.pending() || timeout > 0 && time.Since(start) >= timeout {
 			break
 		}
+		last = st.State
+		p.set(st.State)
 		if time.Since(began) < time.Second { // a server that does not hold the request: do not spin
 			select {
 			case <-c.Ctx.Done():
-				return c.Ctx.Err()
+				return nil, st, c.Ctx.Err()
 			case <-time.After(time.Second):
 			}
 		}
 	}
+	return raw, st, nil
+}
+
+// reportAIReview prints the outcome of a wait: the review and its files when done, an error when
+// failed or when there is none (with the state's reason), "not ready" while still pending.
+func (c *ctx) reportAIReview(s *session, d attemptDetail, sub submissionView, dir string, raw json.RawMessage, st aiReviewState) error {
 	switch st.State {
 	case "done":
 		return c.showDoneAIReview(s, d, sub, dir, raw, st)
@@ -551,9 +597,20 @@ func (c *ctx) waitAIReview(s *session, d attemptDetail, sub submissionView, dir 
 		}
 		return e.withHint("review it yourself (katalog review post), or try again later (katalog review request --ai)")
 	case "none":
-		if st.Mode == "off" {
-			return failErr("no_platform_review", "%s has no platform review: platform reviews are not enabled on this instance", sub.Tag).
+		why := st.noReviewText()
+		if st.Mode == "off" || st.Reason != nil && st.Reason.Code == "ai_off" {
+			if why == "" {
+				why = "platform reviews are not enabled on this instance"
+			}
+			return failErr("no_platform_review", "%s has no platform review: %s", sub.Tag, why).
 				withHint("review it yourself against the kata's checks (katalog review post)")
+		}
+		if why != "" {
+			e := failErr("no_platform_review", "%s has no platform review: %s", sub.Tag, why)
+			if st.CanRequest {
+				return e.withHint("request one with katalog review request --ai")
+			}
+			return e.withHint("review it yourself (katalog review post)")
 		}
 		return failErr("no_platform_review", "%s has no platform review; request one with katalog review request --ai", sub.Tag)
 	}
@@ -568,9 +625,108 @@ func (c *ctx) waitAIReview(s *session, d attemptDetail, sub submissionView, dir 
 	return nil
 }
 
+// reviewProgress shows the waiting state on stderr: on a terminal one line rewritten every second,
+// otherwise a line when the state changes and every 30 s. Nothing with --json.
+type reviewProgress struct {
+	c     *ctx
+	start time.Time
+	tty   bool
+	mu    sync.Mutex
+	state string
+	done  chan struct{}
+	shown bool
+}
+
+func (c *ctx) newReviewProgress(start time.Time, state string) *reviewProgress {
+	p := &reviewProgress{c: c, start: start, tty: isTerminal(c.Stderr), state: state, done: make(chan struct{})}
+	if c.json {
+		return p
+	}
+	p.print()
+	go func() {
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for n := 1; ; n++ {
+			select {
+			case <-p.done:
+				return
+			case <-tick.C:
+				if p.tty || n%30 == 0 {
+					p.mu.Lock()
+					p.print()
+					p.mu.Unlock()
+				}
+			}
+		}
+	}()
+	return p
+}
+
+// print writes the current line; the caller holds mu (or no goroutine runs yet).
+func (p *reviewProgress) print() {
+	label := "Waiting for the platform review…"
+	switch p.state {
+	case "queued":
+		label = "Review queued…"
+	case "running":
+		label = "Review running…"
+	}
+	line := fmt.Sprintf("%s (%d s)", label, int(time.Since(p.start).Seconds()))
+	if p.tty {
+		fmt.Fprintf(p.c.Stderr, "\r\033[K%s", line)
+	} else {
+		fmt.Fprintln(p.c.Stderr, line)
+	}
+	p.shown = true
+}
+
+// set records a new state, printing it at once when it changed.
+func (p *reviewProgress) set(state string) {
+	if p.c.json {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if state != p.state {
+		p.state = state
+		p.print()
+	}
+}
+
+func (p *reviewProgress) stop() {
+	if p.c.json {
+		return
+	}
+	close(p.done)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.tty && p.shown {
+		fmt.Fprintln(p.c.Stderr)
+	}
+}
+
 // showDoneAIReview prints a finished platform review and writes its files. The review is taken
 // from a fresh attempt detail (deciding flag, objective titles), else from the state.
 func (c *ctx) showDoneAIReview(s *session, d attemptDetail, sub submissionView, dir string, raw json.RawMessage, st aiReviewState) error {
+	d, sub, r, files := c.doneAIReview(s, d, sub, dir, st)
+	if c.json {
+		out, err := withFields(raw, map[string]any{"reviewFiles": files})
+		if err != nil {
+			return err
+		}
+		return c.printJSON(out)
+	}
+	c.printSubmissionHeader(d, sub)
+	if r != nil {
+		printPlatformReview(c.Stdout, *r)
+	}
+	c.printWritten(files)
+	return nil
+}
+
+// doneAIReview reads the fresh attempt detail, picks the finished platform review and writes its
+// files when the attempt is cloned at dir; it returns what it read and the written paths.
+func (c *ctx) doneAIReview(s *session, d attemptDetail, sub submissionView, dir string, st aiReviewState) (attemptDetail, submissionView, *reviewView, []string) {
 	var fresh attemptDetail
 	if err := s.do(c.Ctx, http.MethodGet, "/api/v1/attempts/"+url.PathEscape(d.ID), nil, nil, &fresh); err == nil {
 		d = fresh
@@ -596,19 +752,7 @@ func (c *ctx) showDoneAIReview(s *session, d attemptDetail, sub submissionView, 
 			files = append(files, c.relPath(p))
 		}
 	}
-	if c.json {
-		out, err := withFields(raw, map[string]any{"reviewFiles": files})
-		if err != nil {
-			return err
-		}
-		return c.printJSON(out)
-	}
-	c.printSubmissionHeader(d, sub)
-	if r != nil {
-		printPlatformReview(c.Stdout, *r)
-	}
-	c.printWritten(files)
-	return nil
+	return d, sub, r, files
 }
 
 func (c *ctx) printSubmissionHeader(d attemptDetail, sub submissionView) {

@@ -17,7 +17,7 @@
       <p meta class="muted" data-testid="kata-private">{{ a.kata.owner }}/{{ a.kata.name }}: {{ a.kata.title }}. The author has made this kata private.</p>
     }
     @if (a) {
-      <kt-progress meta class="progress" [value]="a.progress.met" [max]="a.progress.total" label="Objectives met" />
+      <kt-objectives-progress meta class="progress" [met]="a.progress.met" [total]="a.progress.total" [hint]="progressHint(a)" />
     }
 
     <kt-error-alert [error]="error()" />
@@ -75,6 +75,8 @@
         </kt-section>
       }
 
+      <kt-review-waiting [strip]="strip()" [learner]="isLearner()" [busy]="aiRequesting()" (request)="requestAi(latest()!.id)" />
+
       <kt-section heading="Objectives" icon="attempt">
         <kt-list label="Objectives" [count]="a.objectives.length" emptyText="This kata has no objectives.">
           @for (o of a.objectives; track o.id) {
@@ -105,7 +107,7 @@
                 </li>
               } @else {
               <li ktRow>
-                {{ kindLabels[r.reviewerKind] }} by &#64;{{ r.reviewer }}
+                <span data-testid="reviewer-label">{{ reviewerLabel(r) }}</span>
                 <div class="review-body">
                   <ul class="results">
                     @for (o of r.objectives; track o.id) {
@@ -129,24 +131,19 @@
               }
             }
           </kt-list>
-          @if (s.aiReview; as ar) {
-            @switch (ar.state) {
-              @case ('queued') { <p class="ai-state" data-testid="ai-review-state" data-state="queued"><kt-icon name="clock" /> Platform review queued</p> }
-              @case ('running') { <p class="ai-state" data-testid="ai-review-state" data-state="running"><kt-icon name="loader" /> Platform review running…</p> }
-              @case ('failed') {
-                @if (isLearner()) {
-                  <kt-notice tone="warn" icon="warn" data-testid="ai-review-state" data-state="failed">{{ ar.error?.message || 'The platform reviewer is unavailable right now. This request was not counted against your quota.' }}</kt-notice>
-                }
-              }
-            }
+          @if (s.aiReview?.state === 'failed' && isLearner() && !isLatest(s)) {
+            <kt-notice tone="warn" icon="warn" data-testid="ai-review-failed-earlier">{{ s.aiReview?.error?.message || 'The platform reviewer is unavailable right now. This request was not counted against your quota.' }}</kt-notice>
           }
           @if (isLearner() && isLatest(s)) {
             @if (aiOff()) {
               <p class="muted" data-testid="ai-review-off">Platform AI reviews are not enabled on this instance.</p>
-            } @else if (canRequestAi(s)) {
+            } @else if (showAiRequest(s)) {
               <div class="ai-request">
                 @if (aiRefusal(); as m) { <kt-notice tone="bad" icon="alert" data-testid="ai-review-refusal">{{ m }}</kt-notice> }
-                <p><button ktAction type="button" icon="agent" data-testid="request-ai-review" [busy]="aiRequesting()" (click)="requestAi(s.id)">Request a platform review</button></p>
+                <p class="ai-request-row">
+                  <button ktAction type="button" icon="agent" data-testid="request-ai-review" [disabledReason]="aiRequestReason(s)" [busy]="aiRequesting()" (click)="requestAi(s.id)">Request a platform review</button>
+                  @if (aiRequestReason(s); as why) { <span class="muted" data-testid="ai-review-reason">{{ why }}</span> }
+                </p>
                 <p class="muted disclosure" data-testid="ai-review-disclosure">{{ disclosure() }} <a routerLink="/legal/ai">Details</a></p>
               </div>
             }

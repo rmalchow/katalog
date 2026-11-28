@@ -20,7 +20,7 @@ UPDATE instance_settings SET
   }'::jsonb,
   ai_escalate_review = 'anthropic/claude-sonnet-5.5',
   ai_data_policy    = 'no_training',
-  ai_review_mode    = 'on_request',
+  ai_review_mode    = 'on_submit',
   ai_budget_usd     = 5.00,
   ai_settings_version = ai_settings_version + 1
 WHERE ai_provider = 'off'

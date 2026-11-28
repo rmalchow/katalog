@@ -149,13 +149,26 @@ describe('kt-attempt-row', () => {
     const t = text(el);
     expect(el.querySelector('a.title')?.getAttribute('href')).toBe('/attempts/a1');
     expect(el.querySelector('[role=progressbar]')?.getAttribute('aria-valuetext')).toBe('2 of 5');
-    expect(t).toContain('2/5');
+    expect(t).toContain('2 of 5 met');
     expect(t).toContain('v1.1.0');
     expect(t).toContain('2 hours ago');
     expect(t).toContain('@alice');
     expect(t).not.toContain('published');
     expect(t).not.toContain('started');
     expect(t).toContain('45 min');
+  });
+
+  it('labels nothing met with a hint instead of an empty bar (review-on-submit Decision 10)', () => {
+    const fresh = render({ attempt: { ...attempt, progress: { met: 0, total: 3 }, submissionCount: 0 } });
+    expect(text(fresh)).toContain('0 of 3 met');
+    expect(fresh.querySelector('[data-testid="objectives-progress-hint"]')?.textContent).toContain('submit to get a review');
+    expect(fresh.querySelector('[role=progressbar]')).toBeNull();
+    TestBed.resetTestingModule();
+    const waiting = render({ attempt: { ...attempt, progress: { met: 0, total: 3 }, status: 'submitted' } });
+    expect(waiting.querySelector('[data-testid="objectives-progress-hint"]')?.textContent).toContain('not reviewed yet');
+    TestBed.resetTestingModule();
+    const corrections = render({ attempt: { ...attempt, progress: { met: 0, total: 3 }, status: 'needs_corrections' } });
+    expect(corrections.querySelector('[role=progressbar]')?.getAttribute('aria-valuetext')).toBe('0 of 3');
   });
 
   it('marks an open attempt in ember, a passed one not (colour-accents)', () => {

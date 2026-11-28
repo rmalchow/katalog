@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
   ATTEMPT_STATUS,
@@ -17,9 +17,10 @@ import {
   List,
   Notice,
   NotFound,
+  ObjectivesProgress,
+  progressHint,
   Page,
   Passed,
-  Progress,
   Props,
   Row,
   Section,
@@ -38,6 +39,7 @@ import {
   type SharedActivity,
   type Prop,
   type QuestionnairePage,
+  type Review,
   type Questionnaire,
   type Submission,
   type Trust,
@@ -48,6 +50,7 @@ import { QUESTIONNAIRE_STATUS } from '../profile/questionnaires/status';
 import { markPassedSeen, onDay, passedSeen } from './passed-moment';
 import { PlatformReview } from './platform-review';
 import { ReviewForm } from './review-form';
+import { ReviewWaiting, type ReviewStrip } from './review-waiting';
 import { kindLabels, trust, verdict } from './review-labels';
 
 /** "Pass" in the props (platform-reviews Decision 18). */
@@ -70,12 +73,17 @@ const AI_REFUSALS: Record<string, string> = {
   not_latest_submission: 'Only the latest submission can get a platform review.',
 };
 
+/** A review queued or running this long counts as failed on the page (review-on-submit Decision 7). */
+const REVIEW_TIMEOUT_MS = 10 * 60 * 1000;
+/** While a review is pending the page refetches this often, besides the live events. */
+const REVIEW_POLL_MS = 15 * 1000;
+
 /** `/attempts/:id`: design.md Decision 14. */
 @Component({
   selector: 'kt-attempt-page',
   imports: [
-    RouterLink, Action, Badge, Confirm, CopyCommand, Field, ErrorAlert, Icon, Identifier, List, NotFound, Notice, Page, Passed, Progress, Props, Row, Section,
-    Status, Time, ReviewForm, PlatformReview,
+    RouterLink, Action, Badge, Confirm, CopyCommand, Field, ErrorAlert, Icon, Identifier, List, NotFound, Notice, ObjectivesProgress, Page, Passed, Props, Row, Section,
+    Status, Time, ReviewForm, PlatformReview, ReviewWaiting,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './attempt.html',
@@ -94,6 +102,7 @@ export class AttemptPage {
   protected readonly notFound = signal(false);
   protected readonly ATTEMPT_STATUS = ATTEMPT_STATUS;
   protected readonly trust = trust;
+  protected readonly progressHint = progressHint;
   protected readonly kindLabels = kindLabels;
   protected readonly verdict = verdict;
   protected readonly QUESTIONNAIRE_STATUS = QUESTIONNAIRE_STATUS;
@@ -139,13 +148,76 @@ export class AttemptPage {
   protected isLatest(s: Submission): boolean {
     return this.latest()?.id === s.id;
   }
-  /** The request button: learner, latest submission, reviews on, nothing queued or running, and no platform review yet unless the last job failed. */
+  /** The request button is shown to the learner on the latest submission while reviews are on. */
+  protected showAiRequest(s: Submission): boolean {
+    return this.isLearner() && this.isLatest(s) && !this.aiOff();
+  }
+  /**
+   * Whether the button is enabled: the api's `aiReviewAvailability` (review-on-submit Decision 3); an older
+   * api: nothing queued or running, and no platform review yet unless the last job failed.
+   */
   protected canRequestAi(s: Submission): boolean {
-    if (!this.isLearner() || !this.isLatest(s) || this.aiOff()) return false;
+    if (!this.showAiRequest(s)) return false;
     const st = s.aiReview?.state;
     if (st === 'queued' || st === 'running') return false;
+    if (s.aiReviewAvailability) return s.aiReviewAvailability.canRequest;
     return st === 'failed' || !s.reviews.some((r) => r.reviewerKind === 'server_ai');
   }
+  /** Why the button is disabled, shown next to it up front; null when it is enabled. */
+  protected aiRequestReason(s: Submission): string | null {
+    if (this.canRequestAi(s)) return null;
+    const st = s.aiReview?.state;
+    if (st === 'queued') return 'Review queued… — see the indicator above.';
+    if (st === 'running') return 'Review running… — see the indicator above.';
+    const r = s.aiReviewAvailability?.reason;
+    if (r?.code === 'ai_quota_submission' || (!r && s.reviews.some((x) => x.reviewerKind === 'server_ai'))) {
+      return 'Reviewed by the platform · submit again for a new review.';
+    }
+    return r?.message || 'A platform review cannot be requested now.';
+  }
+  /** Who wrote a review row: the learner's own agent review is labelled as self-reported (review-on-submit Decision 8). */
+  protected reviewerLabel(r: Review): string {
+    if (r.reviewerKind === 'ai') {
+      return r.reviewer === this.session.me()?.handle ? "Your agent's review (self-reported)" : `@${r.reviewer}'s agent review (self-reported)`;
+    }
+    return `${this.kindLabels[r.reviewerKind]} by @${r.reviewer}`;
+  }
+
+  // The waiting strip (review-on-submit Decision 7).
+  /** Ticks every second while a review is pending, for the elapsed time. */
+  private readonly now = signal(Date.now());
+  /** Job id → when this page first saw it pending (an api without `createdAt`). */
+  private readonly firstSeen = new Map<string, number>();
+  /** The job this page saw pending, so its end shows as "done" instead of nothing. */
+  private readonly watched = signal<string | null>(null);
+  private readonly latestAi = computed(() => this.latest()?.aiReview ?? null);
+  protected readonly strip = computed<ReviewStrip | null>(() => {
+    const ai = this.latestAi();
+    const sub = this.latest();
+    if (!ai || !sub) return null;
+    if (ai.state === 'queued' || ai.state === 'running') {
+      const since = ai.createdAt ? Date.parse(ai.createdAt) : (this.firstSeen.get(ai.jobId) ?? this.now());
+      const ms = this.now() - since;
+      if (ms >= REVIEW_TIMEOUT_MS) {
+        return { kind: 'failed', message: 'The review is taking far longer than expected.', canRequest: this.isLearner() };
+      }
+      return { kind: ai.state, seconds: ms / 1000 };
+    }
+    if (ai.state === 'failed') {
+      if (!this.isLearner()) return null;
+      return {
+        kind: 'failed',
+        message: ai.error?.message || 'The platform reviewer is unavailable right now. This request was not counted against your quota.',
+        canRequest: this.canRequestAi(sub),
+      };
+    }
+    if (ai.state === 'done' && this.watched() === ai.jobId) {
+      const r = [...sub.reviews].reverse().find((x) => x.reviewerKind === 'server_ai'); // the newest
+      if (!r) return null;
+      return { kind: 'done', verdict: this.verdict[r.verdict].label, met: r.met, total: r.total };
+    }
+    return null;
+  });
 
   /** The submission with the highest number, the only one a review can be requested on. */
   protected readonly latest = computed(() => {
@@ -239,6 +311,33 @@ export class AttemptPage {
     );
     // A platform review's job moving queued → running → done/failed (ai-provider's event; `attempt` from the payload).
     inject(Events).on(['ai.job.updated'], (e) => e.attempt === this.id(), () => this.refresh());
+    // While the latest submission's review is pending: tick the elapsed time and refetch now and then, in case
+    // a live event is missed; it stops at done, failed or the page's timeout (review-on-submit Decision 7).
+    const destroyRef = inject(DestroyRef);
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const stopTimer = () => {
+      if (timer) clearInterval(timer);
+      timer = null;
+    };
+    destroyRef.onDestroy(stopTimer);
+    effect(() => {
+      const ai = this.latestAi();
+      const pending = !!ai && (ai.state === 'queued' || ai.state === 'running');
+      untracked(() => {
+        if (!pending || !ai) return stopTimer();
+        if (!this.firstSeen.has(ai.jobId)) this.firstSeen.set(ai.jobId, Date.now());
+        this.watched.set(ai.jobId);
+        if (timer) return;
+        let ticks = 0;
+        this.now.set(Date.now());
+        timer = setInterval(() => {
+          this.now.set(Date.now());
+          if (++ticks % (REVIEW_POLL_MS / 1000) === 0) void this.refresh();
+          const s = this.strip();
+          if (s?.kind === 'failed') stopTimer();
+        }, 1000);
+      });
+    });
     // A typed review-request message is unsaved input (follow-agent design.md Decision 6).
     inject(UnsavedInput).track(() => !!this.message().trim() && !this.requesting());
   }

@@ -74,6 +74,15 @@ type SubmissionView struct {
 	// AIReview is the state of the submission's most recent platform review job; attempt detail
 	// only, null when it has none.
 	AIReview *AIReviewSummary `json:"aiReview"`
+	// AIReviewAvailability is whether the viewer may request a platform review of the submission now
+	// and why not; attempt detail only (review-on-submit Decision 3).
+	AIReviewAvailability *AIReviewAvailability `json:"aiReviewAvailability"`
+}
+
+// AIReviewAvailability is canRequest and reason of the platform review state, per submission.
+type AIReviewAvailability struct {
+	CanRequest bool            `json:"canRequest"`
+	Reason     *AIReviewReason `json:"reason"`
 }
 
 // AIReviewSummary is a submission's platform review job as the attempt detail shows it.
@@ -81,6 +90,9 @@ type AIReviewSummary struct {
 	State string         `json:"state"` // queued | running | done | failed
 	JobID uuid.UUID      `json:"jobId"`
 	Error *AIReviewError `json:"error"`
+	// CreatedAt and StartedAt time the job (review-on-submit Decision 6: the page's elapsed time).
+	CreatedAt time.Time  `json:"createdAt"`
+	StartedAt *time.Time `json:"startedAt"`
 }
 
 // AIReviewError is a failed job's code and the message the learner reads (design Decision 15).

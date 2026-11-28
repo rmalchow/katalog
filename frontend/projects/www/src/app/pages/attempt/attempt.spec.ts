@@ -535,18 +535,58 @@ describe('AttemptPage platform reviews', () => {
     next.submissions[0].aiReview = { state: 'queued', jobId: 'j1', error: null };
     http.expectOne('/api/v1/attempts/a1').flush(next);
     await settle(fixture);
-    expect(el.querySelector('[data-testid="ai-review-state"]')?.textContent).toContain('Platform review queued');
-    expect(el.querySelector('[data-testid="request-ai-review"]')).toBeNull();
+    expect(el.querySelector('[data-testid="ai-review-state"]')?.textContent).toContain('Your submission is being reviewed');
+    expect(el.querySelector('[data-testid="ai-review-phase"]')?.textContent).toContain('Queued');
+    expect(el.querySelector('[data-testid="request-ai-review"]')?.getAttribute('aria-disabled')).toBe('true');
+    fixture.destroy();
   });
 
-  it('shows queued and running states without the button', async () => {
-    const { el: q } = await openAi('bob', onRequest, (a) => (a.submissions[0].aiReview = { state: 'queued', jobId: 'j1', error: null }));
-    expect(q.querySelector('[data-testid="ai-review-state"]')?.textContent).toContain('Platform review queued');
-    expect(q.querySelector('[data-testid="request-ai-review"]')).toBeNull();
+  it('shows the waiting strip over the objectives while queued or running, the button disabled with the reason', async () => {
+    const { el: q, fixture: fq } = await openAi('bob', onRequest, (a) => (a.submissions[0].aiReview = { state: 'queued', jobId: 'j1', error: null }));
+    const strip = q.querySelector('[data-testid="ai-review-state"]')!;
+    expect(strip.getAttribute('data-state')).toBe('queued');
+    expect(strip.textContent).toContain('Your submission is being reviewed');
+    expect(strip.textContent).toContain('The result appears here by itself.');
+    expect(strip.querySelector('[role="progressbar"]')).not.toBeNull();
+    expect(q.querySelector('[data-testid="ai-review-elapsed"]')?.textContent).toMatch(/\d+ s/);
+    expect(q.querySelector('[data-testid="ai-review-announce"]')?.getAttribute('aria-live')).toBe('polite');
+    // over the Objectives section, and no old line in the submission card
+    const objectives = [...q.querySelectorAll('kt-section')].find((x) => x.textContent?.includes('Objectives'))!;
+    expect(strip.compareDocumentPosition(objectives) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(q.textContent).not.toContain('Platform review queued');
+    expect(q.querySelector('[data-testid="request-ai-review"]')?.getAttribute('aria-disabled')).toBe('true');
+    expect(q.querySelector('[data-testid="ai-review-reason"]')?.textContent).toContain('Review queued…');
+    fq.destroy();
     TestBed.resetTestingModule();
-    const { el: r } = await openAi('bob', onRequest, (a) => (a.submissions[0].aiReview = { state: 'running', jobId: 'j1', error: null }));
-    expect(r.querySelector('[data-testid="ai-review-state"]')?.textContent).toContain('Platform review running');
-    expect(r.querySelector('[data-testid="request-ai-review"]')).toBeNull();
+    const { el: r, fixture: fr } = await openAi('bob', onRequest, (a) => (a.submissions[0].aiReview = { state: 'running', jobId: 'j1', error: null }));
+    expect(r.querySelector('[data-testid="ai-review-phase"]')?.textContent).toContain('Running');
+    expect(r.querySelector('[data-testid="ai-review-reason"]')?.textContent).toContain('Review running…');
+    fr.destroy();
+  });
+
+  it('ends a review pending for too long as failed instead of spinning on', async () => {
+    const createdAt = new Date(Date.now() - 11 * 60 * 1000).toISOString();
+    const { el, fixture } = await openAi('bob', onRequest, (a) => (a.submissions[0].aiReview = { state: 'running', jobId: 'j1', error: null, createdAt }));
+    const strip = el.querySelector('[data-testid="ai-review-state"]')!;
+    expect(strip.getAttribute('data-state')).toBe('failed');
+    expect(strip.textContent).toContain('Review failed — request again');
+    fixture.destroy();
+  });
+
+  it('turns the strip into the result when the review is done while the page is open', async () => {
+    const { fixture, http, events, el } = await openAi('bob', onRequest, (a) => (a.submissions[0].aiReview = { state: 'running', jobId: 'j1', error: null }));
+    const done = events.fire({ type: 'review.posted', attempt: 'a1', submission: 's1' });
+    const next = attempt();
+    next.submissions[0].aiReview = { state: 'done', jobId: 'j1', error: null };
+    next.submissions[0].reviews.push(platformReview());
+    http.expectOne('/api/v1/attempts/a1').flush(next);
+    await done;
+    await settle(fixture);
+    const strip = el.querySelector('[data-testid="ai-review-state"]')!;
+    expect(strip.getAttribute('data-state')).toBe('done');
+    expect(strip.textContent).toContain('Needs work · 2 of 3 objectives met');
+    expect(el.querySelector('[data-testid="ai-review-announce"]')?.textContent).toContain('Review done: Needs work, 2 of 3 objectives met.');
+    expect(el.querySelector('kt-platform-review')).not.toBeNull();
   });
 
   it('shows a failed job with its error and the button again', async () => {
@@ -554,16 +594,43 @@ describe('AttemptPage platform reviews', () => {
     const { el } = await openAi('bob', onRequest, (a) => {
       a.submissions[0].aiReview = { state: 'failed', jobId: 'j1', error: { code: 'provider_timeout', message } };
     });
-    expect(el.querySelector('[data-testid="ai-review-state"]')?.textContent).toContain(message);
-    expect(el.querySelector('[data-testid="request-ai-review"]')).not.toBeNull();
+    const strip = el.querySelector('[data-testid="ai-review-state"]')!;
+    expect(strip.textContent).toContain('Review failed — request again');
+    expect(strip.textContent).toContain(message);
+    expect(el.querySelector('[data-testid="ai-review-retry"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="request-ai-review"]')?.getAttribute('aria-disabled')).toBeNull();
   });
 
-  it('hides the button once the submission has its platform review', async () => {
+  it('disables the button once the submission has its platform review and says why up front', async () => {
     const { el } = await openAi('bob', onRequest, (a) => {
       a.submissions[0].reviews.push(platformReview());
       a.submissions[0].aiReview = { state: 'done', jobId: 'j1', error: null };
+      a.submissions[0].aiReviewAvailability = {
+        canRequest: false,
+        reason: { code: 'ai_quota_submission', message: 'Submission 1 already has its platform review; submit again for a new one.' },
+      };
     });
-    expect(el.querySelector('[data-testid="request-ai-review"]')).toBeNull();
+    expect(el.querySelector('[data-testid="request-ai-review"]')?.getAttribute('aria-disabled')).toBe('true');
+    expect(el.querySelector('[data-testid="ai-review-reason"]')?.textContent).toContain('Reviewed by the platform · submit again for a new review.');
+    expect(el.querySelector('[data-testid="ai-review-state"]')).toBeNull();
+  });
+
+  it("shows the api's reason when no review may be requested", async () => {
+    const message = 'You have used your 5 platform reviews of the last 24 hours; the next one is possible after 15:42 UTC.';
+    const { el } = await openAi('bob', onRequest, (a) => {
+      a.submissions[0].aiReviewAvailability = { canRequest: false, reason: { code: 'ai_quota_daily', message } };
+    });
+    expect(el.querySelector('[data-testid="request-ai-review"]')?.getAttribute('aria-disabled')).toBe('true');
+    expect(el.querySelector('[data-testid="ai-review-reason"]')?.textContent).toContain(message);
+  });
+
+  it("labels the learner's agent review as self-reported", async () => {
+    const own = { ...platformReview(), id: 'r-own', reviewerKind: 'ai' as const, reviewer: 'bob', trust: 'self_reported' as const };
+    const { el } = await openAi('bob', onRequest, (a) => a.submissions[0].reviews.push(own));
+    expect(el.querySelector('[data-testid="reviewer-label"]')?.textContent).toContain("Your agent's review (self-reported)");
+    TestBed.resetTestingModule();
+    const { el: other } = await openAi('alice', onRequest, (a) => a.submissions[0].reviews.push(own));
+    expect(other.querySelector('[data-testid="reviewer-label"]')?.textContent).toContain("@bob's agent review (self-reported)");
   });
 
   for (const [code, status, message] of [
@@ -601,7 +668,21 @@ describe('AttemptPage platform reviews', () => {
     http.expectOne('/api/v1/attempts/a1').flush(next);
     await done;
     await settle(fixture);
-    expect(el.querySelector('[data-testid="ai-review-state"]')?.textContent).toContain('Platform review running');
+    expect(el.querySelector('[data-testid="ai-review-phase"]')?.textContent).toContain('Running');
+    fixture.destroy();
+  });
+
+  it('labels the header progress, with a hint while nothing is submitted', async () => {
+    const { el } = await openAi('bob', onRequest);
+    expect(el.querySelector('[data-testid="objectives-progress-label"]')?.textContent).toContain('2 of 3 objectives met');
+    TestBed.resetTestingModule();
+    const { el: fresh } = await openAi('bob', onRequest, (a) => {
+      a.progress = { met: 0, total: 3 };
+      a.submissionCount = 0;
+      a.submissions = [];
+    });
+    expect(fresh.querySelector('[data-testid="objectives-progress-label"]')?.textContent).toContain('0 of 3 objectives met');
+    expect(fresh.querySelector('[data-testid="objectives-progress-hint"]')?.textContent).toContain('submit to get a review');
   });
 
   it('shows how a passed attempt was passed', async () => {

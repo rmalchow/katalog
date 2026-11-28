@@ -6,7 +6,9 @@
 //   2. switch kata checks off (`kataChecks: false`): versions are then published at once without a check
 //      (Decision 11, item 1). If `kataChecks` is set by environment, fall back to `uncheckedPublish: allow`;
 //      fields in `locked` (KATALOG_AI_*) cannot be patched and are skipped;
-//   3. write the exact previous values of what was changed to `.runs/<run>.ai-settings.json`.
+//   3. move platform reviews from `on_submit` to `on_request` (review-on-submit design.md Decision 9): on
+//      `on_submit` every submission of the suite would queue a review that reaches the real model;
+//   4. write the exact previous values of what was changed to `.runs/<run>.ai-settings.json`.
 //
 // global-teardown.ts PATCHes those values back, whatever the run's result, so the owner's dev settings are never
 // left changed. Specs that exercise checks themselves fabricate api answers with page.route instead.
@@ -20,7 +22,7 @@ export function aiSettingsFile(): string {
 }
 
 interface AdminAi {
-  settings: { kataChecks: boolean; uncheckedPublish?: 'hold' | 'allow' };
+  settings: { kataChecks: boolean; uncheckedPublish?: 'hold' | 'allow'; reviewMode?: 'off' | 'on_request' | 'on_submit' };
   locked: string[];
 }
 
@@ -43,6 +45,14 @@ export default async function globalSetup(): Promise<void> {
       patch['uncheckedPublish'] = 'allow';
     } else if (ai.settings.kataChecks) {
       console.warn('e2e: kata checks are on and set by environment; versions may wait for a check during this run');
+    }
+    if (ai.settings.reviewMode === 'on_submit') {
+      if (!locked.has('reviewMode')) {
+        previous['reviewMode'] = ai.settings.reviewMode;
+        patch['reviewMode'] = 'on_request';
+      } else {
+        console.warn('e2e: platform reviews run on submit and are set by environment; submissions of this run queue model calls');
+      }
     }
     if (!Object.keys(patch).length) return;
     // Written before the PATCH: a crash in between restores values that were never changed, which is harmless.

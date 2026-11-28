@@ -56,7 +56,7 @@ describe('AttemptsPage', () => {
     expect(el.textContent).toContain('@alice');
     expect(el.textContent).toContain('#concurrency');
     expect(el.textContent).toContain('v1.0.0');
-    expect(el.textContent).toContain('3/3');
+    expect(el.textContent).toContain('3 of 3 met');
     expect(el.querySelector('h1')).toBeNull(); // the Katas layout carries the heading
     const checked = [...el.querySelectorAll('kt-segmented[aria-label="Show"] [role=radio][aria-checked=true]')].map((b) => b.textContent?.trim());
     expect(checked).toEqual(['Completed']);

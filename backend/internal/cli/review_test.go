@@ -547,25 +547,35 @@ func TestStatusPassedTrust(t *testing.T) {
 }
 
 func TestSubmitNext(t *testing.T) {
-	quota := func(used, per int) map[string]any {
-		return map[string]any{"perDay": per, "usedToday": used, "perSubmission": 1, "usedForSubmission": 0}
-	}
+	reason := func(code, msg string) map[string]any { return map[string]any{"code": code, "message": msg} }
 	own := []string{"Next: review it against the kata's checks (katalog review post), or wait for a review."}
+	request := "Next: request a platform review (katalog review request --ai --wait), or review it yourself (katalog review post)."
+	yourself := "Next: review it yourself (katalog review post)."
 	for name, tc := range map[string]struct {
-		state map[string]any
-		want  []string
+		state  map[string]any
+		waited bool
+		want   []string
 	}{
-		"on_submit queued": {map[string]any{"mode": "on_submit", "state": "queued", "disclosure": prDisclose},
+		"queued, not waited": {map[string]any{"mode": "on_submit", "state": "queued", "disclosure": prDisclose}, false,
 			[]string{prDisclose, "A platform review was queued. Wait for it: katalog review wait"}},
-		"on_submit running": {map[string]any{"mode": "on_submit", "state": "running", "disclosure": prDisclose},
-			[]string{prDisclose, "A platform review was queued. Wait for it: katalog review wait"}},
-		"on_submit none, quota used": {map[string]any{"mode": "on_submit", "state": "none", "quota": quota(5, 5)},
-			[]string{"No platform review was queued (quota 5 of 5 used today). Next: review it yourself (katalog review post)."}},
-		"on_request can request": {map[string]any{"mode": "on_request", "state": "none", "canRequest": true, "quota": quota(2, 5)},
-			[]string{"Next: request a platform review (katalog review request --ai --wait), or review it yourself (katalog review post)."}},
-		"on_request quota used": {map[string]any{"mode": "on_request", "state": "none", "canRequest": false, "quota": quota(5, 5)},
-			[]string{"Next: review it yourself (katalog review post); no platform review left today (5 of 5)."}},
-		"off": {map[string]any{"mode": "off", "state": "none"}, own},
+		"running after the wait": {map[string]any{"mode": "on_submit", "state": "running", "disclosure": prDisclose}, true,
+			[]string{"The platform review is not ready yet (running). Wait for it: katalog review wait"}},
+		"failed": {map[string]any{"mode": "on_submit", "state": "failed", "canRequest": true,
+			"error": map[string]any{"code": "provider_timeout", "message": "Unavailable."}}, true,
+			[]string{"The platform review failed: Unavailable.", "Next: request it again (katalog review request --ai --wait), or review it yourself (katalog review post)."}},
+		"daily quota used": {map[string]any{"mode": "on_submit", "state": "none",
+			"reason": reason("ai_quota_daily", "You have used your 5 platform reviews of the last 24 hours.")}, false,
+			[]string{"No platform review is coming: You have used your 5 platform reviews of the last 24 hours.", yourself}},
+		"budget": {map[string]any{"mode": "on_submit", "state": "none",
+			"reason": reason("ai_budget_exhausted", "The instance's AI budget is used up.")}, false,
+			[]string{"No platform review is coming: The instance's AI budget is used up.", yourself}},
+		"on_request": {map[string]any{"mode": "on_request", "state": "none", "canRequest": true,
+			"reason": reason("on_request", "This instance reviews a submission only when the learner requests it.")}, false,
+			[]string{"This instance reviews a submission only when the learner requests it.", request}},
+		"off": {map[string]any{"mode": "off", "state": "none",
+			"reason": reason("ai_off", "Platform AI reviews are not enabled on this instance.")}, false,
+			[]string{"No platform review is coming: Platform AI reviews are not enabled on this instance.", yourself}},
+		"older api": {map[string]any{"mode": "off", "state": "none"}, false, own},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b, _ := json.Marshal(tc.state)
@@ -573,12 +583,12 @@ func TestSubmitNext(t *testing.T) {
 			if err := json.Unmarshal(b, &st); err != nil {
 				t.Fatal(err)
 			}
-			if got := submitNext(&st); !reflect.DeepEqual(got, tc.want) {
+			if got := submitNext(&st, tc.waited); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
 	}
-	if got := submitNext(nil); !reflect.DeepEqual(got, own) {
+	if got := submitNext(nil, false); !reflect.DeepEqual(got, own) {
 		t.Errorf("no state: %q", got)
 	}
 }
@@ -632,7 +642,7 @@ func TestSubmitPlatformReviewState(t *testing.T) {
 	f.state(func() {
 		f.aiStates = []map[string]any{{"state": "queued", "mode": "on_submit", "disclosure": prDisclose, "canRequest": false}}
 	})
-	stdout, stderr, code := run(t, Env{Dir: clone}, "submit")
+	stdout, stderr, code := run(t, Env{Dir: clone}, "submit", "--no-wait")
 	if code != 0 {
 		t.Fatalf("submit: exit %d %s", code, stderr)
 	}
@@ -643,6 +653,29 @@ func TestSubmitPlatformReviewState(t *testing.T) {
 	f.state(func() { subID = f.attempts[0].subs[0].id })
 	if got := aiReqs(f); len(got) != 1 || got[0] != "GET "+subID+" wait=0" {
 		t.Errorf("api got %v", got)
+	}
+
+	// on_submit: submit waits for the queued review and shows it (review-on-submit Decision 4).
+	commit()
+	review := platformReviewMap(t, nil)
+	f.state(func() {
+		f.aiReqs = nil
+		f.aiStates = []map[string]any{
+			{"state": "queued", "mode": "on_submit", "disclosure": prDisclose},
+			{"state": "running", "mode": "on_submit", "disclosure": prDisclose},
+			{"state": "done", "mode": "on_submit", "disclosure": prDisclose, "review": review},
+		}
+	})
+	stdout, stderr, code = run(t, Env{Dir: clone}, "submit")
+	if code != 0 || !strings.Contains(stdout, "Waiting for it") ||
+		!strings.Contains(stdout, "Platform review (server_ai, trusted): needs_work, 1 of 3 objectives met") ||
+		!strings.Contains(stdout, "Written: .katalog/reviews/2.server_ai.md") ||
+		!strings.Contains(stderr, "Review running… (") {
+		t.Errorf("waiting submit: exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	f.state(func() { subID = f.attempts[0].subs[1].id })
+	if got := aiReqs(f); !reflect.DeepEqual(got, []string{"GET " + subID + " wait=0", "GET " + subID + " wait=10", "GET " + subID + " wait=50"}) {
+		t.Errorf("waiting submit rounds %v", got)
 	}
 
 	commit()

@@ -420,6 +420,19 @@ func TestPlatformReviewOnSubmit(t *testing.T) {
 	if n != 0 {
 		t.Errorf("queued beyond the quota")
 	}
+	// review-on-submit Decision 3: the state says why no review is coming
+	wantReason := func(sub *Submission, code string, canRequest bool) {
+		t.Helper()
+		st := rf.state(t, sub, "")
+		r, _ := st["reason"].(map[string]any)
+		if st["state"] != "none" || r["code"] != code || st["canRequest"] != canRequest {
+			t.Errorf("submission %d: state %v reason %v canRequest %v, want %s", sub.Number, st["state"], r, st["canRequest"], code)
+		}
+	}
+	wantReason(sub2, "ai_quota_daily", false)
+	if st := rf.state(t, rf.sub, ""); st["state"] != "queued" || st["reason"] != nil {
+		t.Errorf("queued review with a reason: %v", st)
+	}
 	rf.ai.Env.ReviewsPerUserDay = nil
 
 	// enqueue refused (budget): the submission is recorded anyway
@@ -432,6 +445,7 @@ func TestPlatformReviewOnSubmit(t *testing.T) {
 	if sub3.Number != 3 || n != 0 {
 		t.Errorf("submission %d, %d jobs", sub3.Number, n)
 	}
+	wantReason(sub3, "ai_budget_exhausted", false)
 
 	// on_request: submitting queues nothing
 	rf.ai.Env.Budget = nil
@@ -442,6 +456,7 @@ func TestPlatformReviewOnSubmit(t *testing.T) {
 	if n != 0 {
 		t.Errorf("on_request queued on submit")
 	}
+	wantReason(sub4, "on_request", true)
 }
 
 func TestPlatformReviewConstraints(t *testing.T) {

@@ -603,6 +603,32 @@ export interface AiReviewState {
   state: AiReviewJobState;
   jobId: string;
   error: AiReviewError | null;
+  /** When the job was queued and started (review-on-submit Decision 6); absent from an older api. */
+  createdAt?: string;
+  startedAt?: string | null;
+}
+
+/**
+ * Why no platform review is coming for a submission or none may be requested (review-on-submit Decision 3):
+ * the refusal codes of POST …/ai-review, plus `on_request` and `not_queued`.
+ */
+export interface AiReviewReason {
+  code:
+    | 'ai_off'
+    | 'not_latest_submission'
+    | 'ai_quota_submission'
+    | 'ai_quota_daily'
+    | 'ai_budget_exhausted'
+    | 'on_request'
+    | 'not_queued'
+    | (string & {});
+  message: string;
+}
+
+/** `aiReviewAvailability` of a submission in the attempt detail: the state's `canRequest` and `reason`. */
+export interface AiReviewAvailability {
+  canRequest: boolean;
+  reason: AiReviewReason | null;
 }
 
 export interface AiReviewQuota {
@@ -631,6 +657,8 @@ export interface AiReviewResponse {
   canRequest: boolean;
   /** null for everyone but the learner. */
   quota: AiReviewQuota | null;
+  /** null while a review is queued or running, or when another may be requested; absent from an older api. */
+  reason?: AiReviewReason | null;
 }
 
 export interface Submission {
@@ -643,6 +671,8 @@ export interface Submission {
   reviewRequest?: ReviewRequestState | null;
   /** The submission's most recent platform review job; null without one, absent from an older api. */
   aiReview?: AiReviewState | null;
+  /** Whether the viewer may request a platform review now, and why not; absent from an older api. */
+  aiReviewAvailability?: AiReviewAvailability | null;
 }
 
 export type ReviewRequestStatus = 'open' | 'answered' | 'withdrawn';
