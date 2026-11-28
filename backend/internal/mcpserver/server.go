@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -14,6 +15,9 @@ import (
 type Options struct {
 	PublicURL string // the resource is PublicURL + "/mcp"
 	APIURL    string // the api's internal address
+
+	// Test hooks (zero: production values): per-call api limit, and the unit and grace of the wait tool's limit.
+	timeout, waitUnit, waitGrace time.Duration
 }
 
 // New returns the handler to mount at exactly "/mcp".
@@ -24,6 +28,9 @@ func New(o Options) (http.Handler, error) {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "katalog", Title: "Katalog", Version: version()},
 		&mcp.ServerOptions{Instructions: instructions})
 	api := newAPIClient(o.APIURL)
+	if o.timeout > 0 {
+		api.timeout, api.waitUnit, api.waitGrace = o.timeout, o.waitUnit, o.waitGrace
+	}
 	v := newVerifier(api, o.PublicURL+"/mcp")
 	registerTools(srv, api, v, o.PublicURL)
 	registerPrompt(srv)

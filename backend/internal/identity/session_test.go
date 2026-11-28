@@ -24,7 +24,7 @@ func whoami(s *Service) http.Handler {
 func signInRecorded(t *testing.T, s *Service, u *User) (*httptest.ResponseRecorder, error) {
 	t.Helper()
 	w := httptest.NewRecorder()
-	err := s.signIn(w, httptest.NewRequest("POST", "/", nil), u)
+	err := s.signIn(w, httptest.NewRequest("POST", "https://www.katalog.test/", nil), u)
 	return w, err
 }
 
@@ -90,6 +90,28 @@ func TestCookieDomain(t *testing.T) {
 			if c.MaxAge != -1 || c.Domain != want[i] {
 				t.Errorf("domain %q: deletion %d %+v", domain, i, c)
 			}
+		}
+	}
+}
+
+// TestCookieDomainByHost: a sign-in on a host outside the cookie domain (an extra origin such as
+// www.katalog.localhost) gets a host-only cookie, which the browser would otherwise reject.
+func TestCookieDomainByHost(t *testing.T) {
+	s, _ := newTestService(t)
+	s.Cfg.CookieDomain = "katalog.test"
+	u := createUser(t, s, "a@example.com")
+	for host, want := range map[string]string{
+		"katalog.test": "katalog.test", "www.katalog.test": "katalog.test", "ADMIN.katalog.test:8443": "katalog.test",
+		"www.katalog.localhost": "", "127.0.0.1:8280": "", "evilkatalog.test": "",
+	} {
+		r := httptest.NewRequest("POST", "/", nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		if err := s.signIn(w, r, u); err != nil {
+			t.Fatal(err)
+		}
+		if c := responseCookie(w, sessionCookie); c == nil || c.Domain != want {
+			t.Errorf("host %q: cookie %+v, want domain %q", host, c, want)
 		}
 	}
 }

@@ -70,14 +70,14 @@ type adminRepo struct {
 	CreatedAt  time.Time  `json:"createdAt"`
 }
 
-// AdminList: GET /api/v1/admin/repositories?kind=&owner=&q=&after=&limit=. Workspaces are never listed.
+// AdminList: GET /api/v1/admin/repositories?kind=&owner=&q=&after=|offset=&limit=; with offset also total and nextOffset. Workspaces are never listed.
 func (s *Service) AdminList(w http.ResponseWriter, r *http.Request) {
 	bad := func(msg string) { httpx.Error(w, http.StatusBadRequest, "bad_request", msg) }
 	qs := r.URL.Query()
 	q := s.DB.WithContext(r.Context()).Table("repositories").
 		Select("repositories.id, coalesce(users.handle, ?) AS owner, repositories.name, repositories.kind, repositories.visibility, repositories.created_at", PlatformOwner).
 		Joins("LEFT JOIN users ON users.id = repositories.owner_id").
-		Where("repositories.kind <> ?", KindWorkspace).Order("repositories.id")
+		Where("repositories.kind <> ?", KindWorkspace)
 	if k := qs.Get("kind"); k != "" {
 		switch Kind(k) {
 		case KindKata, KindAttempt, KindPersona, KindAgent:
@@ -96,10 +96,23 @@ func (s *Service) AdminList(w http.ResponseWriter, r *http.Request) {
 		esc := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(n))
 		q = q.Where(`repositories.name LIKE ?`, "%"+esc+"%")
 	}
+	offset := -1 // no offset: cursor paging, no total
+	if o := qs.Get("offset"); o != "" {
+		n, err := strconv.Atoi(o)
+		if err != nil || n < 0 {
+			bad("offset must be 0 or more")
+			return
+		}
+		offset = n
+	}
 	if a := qs.Get("after"); a != "" {
 		id, err := uuid.Parse(a)
 		if err != nil {
 			bad("after must be a repository id")
+			return
+		}
+		if offset >= 0 {
+			bad("after and offset exclude each other")
 			return
 		}
 		q = q.Where("repositories.id > ?", id)
@@ -113,13 +126,29 @@ func (s *Service) AdminList(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
+	page := map[string]any{}
+	if offset >= 0 {
+		var total int64
+		// The select list carries a bind variable; counting over it as a subquery keeps GORM from rewriting it.
+		if err := s.DB.WithContext(r.Context()).Table("(?) AS sub", q).Count(&total).Error; err != nil {
+			httpx.Internal(w, err)
+			return
+		}
+		var next *int
+		if offset+limit < int(total) {
+			next = new(offset + limit)
+		}
+		page["total"], page["nextOffset"] = total, next
+		q = q.Offset(offset)
+	}
 	items := []adminRepo{}
-	if err := q.Limit(limit).Scan(&items).Error; err != nil {
+	if err := q.Order("repositories.id").Limit(limit).Scan(&items).Error; err != nil {
 		httpx.Internal(w, err)
 		return
 	}
 	for i := range items {
 		items[i].CloneURL = s.CloneURL(items[i].Owner, items[i].Name)
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"repositories": items})
+	page["repositories"] = items
+	httpx.WriteJSON(w, http.StatusOK, page)
 }

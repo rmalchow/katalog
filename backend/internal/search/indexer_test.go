@@ -202,8 +202,8 @@ func newVersion(t *testing.T, gdb *gorm.DB, kataID uuid.UUID) uuid.UUID {
 	t.Helper()
 	id := newID(t)
 	if err := gdb.Exec(`INSERT INTO kata_versions (id, kata_id, major, minor, patch, commit_sha, manifest,
-		learner_instructions, search_text, created_at, updated_at)
-		SELECT ?, kata_id, major, minor + 1, patch, ?, manifest, learner_instructions, search_text || ' more', now(), now()
+		learner_instructions, search_text, created_at, updated_at, published_at)
+		SELECT ?, kata_id, major, minor + 1, patch, ?, manifest, learner_instructions, search_text || ' more', now(), now(), now()
 		FROM kata_versions WHERE id = (SELECT latest_version_id FROM katas WHERE id = ?)`,
 		id, fmt.Sprintf("%x%08x", id[:], 1), kataID).Error; err != nil {
 		t.Fatal(err)

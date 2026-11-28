@@ -3,6 +3,8 @@ package attempts
 import (
 	"context"
 	"errors"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -15,6 +17,10 @@ import (
 type Service struct {
 	DB    *gorm.DB
 	Repos *repos.Service
+	now   func() time.Time // the reminders' clock; tests set it
+
+	waitMu sync.Mutex
+	waits  map[uuid.UUID]int // waiting GET …/ai-review requests per user in this process
 }
 
 var (
@@ -38,7 +44,7 @@ func (e *BadRequestError) Error() string { return e.Msg }
 // New registers the submission tag protection (moves, deletes) and rule (creations) on
 // reposSvc.Policy.
 func New(gdb *gorm.DB, reposSvc *repos.Service) *Service {
-	s := &Service{DB: gdb, Repos: reposSvc}
+	s := &Service{DB: gdb, Repos: reposSvc, now: time.Now, waits: map[uuid.UUID]int{}}
 	reposSvc.Policy.Protect(repos.KindAttempt, "refs/tags/submission/*")
 	reposSvc.Policy.AddRule(s.submissionTagRule)
 	reposSvc.Policy.OnPushed(s.onPushed)

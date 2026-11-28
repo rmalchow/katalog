@@ -15,9 +15,9 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
 )
 
-// Sync indexes every valid version tag of the kata repo not yet in kata_versions, recomputes the
-// latest version and publishes a draft (private → signed_in) once it has one. Idempotent; indexed
-// versions are never changed or removed.
+// Sync indexes every valid version tag of the kata repo not yet in kata_versions as pending_check
+// and hands the new versions to queueVersionChecks, which publishes, holds or leaves them pending
+// (kata-checks design.md Decision 11). Idempotent; indexed versions are never removed.
 func (s *Service) Sync(ctx context.Context, repo *repos.Repository) error {
 	if _, err := s.ensureKata(ctx, repo.ID); err != nil {
 		return err
@@ -36,6 +36,7 @@ func (s *Service) Sync(ctx context.Context, repo *repos.Repository) error {
 		known[v.Semver()] = true
 	}
 	added := 0
+	var addedIDs []uuid.UUID // the versions this sync inserted, for their kata checks
 	for _, ref := range refs {
 		v, isVersion, err := ParseTag(ref.Name)
 		if !isVersion || err != nil || known[v] {
@@ -55,7 +56,9 @@ func (s *Service) Sync(ctx context.Context, repo *repos.Repository) error {
 			continue
 		}
 		kv := &KataVersion{KataID: repo.ID, Major: v.Major, Minor: v.Minor, Patch: v.Patch, CommitSHA: commit,
-			Manifest: *m, LearnerInstructions: m.Instructions.Learner.Content, SearchText: m.SearchText()}
+			Manifest: *m, LearnerInstructions: m.Instructions.Learner.Content, SearchText: m.SearchText(),
+			State: StatePendingCheck} // queueVersionChecks gives it its state
+
 		if t := m.Instructions.Teacher; t != nil {
 			kv.TeacherInstructions = &t.Content
 		}
@@ -64,23 +67,20 @@ func (s *Service) Sync(ctx context.Context, repo *repos.Repository) error {
 			return res.Error
 		}
 		added += int(res.RowsAffected)
+		if res.RowsAffected == 1 {
+			addedIDs = append(addedIDs, kv.ID)
+		}
 		known[v] = true
 	}
-	if err := gdb.Exec(`UPDATE katas SET latest_version_id = (SELECT id FROM kata_versions WHERE kata_id = ?
-		ORDER BY major DESC, minor DESC, patch DESC LIMIT 1), updated_at = now() WHERE id = ?`, repo.ID, repo.ID).Error; err != nil {
-		return err
-	}
-	if repo.Visibility == repos.VisibilityPrivate && len(known) > 0 {
-		if err := s.Repos.SetVisibility(ctx, repo.ID, repos.VisibilitySignedIn); err != nil {
-			return err
-		}
-		repo.Visibility = repos.VisibilitySignedIn
-	}
+	// Each new version gets its state (kata-checks design.md Decision 11); the latest version, the
+	// first-version visibility flip, kata.version.published and the versionsAdded callbacks happen in
+	// setVersionState when a version becomes published.
 	if added > 0 {
-		for _, f := range s.versionsAdded {
-			f(ctx, repo.ID)
+		s.queueVersionChecks(ctx, repo, addedIDs) // logs and swallows its errors
+		var vis repos.Visibility
+		if err := gdb.Model(&repos.Repository{}).Where("id = ?", repo.ID).Select("visibility").Scan(&vis).Error; err == nil && vis != "" {
+			repo.Visibility = vis
 		}
-		s.publishVersion(ctx, repo)
 	}
 	return nil
 }
@@ -94,6 +94,7 @@ func (s *Service) onPushed(ctx context.Context, push repos.Push) {
 	if err := s.Sync(ctx, push.Repo); err != nil {
 		s.log.ErrorContext(ctx, "kata sync failed", "repo", push.Repo.ID, "error", err)
 	}
+	s.publish(ctx, push.Repo, "kata.updated", map[string]any{})
 }
 
 // Writers returns the users repos.CanWrite lets write kata repository r: its owner, or every
@@ -116,27 +117,20 @@ func Ref(ctx context.Context, tx *gorm.DB, r *repos.Repository) (string, error) 
 	return owner + "/" + r.Name, nil
 }
 
-// publishVersion tells the kata's writers about its new latest version; a failure is logged, the
-// index is already written.
-func (s *Service) publishVersion(ctx context.Context, repo *repos.Repository) {
+// publish sends event typ about repo to the kata's writers, data plus "kata" ("<owner>/<name>"); a
+// failure is logged, the change it reports is already written.
+func (s *Service) publish(ctx context.Context, repo *repos.Repository, typ string, data map[string]any) {
 	err := func() error {
-		var v KataVersion
-		if err := s.DB.WithContext(ctx).Joins("JOIN katas k ON k.latest_version_id = kata_versions.id").
-			Take(&v, "k.id = ?", repo.ID).Error; err != nil {
-			return err
-		}
 		users, err := Writers(ctx, s.DB, repo)
 		if err != nil {
 			return err
 		}
-		ref, err := Ref(ctx, s.DB, repo)
-		if err != nil {
+		if data["kata"], err = Ref(ctx, s.DB, repo); err != nil {
 			return err
 		}
-		return events.Publish(ctx, s.DB, events.Event{Type: "kata.version.published", Users: users,
-			Data: map[string]any{"kata": ref, "version": v.Semver().String()}})
+		return events.Publish(ctx, s.DB, events.Event{Type: typ, Users: users, Data: data})
 	}()
 	if err != nil {
-		s.log.ErrorContext(ctx, "publish kata.version.published failed", "repo", repo.ID, "error", err)
+		s.log.ErrorContext(ctx, "publish "+typ+" failed", "repo", repo.ID, "error", err)
 	}
 }

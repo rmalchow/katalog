@@ -38,8 +38,10 @@ type Sessions interface {
 }
 
 // Handler serves GET /api/v1/events: a Server-Sent Events stream of the session user's events.
+// With ?follow=1 the stream is following (follow-agent design.md Decision 2): it records its
+// presence through presence (nil records nothing) and is the only kind that writes navigate events.
 // heartbeat is normally Heartbeat; tests shorten it.
-func Handler(hub *Hub, sessions Sessions, heartbeat time.Duration) http.Handler {
+func Handler(hub *Hub, sessions Sessions, presence Presence, heartbeat time.Duration) http.Handler {
 	var mu sync.Mutex
 	open := map[uuid.UUID]int{}
 	acquire := func(u uuid.UUID) bool {
@@ -93,7 +95,9 @@ func Handler(hub *Hub, sessions Sessions, heartbeat time.Duration) http.Handler 
 			}
 			return rc.Flush() == nil
 		}
-		hello := fmt.Sprintf("event: hello\ndata: {\"stream\":%q}\n\n", uuid.NewString())
+		follow := r.URL.Query().Get("follow") == "1"
+		stream := uuid.New()
+		hello := fmt.Sprintf("event: hello\ndata: {\"stream\":%q,\"follow\":%t}\n\n", stream.String(), follow)
 		// alive treats a failed check as alive: a database hiccup must not sign every tab out.
 		alive := func() bool {
 			ok, err := sessions.Alive(r.Context(), session)
@@ -110,6 +114,19 @@ func Handler(hub *Hub, sessions Sessions, heartbeat time.Duration) http.Handler 
 		if !send("retry: 5000\n\n" + hello) {
 			return
 		}
+		// Presence failures are logged, never fatal: the stream works, "shown" may be wrong a while.
+		presenceDo := func(what string, f func(context.Context) error) {
+			if presence == nil || !follow {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+			defer cancel()
+			if err := f(ctx); err != nil {
+				slog.Warn("events: presence "+what+" failed", "err", err)
+			}
+		}
+		presenceDo("open", func(ctx context.Context) error { return presence.Open(ctx, user, stream) })
+		defer presenceDo("close", func(ctx context.Context) error { return presence.Close(ctx, stream) })
 		tick := time.NewTicker(heartbeat)
 		defer tick.Stop()
 		for {
@@ -126,6 +143,7 @@ func Handler(hub *Hub, sessions Sessions, heartbeat time.Duration) http.Handler 
 				if !send(": ping\n\n") {
 					return
 				}
+				presenceDo("touch", func(ctx context.Context) error { return presence.Touch(ctx, stream) })
 			case d := <-sub.C:
 				var record string
 				switch d.Type {
@@ -137,6 +155,11 @@ func Handler(hub *Hub, sessions Sessions, heartbeat time.Duration) http.Handler 
 						return
 					}
 					continue
+				case Navigate:
+					if !follow {
+						continue
+					}
+					fallthrough
 				default:
 					// One line: a raw NOTIFY could carry pretty-printed JSON, which would break the record.
 					var data bytes.Buffer

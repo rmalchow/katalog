@@ -1,0 +1,16 @@
+:host { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+p { margin: 0; }
+h2, h3 { margin: 0; }
+h3 { font-size: var(--font-size-m); }
+.muted { color: var(--color-text-muted); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: var(--space-3); }
+.caps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: var(--space-4); margin-bottom: var(--space-3); }
+.cap { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); gap: var(--space-4); }
+figure { margin: 0; min-width: 0; }
+figcaption { margin-bottom: var(--space-2); font-size: var(--font-size-s); color: var(--color-text-muted); }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.model { overflow-wrap: anywhere; }
+.calls-band { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.calls-band h2 { font-size: var(--font-size-l); }
+.outcome { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); overflow-wrap: anywhere; }

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
+	"gitlab.rand0m.me/share/katalog/backend/internal/katas"
 )
 
 func (f *fixture) do(u *identity.User, method, path, body string) (int, map[string]any) {
@@ -235,6 +236,75 @@ func TestHandlersNotFoundAndAnonymous(t *testing.T) {
 		{"POST", "/api/v1/attempts/x/submissions"}, {"POST", "/api/v1/submissions/x/reviews"}, {"GET", "/api/v1/katas/a/b/attempts"}} {
 		if code, _ := f.do(nil, c[0], c[1], "{}"); code != 401 {
 			t.Errorf("anonymous %v: %d", c, code)
+		}
+	}
+}
+
+// TestHandlersListPaging: offset/limit paging with total and nextOffset, unpaged without limit
+// (design Decision 5), and the kata fields of the attempted version (Decision 7).
+func TestHandlersListPaging(t *testing.T) {
+	f := newFixture(t)
+	first := f.start(t) // at v1.0.0
+	v := addVersion(t, f.s.DB, f.kata, katas.Semver{Major: 1, Minor: 1}, strings.Repeat("2", 40), true)
+	if err := f.s.DB.Exec(`UPDATE kata_versions SET manifest = jsonb_set(manifest::jsonb, '{summary}', '"Changed"') WHERE id = ?`, v.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	for range 22 {
+		f.start(t)
+	}
+	if err := f.s.DB.Exec(`UPDATE attempts SET status = 'passed', passed_at = now(), passed_trust = 'self_reported' WHERE id IN (SELECT id FROM attempts ORDER BY id LIMIT 5)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	page := func(q string) ([]any, float64, any) {
+		t.Helper()
+		code, m := f.do(f.bob, "GET", "/api/v1/attempts"+q, "")
+		if code != 200 {
+			t.Fatalf("%s: %d %v", q, code, m)
+		}
+		return m["attempts"].([]any), m["total"].(float64), m["nextOffset"]
+	}
+	seen := map[any]bool{}
+	for _, c := range []struct {
+		q    string
+		n    int
+		next any
+	}{{"?limit=10", 10, 10.0}, {"?offset=10&limit=10", 10, 20.0}, {"?offset=20&limit=10", 3, nil}} {
+		items, total, next := page(c.q)
+		if len(items) != c.n || total != 23 || next != c.next {
+			t.Fatalf("%s: %d items, total %v, next %v", c.q, len(items), total, next)
+		}
+		for _, a := range items {
+			seen[a.(map[string]any)["id"]] = true
+		}
+	}
+	if len(seen) != 23 {
+		t.Fatalf("pages repeat or skip: %d distinct", len(seen))
+	}
+	if items, total, next := page(""); len(items) != 23 || total != 23 || next != nil {
+		t.Fatalf("unpaged: %d %v %v", len(items), total, next)
+	}
+	if items, total, next := page("?state=open&offset=15&limit=10"); len(items) != 3 || total != 18 || next != nil {
+		t.Fatalf("open page: %d %v %v", len(items), total, next)
+	}
+	if items, total, next := page("?state=completed&limit=2"); len(items) != 2 || total != 5 || next != 2.0 {
+		t.Fatalf("completed page: %d %v %v", len(items), total, next)
+	}
+	for _, q := range []string{"limit=0", "limit=101", "limit=x", "offset=-1", "offset=x"} {
+		if code, m := f.do(f.bob, "GET", "/api/v1/attempts?"+q, ""); code != 400 || errCode(m) != "bad_request" {
+			t.Errorf("%s: %d %v", q, code, m)
+		}
+	}
+	items, _, _ := page("")
+	for _, a := range items {
+		a := a.(map[string]any)
+		k := a["kata"].(map[string]any)
+		want := "Changed"
+		if a["id"] == first.ID.String() {
+			want = "Process a batch of jobs with a fixed number of goroutines, keep every result, and stop cleanly when the context is cancelled."
+		}
+		if k["summary"] != want || !reflect.DeepEqual(k["topics"], []any{"concurrency", "channels", "goroutines", "context"}) ||
+			k["difficulty"] != "intermediate" || k["estimatedMinutes"] != 60.0 {
+			t.Fatalf("kata of %v at %v: %v", a["id"], a["version"], k)
 		}
 	}
 }

@@ -35,6 +35,7 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // Access: POST /internal/v1/git/access. Unknown user, owner or repo and unreadable repos all answer 404.
+// An old name of a renamed repo the user may read answers {"redirect":{"owner","name"}} instead.
 func (s *Service) Access(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		UserID uuid.UUID `json:"userId"`
@@ -51,6 +52,13 @@ func (s *Service) Access(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	repo, err := s.Lookup(r.Context(), req.Owner, req.Name)
+	if errors.Is(err, ErrNotFound) {
+		repo, err = s.Redirect(r.Context(), req.Owner, req.Name)
+		if err == nil && CanRead(u, repo) {
+			httpx.WriteJSON(w, http.StatusOK, map[string]any{"redirect": map[string]string{"owner": req.Owner, "name": repo.Name}})
+			return
+		}
+	}
 	if err != nil {
 		fail(w, r, err)
 		return

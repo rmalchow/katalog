@@ -28,6 +28,21 @@ describe('Page', () => {
     expect(el.querySelector('h1')?.textContent).toBe('worker-pool');
     expect(el.querySelector('.lede.placeholder')?.textContent).toBe('No summary');
   });
+
+  it('a bound lede keeps its row while empty; no lede set, no row', async () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+    const fixture = TestBed.createComponent(Page);
+    fixture.componentRef.setInput('heading', 'x');
+    await fixture.whenStable();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('.lede')).toBeNull();
+    fixture.componentRef.setInput('lede', undefined); // still loading
+    await fixture.whenStable();
+    expect(el.querySelector('.lede')?.textContent).toBe('');
+    fixture.componentRef.setInput('lede', 'Every kata you started');
+    await fixture.whenStable();
+    expect(el.querySelector('.lede')?.textContent).toBe('Every kata you started');
+  });
 });
 
 describe('NotFound', () => {

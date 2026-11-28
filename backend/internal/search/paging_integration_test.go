@@ -1,6 +1,7 @@
 package search
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -151,5 +152,24 @@ func TestFullTextBeyondFifty(t *testing.T) {
 	// Beyond the end: still the match count.
 	if _, b, raw := e.do(t, nil, "GET", "/api/v1/search/katas?q=zebra&offset=100"); b.Total != 60 || len(b.Results) != 0 || b.NextOffset != nil {
 		t.Errorf("beyond: %s", raw)
+	}
+}
+
+func TestBrowseByStars(t *testing.T) {
+	e := newSearchEnv(t, false)
+	// The counter is katas/stars.go's; set it directly. python-generators ties go-worker-pool and is newer.
+	for name, n := range map[string]int{"go-worker-pool": 12, "rust-threads": 30, "python-generators": 12} {
+		if err := e.gdb.Exec(`UPDATE katas SET star_count = ? WHERE id = ?`, n, e.ids[name]).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, b, raw := e.do(t, nil, "GET", "/api/v1/search/katas?sort=stars")
+	want := []string{"rust-threads", "python-generators", "go-worker-pool", "goroutines-for-asyncio-users", "go-for-pythonistas"}
+	if got := e.names(t, b); !slices.Equal(got, want) {
+		t.Fatalf("got %v want %v (%s)", got, want, raw)
+	}
+	var k struct{ Stars *int }
+	if err := json.Unmarshal(b.Results[0].Kata, &k); err != nil || k.Stars == nil || *k.Stars != 30 {
+		t.Errorf("stars in result: %s", b.Results[0].Kata)
 	}
 }

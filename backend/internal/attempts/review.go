@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
+	"gitlab.rand0m.me/share/katalog/backend/internal/notifications"
 	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
 )
 
@@ -59,7 +60,7 @@ func (s *Service) PostReview(ctx context.Context, actor *identity.User, submissi
 		if err != nil {
 			return err
 		}
-		rev = &Review{SubmissionID: sub.ID, ReviewerID: actor.ID, ReviewerKind: kind, Verdict: Verdict(in.Verdict),
+		rev = &Review{SubmissionID: sub.ID, ReviewerID: &actor.ID, ReviewerKind: kind, Verdict: Verdict(in.Verdict),
 			Objectives: objs, ObjectivesMet: met, Summary: in.Summary}
 		if err := tx.Create(rev).Error; err != nil {
 			return err
@@ -67,11 +68,24 @@ func (s *Service) PostReview(ctx context.Context, actor *identity.User, submissi
 		if err := recompute(ctx, tx, sub.AttemptID); err != nil {
 			return err
 		}
-		return publish(ctx, tx, "review.posted", *l.Repo.OwnerID, &l.KataRepo,
-			map[string]any{"attempt": sub.AttemptID, "submission": sub.ID})
+		if err := publish(ctx, tx, "review.posted", *l.Repo.OwnerID, &l.KataRepo,
+			map[string]any{"attempt": sub.AttemptID, "submission": sub.ID}); err != nil {
+			return err
+		}
+		if kind != ReviewerHuman {
+			return nil
+		}
+		// A human review answers the submission's open request and tells the learner.
+		if err := answerRequest(ctx, tx, sub.ID, rev.ID); err != nil {
+			return err
+		}
+		return notifyReviewPosted(ctx, tx, actor, l, sub.Number, rev.Verdict)
 	})
 	if err != nil {
 		return nil, err
+	}
+	if kind == ReviewerHuman {
+		notifications.Poke()
 	}
 	return rev, nil
 }

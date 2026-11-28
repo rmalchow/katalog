@@ -40,6 +40,7 @@ type fakeAPI struct {
 	answers     map[string]answer // "METHOD /path" → answer; missing → 404 not_found envelope
 	reqs        []apiRequest
 	tokenChecks int
+	delays      map[string]time.Duration // "METHOD /path" → time the fake takes before answering
 }
 
 func newFake(t *testing.T) (*fakeAPI, *httptest.Server) {
@@ -81,6 +82,14 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	f.reqs = append(f.reqs, apiRequest{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Authorization"), string(body)})
 	a, ok := f.answers[r.Method+" "+r.URL.Path]
+	if d := f.delays[r.Method+" "+r.URL.Path]; d > 0 {
+		f.mu.Unlock()
+		select {
+		case <-time.After(d):
+		case <-r.Context().Done():
+		}
+		f.mu.Lock()
+	}
 	if !ok {
 		a = answer{http.StatusNotFound, `{"error":{"code":"not_found","message":"no such thing"}}`}
 	}
@@ -93,6 +102,16 @@ func (f *fakeAPI) answer(key string, status int, body string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.answers[key] = answer{status, body}
+}
+
+// delay makes the fake wait d before it answers key, as a long-poll does.
+func (f *fakeAPI) delay(key string, d time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.delays == nil {
+		f.delays = map[string]time.Duration{}
+	}
+	f.delays[key] = d
 }
 
 func (f *fakeAPI) requests() []apiRequest {
@@ -117,7 +136,14 @@ func (f *fakeAPI) checks() int {
 // newMCP serves New(...) at /mcp, as cmd/mcp mounts it.
 func newMCP(t *testing.T, fake *fakeAPI) *httptest.Server {
 	t.Helper()
-	h, err := New(Options{PublicURL: testPublicURL, APIURL: fake.srv.URL})
+	return newMCPWith(t, fake, Options{})
+}
+
+// newMCPWith is newMCP with test hooks (shortened timeouts) set in o.
+func newMCPWith(t *testing.T, fake *fakeAPI, o Options) *httptest.Server {
+	t.Helper()
+	o.PublicURL, o.APIURL = testPublicURL, fake.srv.URL
+	h, err := New(o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,4 +175,31 @@ func connect(t *testing.T, url, token string) *mcp.ClientSession {
 	}
 	t.Cleanup(func() { _ = cs.Close() })
 	return cs
+}
+
+// testDisclosure is the disclosure line the fake's platform review states carry.
+const testDisclosure = "Submissions are reviewed by an AI provider (anthropic/claude-sonnet-5.5 via OpenRouter). Details: " + testPublicURL + "/legal/ai"
+
+// aiReview answers method ("POST" or "GET") on /api/v1/submissions/{submission}/ai-review with body.
+func (f *fakeAPI) aiReview(method, submission string, status int, body string) {
+	f.answer(method+" /api/v1/submissions/"+submission+"/ai-review", status, body)
+}
+
+// aiReviewState is a platform review state (attempts.AIReviewResponse) as the api answers it, with extra
+// fields (review, error, job, …) merged in.
+func aiReviewState(state, mode string, extra map[string]any) string {
+	m := map[string]any{
+		"submission": map[string]any{"id": "0193a6f2-0000-7000-8000-0000000005b1", "number": 2, "attemptId": "0193a6f2-0000-7000-8000-00000000a771"},
+		"state":      state, "job": nil, "review": nil, "error": nil, "mode": mode,
+		"disclosure": testDisclosure, "canRequest": state == "none" && mode == "on_request",
+		"quota": map[string]any{"perDay": 5, "usedToday": 2, "perSubmission": 1, "usedForSubmission": 0},
+	}
+	if mode == "off" {
+		m["disclosure"] = nil
+	}
+	for k, v := range extra {
+		m[k] = v
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
 }

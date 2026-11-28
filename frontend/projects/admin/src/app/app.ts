@@ -9,9 +9,7 @@ import { AdminNav } from './shell/nav';
   template: `
     <kt-shell brand="Katalog admin" [brandSub]="nav.instanceName()" [nav]="nav.sections()" [userMenu]="nav.userMenu()" [layout]="layout()">
       <ng-container topbar>
-        @if (nav.publicUrl(); as url) {
-          <a ktAction kind="text" icon="external" [href]="url"><span class="public-label">Public site</span></a>
-        }
+        <a ktAction kind="text" icon="external" [href]="nav.publicUrl"><span class="public-label">Public site</span></a>
       </ng-container>
       <router-outlet />
     </kt-shell>

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -270,6 +271,10 @@ func TestSyncPublishesVersionEvent(t *testing.T) {
 	}
 	if err := s.Sync(t.Context(), r); err != nil { // nothing added: no event
 		t.Fatal(err)
+	}
+	// kata-checks: every state change sends kata.version.updated to writers and admins first.
+	if d := next(sa); d.Type != "kata.version.updated" || !strings.Contains(string(d.Data), `"version":"v1.0.0"`) {
+		t.Fatalf("got %s %s", d.Type, d.Data)
 	}
 	d := next(sa)
 	if d.Type != "kata.version.published" || string(d.Data) != `{"kata":"alice/go-worker-pool","version":"v1.0.0"}` {

@@ -2,7 +2,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { Events, Session, type AttemptDetail, type LiveEvent, type Me } from '@katalog/shared';
+import { Events, InstanceInfo, Session, type AttemptDetail, type InstanceAi, type Instance, type LiveEvent, type Me, type Review } from '@katalog/shared';
+import { beforeEach, vi } from 'vitest';
 import { AttemptPage } from './attempt';
 
 const attempt = (): AttemptDetail => ({
@@ -72,7 +73,7 @@ async function settle(f: { whenStable(): Promise<unknown> }) {
   await f.whenStable();
 }
 
-async function open(handle: string, role: Me['role'] = 'user') {
+async function open(handle: string, role: Me['role'] = 'user', available?: boolean, linked: object[] = []) {
   const events = fakeEvents();
   TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), events.provider] });
   TestBed.inject(Session).me.set({ handle, role } as Me);
@@ -80,9 +81,13 @@ async function open(handle: string, role: Me['role'] = 'user') {
   const fixture = TestBed.createComponent(AttemptPage);
   fixture.componentRef.setInput('id', 'a1');
   await fixture.whenStable();
-  http.expectOne('/api/v1/attempts/a1').flush(attempt());
+  http.expectOne('/api/v1/attempts/a1').flush(available === undefined ? attempt() : { ...attempt(), kata: { ...attempt().kata, available } });
   await settle(fixture);
-  return { fixture, http, events, el: fixture.nativeElement as HTMLElement };
+  // The learner also asks for the linked questionnaires; the other tests do not care about them.
+  const asked = http.match((r) => r.url === '/api/v1/questionnaires');
+  asked.forEach((r) => r.flush({ items: linked, total: linked.length, nextOffset: null }));
+  await settle(fixture);
+  return { fixture, http, events, asked, el: fixture.nativeElement as HTMLElement };
 }
 
 describe('AttemptPage', () => {
@@ -211,5 +216,400 @@ describe('AttemptPage', () => {
     await events.fire({ type: 'attempt.updated', attempt: 'other' });
     await events.fire({ type: 'workspace.updated', attempt: 'a1' });
     http.verify();
+  });
+
+  it('Learner\'s attempt page: a private kata is named without a link, the rest stays', async () => {
+    const { el } = await open('bob', 'user', false);
+    expect(el.querySelector('[data-testid=kata-private]')?.textContent).toContain('alice/go-worker-pool');
+    expect(el.querySelector('[data-testid=kata-private]')?.textContent).toContain('Worker pool with channels');
+    expect(el.textContent).toContain('private');
+    expect(el.querySelector('a[href="/katas/alice/go-worker-pool"]')).toBeNull();
+    expect(el.textContent).toContain('Cancellation stops the workers');
+    expect(el.textContent).toContain('leaks the feeder goroutine');
+  });
+
+  it('links the kata while it is available', async () => {
+    const { el } = await open('bob');
+    expect(el.querySelector('a[href="/katas/alice/go-worker-pool"]')).toBeTruthy();
+  });
+
+  describe('review requests', () => {
+    // bob's attempt with a second submission and `humanReviewers` as given.
+    const two = (rr: unknown = null, humanReviewers = true): AttemptDetail => {
+      const a = attempt();
+      return {
+        ...a, kata: { ...a.kata, humanReviewers }, submissionCount: 2,
+        submissions: [{ ...a.submissions[0], reviewRequest: null }, { ...a.submissions[0], id: 's2', number: 2, reviews: [], reviewRequest: rr as never }],
+      };
+    };
+    const rr = (state: string) => ({ id: 'rr1', state, message: 'Is it idiomatic?', createdAt: '2026-11-27T10:00:00Z', closedAt: null });
+    async function openWith(handle: string, a: AttemptDetail) {
+      const o = await open(handle);
+      o.http.verify();
+      void o.fixture.componentInstance.refresh();
+      o.http.expectOne('/api/v1/attempts/a1').flush(a);
+      await settle(o.fixture);
+      return o;
+    }
+
+    it('learner requests on the latest submission only, with the message; keeps input on a live refresh', async () => {
+      const { fixture, http, el, events } = await openWith('bob', two());
+      expect(el.querySelectorAll('[data-testid=request-review]')).toHaveLength(1);
+      expect(el.textContent).toContain('visible to signed-in users');
+      const ta = el.querySelector('textarea')!;
+      ta.value = 'Is it idiomatic?';
+      ta.dispatchEvent(new Event('input'));
+      const live = events.fire({ type: 'review.requested', attempt: 'a1' });
+      http.expectOne('/api/v1/attempts/a1').flush(two());
+      await live;
+      await settle(fixture);
+      expect(el.querySelector('textarea')!.value).toBe('Is it idiomatic?');
+      (el.querySelector('[data-testid=request-review] button') as HTMLButtonElement).click();
+      const req = http.expectOne('/api/v1/submissions/s2/review-requests');
+      expect(req.request.body).toEqual({ message: 'Is it idiomatic?' });
+      req.flush({}, { status: 201, statusText: 'Created' });
+      await settle(fixture);
+      http.expectOne('/api/v1/attempts/a1').flush(two(rr('open')));
+      await settle(fixture);
+      expect(el.querySelector('[data-testid=review-request]')?.textContent).toContain('Review requested');
+      expect(el.querySelector('[data-testid=request-review]')).toBeNull();
+    });
+
+    it('is not offered without another writer', async () => {
+      const { el } = await openWith('bob', two(null, false));
+      expect(el.querySelector('[data-testid=request-review]')).toBeNull();
+    });
+
+    it('withdraws after confirmation', async () => {
+      const { fixture, http, el } = await openWith('bob', two(rr('open')));
+      const click = (label: string) => ([...el.querySelectorAll('button')].find((b) => b.textContent?.includes(label)) as HTMLButtonElement).click();
+      click('Withdraw request');
+      await settle(fixture);
+      await new Promise((r) => setTimeout(r, 400)); // the confirm ignores clicks right after arming
+      click('Withdraw');
+      http.expectOne({ method: 'DELETE', url: '/api/v1/review-requests/rr1' }).flush({ ...rr('withdrawn') });
+      await settle(fixture);
+      http.expectOne('/api/v1/attempts/a1').flush(two({ ...rr('withdrawn'), closedAt: '2026-11-27T11:00:00Z' }));
+      await settle(fixture);
+      expect(el.querySelector('[data-testid=review-request]')?.textContent).toContain('Review request withdrawn');
+      expect(el.querySelector('[data-testid=request-review]')).not.toBeNull();
+    });
+
+    it('shows the author the request message above the review form', async () => {
+      const { el } = await openWith('alice', two(rr('open')));
+      const msg = el.querySelector('[data-testid=review-request-message]')!;
+      expect(msg.textContent).toContain('Is it idiomatic?');
+      expect(el.querySelector('[data-testid=request-review]')).toBeNull();
+      const forms = [...el.querySelectorAll('kt-review-form')];
+      expect(msg.compareDocumentPosition(forms[forms.length - 1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+  });
+
+  describe('questionnaires', () => {
+    const q = (id: string, status: string) => ({ id, title: `Reflection ${id}`, status, createdAt: '2026-11-27T10:00:00Z', questions: [] });
+    const listing = (r: { url: string }) => r.url === '/api/v1/questionnaires';
+
+    it('the learner gets the linked ones, listed with status and link, and a live refresh', async () => {
+      const { fixture, http, events, asked, el } = await open('bob', 'user', undefined, [q('q1', 'submitted')]);
+      expect(asked.map((r) => r.request.params.get('attempt'))).toEqual(['a1']);
+      const section = [...el.querySelectorAll('kt-section')].find((s) => s.querySelector('h2')?.textContent === 'Questionnaires')!;
+      expect(section.textContent).toContain('Reflection q1');
+      expect(section.textContent).toContain('Submitted');
+      expect(section.querySelector('a')?.getAttribute('href')).toBe('/q/q1');
+
+      const fired = events.fire({ type: 'questionnaire.created', attempt: 'a1', questionnaire: 'q2' });
+      http.expectOne(listing).flush({ items: [q('q2', 'open'), q('q1', 'submitted')], total: 2, nextOffset: null });
+      await fired;
+      await settle(fixture);
+      expect(el.textContent).toContain('Reflection q2');
+      await events.fire({ type: 'questionnaire.created', attempt: 'other' });
+      http.expectNone(listing);
+    });
+
+    it('no section without questionnaires', async () => {
+      const { el, asked } = await open('bob');
+      expect(asked.length).toBe(1);
+      expect([...el.querySelectorAll('kt-section h2')].map((h) => h.textContent)).not.toContain('Questionnaires');
+    });
+
+    it('another viewer makes no questionnaire request', async () => {
+      const { http, events, asked } = await open('alice');
+      expect(asked.length).toBe(0);
+      await events.fire({ type: 'questionnaire.created', attempt: 'a1' });
+      http.expectNone(listing);
+    });
+  });
+
+  describe('passed moment', () => {
+    const passed = (): AttemptDetail => ({
+      ...attempt(),
+      kata: { ...attempt().kata, languages: ['go'], topics: ['concurrency', 'channels'], estimatedMinutes: 60 },
+      status: 'passed',
+      progress: { met: 3, total: 3 },
+      passedAt: '2026-11-26T09:20:00Z',
+      objectives: attempt().objectives.map((o) => ({ ...o, met: true })),
+    });
+    const isActivity = (r: { url: string }) => r.url.startsWith('/api/v1/users/bob/activity');
+    const isSearch = (r: { url: string }) => r.url === '/api/v1/search/katas';
+    const activity = { timeZone: 'UTC', from: '2025-11-24', to: '2026-11-26', days: [], streaks: { current: 7, longest: 9 } };
+    const next = { id: 'k2', owner: 'katalog', name: 'go-rate-limiter', title: 'The rate limiter', draft: false, latestVersion: null };
+
+    beforeEach(() => localStorage.clear());
+
+    /** Opens as `handle`, then turns the attempt passed through a live refresh. */
+    async function openPassed(handle = 'bob') {
+      const o = await open(handle);
+      const live = o.events.fire({ type: 'attempt.updated', attempt: 'a1' });
+      o.http.expectOne('/api/v1/attempts/a1').flush(passed());
+      await live;
+      await settle(o.fixture);
+      return o;
+    }
+
+    it('turns up expanded when the attempt passes live, with the streak, topics and a next kata; remembered per attempt', async () => {
+      const { fixture, http, el } = await openPassed();
+      const panel = el.querySelector('kt-passed')!;
+      expect(panel.classList).toContain('expanded');
+      expect(panel.querySelector('h2')?.textContent).toContain('Passed. Worker pool with channels');
+      expect(panel.textContent).toContain('~60 min');
+      expect(panel.textContent).toContain('#concurrency');
+      expect(localStorage.getItem('katalog.passed-seen.a1')).toBe('1');
+
+      http.expectOne(isActivity).flush(activity);
+      const search = http.expectOne(isSearch);
+      expect(search.request.params.get('forMe')).toBe('true');
+      expect(search.request.params.get('language')).toBe('go');
+      expect(search.request.params.get('sort')).toBe('popular');
+      search.flush({ results: [{ kata: { ...attempt().kata, id: 'k1', draft: false, latestVersion: null } }, { kata: next }], semantic: 'off', total: 2, nextOffset: null });
+      await settle(fixture);
+      expect(panel.querySelector('[data-testid=passed-streak]')?.textContent).toContain('7 days');
+      expect(panel.querySelector('[data-testid=passed-streak]')?.textContent).toContain('+1 today');
+      const link = panel.querySelector('[data-testid=passed-next]')!;
+      expect(link.textContent).toContain('Next: The rate limiter');
+      expect(link.getAttribute('href')).toBe('/katas/katalog/go-rate-limiter');
+      expect(document.activeElement?.closest('kt-passed')).toBeNull();
+    });
+
+    it('is a collapsed line on a later visit, and reads nothing until expanded', async () => {
+      localStorage.setItem('katalog.passed-seen.a1', '1');
+      const { fixture, http, el } = await openPassed();
+      const panel = el.querySelector('kt-passed')!;
+      expect(panel.classList).not.toContain('expanded');
+      expect(panel.querySelector('.line')?.textContent).toContain('Passed. Worker pool with channels');
+      http.expectNone(isActivity);
+      (panel.querySelector('.toggle') as HTMLButtonElement).click();
+      await settle(fixture);
+      expect(panel.classList).toContain('expanded');
+      http.expectOne(isActivity).flush(activity);
+      http.expectOne(isSearch).flush({ results: [], semantic: 'off', total: 0, nextOffset: null });
+      await settle(fixture);
+      expect(panel.querySelector('[data-testid=passed-next]')?.getAttribute('href')).toBe('/katas');
+    });
+
+    it('leaves out the streak when its read fails, and works without storage', async () => {
+      const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+      const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
+      try {
+        const { fixture, http, el } = await openPassed();
+        expect(el.querySelector('kt-passed')?.classList).toContain('expanded');
+        http.expectOne(isActivity).flush({}, { status: 502, statusText: 'Bad Gateway' });
+        http.expectOne(isSearch).flush({}, { status: 502, statusText: 'Bad Gateway' });
+        await settle(fixture);
+        expect(el.querySelector('[data-testid=passed-streak]')).toBeNull();
+        expect(el.querySelector('[data-testid=passed-next]')?.getAttribute('href')).toBe('/katas');
+      } finally {
+        get.mockRestore();
+        set.mockRestore();
+      }
+    });
+
+    it('"Request a review" opens the latest submission\'s request control', async () => {
+      const { fixture, http, el } = await openPassed();
+      http.match(isActivity).forEach((r) => r.flush(activity));
+      http.match(isSearch).forEach((r) => r.flush({ results: [], semantic: 'off', total: 0, nextOffset: null }));
+      await settle(fixture);
+      (el.querySelector('[data-testid=passed-request]') as HTMLButtonElement).click();
+      const d = el.querySelector<HTMLDetailsElement>('details[data-testid=request-review]')!;
+      expect(d.open).toBe(true);
+      expect(document.activeElement).toBe(d.querySelector('textarea'));
+    });
+
+    it('is not shown to other viewers', async () => {
+      const { http, el } = await openPassed('alice');
+      expect(el.querySelector('kt-passed')).toBeNull();
+      http.expectNone(isActivity);
+      http.expectNone(isSearch);
+    });
+  });
+});
+
+describe('AttemptPage platform reviews', () => {
+  const onRequest: InstanceAi = {
+    reviews: 'on_request',
+    kataChecks: 'off',
+    provider: 'OpenRouter',
+    models: { review: 'anthropic/claude-sonnet-5.5', kataCheck: null },
+    dataPolicy: 'no_training',
+    local: false,
+  };
+  const off: InstanceAi = { reviews: 'off', kataChecks: 'off', provider: null, models: null, dataPolicy: null, local: false };
+
+  const platformReview = (): Review => ({
+    id: 'r9',
+    submissionId: 's1',
+    reviewerKind: 'server_ai',
+    reviewer: 'katalog',
+    trust: 'trusted',
+    verdict: 'needs_work',
+    met: 2,
+    total: 3,
+    objectives: [],
+    summary: 'Cancellation leaks the **feeder**.',
+    createdAt: '2026-11-28T15:42:41Z',
+    deciding: true,
+    details: null,
+  });
+
+  async function openAi(handle: string, ai: InstanceAi | undefined, edit: (a: AttemptDetail) => void = () => {}) {
+    const events = fakeEvents();
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), events.provider] });
+    TestBed.inject(Session).me.set({ handle, role: 'user' } as Me);
+    TestBed.inject(InstanceInfo).instance.set({ name: 'Katalog', ai } as Instance);
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(AttemptPage);
+    fixture.componentRef.setInput('id', 'a1');
+    await fixture.whenStable();
+    const a = attempt();
+    edit(a);
+    http.expectOne('/api/v1/attempts/a1').flush(a);
+    await settle(fixture);
+    http.match((r) => r.url === '/api/v1/questionnaires').forEach((r) => r.flush({ items: [], total: 0, nextOffset: null }));
+    await settle(fixture);
+    return { fixture, http, events, el: fixture.nativeElement as HTMLElement };
+  }
+
+  it('tells the learner reviews are off, without a button', async () => {
+    const { el } = await openAi('bob', off);
+    expect(el.querySelector('[data-testid="ai-review-off"]')?.textContent).toContain('Platform AI reviews are not enabled on this instance.');
+    expect(el.querySelector('[data-testid="request-ai-review"]')).toBeNull();
+  });
+
+  it('treats an api without the ai block as off', async () => {
+    const { el } = await openAi('bob', undefined);
+    expect(el.querySelector('[data-testid="ai-review-off"]')).not.toBeNull();
+  });
+
+  it('offers the learner the button with the disclosure line and a Details link', async () => {
+    const { el } = await openAi('bob', onRequest);
+    expect(el.querySelector('[data-testid="request-ai-review"]')?.textContent).toContain('Request a platform review');
+    const line = el.querySelector('[data-testid="ai-review-disclosure"]')!;
+    expect(line.textContent).toContain('Submissions are reviewed by an AI provider (anthropic/claude-sonnet-5.5 via OpenRouter).');
+    expect(line.querySelector('a')?.getAttribute('href')).toBe('/legal/ai');
+    expect(el.querySelector('[data-testid="ai-review-off"]')).toBeNull();
+  });
+
+  it('names a local model as running on the instance', async () => {
+    const { el } = await openAi('bob', { ...onRequest, provider: 'Ollama', models: { review: 'qwen3:4b', kataCheck: null }, local: true });
+    expect(el.querySelector('[data-testid="ai-review-disclosure"]')?.textContent).toContain(
+      "Submissions are reviewed by a language model on this instance's own infrastructure (qwen3:4b).",
+    );
+  });
+
+  it('shows no control to other viewers, but the card', async () => {
+    const { el } = await openAi('alice', onRequest, (a) => a.submissions[0].reviews.push(platformReview()));
+    expect(el.querySelector('[data-testid="request-ai-review"]')).toBeNull();
+    expect(el.querySelector('[data-testid="ai-review-off"]')).toBeNull();
+    expect(el.querySelector('kt-platform-review')).not.toBeNull();
+    expect(el.textContent).toContain('Platform AI review');
+  });
+
+  it('requests, then refreshes', async () => {
+    const { fixture, http, el } = await openAi('bob', onRequest);
+    (el.querySelector('[data-testid="request-ai-review"]') as HTMLButtonElement).click();
+    const req = http.expectOne('/api/v1/submissions/s1/ai-review');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({});
+    req.flush({ state: 'queued' }, { status: 202, statusText: 'Accepted' });
+    await settle(fixture);
+    const next = attempt();
+    next.submissions[0].aiReview = { state: 'queued', jobId: 'j1', error: null };
+    http.expectOne('/api/v1/attempts/a1').flush(next);
+    await settle(fixture);
+    expect(el.querySelector('[data-testid="ai-review-state"]')?.textContent).toContain('Platform review queued');
+    expect(el.querySelector('[data-testid="request-ai-review"]')).toBeNull();
+  });
+
+  it('shows queued and running states without the button', async () => {
+    const { el: q } = await openAi('bob', onRequest, (a) => (a.submissions[0].aiReview = { state: 'queued', jobId: 'j1', error: null }));
+    expect(q.querySelector('[data-testid="ai-review-state"]')?.textContent).toContain('Platform review queued');
+    expect(q.querySelector('[data-testid="request-ai-review"]')).toBeNull();
+    TestBed.resetTestingModule();
+    const { el: r } = await openAi('bob', onRequest, (a) => (a.submissions[0].aiReview = { state: 'running', jobId: 'j1', error: null }));
+    expect(r.querySelector('[data-testid="ai-review-state"]')?.textContent).toContain('Platform review running');
+    expect(r.querySelector('[data-testid="request-ai-review"]')).toBeNull();
+  });
+
+  it('shows a failed job with its error and the button again', async () => {
+    const message = 'The platform reviewer is unavailable right now. This request was not counted against your quota.';
+    const { el } = await openAi('bob', onRequest, (a) => {
+      a.submissions[0].aiReview = { state: 'failed', jobId: 'j1', error: { code: 'provider_timeout', message } };
+    });
+    expect(el.querySelector('[data-testid="ai-review-state"]')?.textContent).toContain(message);
+    expect(el.querySelector('[data-testid="request-ai-review"]')).not.toBeNull();
+  });
+
+  it('hides the button once the submission has its platform review', async () => {
+    const { el } = await openAi('bob', onRequest, (a) => {
+      a.submissions[0].reviews.push(platformReview());
+      a.submissions[0].aiReview = { state: 'done', jobId: 'j1', error: null };
+    });
+    expect(el.querySelector('[data-testid="request-ai-review"]')).toBeNull();
+  });
+
+  for (const [code, status, message] of [
+    ['ai_quota_daily', 429, 'You have used your 5 platform reviews of the last 24 hours; the next one is possible after 15:42 UTC.'],
+    ['ai_quota_submission', 409, 'Submission 1 already has its platform review; submit again for a new one.'],
+    ['ai_budget_exhausted', 409, "The instance's AI budget for this month is used up; platform reviews are paused until next month."],
+    ['submission_too_large', 422, 'The changed files of submission 1 need about 71 200 tokens; this instance reviews at most 60 000. Submit fewer or smaller changed files.'],
+    ['not_latest_submission', 409, 'Only the latest submission (2) can get a platform review.'],
+    ['ai_off', 409, 'Platform AI reviews are not enabled on this instance.'],
+  ] as const) {
+    it(`shows the refusal ${code}`, async () => {
+      const { fixture, http, el } = await openAi('bob', onRequest);
+      (el.querySelector('[data-testid="request-ai-review"]') as HTMLButtonElement).click();
+      http.expectOne('/api/v1/submissions/s1/ai-review').flush({ error: { code, message } }, { status, statusText: 'x' });
+      await settle(fixture);
+      expect(el.querySelector('[data-testid="ai-review-refusal"]')?.textContent).toContain(message);
+    });
+  }
+
+  it('falls back to its own text when a refusal has no message', async () => {
+    const { fixture, http, el } = await openAi('bob', onRequest);
+    (el.querySelector('[data-testid="request-ai-review"]') as HTMLButtonElement).click();
+    http.expectOne('/api/v1/submissions/s1/ai-review').flush({ error: { code: 'ai_quota_daily', message: '' } }, { status: 429, statusText: 'x' });
+    await settle(fixture);
+    expect(el.querySelector('[data-testid="ai-review-refusal"]')?.textContent).toContain('You have used your platform reviews of the last 24 hours');
+  });
+
+  it('refreshes on ai.job.updated for its attempt only', async () => {
+    const { fixture, http, events, el } = await openAi('bob', onRequest);
+    await events.fire({ type: 'ai.job.updated', attempt: 'other', submission: 'sx' });
+    http.expectNone('/api/v1/attempts/a1');
+    const done = events.fire({ type: 'ai.job.updated', attempt: 'a1', submission: 's1' });
+    const next = attempt();
+    next.submissions[0].aiReview = { state: 'running', jobId: 'j1', error: null };
+    http.expectOne('/api/v1/attempts/a1').flush(next);
+    await done;
+    await settle(fixture);
+    expect(el.querySelector('[data-testid="ai-review-state"]')?.textContent).toContain('Platform review running');
+  });
+
+  it('shows how a passed attempt was passed', async () => {
+    const { el } = await openAi('alice', onRequest, (a) => {
+      a.status = 'passed';
+      a.passedAt = '2026-11-28T15:42:41Z';
+      a.passedTrust = 'trusted';
+    });
+    expect(el.textContent).toContain('Trusted (platform review)');
   });
 });

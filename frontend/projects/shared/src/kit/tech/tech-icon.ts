@@ -12,7 +12,8 @@ const SVG = 'http://www.w3.org/2000/svg';
  * "Go" with a tooltip; `decorative` when its name is printed next to it. Logos are filled in their
  * brand colour where it has the contrast (TechColours), else currentColor; vendored art keeps its own
  * colours; glyph entries and unknown values show a kit glyph. The box is a fixed square, so labels next
- * to it line up whatever the logo's aspect ratio. `mode` overrides the page theme (only /_kit sets it).
+ * to it line up whatever the logo's aspect ratio. `mode` overrides the page theme (only /_kit sets it); `backdrop`
+ * names a background beyond the theme's (kt-tech-tile's tint).
  */
 @Component({
   selector: 'kt-tech-icon',
@@ -30,12 +31,16 @@ const SVG = 'http://www.w3.org/2000/svg';
   styles: `
     :host { display: inline-flex; flex: none; width: 1.25em; height: 1.25em; vertical-align: -0.25em; }
     :host ::ng-deep svg { width: 100%; height: 100%; }
+    /* A glyph entry (SQL, Shell, C#…) fills the box like a logo does, instead of staying at text size. */
+    kt-icon { width: 100%; height: 100%; }
   `,
 })
 export class TechIcon {
   readonly value = input.required<string>();
   readonly decorative = input(false, { transform: booleanAttribute });
   readonly mode = input<ThemeMode>();
+  /** A further background the logo sits on (a tile's tint): the brand colour needs 3:1 there too. */
+  readonly backdrop = input<string | null>();
 
   protected readonly tech = computed(() => techFor(this.value()));
 
@@ -63,7 +68,7 @@ export class TechIcon {
       } else if (brand) {
         const path = document.createElementNS(SVG, 'path');
         path.setAttribute('d', brand.path);
-        path.setAttribute('fill', this.colours.colour(t.entry, this.mode() ?? this.theme.mode()) ?? 'currentColor');
+        path.setAttribute('fill', this.colours.colour(t.entry, this.mode() ?? this.theme.mode(), this.backdrop()) ?? 'currentColor');
         svg.appendChild(path);
       }
       this.host.appendChild(svg);

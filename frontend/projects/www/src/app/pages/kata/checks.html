@@ -1,0 +1,120 @@
+<kt-section heading="Checks" icon="shield" id="checks">
+  <kt-error-alert [error]="error()" />
+  @if (kataChecks() === 'off') {
+    <p class="muted" data-testid="checks-off">Kata checks are not enabled on this instance; tagged versions are published without a check.</p>
+  } @else if (loaded()) {
+    <p class="muted">A tagged version is published once its automated check passes; a version with flagged findings is held for an admin. Check <code>main</code> before you tag.</p>
+    <p><button ktAction tone="primary" type="button" icon="refresh" data-testid="check-main" [busy]="checking()" (click)="checkMain()">Check main</button></p>
+    @if (disclosure()) {
+      <p class="muted" data-testid="disclosure">{{ disclosureText() }} <a routerLink="/legal/ai">Details</a></p>
+    }
+    @if (quota(); as q) {
+      <p class="muted" data-testid="quota"><span class="kit-num">{{ q.usedToday }}</span> of <span class="kit-num">{{ q.perDay }}</span> checks used in the last 24 hours</p>
+    }
+    @if (refusal(); as r) { <kt-notice tone="bad" icon="alert" data-testid="refusal">{{ r }}</kt-notice> }
+    @if (already(); as a) {
+      <kt-notice tone="info" icon="info" data-testid="already">main · {{ a.target.commit.slice(0, 7) }} was already checked <kt-time [value]="a.createdAt" />; showing that result.</kt-notice>
+    }
+
+    @if (versions().length) {
+      <h3>Versions</h3>
+      @for (row of versions(); track row.v.version; let first = $first) {
+        <details class="check" [open]="first" data-testid="version-check" [attr.data-version]="row.v.version">
+          <summary>
+            <strong class="kit-mono">{{ row.v.version }}</strong>
+            <kt-badge [tone]="row.badge.tone" data-testid="version-state">{{ row.badge.label }}</kt-badge>
+            @if (row.check?.outcome; as o) { <kt-badge [tone]="OUTCOME[o].tone" data-testid="outcome">{{ OUTCOME[o].label }}</kt-badge> }
+            @if (row.check) { <kt-time [value]="row.check.finishedAt ?? row.check.createdAt" /> }
+            @if (row.check && counts(row.check)) { <span class="muted">{{ counts(row.check) }}</span> }
+          </summary>
+          @if (row.check; as c) {
+            <ng-container *ngTemplateOutlet="body; context: { $implicit: c }" />
+          } @else if (row.v.check) {
+            <p class="muted">The newest check of this version is further down the list; load more to see it.</p>
+          } @else {
+            <p class="muted">No check of this version.</p>
+          }
+        </details>
+      }
+    }
+
+    @if (dryRuns().length) {
+      <h3>Dry runs of main</h3>
+      @for (c of dryRuns(); track c.id; let first = $first) {
+        <details class="check" [open]="first && !versions().length" data-testid="dry-run" [attr.data-check]="c.id">
+          <summary>
+            <strong class="kit-mono">main · {{ c.target.commit.slice(0, 7) }}</strong>
+            @if (c.outcome; as o) {
+              <kt-badge [tone]="OUTCOME[o].tone" data-testid="outcome">{{ OUTCOME[o].label }}</kt-badge>
+            } @else {
+              <kt-badge [tone]="c.state === 'failed' ? 'bad' : 'info'">{{ STATE[c.state] }}</kt-badge>
+            }
+            <kt-time [value]="c.createdAt" />
+            @if (counts(c)) { <span class="muted">{{ counts(c) }}</span> }
+          </summary>
+          <ng-container *ngTemplateOutlet="body; context: { $implicit: c }" />
+        </details>
+      }
+    }
+
+    @if (!versions().length && !dryRuns().length) {
+      <p class="muted" data-testid="checks-empty">No checks yet.</p>
+    }
+    @if (nextOffset() !== null) {
+      <p><button ktAction type="button" [busy]="loadingMore()" (click)="more()">Load more</button>
+        <span class="muted"> {{ checks().length }} of {{ total() }} checks</span></p>
+    }
+  }
+</kt-section>
+
+<ng-template #body let-c>
+  <div class="check">
+    <p class="meta muted">
+      {{ $any(STATE)[c.state] }}
+      @if (c.requestedBy?.handle; as h) { · by &#64;{{ h }} }
+      @if (c.modelLabel) { · {{ c.modelLabel }} }
+      @if (c.batch) { · batch }
+      @if (c.target.type === 'version') { · commit <span class="kit-mono">{{ c.target.commit.slice(0, 7) }}</span> }
+    </p>
+    @if (c.escalation; as e) {
+      <p class="muted" data-testid="check-escalated">Escalated from {{ e.fromModel }} (confidence {{ e.fromConfidence }}) to {{ e.model }}.</p>
+    }
+    @if (c.budgetWait) { <kt-notice tone="warn" icon="clock" data-testid="budget-wait">Waiting for the monthly AI budget.</kt-notice> }
+    @if (c.reusedFrom) {
+      <p class="muted" data-testid="reused">
+        Reused from the check @if (reusedAt(c); as at) { of <kt-time [value]="at" mode="datetime" /> } @else { of the same commit }
+      </p>
+    }
+    @if (c.versionState?.released; as rel) {
+      <p data-testid="released">Released by {{ rel.by?.handle ? '@' + rel.by.handle : 'a deleted account' }} <kt-time [value]="rel.at" />@if (rel.note) {: {{ rel.note }}}</p>
+    }
+    @if (c.error; as err) { <kt-notice tone="bad" icon="alert" data-testid="check-error">{{ err.message }}</kt-notice> }
+    @if (c.summary) { <div class="md" data-testid="summary" [innerHTML]="md(c.summary)"></div> }
+    @if (c.findings.length) {
+      <div class="table-scroll" tabindex="0" role="group" aria-label="Findings">
+        <table data-testid="findings">
+          <thead><tr><th scope="col">Severity</th><th scope="col">Category</th><th scope="col">Source</th><th scope="col">Where</th><th scope="col">Finding and recommendation</th></tr></thead>
+          <tbody>
+            @for (f of bySeverity(c.findings); track $index) {
+              <tr [attr.data-severity]="f.severity">
+                <td><kt-badge [tone]="$any(SEVERITY)[f.severity].tone">{{ $any(SEVERITY)[f.severity].label }}</kt-badge></td>
+                <td>{{ f.category }}</td>
+                <td>{{ f.source === 'precheck' ? 'pre-check' : 'model' }}</td>
+                <td>
+                  @if (where(f)) { <span class="kit-mono">{{ where(f) }}</span> }
+                  @if (f.ref) { <span class="kit-mono"> {{ f.ref }}</span> }
+                </td>
+                <td>
+                  <div class="md" [innerHTML]="md(f.message)"></div>
+                  @if (f.recommendation) { <div class="md rec" data-testid="recommendation" [innerHTML]="md(f.recommendation)"></div> }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else if (c.state === 'done') {
+      <p class="muted">No findings.</p>
+    }
+  </div>
+</ng-template>

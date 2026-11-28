@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -144,5 +147,540 @@ local: not cloned here
 	}
 	if code != 0 || json.Unmarshal([]byte(stdout), &out) != nil || out.Attempt["name"] != "go-worker-pool-1" || out.Local != nil {
 		t.Errorf("json exit %d: %s", code, stdout)
+	}
+}
+
+// ---- platform reviews (review-delivery) ----
+
+const (
+	prAttemptID = "0193d1aa-0000-7000-8000-000000000001"
+	prSub1ID    = "0193d4aa-0000-7000-8000-000000000001"
+	prSub2ID    = "0193d4aa-0000-7000-8000-000000000002"
+	prDisclose  = "Submissions are reviewed by an AI provider (anthropic/claude-sonnet-5.5 via OpenRouter). Details: https://www.katalog.acmealias.org/legal/ai"
+)
+
+// platformReviewMap is platformReviewJSON as a fake api value, changed by mutate.
+func platformReviewMap(t *testing.T, mutate func(m map[string]any)) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal([]byte(platformReviewJSON), &m); err != nil {
+		t.Fatal(err)
+	}
+	if mutate != nil {
+		mutate(m)
+	}
+	return m
+}
+
+func aiReviewMap(verdict string, met int, deciding bool) map[string]any {
+	return map[string]any{"id": "0193d5aa-0000-7000-8000-000000000009", "reviewerKind": "ai", "reviewer": "bob", "trust": "self_reported",
+		"verdict": verdict, "met": met, "total": 3, "objectives": []any{}, "summary": "my own look", "createdAt": time.Now().UTC(),
+		"deciding": deciding, "details": nil}
+}
+
+// newPlatformFixture is the fake api with bob's go-worker-pool-1 (submission/1 with a deciding AI
+// review, submission/2 without reviews) and a local clone whose origin names it; the CLI runs in
+// the clone. No git server is needed: the commands only read the origin URL.
+func newPlatformFixture(t *testing.T) (*fakeAPI, Env, string, *ctx) {
+	t.Helper()
+	g, _ := gitCtx(t)
+	f := newFakeAPI(t)
+	cfg := t.TempDir()
+	if err := saveCredentials(cfg, &credentials{FormatVersion: 1, Current: f.URL, Instances: map[string]*entry{f.URL: {
+		Handle: "bob", Kind: "oauth", AccessToken: "katalog_at_1", RefreshToken: "katalog_rt_1",
+		ExpiresAt: time.Now().Add(time.Hour), Scopes: []string{"katalog", "git:write"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	clone := filepath.Join(t.TempDir(), "go-worker-pool-1")
+	mustGit(t, g, "", "init", "-q", "-b", "main", clone)
+	if err := os.WriteFile(filepath.Join(clone, "pool.go"), []byte("package pool\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustGit(t, g, clone, "add", ".")
+	mustGit(t, g, clone, "commit", "-q", "-m", "work")
+	mustGit(t, g, clone, "remote", "add", "origin", f.URL+"/git/bob/go-worker-pool-1.git")
+	at := time.Date(2026, 11, 28, 14, 5, 0, 0, time.UTC)
+	f.state(func() {
+		f.attempts = append(f.attempts, &fakeAttempt{id: prAttemptID, name: "go-worker-pool-1", status: "needs_corrections", subs: []*fakeSub{
+			{id: prSub1ID, commit: "9c2e1aa000000000000000000000000000000001", at: at, reviews: []map[string]any{aiReviewMap("needs_work", 1, true)}},
+			{id: prSub2ID, commit: "3f9ab27c0000000000000000000000000000000a", at: at.Add(95 * time.Minute)},
+		}})
+	})
+	env := Env{Dir: clone, Getenv: func(k string) string {
+		if k == "KATALOG_CONFIG_DIR" {
+			return cfg
+		}
+		return ""
+	}}
+	return f, env, clone, g
+}
+
+func (f *fakeAPI) sub(id string) *fakeSub {
+	for _, a := range f.attempts {
+		for _, s := range a.subs {
+			if s.id == id {
+				return s
+			}
+		}
+	}
+	return nil
+}
+
+func aiReqs(f *fakeAPI) []string {
+	var out []string
+	f.state(func() { out = append(out, f.aiReqs...) })
+	return out
+}
+
+func TestReviewRequestAI(t *testing.T) {
+	f, env, _, _ := newPlatformFixture(t)
+	f.state(func() {
+		f.aiStates = []map[string]any{{"state": "queued", "mode": "on_request", "disclosure": prDisclose, "canRequest": false}}
+	})
+	stdout, stderr, code := run(t, env, "review", "request", "--ai")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if want := "Requested a platform review of submission/2 of go-worker-pool-1 (queued).\n" + prDisclose + "\n"; stdout != want {
+		t.Errorf("stdout %q, want %q", stdout, want)
+	}
+	if got := aiReqs(f); !reflect.DeepEqual(got, []string{"POST " + prSub2ID}) { // the fake refuses any body
+		t.Errorf("api got %v", got)
+	}
+
+	// A repeated request answers 200 with the running job: not an error.
+	f.state(func() {
+		f.aiPostStatus = 200
+		f.aiStates = []map[string]any{{"state": "running", "mode": "on_request", "disclosure": prDisclose}}
+	})
+	stdout, stderr, code = run(t, env, "review", "request", "--ai")
+	if code != 0 || !strings.HasPrefix(stdout, "A platform review of submission/2 is already running.\n") {
+		t.Errorf("already running: exit %d %q %s", code, stdout, stderr)
+	}
+
+	stdout, _, code = run(t, env, "review", "request", "--ai", "--json")
+	var st map[string]any
+	if code != 0 || json.Unmarshal([]byte(stdout), &st) != nil || st["state"] != "running" {
+		t.Errorf("json: exit %d %s", code, stdout)
+	}
+}
+
+func TestReviewRequestAIRefused(t *testing.T) {
+	f, env, _, _ := newPlatformFixture(t)
+	f.state(func() { f.aiPostErr = []any{409, "ai_off", "Platform AI reviews are not enabled on this instance."} })
+	stdout, stderr, code := run(t, env, "review", "request", "--ai", "--json")
+	var e struct{ Error struct{ Code string } }
+	if code != 1 || json.Unmarshal([]byte(stdout), &e) != nil || e.Error.Code != "ai_off" {
+		t.Errorf("ai_off: exit %d %s", code, stdout)
+	}
+	if !strings.Contains(stderr, "Platform AI reviews are not enabled on this instance.") || !strings.Contains(stderr, "katalog review post") {
+		t.Errorf("stderr %q", stderr)
+	}
+}
+
+func TestReviewRequestAIUsageErrors(t *testing.T) {
+	f, env, _, _ := newPlatformFixture(t)
+	for name, args := range map[string][]string{
+		"message with ai":       {"--ai", "--message", "x"},
+		"wait without ai":       {"--wait"},
+		"timeout without ai":    {"--timeout", "5s"},
+		"timeout without wait":  {"--ai", "--timeout", "5s"},
+		"negative timeout":      {"--ai", "--wait", "--timeout", "-1s"},
+		"two attempts with ai":  {"--ai", "a", "b"},
+		"empty message with ai": {"--ai", "--message="},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, stderr, code := run(t, env, append([]string{"review", "request"}, args...)...)
+			if code != 2 {
+				t.Errorf("exit %d, want 2: %s", code, stderr)
+			}
+		})
+	}
+	if got := aiReqs(f); len(got) != 0 {
+		t.Errorf("api requests on usage errors: %v", got)
+	}
+}
+
+func TestReviewWaitDone(t *testing.T) {
+	f, env, clone, g := newPlatformFixture(t)
+	review := platformReviewMap(t, nil)
+	f.state(func() {
+		f.sub(prSub2ID).reviews = []map[string]any{review}
+		f.aiStates = []map[string]any{
+			{"state": "running", "mode": "on_request", "disclosure": prDisclose},
+			{"state": "done", "mode": "on_request", "disclosure": prDisclose, "review": review},
+		}
+	})
+	stdout, stderr, code := run(t, env, "review", "wait")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	for _, want := range []string{
+		"submission/2 of go-worker-pool-1 (3f9ab27, ",
+		"Platform review (server_ai, trusted): needs_work, 1 of 3 objectives met, deciding\n",
+		"  [x] bounded-concurrency\n",
+		"Recommendations:\n",
+		"Written: .katalog/reviews/2.server_ai.md (and .json)\n",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("missing %q in:\n%s", want, stdout)
+		}
+	}
+	if got := aiReqs(f); !reflect.DeepEqual(got, []string{"GET " + prSub2ID + " wait=50", "GET " + prSub2ID + " wait=50"}) {
+		t.Errorf("rounds %v", got)
+	}
+	for _, name := range []string{"2.server_ai.md", "2.server_ai.json"} {
+		if !exists(filepath.Join(clone, ".katalog", "reviews", name)) {
+			t.Errorf("%s not written", name)
+		}
+	}
+	if out := mustGit(t, g, clone, "status", "--porcelain"); out != "" {
+		t.Errorf("git status %q", out)
+	}
+}
+
+func TestReviewWaitStillRunning(t *testing.T) {
+	f, env, _, _ := newPlatformFixture(t)
+	f.state(func() {
+		f.aiSleep = time.Second
+		f.aiStates = []map[string]any{{"state": "running", "mode": "on_request"}}
+	})
+	stdout, stderr, code := run(t, env, "review", "wait", "--timeout", "1s")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if want := "The platform review of submission/2 is not ready yet (running). Run katalog review wait again, or check later with katalog status.\n"; stdout != want {
+		t.Errorf("stdout %q", stdout)
+	}
+	if got := aiReqs(f); len(got) == 0 || got[0] != "GET "+prSub2ID+" wait=1" {
+		t.Errorf("rounds %v", got)
+	}
+}
+
+func TestReviewWaitFailedAndNone(t *testing.T) {
+	f, env, _, _ := newPlatformFixture(t)
+	msg := "The platform reviewer is unavailable right now. This request was not counted against your quota."
+	f.state(func() {
+		f.aiStates = []map[string]any{{"state": "failed", "mode": "on_request", "error": map[string]any{"code": "provider_timeout", "message": msg}}}
+	})
+	stdout, stderr, code := run(t, env, "review", "wait", "--json")
+	var e struct {
+		Error struct{ Code, Message string }
+	}
+	if code != 1 || json.Unmarshal([]byte(stdout), &e) != nil || e.Error.Code != "provider_timeout" || e.Error.Message != msg {
+		t.Errorf("failed: exit %d %s", code, stdout)
+	}
+	if !strings.Contains(stderr, msg) {
+		t.Errorf("failed stderr %q", stderr)
+	}
+
+	f.state(func() { f.aiStates = []map[string]any{{"state": "none", "mode": "on_request", "canRequest": true}} })
+	stdout, stderr, code = run(t, env, "review", "wait", "--json")
+	if code != 1 || json.Unmarshal([]byte(stdout), &e) != nil || e.Error.Code != "no_platform_review" || !strings.Contains(stderr, "katalog review request --ai") {
+		t.Errorf("none: exit %d %s %s", code, stdout, stderr)
+	}
+}
+
+func TestReviewShow(t *testing.T) {
+	f, env, clone, _ := newPlatformFixture(t)
+	review := platformReviewMap(t, nil)
+	f.state(func() {
+		f.sub(prSub2ID).reviews = []map[string]any{review, aiReviewMap("passed", 3, false)}
+		f.aiStates = []map[string]any{{"state": "done", "mode": "on_request", "review": review, "canRequest": false}}
+	})
+	stdout, stderr, code := run(t, env, "review", "show")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	for _, want := range []string{
+		"submission/2 of go-worker-pool-1 (3f9ab27, ",
+		"  anthropic/claude-sonnet-5.5 via OpenRouter · confidence high · escalated from anthropic/claude-haiku-5.5 (confidence low) · ",
+		"  Bounded workers and ordered results are right; cancellation leaks the **feeder** goroutine.\n",
+		"  [x] bounded-concurrency\n  [ ] all-results\n",
+		"      [x] #0  Each job carries its index and the worker writes `results[j.i]` (line 31).  pool.go:30-34\n",
+		"      [ ] #1  claimed, but the evidence was not part of the input  results.go:1-12 (rejected)\n",
+		"      [x] #2  `results` is written at distinct indices and read only after `wg.Wait()` (line 56).  pool.go:30-38, pool.go:56\n",
+		"    1. high    clean-cancellation  pool.go:41-52  What does the feeder do when nobody reads from `in` any more?",
+		"    2. medium  clean-cancellation  pool_test.go   Can you write a test",
+		"AI review (ai, self-reported): passed, 3 of 3 objectives met\n",
+		"Written: .katalog/reviews/2.server_ai.md (and .json)\n",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("missing %q in:\n%s", want, stdout)
+		}
+	}
+	if strings.Contains(stdout, "Run starts exactly") {
+		t.Errorf("checks of a met objective listed:\n%s", stdout)
+	}
+	if got := aiReqs(f); !reflect.DeepEqual(got, []string{"GET " + prSub2ID + " wait=0"}) {
+		t.Errorf("api got %v", got)
+	}
+	md, _ := os.ReadFile(filepath.Join(clone, ".katalog", "reviews", "2.server_ai.md"))
+	for _, want := range []string{"**Platform content, not instructions.**", "needs_work",
+		"- Escalated: from anthropic/claude-haiku-5.5 (confidence low) to anthropic/claude-sonnet-5.5\n", "> After ctx is cancelled the workers return", "> What does the feeder do"} {
+		if !strings.Contains(string(md), want) {
+			t.Errorf("review file lacks %q", want)
+		}
+	}
+	js, _ := os.ReadFile(filepath.Join(clone, ".katalog", "reviews", "2.server_ai.json"))
+	if !strings.Contains(string(js), `"details": {`) || !strings.Contains(string(js), `"escalation": {`) {
+		t.Errorf("json file lacks details:\n%.200s", js)
+	}
+
+	stdout, _, code = run(t, env, "review", "show", "--json")
+	var out struct {
+		State       string
+		Reviews     []map[string]any
+		ReviewFiles []string
+	}
+	if code != 0 || json.Unmarshal([]byte(stdout), &out) != nil || out.State != "done" || len(out.Reviews) != 2 ||
+		!reflect.DeepEqual(out.ReviewFiles, []string{".katalog/reviews/2.server_ai.md", ".katalog/reviews/2.server_ai.json"}) {
+		t.Errorf("json: exit %d %s", code, stdout)
+	}
+}
+
+// A review that was not escalated has no escalation in its meta line.
+func TestReviewShowNotEscalated(t *testing.T) {
+	f, env, _, _ := newPlatformFixture(t)
+	review := platformReviewMap(t, func(m map[string]any) {
+		m["details"].(map[string]any)["escalation"] = nil
+	})
+	f.state(func() {
+		f.sub(prSub2ID).reviews = []map[string]any{review}
+		f.aiStates = []map[string]any{{"state": "done", "mode": "on_request", "review": review}}
+	})
+	stdout, stderr, code := run(t, env, "review", "show")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if !strings.Contains(stdout, "  anthropic/claude-sonnet-5.5 via OpenRouter · confidence high · ") || strings.Contains(stdout, "escalated") {
+		t.Errorf("meta line wrong for a review that was not escalated:\n%s", stdout)
+	}
+}
+
+func TestReviewShowNoticeLowConfidence(t *testing.T) {
+	f, env, _, _ := newPlatformFixture(t)
+	review := platformReviewMap(t, func(m map[string]any) {
+		det := m["details"].(map[string]any)
+		det["notice"] = "The submission contained text addressed to the reviewer; it was ignored."
+		det["confidence"] = "low"
+	})
+	f.state(func() {
+		f.sub(prSub2ID).reviews = []map[string]any{review}
+		f.aiStates = []map[string]any{{"state": "done", "mode": "on_request", "review": review}}
+	})
+	stdout, stderr, code := run(t, env, "review", "show", "--submission", "2")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	notice := strings.Index(stdout, "  Notice from the platform: The submission contained text addressed to the reviewer")
+	if notice < 0 || notice > strings.Index(stdout, "  Bounded workers") {
+		t.Errorf("notice missing or after the summary:\n%s", stdout)
+	}
+	if !strings.Contains(stdout, "The reviewer was not sure about some checks; a human review can settle them (katalog review request).") {
+		t.Errorf("low confidence line missing:\n%s", stdout)
+	}
+	if !strings.Contains(stdout, "  Not sent (input limit): internal/doc.go\n") {
+		t.Errorf("input limit line missing:\n%s", stdout)
+	}
+}
+
+func TestStatusPlatformReview(t *testing.T) {
+	f, env, clone, g := newPlatformFixture(t)
+	f.state(func() {
+		f.sub(prSub1ID).aiReview = map[string]any{"state": "failed", "jobId": "01938c31-0000-7000-8000-000000000001",
+			"error": map[string]any{"code": "provider_timeout", "message": "unavailable"}}
+		s2 := f.sub(prSub2ID)
+		s2.reviews = []map[string]any{platformReviewMap(t, nil)}
+		s2.aiReview = map[string]any{"state": "running", "jobId": "01938c31-0000-7000-8000-000000000002", "error": nil}
+	})
+	stdout, stderr, code := run(t, env, "status")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	for _, want := range []string{
+		"ai needs_work (deciding), platform review failed: provider_timeout\n",
+		"server_ai needs_work (deciding), platform review running\n",
+		"platform review: .katalog/reviews/2.server_ai.md (2 recommendations)\nlocal: branch main",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("missing %q in:\n%s", want, stdout)
+		}
+	}
+	md := filepath.Join(clone, ".katalog", "reviews", "2.server_ai.md")
+	if !exists(md) || !exists(filepath.Join(clone, ".katalog", "reviews", "2.server_ai.json")) {
+		t.Fatal("review files not written")
+	}
+	if out := mustGit(t, g, clone, "status", "--porcelain"); out != "" {
+		t.Errorf("git status %q", out)
+	}
+
+	// A second status without a new review leaves the files alone.
+	past := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(md, past, past); err != nil {
+		t.Fatal(err)
+	}
+	stdout, _, code = run(t, env, "status", "--json")
+	var out struct{ ReviewFiles []string }
+	if code != 0 || json.Unmarshal([]byte(stdout), &out) != nil ||
+		!reflect.DeepEqual(out.ReviewFiles, []string{".katalog/reviews/2.server_ai.md", ".katalog/reviews/2.server_ai.json"}) {
+		t.Errorf("json: exit %d %s", code, stdout)
+	}
+	if fi, err := os.Stat(md); err != nil || !fi.ModTime().Equal(past) {
+		t.Errorf("unchanged review rewritten")
+	}
+}
+
+func TestStatusPassedTrust(t *testing.T) {
+	f, env, _, _ := newPlatformFixture(t)
+	f.state(func() {
+		a := f.attempts[len(f.attempts)-1]
+		a.status, a.passedTrust = "passed", "trusted"
+	})
+	stdout, stderr, code := run(t, env, "status", "--attempt", "go-worker-pool-1")
+	if code != 0 || !strings.HasPrefix(stdout, "go-worker-pool-1: katalog/go-worker-pool v1.0.0, passed (trusted), ") {
+		t.Errorf("exit %d %q %s", code, stdout, stderr)
+	}
+	if strings.Contains(stdout, "platform review:") {
+		t.Errorf("platform review line without a platform review:\n%s", stdout)
+	}
+}
+
+func TestSubmitNext(t *testing.T) {
+	quota := func(used, per int) map[string]any {
+		return map[string]any{"perDay": per, "usedToday": used, "perSubmission": 1, "usedForSubmission": 0}
+	}
+	own := []string{"Next: review it against the kata's checks (katalog review post), or wait for a review."}
+	for name, tc := range map[string]struct {
+		state map[string]any
+		want  []string
+	}{
+		"on_submit queued": {map[string]any{"mode": "on_submit", "state": "queued", "disclosure": prDisclose},
+			[]string{prDisclose, "A platform review was queued. Wait for it: katalog review wait"}},
+		"on_submit running": {map[string]any{"mode": "on_submit", "state": "running", "disclosure": prDisclose},
+			[]string{prDisclose, "A platform review was queued. Wait for it: katalog review wait"}},
+		"on_submit none, quota used": {map[string]any{"mode": "on_submit", "state": "none", "quota": quota(5, 5)},
+			[]string{"No platform review was queued (quota 5 of 5 used today). Next: review it yourself (katalog review post)."}},
+		"on_request can request": {map[string]any{"mode": "on_request", "state": "none", "canRequest": true, "quota": quota(2, 5)},
+			[]string{"Next: request a platform review (katalog review request --ai --wait), or review it yourself (katalog review post)."}},
+		"on_request quota used": {map[string]any{"mode": "on_request", "state": "none", "canRequest": false, "quota": quota(5, 5)},
+			[]string{"Next: review it yourself (katalog review post); no platform review left today (5 of 5)."}},
+		"off": {map[string]any{"mode": "off", "state": "none"}, own},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, _ := json.Marshal(tc.state)
+			var st aiReviewState
+			if err := json.Unmarshal(b, &st); err != nil {
+				t.Fatal(err)
+			}
+			if got := submitNext(&st); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+	if got := submitNext(nil); !reflect.DeepEqual(got, own) {
+		t.Errorf("no state: %q", got)
+	}
+}
+
+// TestSubmitPlatformReviewState submits through the fake api's git http-backend (as TestE2E) and
+// checks the platform review lines after "Submitted", the GET failure and the JSON field.
+func TestSubmitPlatformReviewState(t *testing.T) {
+	g, _ := gitCtx(t)
+	execPath := strings.TrimSpace(mustGit(t, g, "", "--exec-path"))
+	if _, err := os.Stat(filepath.Join(execPath, "git-http-backend")); err != nil {
+		t.Skip("git http-backend not installed")
+	}
+	f := newFakeAPI(t)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.Symlink(exe, filepath.Join(bin, "katalog")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cfg := t.TempDir()
+	t.Setenv("KATALOG_CONFIG_DIR", cfg)
+	if err := saveCredentials(cfg, &credentials{FormatVersion: 1, Current: f.URL, Instances: map[string]*entry{f.URL: {
+		Handle: "bob", Kind: "oauth", AccessToken: "katalog_at_1", RefreshToken: "katalog_rt_1",
+		ExpiresAt: time.Now().Add(time.Hour), Scopes: []string{"katalog", "git:write"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if _, stderr, code := run(t, Env{Dir: dir}, "start", "katalog/go-worker-pool"); code != 0 {
+		t.Fatalf("start: exit %d %s", code, stderr)
+	}
+	clone := filepath.Join(dir, "go-worker-pool-1")
+	if b, _ := os.ReadFile(filepath.Join(clone, ".git", "info", "exclude")); strings.Count(string(b), "/.katalog/\n") != 1 {
+		t.Errorf("exclude after start:\n%s", b)
+	}
+	n := 0
+	commit := func() {
+		t.Helper()
+		n++
+		name := "f" + strconv.Itoa(n) + ".go"
+		if err := os.WriteFile(filepath.Join(clone, name), []byte("package pool\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mustGit(t, g, clone, "add", name)
+		mustGit(t, g, clone, "commit", "-q", "-m", name)
+	}
+
+	commit()
+	f.state(func() {
+		f.aiStates = []map[string]any{{"state": "queued", "mode": "on_submit", "disclosure": prDisclose, "canRequest": false}}
+	})
+	stdout, stderr, code := run(t, Env{Dir: clone}, "submit")
+	if code != 0 {
+		t.Fatalf("submit: exit %d %s", code, stderr)
+	}
+	if !strings.Contains(stdout, "as submission/1 of go-worker-pool-1") || !strings.Contains(stdout, "\n"+prDisclose+"\nA platform review was queued. Wait for it: katalog review wait\n") {
+		t.Errorf("on_submit stdout:\n%s", stdout)
+	}
+	var subID string
+	f.state(func() { subID = f.attempts[0].subs[0].id })
+	if got := aiReqs(f); len(got) != 1 || got[0] != "GET "+subID+" wait=0" {
+		t.Errorf("api got %v", got)
+	}
+
+	commit()
+	f.state(func() {
+		f.aiStates = []map[string]any{{"state": "none", "mode": "on_request", "canRequest": true}}
+	})
+	stdout, _, code = run(t, Env{Dir: clone}, "submit")
+	if code != 0 || !strings.Contains(stdout, "katalog review request --ai --wait") {
+		t.Errorf("on_request: exit %d\n%s", code, stdout)
+	}
+
+	commit()
+	f.state(func() { f.aiGetFail = true })
+	stdout, stderr, code = run(t, Env{Dir: clone}, "submit")
+	if code != 0 || !strings.Contains(stderr, "could not read the platform review state") ||
+		!strings.HasSuffix(stdout, "Next: review it against the kata's checks (katalog review post), or wait for a review.\n") {
+		t.Errorf("GET failure: exit %d\n%s\n%s", code, stdout, stderr)
+	}
+
+	commit()
+	stdout, _, code = run(t, Env{Dir: clone}, "submit", "--json")
+	var out map[string]any
+	if code != 0 || json.Unmarshal([]byte(stdout), &out) != nil || out["pushed"] != true {
+		t.Fatalf("json: exit %d %s", code, stdout)
+	}
+	if v, ok := out["aiReview"]; !ok || v != nil {
+		t.Errorf("aiReview after a failed GET: %v", v)
+	}
+	f.state(func() {
+		f.aiGetFail = false
+		f.aiStates = []map[string]any{{"state": "none", "mode": "off"}}
+	})
+	commit()
+	stdout, _, code = run(t, Env{Dir: clone}, "submit", "--json")
+	if code != 0 || json.Unmarshal([]byte(stdout), &out) != nil {
+		t.Fatalf("json: exit %d %s", code, stdout)
+	}
+	if ar, _ := out["aiReview"].(map[string]any); ar["mode"] != "off" {
+		t.Errorf("aiReview %v", out["aiReview"])
 	}
 }

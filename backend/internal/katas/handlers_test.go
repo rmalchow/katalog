@@ -2,10 +2,15 @@ package katas
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
@@ -344,5 +349,123 @@ func TestCreateHandler(t *testing.T) {
 		if code != tc.want || m["error"].(map[string]any)["code"] != tc.code {
 			t.Errorf("%s: %d %v", tc.body, code, m)
 		}
+	}
+}
+
+func TestDetailStats(t *testing.T) {
+	e := newEnv(t)
+	// bob starts at v1.0.0 and passes, carol at v1.0.1: every version counts.
+	carol := createUser(t, e.s.DB, "carol", identity.RoleUser)
+	for i, a := range []struct {
+		u              *identity.User
+		patch          int
+		status, passed string
+	}{{e.bob, 0, "passed", "now()"}, {carol, 1, "in_progress", "NULL"}} {
+		id := uuid.New()
+		if err := e.s.DB.Exec(`INSERT INTO repositories (id, owner_id, name, kind, visibility, created_at, updated_at)
+			VALUES (?, ?, ?, 'attempt', 'private', now(), now())`, id, a.u.ID, fmt.Sprint("attempt-", i)).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := e.s.DB.Exec(`INSERT INTO attempts (id, kata_id, kata_version_id, status, objectives_met, passed_at, passed_trust, created_at, updated_at)
+			SELECT ?, v.kata_id, v.id, ?, 0, `+a.passed+`, CASE WHEN `+a.passed+` IS NULL THEN NULL ELSE 'self_reported' END, now(), now() FROM kata_versions v
+			WHERE v.kata_id = ? AND v.major = 1 AND v.minor = 0 AND v.patch = ?`, id, a.status, e.repo.ID, a.patch).Error; err != nil {
+			t.Fatal(err)
+		}
+		// Each submission has an open and an answered review request: two open in all.
+		sub := uuid.New()
+		if err := e.s.DB.Exec(`INSERT INTO submissions (id, attempt_id, number, commit_sha, created_at, updated_at)
+			VALUES (?, ?, 1, ?, now(), now())`, sub, id, strings.Repeat("a", 40)).Error; err != nil {
+			t.Fatal(err)
+		}
+		for _, state := range []string{"open", "answered"} {
+			if err := e.s.DB.Exec(`INSERT INTO review_requests (id, submission_id, attempt_id, kata_id, requester_id, state, created_at)
+				VALUES (?, ?, ?, ?, ?, ?, now())`, uuid.New(), sub, id, e.repo.ID, a.u.ID, state).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	stats := func(u *identity.User, path string) any {
+		t.Helper()
+		code, m := e.do(u, "GET", path, "")
+		if code != 200 {
+			t.Fatalf("%s: %d %v", path, code, m)
+		}
+		return m["stats"]
+	}
+	if got := stats(nil, "/api/v1/katas/alice/go-worker-pool"); !reflect.DeepEqual(got, map[string]any{"attemptsStarted": 2.0, "attemptsPassed": 1.0, "openReviewRequests": 2.0}) {
+		t.Fatalf("anonymous stats: %v", got)
+	}
+	if got := stats(e.alice, "/api/v1/katas/alice/draft-kata"); !reflect.DeepEqual(got, map[string]any{"attemptsStarted": 0.0, "attemptsPassed": 0.0, "openReviewRequests": 0.0}) {
+		t.Fatalf("draft stats: %v", got)
+	}
+}
+
+// TestListStats: listing items and Summaries (the search's results) carry the detail's stats in a
+// number of statements that does not grow with the rows; a private kata's counts reach only writers.
+func TestListStats(t *testing.T) {
+	e := newEnv(t)
+	// 47 attempts by bob at go-worker-pool v1.0.0, 19 of them passed.
+	for i := range 47 {
+		id, status, passed := uuid.New(), "in_progress", "NULL"
+		if i < 19 {
+			status, passed = "passed", "now()"
+		}
+		if err := e.s.DB.Exec(`INSERT INTO repositories (id, owner_id, name, kind, visibility, created_at, updated_at)
+			VALUES (?, ?, ?, 'attempt', 'private', now(), now())`, id, e.bob.ID, fmt.Sprint("attempt-", i)).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := e.s.DB.Exec(`INSERT INTO attempts (id, kata_id, kata_version_id, status, objectives_met, passed_at, passed_trust, created_at, updated_at)
+			SELECT ?, v.kata_id, v.id, ?, 0, `+passed+`, CASE WHEN `+passed+` IS NULL THEN NULL ELSE 'self_reported' END, now(), now() FROM kata_versions v
+			WHERE v.kata_id = ? AND v.patch = 0`, id, status, e.repo.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]any{"attemptsStarted": 47.0, "attemptsPassed": 19.0, "openReviewRequests": 0.0}
+	if _, d := e.do(nil, "GET", "/api/v1/katas/alice/go-worker-pool", ""); !reflect.DeepEqual(d["stats"], want) {
+		t.Fatalf("detail stats: %v", d["stats"])
+	}
+	_, m := e.do(e.alice, "GET", "/api/v1/katas?owner=alice", "")
+	byName := map[string]map[string]any{}
+	for _, k := range m["katas"].([]any) {
+		byName[k.(map[string]any)["name"].(string)] = k.(map[string]any)
+	}
+	if got := byName["go-worker-pool"]["stats"]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("listing stats: %v", got)
+	}
+	if got := byName["draft-kata"]["stats"]; !reflect.DeepEqual(got, map[string]any{"attemptsStarted": 0.0, "attemptsPassed": 0.0, "openReviewRequests": 0.0}) {
+		t.Fatalf("draft stats: %v", got)
+	}
+	sums, err := e.s.Summaries(t.Context(), []uuid.UUID{e.repo.ID})
+	if err != nil || sums[e.repo.ID].Stats != (Stats{AttemptsStarted: 47, AttemptsPassed: 19}) {
+		t.Fatalf("search summary stats: %+v %v", sums[e.repo.ID].Stats, err)
+	}
+
+	// Statement count: one kata listed vs three.
+	var n int
+	count := func(*gorm.DB) { n++ }
+	if err := e.s.DB.Callback().Query().After("gorm:query").Register("test:count", count); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.DB.Callback().Row().After("gorm:row").Register("test:count", count); err != nil {
+		t.Fatal(err)
+	}
+	statements := func(q string) int {
+		t.Helper()
+		n = 0
+		if code, m := e.do(e.alice, "GET", "/api/v1/katas?limit=10"+q, ""); code != 200 || len(m["katas"].([]any)) == 0 {
+			t.Fatalf("%s: %d %v", q, code, m)
+		}
+		return n
+	}
+	if one, three := statements("&owner=bob"), statements(""); one == 0 || one != three {
+		t.Fatalf("statements for 1 kata %d, for 3 katas %d", one, three)
+	}
+
+	// Private: absent, with its counts, for a non-writer.
+	if err := e.s.Repos.SetVisibility(t.Context(), e.repo.ID, repos.VisibilityPrivate); err != nil {
+		t.Fatal(err)
+	}
+	if _, m := e.do(e.bob, "GET", "/api/v1/katas?owner=alice", ""); len(m["katas"].([]any)) != 0 {
+		t.Fatalf("bob sees alice's private kata: %v", m)
 	}
 }

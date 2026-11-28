@@ -5,3 +5,4 @@ export * from './theme-button';
 export * from './toasts';
 export * from './connection-hint';
 export * from './shell';
+export * from './follow-pill';

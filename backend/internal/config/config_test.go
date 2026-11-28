@@ -3,6 +3,7 @@ package config
 import (
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +22,7 @@ func env(t *testing.T, kv ...string) {
 		"KATALOG_OIDC_GOOGLE_ISSUER", "KATALOG_OIDC_GOOGLE_CLIENT_ID", "KATALOG_OIDC_GOOGLE_CLIENT_SECRET",
 		"KATALOG_GIT_INTERNAL_URL", "KATALOG_INTERNAL_SECRET", "KATALOG_API_INTERNAL_URL", "KATALOG_GIT_REPO_ROOT", "KATALOG_GIT_MAX_PUSH_MB",
 		"KATALOG_EMBEDDINGS_URL", "KATALOG_EMBEDDINGS_MODEL", "KATALOG_EMBEDDINGS_API_KEY", "KATALOG_EMBEDDINGS_QUERY_PREFIX",
-		"KATALOG_EMBEDDINGS_DOCUMENT_PREFIX", "KATALOG_QDRANT_URL", "KATALOG_QDRANT_API_KEY", "KATALOG_CLI_INSTALL", "KATALOG_COOKIE_DOMAIN", "KATALOG_ADMIN_URL", "KATALOG_DOWNLOADS_DIR"} {
+		"KATALOG_EMBEDDINGS_DOCUMENT_PREFIX", "KATALOG_QDRANT_URL", "KATALOG_QDRANT_API_KEY", "KATALOG_CLI_INSTALL", "KATALOG_COOKIE_DOMAIN", "KATALOG_EXTRA_ORIGINS", "KATALOG_DOWNLOADS_DIR"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("KATALOG_DOWNLOADS_DIR", t.TempDir())
@@ -331,38 +332,42 @@ func TestDownloadsDir(t *testing.T) {
 	}
 }
 
-func TestCookieDomainAndAdminURL(t *testing.T) {
-	const pub = "https://www.katalog.acmealias.org"
-	const adm = "https://admin.katalog.acmealias.org"
-	base := []string{"KATALOG_DATABASE_URL", "postgres://x", "KATALOG_PUBLIC_URL", pub}
-	ok := []struct{ domain, admin, wantDomain, wantAdmin string }{
-		{"", "", "", ""},
-		{"katalog.acmealias.org", "", "katalog.acmealias.org", ""},
-		{".Katalog.acmealias.org", adm + "/", "katalog.acmealias.org", adm},
-		{"www.katalog.acmealias.org", "", "www.katalog.acmealias.org", ""},
+func TestCookieDomain(t *testing.T) {
+	base := []string{"KATALOG_DATABASE_URL", "postgres://x", "KATALOG_PUBLIC_URL", "https://www.katalog.acmealias.org"}
+	ok := []struct{ domain, want string }{
+		{"", ""},
+		{"katalog.acmealias.org", "katalog.acmealias.org"},
+		{".Katalog.acmealias.org", "katalog.acmealias.org"},
+		{"www.katalog.acmealias.org", "www.katalog.acmealias.org"},
 	}
 	for _, c := range ok {
-		env(t, append(base, "KATALOG_COOKIE_DOMAIN", c.domain, "KATALOG_ADMIN_URL", c.admin)...)
+		env(t, append(base, "KATALOG_COOKIE_DOMAIN", c.domain)...)
 		got, err := LoadAPI()
-		if err != nil || got.CookieDomain != c.wantDomain || got.AdminURL != c.wantAdmin {
-			t.Errorf("%q %q: got %q %q err %v", c.domain, c.admin, got.CookieDomain, got.AdminURL, err)
+		if err != nil || got.CookieDomain != c.want {
+			t.Errorf("%q: got %q err %v", c.domain, got.CookieDomain, err)
 		}
 	}
-	bad := []struct{ domain, admin, name string }{
-		{"example.org", "", "KATALOG_COOKIE_DOMAIN"},
-		{"localhost", "", "KATALOG_COOKIE_DOMAIN"},
-		{"org", "", "KATALOG_COOKIE_DOMAIN"},
-		{"https://x.org", "", "KATALOG_COOKIE_DOMAIN"},
-		{"x.org:443", "", "KATALOG_COOKIE_DOMAIN"},
-		{"", adm, "KATALOG_COOKIE_DOMAIN"},
-		{"katalog.acmealias.org", "https://admin.example.org", "KATALOG_ADMIN_URL"},
-		{"katalog.acmealias.org", adm + "/x", "KATALOG_ADMIN_URL"},
-		{"katalog.acmealias.org", adm + "?a=1", "KATALOG_ADMIN_URL"},
-		{"katalog.acmealias.org", "http://admin.katalog.acmealias.org", "KATALOG_ADMIN_URL"},
-	}
-	for _, c := range bad {
-		env(t, append(base, "KATALOG_COOKIE_DOMAIN", c.domain, "KATALOG_ADMIN_URL", c.admin)...)
+	for _, d := range []string{"example.org", "localhost", "org", "https://x.org", "x.org:443"} {
+		env(t, append(base, "KATALOG_COOKIE_DOMAIN", d)...)
 		_, err := LoadAPI()
-		wantErr(t, err, c.name)
+		wantErr(t, err, "KATALOG_COOKIE_DOMAIN")
+	}
+}
+
+func TestExtraOrigins(t *testing.T) {
+	base := []string{"KATALOG_DATABASE_URL", "postgres://x", "KATALOG_PUBLIC_URL", "https://www.katalog.acmealias.org"}
+	env(t, append(base, "KATALOG_EXTRA_ORIGINS", " https://WWW.katalog.localhost/ , https://admin.katalog.localhost,http://127.0.0.1:8280")...)
+	c, err := LoadAPI()
+	want := []string{"https://www.katalog.localhost", "https://admin.katalog.localhost", "http://127.0.0.1:8280"}
+	if err != nil || !slices.Equal(c.ExtraOrigins, want) {
+		t.Fatalf("got %v, %v", c.ExtraOrigins, err)
+	}
+	if c.PublicURL != "https://www.katalog.acmealias.org" {
+		t.Fatalf("public URL changed to %q", c.PublicURL)
+	}
+	for _, bad := range []string{"www.katalog.localhost", "https://x.localhost/path", "https://x.localhost?a=1", "ftp://x.localhost", "https://u@x.localhost"} {
+		env(t, append(base, "KATALOG_EXTRA_ORIGINS", bad)...)
+		_, err := LoadAPI()
+		wantErr(t, err, "KATALOG_EXTRA_ORIGINS")
 	}
 }

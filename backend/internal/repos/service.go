@@ -71,6 +71,9 @@ func (s *Service) create(ctx context.Context, owner *identity.User, name string,
 		return nil, &InvalidError{Msg: err.Error()}
 	}
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := dropRedirect(tx, r.OwnerID, name); err != nil { // the name lapses as a redirect
+			return err
+		}
 		if err := tx.Create(r).Error; err != nil {
 			if _, ok := db.UniqueViolation(err); ok {
 				return ErrExists
@@ -110,20 +113,23 @@ func (s *Service) resolveOwner(ctx context.Context, segment string) (*identity.U
 // Lookup finds a repo by <owner> segment (a handle or "katalog") and name; ErrNotFound when either
 // does not exist.
 func (s *Service) Lookup(ctx context.Context, ownerSegment, name string) (*Repository, error) {
-	owner, err := s.resolveOwner(ctx, ownerSegment)
-	if errors.Is(err, ErrUnknownOwner) {
-		return nil, ErrNotFound
-	}
+	ownerID, err := s.ownerID(ctx, ownerSegment)
 	if err != nil {
 		return nil, err
 	}
-	q := s.DB.WithContext(ctx).Where("name = ?", name)
-	if owner == nil {
-		q = q.Where("owner_id IS NULL")
-	} else {
-		q = q.Where("owner_id = ?", owner.ID)
+	return take(byOwner(s.DB.WithContext(ctx).Where("name = ?", name), ownerID))
+}
+
+// ownerID is resolveOwner reduced to the id (nil: the platform); an unknown owner is ErrNotFound.
+func (s *Service) ownerID(ctx context.Context, segment string) (*uuid.UUID, error) {
+	owner, err := s.resolveOwner(ctx, segment)
+	if errors.Is(err, ErrUnknownOwner) {
+		return nil, ErrNotFound
 	}
-	return take(q)
+	if err != nil || owner == nil {
+		return nil, err
+	}
+	return &owner.ID, nil
 }
 
 func (s *Service) byID(ctx context.Context, id uuid.UUID) (*Repository, error) {

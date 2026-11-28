@@ -28,6 +28,7 @@ type meBody struct {
 	ID                       uuid.UUID    `json:"id"`
 	Handle                   string       `json:"handle"`
 	DisplayName              string       `json:"displayName"`
+	Tagline                  string       `json:"tagline"`
 	Email                    *string      `json:"email"`
 	EmailVerified            bool         `json:"emailVerified"`
 	Role                     Role         `json:"role"`
@@ -35,6 +36,7 @@ type meBody struct {
 	Identities               []meIdentity `json:"identities"`
 	ProfileVisibility        *Visibility  `json:"profileVisibility"`
 	ProfileVisibilityDefault string       `json:"profileVisibilityDefault"`
+	ShowActivity             bool         `json:"showActivity"`
 	CreatedAt                time.Time    `json:"createdAt"`
 }
 
@@ -51,10 +53,10 @@ func (s *Service) meResponse(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	b := meBody{
-		ID: u.ID, Handle: u.Handle, DisplayName: u.DisplayName, Email: u.Email,
+		ID: u.ID, Handle: u.Handle, DisplayName: u.DisplayName, Tagline: u.Tagline, Email: u.Email,
 		EmailVerified: u.EmailVerifiedAt != nil, Role: u.Role, HasPassword: u.PasswordHash != nil,
 		Identities: make([]meIdentity, 0, len(ids)), ProfileVisibility: u.ProfileVisibility,
-		ProfileVisibilityDefault: st.ProfileVisibility, CreatedAt: u.CreatedAt,
+		ProfileVisibilityDefault: st.ProfileVisibility, ShowActivity: u.ShowActivity, CreatedAt: u.CreatedAt,
 	}
 	for _, i := range ids {
 		b.Identities = append(b.Identities, meIdentity{i.ID, i.Provider, i.Email, i.CreatedAt})
@@ -74,7 +76,9 @@ func (s *Service) PatchMe(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Handle            *string         `json:"handle"`
 		DisplayName       *string         `json:"displayName"`
+		Tagline           *string         `json:"tagline"`
 		ProfileVisibility json.RawMessage `json:"profileVisibility"`
+		ShowActivity      json.RawMessage `json:"showActivity"`
 	}
 	if err := httpx.ReadJSON(w, r, &req); err != nil {
 		httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -97,6 +101,14 @@ func (s *Service) PatchMe(w http.ResponseWriter, r *http.Request) {
 		}
 		upd["display_name"] = d
 	}
+	if req.Tagline != nil {
+		t := strings.TrimSpace(*req.Tagline)
+		if utf8.RuneCountInString(t) > 80 || strings.IndexFunc(t, unicode.IsControl) >= 0 {
+			httpx.Error(w, http.StatusBadRequest, "bad_request", "tagline must be one line of at most 80 characters without control characters")
+			return
+		}
+		upd["tagline"] = t
+	}
 	if req.ProfileVisibility != nil { // present (possibly null)
 		var v *Visibility
 		if err := json.Unmarshal(req.ProfileVisibility, &v); err != nil || (v != nil && *v != VisibilityPublic && *v != VisibilitySignedIn && *v != VisibilityPrivate) {
@@ -104,6 +116,14 @@ func (s *Service) PatchMe(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		upd["profile_visibility"] = v
+	}
+	if req.ShowActivity != nil { // present; only a JSON boolean (not null) is accepted
+		var b *bool
+		if err := json.Unmarshal(req.ShowActivity, &b); err != nil || b == nil {
+			httpx.Error(w, http.StatusBadRequest, "bad_request", "showActivity must be true or false")
+			return
+		}
+		upd["show_activity"] = *b
 	}
 	if len(upd) > 0 {
 		if err := s.DB.WithContext(r.Context()).Model(u).Updates(upd).Error; err != nil {

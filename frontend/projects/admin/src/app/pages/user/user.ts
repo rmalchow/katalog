@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, input, signal } from '@angular/cor
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import {
-  ApiClient, ApiError, Action, Avatar, Confirm, DangerOp, DangerZone, ErrorAlert, Field, InstanceInfo, Page, Props, Section, Session,
+  ApiClient, ApiError, Action, Avatar, Confirm, DangerOp, DangerZone, ErrorAlert, Field, Page, Props, Section, Session,
   Status, USER_STATUS, formatDate, type AdminUser, type Role,
 } from '@katalog/shared';
 import { PendingCount } from '../../shell/pending-count';
@@ -75,7 +75,6 @@ export class UserPage {
   private readonly api = inject(ApiClient);
   private readonly router = inject(Router);
   private readonly session = inject(Session);
-  private readonly info = inject(InstanceInfo);
   private readonly pending = inject(PendingCount);
   private readonly title = inject(PageTitle);
 
@@ -89,10 +88,10 @@ export class UserPage {
     const u = this.user();
     return u ? [...(u.hasPassword ? ['password'] : []), ...u.providers].join(', ') || 'none' : '';
   });
+  /** The public profile on this origin (admin-path): outside the base href, so a plain href. */
   protected readonly profileUrl = computed(() => {
-    const base = this.info.instance()?.urls.public;
     const u = this.user();
-    return base && u ? `${base}/${u.handle}` : null;
+    return u ? `/${u.handle}` : null;
   });
   protected readonly demoting = computed(() => this.user()?.id === this.session.me()?.id && this.role() !== 'admin' && this.user()?.role === 'admin');
   protected readonly userStatus = USER_STATUS;
@@ -101,6 +100,9 @@ export class UserPage {
     return [
       { label: 'Email', value: u.email ? `${u.email} (${u.emailVerified ? 'verified' : 'not verified'})` : 'no email' },
       { label: 'Role', value: u.role },
+      { label: 'Katas', value: String(u.katas) },
+      { label: 'Attempts', value: String(u.attempts) },
+      { label: 'Last seen', value: u.lastSeenAt ? formatDate(new Date(u.lastSeenAt), true) : 'not recently' },
       { label: 'Joined', value: formatDate(new Date(u.createdAt)) },
     ];
   });

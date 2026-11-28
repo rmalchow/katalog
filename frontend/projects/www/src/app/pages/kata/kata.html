@@ -1,37 +1,40 @@
 @if (notFound()) {
   <kt-not-found><a ktAction icon="kata" routerLink="/katas">Browse katas</a></kt-not-found>
 } @else {
-  <kt-page [heading]="meta()?.title || owner() + '/' + name()" [lede]="meta()?.summary"
-           [ledePlaceholder]="kata() ? 'No summary' : ''" [crumbs]="crumbs()">
-    @if (kata()?.draft) { <kt-badge badges tone="warn">Draft</kt-badge> }
+  <kt-page tinted [heading]="meta()?.title || owner() + '/' + name()" [crumbs]="crumbs()"
+           [style.--tech-hue]="accent()?.hue ?? null" [style.--tech-tint]="accent()?.tint ?? null" [style.--tech-ink]="accent()?.ink ?? null">
+    @if (kata()) { <kt-tech-tile media size="lg" [value]="lead()" /> }
+    @if (kata()?.draft) { <kt-badge badges tone="warn">Draft</kt-badge> } @else if (kata()?.visibility === 'private') { <kt-badge badges tone="warn">Private</kt-badge> }
 
-    @if (meta(); as m) {
-      <div meta class="meta">
-        @for (x of m.languages ?? []; track x) { <kt-tech [value]="x" /> }
-        @for (x of m.tools ?? []; track x) { <kt-tech [value]="x" /> }
-        @for (x of m.topics ?? []; track x) { <kt-badge icon="tag">{{ x }}</kt-badge> }
-        @if (m.difficulty; as d) { <kt-badge>{{ d }}</kt-badge> }
-        @if (m.estimatedMinutes; as min) { <kt-badge icon="clock"><span class="kit-num">~{{ min }} min</span></kt-badge> }
-        @if (m.license; as l) { <kt-badge>{{ l }}</kt-badge> }
-      </div>
+    @if (selectedItem(); as v) {
+      <p meta class="version-meta" data-testid="version-meta">
+        {{ v.version }} · @if (v.publishedAt) { published <span class="kit-num">{{ v.publishedAt.slice(0, 10) }}</span> } @else { not published } · commit <span class="kit-mono">{{ v.commit.slice(0, 7) }}</span>
+      </p>
     }
 
     @if (kata(); as k) {
       <div actions class="kit-inline">
         @if (versions().length) {
-          <select aria-label="Version" [value]="selected()" (change)="selectVersion($any($event.target).value)">
+          <select aria-label="Version" [value]="selected()" [disabled]="!!versionLock()"
+                  [attr.aria-describedby]="versionLock() ? 'kata-version-lock' : null" (change)="selectVersion($any($event.target).value)">
             @for (v of versions(); track v.version) {
               <option [value]="v.version" [selected]="v.version === selected()">
-                {{ v.version }}@if (v.version === latest()) { (latest)}
+                {{ v.version }}@if (v.version === latest()) { (latest)}{{ versionSuffix(v) }}
               </option>
             }
+            @if (tab() === 'files') { <option value="main" [selected]="selected() === 'main'">main (unpublished)</option> }
           </select>
+          @if (versionLock(); as note) { <span id="kata-version-lock" class="lock">{{ note }}</span> }
         }
-        @if (signedIn() && !k.draft && latest()) {
-          <button ktAction tone="primary" icon="attempt" type="button" [busy]="starting()" (click)="start()">Start attempt</button>
+        @if (signedIn() && !k.draft && latest() && selected() !== 'main') {
+          <button ktAction tone="ember" icon="attempt" type="button" [busy]="starting()" (click)="start()">Start attempt</button>
         }
       </div>
     }
+
+    <!-- One element per block: only then is it projected into kt-page's [tabs] and [aside]. -->
+    @if (kata()) { <kt-subnav tabs label="Kata" [links]="tabs()" /> }
+    @if (kata(); as k) { <aside aside aria-label="About this kata"><kt-kata-sidebar [kata]="k" /></aside> }
 
     @if (error()) {
       <kt-state kind="error" [error]="error()" (retry)="reload()" />
@@ -39,108 +42,16 @@
       <kt-state kind="loading" />
     }
 
-    @if (kata(); as k) {
+    @if (kata()) {
+      @if (versionNotice(); as n) {
+        <kt-notice [tone]="n.tone" data-testid="version-notice">{{ n.text }}
+          @if (n.checks) { <a [routerLink]="['/katas', owner(), name(), 'settings']" fragment="checks">See the checks.</a> }
+        </kt-notice>
+      }
       <kt-error-alert [error]="startError()" />
-
-      @if (signedIn()) {
-        @if (mine().length) {
-          <kt-section heading="Your attempts" icon="attempt">
-            <kt-list label="Your attempts" [count]="mine().length">
-              @for (a of mine(); track a.id) {
-                <li ktRow [link]="['/attempts', a.id]">
-                  {{ a.name }}
-                  <span secondary>{{ a.version }} · <span class="kit-num">{{ a.progress.met }} of {{ a.progress.total }}</span> objectives met</span>
-                  <kt-status end [value]="a.status" [map]="ATTEMPT_STATUS" />
-                  <kt-time end [value]="a.lastActivityAt" />
-                </li>
-              }
-            </kt-list>
-          </kt-section>
-        }
-
-        <kt-section heading="Instructions" icon="book">
-          <kt-error-alert [error]="contentError()" />
-          @if (content()) {
-            <div class="prose" [ktProse]="learnerHtml()"></div>
-          } @else if (!latest()) {
-            <p class="muted">No version is published yet.</p>
-          } @else if (!contentError()) {
-            <kt-state kind="loading" />
-          }
-        </kt-section>
-
-        @if (teacherHtml(); as t) {
-          <kt-section heading="Teacher instructions" icon="agent">
-            <details>
-              <summary>For your AI teacher</summary>
-              <div class="prose" [ktProse]="t"></div>
-            </details>
-          </kt-section>
-        }
-      } @else {
-        <kt-section heading="Sign in to read the instructions" icon="lock">
-          <p class="muted">The instructions and the checks of each objective are shown to signed-in users.</p>
-          <p><a ktAction tone="primary" routerLink="/signin" [queryParams]="{ returnTo: returnTo() }">Sign in</a></p>
-        </kt-section>
-      }
-
-      @if (objectives().length) {
-        <kt-section heading="Objectives" icon="ok">
-          <kt-list label="Objectives" [count]="objectives().length">
-            @for (o of objectives(); track o.id) {
-              <li ktRow>
-                {{ o.title }}
-                @if (o.description) { <div secondary class="wrap">{{ o.description }}</div> }
-                @for (c of o.checks ?? []; track $index) {
-                  <div secondary class="wrap check"><kt-icon name="check" aria-hidden="true" /> {{ c }}</div>
-                }
-              </li>
-            }
-          </kt-list>
-        </kt-section>
-      }
-
-      @if (counts(); as c) {
-        <kt-section heading="Attempts" icon="users">
-          <kt-props [items]="[{ label: 'Started', value: c.started }, { label: 'Passed', value: c.passed }]" />
-        </kt-section>
-      }
-
-      <kt-section heading="About" icon="info">
-        <kt-props [items]="about()" />
-        @if (prerequisites().length) {
-          <div class="prereqs">
-            <p class="prereqs-label" id="kata-prereqs">Prerequisites</p>
-            <ul aria-labelledby="kata-prereqs">
-              @for (p of prerequisites(); track $index) { <li>{{ p }}</li> }
-            </ul>
-          </div>
-        }
-        @if (meta()?.authors?.length) {
-          <p class="authors">Authors:
-            @for (a of meta()!.authors!; track $index) {
-              @if (a.url) { <a [href]="a.url" rel="noopener noreferrer">{{ a.name }}</a> } @else { {{ a.name }} }@if (!$last) {, }
-            }
-          </p>
-        }
-      </kt-section>
-
-      @if (persona(); as p) {
-        <kt-section heading="Suggested persona" icon="persona">
-          @if (p.title) {
-            <p>{{ p.title }} ·
-              <a routerLink="/workspaces/new" [queryParams]="{ persona: p.owner + '/' + p.name }">Create a workspace with it</a>
-            </p>
-          } @else {
-            <!-- The persona lookup needs a session (personas spec): signed out, the slug reads as a name. -->
-            <p>{{ humanise(p.name) }}</p>
-          }
-        </kt-section>
-      }
-
-      <kt-section heading="Clone" icon="branch">
-        <kt-copy-command [command]="clone()" />
-      </kt-section>
+      <div class="content">
+        <router-outlet />
+      </div>
     }
   </kt-page>
 }

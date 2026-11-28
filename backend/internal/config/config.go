@@ -72,13 +72,15 @@ type API struct {
 	GitInternalURL string // no trailing slash
 	InternalSecret string
 
-	// CookieDomain, when set, makes the session cookie a domain cookie shared by the public and admin
-	// hosts (lowercased, no leading dot). A domain cookie goes to every subdomain: set it only when
-	// every sibling host is trusted, otherwise leave it unset and the admin app cannot sign in
-	// across hosts.
+	// CookieDomain, when set, makes the session cookie a domain cookie shared by the public host and
+	// its siblings (lowercased, no leading dot). A domain cookie goes to every subdomain: set it only
+	// when every sibling host is trusted. The admin app needs none: it is served at /admin of the
+	// public site (admin-path design.md).
 	CookieDomain string
-	// AdminURL is the admin app's origin, no trailing slash; it needs CookieDomain.
-	AdminURL string
+	// ExtraOrigins are further origins the site is served on (lowercased, no trailing slash), e.g.
+	// https://www.katalog.localhost for browser automation. Sign-in may return to them; links keep
+	// PublicURL.
+	ExtraOrigins []string
 
 	Search Search
 
@@ -87,6 +89,11 @@ type API struct {
 	// DownloadsDir holds the CLI builds served under /downloads/ and /install.sh (required; it may
 	// hold no build yet).
 	DownloadsDir string
+
+	// AI holds the KATALOG_AI_* overrides of the stored AI settings (ai-provider design.md Decision 3).
+	AI AIEnv
+	// SecretsKey encrypts the stored AI provider key (32 bytes from KATALOG_SECRETS_KEY); nil when unset.
+	SecretsKey []byte
 }
 
 // Search configures semantic search; full text search needs none of it.
@@ -225,6 +232,24 @@ func (l *loader) list(key string) []string {
 	return out
 }
 
+// origins parses a comma separated list of http(s) origins: no path, query, fragment or user
+// information. They come back lowercased, without a trailing slash.
+func (l *loader) origins(key string) []string {
+	var out []string
+	for _, v := range l.list(key) {
+		u, err := url.Parse(v)
+		switch {
+		case err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil:
+			l.fail("%s must list absolute http(s) origins, got %q", key, v)
+		case (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || strings.ContainsAny(v, "?#"):
+			l.fail("%s entries must have no path, query or fragment, got %q", key, v)
+		default:
+			out = append(out, strings.ToLower(u.Scheme+"://"+u.Host))
+		}
+	}
+	return out
+}
+
 // address returns v parsed as a bare, lowercased email address; key names it in the error.
 func (l *loader) address(key, v string) string {
 	a, err := mail.ParseAddress(v)
@@ -282,43 +307,23 @@ func (l *loader) common(defAddr string) Common {
 	return c
 }
 
-// adminHosts validates KATALOG_COOKIE_DOMAIN and KATALOG_ADMIN_URL against the public URL.
-func (l *loader) adminHosts(publicURL string) (domain, admin string) {
-	covers := func(host string) bool { return host == domain || strings.HasSuffix(host, "."+domain) }
-	pu, _ := url.Parse(publicURL)
-	if v := os.Getenv("KATALOG_COOKIE_DOMAIN"); v != "" {
-		d := strings.ToLower(strings.TrimPrefix(v, "."))
-		switch {
-		case !strings.Contains(d, ".") || strings.ContainsAny(d, ":/@?# ") || strings.HasPrefix(d, ".") || strings.HasSuffix(d, "."):
-			l.fail("KATALOG_COOKIE_DOMAIN must be a bare domain with a dot, like example.org, got %q", v)
-		default:
-			domain = d
-			if !covers(pu.Hostname()) {
-				l.fail("KATALOG_COOKIE_DOMAIN %q must equal the host of KATALOG_PUBLIC_URL or be a parent of it", v)
-				domain = ""
-			}
-		}
-	}
-	v := os.Getenv("KATALOG_ADMIN_URL")
+// cookieDomain validates KATALOG_COOKIE_DOMAIN against the public URL.
+func (l *loader) cookieDomain(publicURL string) string {
+	v := os.Getenv("KATALOG_COOKIE_DOMAIN")
 	if v == "" {
-		return domain, ""
+		return ""
 	}
-	u, err := url.Parse(v)
+	pu, _ := url.Parse(publicURL)
+	d := strings.ToLower(strings.TrimPrefix(v, "."))
 	switch {
-	case err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil:
-		l.fail("KATALOG_ADMIN_URL must be an absolute http(s) URL, got %q", v)
-	case (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || strings.Contains(v, "?") || strings.Contains(v, "#"):
-		l.fail("KATALOG_ADMIN_URL must have no path, query or fragment, got %q", v)
-	case u.Scheme != pu.Scheme:
-		l.fail("KATALOG_ADMIN_URL must use the same scheme as KATALOG_PUBLIC_URL (%s), got %q", pu.Scheme, v)
-	case os.Getenv("KATALOG_COOKIE_DOMAIN") == "":
-		l.fail("KATALOG_COOKIE_DOMAIN is required when KATALOG_ADMIN_URL is set")
-	case domain != "" && !covers(strings.ToLower(u.Hostname())):
-		l.fail("KATALOG_ADMIN_URL host must be within KATALOG_COOKIE_DOMAIN %q, got %q", domain, v)
-	default:
-		admin = strings.TrimRight(v, "/")
+	case !strings.Contains(d, ".") || strings.ContainsAny(d, ":/@?# ") || strings.HasPrefix(d, ".") || strings.HasSuffix(d, "."):
+		l.fail("KATALOG_COOKIE_DOMAIN must be a bare domain with a dot, like example.org, got %q", v)
+		return ""
+	case pu.Hostname() != d && !strings.HasSuffix(pu.Hostname(), "."+d):
+		l.fail("KATALOG_COOKIE_DOMAIN %q must equal the host of KATALOG_PUBLIC_URL or be a parent of it", v)
+		return ""
 	}
-	return domain, admin
+	return d
 }
 
 func LoadAPI() (API, error) {
@@ -397,7 +402,8 @@ func LoadAPI() (API, error) {
 		l.fail("KATALOG_GIT_INTERNAL_URL and KATALOG_INTERNAL_SECRET must be set together")
 	}
 
-	c.CookieDomain, c.AdminURL = l.adminHosts(c.PublicURL)
+	c.CookieDomain = l.cookieDomain(c.PublicURL)
+	c.ExtraOrigins = l.origins("KATALOG_EXTRA_ORIGINS")
 
 	se := &c.Search
 	se.EmbeddingsURL = strings.TrimRight(l.httpURL("KATALOG_EMBEDDINGS_URL"), "/")
@@ -427,6 +433,8 @@ func LoadAPI() (API, error) {
 	if strings.ContainsAny(c.CLIInstall, "\r\n") || len(c.CLIInstall) > 500 {
 		l.fail("KATALOG_CLI_INSTALL must be a single line of at most 500 characters")
 	}
+	c.AI = l.ai()
+	c.SecretsKey = l.secretsKey()
 	return c, l.err()
 }
 

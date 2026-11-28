@@ -316,4 +316,64 @@ describe('Events', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(events.reconnecting()).toBe(true);
   });
+
+  // follow-agent design.md Decision 6
+  it('reconnects at once with ?follow=1 on setFollow(true), and back without it', () => {
+    const events = start();
+    sources[0].emit('hello');
+    events.setFollow(true);
+    expect(events.follow()).toBe(true);
+    expect(sources[0].readyState).toBe(2);
+    expect(last(sources).url).toBe('/api/v1/events?follow=1');
+    events.setFollow(true);
+    expect(sources.length).toBe(2);
+    events.setFollow(false);
+    expect(sources.map((s) => s.url)).toEqual(['/api/v1/events', '/api/v1/events?follow=1', '/api/v1/events']);
+  });
+
+  it('opens no stream on setFollow for an anonymous visitor, and follows on the next sign-in', () => {
+    const events = start(null);
+    events.setFollow(true);
+    expect(sources).toEqual([]);
+    session.me.set({ ...BOB });
+    TestBed.tick();
+    expect(sources.map((s) => s.url)).toEqual(['/api/v1/events?follow=1']);
+  });
+
+  it('keeps follow over sign-out (FollowAgent turns it off)', () => {
+    const events = start();
+    events.setFollow(true);
+    session.me.set(null);
+    TestBed.tick();
+    expect(events.follow()).toBe(true);
+  });
+
+  it('calls onNavigate for each navigate event at once, also in a hidden tab, never for hello', () => {
+    const events = start();
+    events.setFollow(true);
+    const got: unknown[] = [];
+    const off = events.onNavigate((e) => got.push(e));
+    visibility = 'hidden';
+    last(sources).emit('hello', { stream: 's1', follow: true });
+    last(sources).emit('navigate', { path: '/dashboard', label: 'Dashboard', client: 'Claude Code' });
+    last(sources).emit('navigate', { path: '/katas/mine', label: 'My katas', client: null });
+    expect(got).toEqual([
+      { path: '/dashboard', label: 'Dashboard', client: 'Claude Code' },
+      { path: '/katas/mine', label: 'My katas', client: null },
+    ]);
+    off();
+    last(sources).emit('navigate', { path: '/dashboard', label: 'Dashboard', client: null });
+    expect(got.length).toBe(2);
+  });
+
+  it('listens to navigate on every new stream and ignores navigate without a path', () => {
+    const events = start();
+    const got: unknown[] = [];
+    events.onNavigate((e) => got.push(e));
+    events.setFollow(true);
+    last(sources).emit('navigate', { label: 'x' });
+    expect(got).toEqual([]);
+    last(sources).emit('navigate', { path: '/dashboard', label: 'Dashboard', client: null });
+    expect(got.length).toBe(1);
+  });
 });

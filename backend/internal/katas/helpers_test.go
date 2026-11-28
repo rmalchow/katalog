@@ -25,6 +25,7 @@ const exampleDir = "../../../examples/katas/go-worker-pool"
 type fakeReader struct {
 	mu         sync.Mutex
 	trees      map[string]string // object id → directory
+	fss        map[string]fs.FS  // object id → tree, for entries a directory cannot hold (submodules)
 	refs       []repos.Ref
 	treeErr    error // returned by Tree when set
 	quarantine string
@@ -42,6 +43,9 @@ func (f *fakeReader) Tree(_ context.Context, _ uuid.UUID, rev, quarantine string
 	f.quarantine = quarantine
 	if f.treeErr != nil {
 		return nil, "", f.treeErr
+	}
+	if fsys, ok := f.fss[rev]; ok {
+		return fsys, rev, nil
 	}
 	dir, ok := f.trees[rev]
 	if !ok {
@@ -63,16 +67,19 @@ func (f *fakeReader) tag(name, dir string) string {
 // oid is a fake 40-hex object id.
 func oid(n int) string { return fmt.Sprintf("%040x", n) }
 
-// newTestService wires repos (with a fake git binary that accepts repo creation) and katas on a
+// newTestService wires repos (with a fake git binary that accepts repo creation and removal) and katas on a
 // fresh schema, with the reader replaced by a fake.
 func newTestService(t *testing.T) (*Service, *fakeReader) {
 	t.Helper()
 	git := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPut {
+		switch r.Method {
+		case http.MethodPut:
+			w.WriteHeader(http.StatusCreated)
+		case http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		default:
 			http.Error(w, "unexpected", http.StatusTeapot)
-			return
 		}
-		w.WriteHeader(http.StatusCreated)
 	}))
 	t.Cleanup(git.Close)
 	rs := repos.New(dbtest.New(t), repos.Config{PublicURL: "https://www.katalog.test",

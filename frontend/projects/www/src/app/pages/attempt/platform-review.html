@@ -1,0 +1,94 @@
+@let r = review();
+@let d = details();
+<div class="head">
+  <span class="label">
+    <strong>Platform AI review</strong>
+    @if (d) { <span class="muted" data-testid="model-label"> · {{ d.modelLabel }}</span> }
+  </span>
+  <kt-time [value]="r.createdAt" />
+  <span class="kit-num">{{ r.met }} of {{ r.total }}</span>
+  <kt-badge [tone]="trust[r.trust].tone">{{ trust[r.trust].label }}</kt-badge>
+  <kt-badge [tone]="verdict[r.verdict].tone" [icon]="r.verdict === 'passed' ? 'ok' : 'alert'">{{ verdict[r.verdict].label }}</kt-badge>
+  @if (r.deciding) { <kt-badge tone="info">Deciding</kt-badge> }
+</div>
+
+@if (notices().length || escalation() || lowConfidence()) {
+  <div class="notices">
+    @for (n of notices(); track $index) {
+      <kt-notice [tone]="n.tone" [attr.data-flag]="n.kind"><span class="md" [innerHTML]="n.html"></span></kt-notice>
+    }
+    @if (escalation(); as e) {
+      <kt-notice tone="info" data-testid="escalated">
+        Escalated: {{ e.fromModel }} was not sure (confidence {{ e.fromConfidence }}), so {{ e.model }} reviewed this submission again. This is its review.
+      </kt-notice>
+    }
+    @if (lowConfidence()) {
+      <kt-notice tone="warn" data-testid="low-confidence">
+        The reviewer was not sure about some checks. Consider requesting a human review.
+        @if (humanRequest()) {
+          <button ktAction kind="text" type="button" data-testid="low-confidence-request" (click)="requestHuman.emit()">Request a human review</button>
+        }
+      </kt-notice>
+    }
+  </div>
+}
+
+@if (summary()) {
+  <div class="md summary" data-testid="platform-summary" [innerHTML]="md(summary())"></div>
+}
+
+@if (d) {
+  <ul class="objectives">
+    @for (o of d.objectives; track o.id) {
+      <li [attr.data-objective]="o.id">
+        <div class="objective">
+          <kt-icon [class.tone-ok]="o.met" [class.tone-bad]="!o.met" [name]="o.met ? 'ok' : 'alert'" [label]="o.met ? 'Met' : 'Not met'" />
+          <span>
+            <strong>{{ title(o.id) }}</strong>
+            @if (o.comment) { <span class="md" [innerHTML]="md(o.comment)"></span> }
+          </span>
+        </div>
+        <details>
+          <summary>{{ o.checks.length }} {{ o.checks.length === 1 ? 'check' : 'checks' }}</summary>
+          <ol class="checks">
+            @for (c of o.checks; track c.index) {
+              <li [attr.data-check]="c.ref">
+                <div class="check-head">
+                  <kt-icon [class.tone-ok]="c.satisfied" [class.tone-bad]="!c.satisfied" [name]="c.satisfied ? 'ok' : 'alert'" [label]="c.satisfied ? 'Satisfied' : 'Not satisfied'" />
+                  <span class="check-text">{{ c.text }}</span>
+                  @if (c.claimed && !c.satisfied) {
+                    <kt-badge tone="warn" data-testid="evidence-rejected">Claimed, but evidence rejected</kt-badge>
+                  }
+                </div>
+                @if (c.reasoning) { <div class="md reasoning" [innerHTML]="md(c.reasoning)"></div> }
+                @if (c.evidence.length) {
+                  <ul class="evidence" aria-label="Evidence">
+                    @for (e of c.evidence; track $index) {
+                      <li class="kit-mono" [class.rejected]="!e.valid">
+                        {{ where(e.path, e.lines) }}@if (!e.valid) { <span class="muted"> (rejected)</span> }
+                      </li>
+                    }
+                  </ul>
+                }
+              </li>
+            }
+          </ol>
+        </details>
+      </li>
+    }
+  </ul>
+
+  @if (recommendations().length) {
+    <h4>Recommendations</h4>
+    <ol class="recommendations">
+      @for (x of recommendations(); track $index) {
+        <li [attr.data-priority]="x.priority">
+          <kt-badge [tone]="priority[x.priority].tone">{{ priority[x.priority].label }}</kt-badge>
+          {{ title(x.objective) }}
+          @if (x.path) { · <span class="kit-mono">{{ where(x.path, x.lines) }}</span> }
+          <div class="md hint" [innerHTML]="md(x.hint)"></div>
+        </li>
+      }
+    </ol>
+  }
+}

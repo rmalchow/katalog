@@ -6,7 +6,6 @@ import { DangerOp, DangerZone } from './danger-zone';
 import { Dialog } from './dialog';
 import { Field } from './field';
 import { SearchInput } from './filter-bar';
-import { More } from './more';
 import { List, type ListState, Row } from './list';
 
 const settle = async (f: { whenStable(): Promise<unknown> }) => {
@@ -17,7 +16,7 @@ const settle = async (f: { whenStable(): Promise<unknown> }) => {
 @Component({
   imports: [List, Row],
   template: `
-    <kt-list label="Users" [state]="state()" [count]="rows().length" [filtered]="filtered()" (clear)="cleared()">
+    <kt-list label="Users" [state]="state()" [count]="rows().length" [filtered]="filtered()" [illustration]="drawing()" (clear)="cleared()">
       <div head>Handle</div>
       @for (r of rows(); track r) {
         <li ktRow [link]="['/users', r]">{{ r }}<span secondary>sub</span></li>
@@ -29,6 +28,7 @@ class ListHost {
   readonly state = signal<ListState>('loading');
   readonly rows = signal<string[]>([]);
   readonly filtered = signal(false);
+  readonly drawing = signal<'empty' | null>(null);
   readonly cleared = vi.fn();
 }
 
@@ -49,10 +49,15 @@ describe('List', () => {
     f.componentInstance.state.set('ready');
     await settle(f);
     expect(el.querySelector('.kt-list-empty')?.textContent).toContain('Nothing here yet.');
+    expect(el.querySelector('.kt-list-empty kt-illustration')).toBeNull();
+    f.componentInstance.drawing.set('empty');
+    await settle(f);
+    expect(el.querySelector('.kt-list-empty kt-illustration')?.getAttribute('data-name')).toBe('empty');
 
     f.componentInstance.filtered.set(true);
     await settle(f);
     expect(el.querySelector('.kt-list-empty')?.textContent).toContain('No matches');
+    expect(el.querySelector('.kt-list-empty kt-illustration')).not.toBeNull();
     el.querySelector<HTMLButtonElement>('.kt-list-empty button')!.click();
     expect(f.componentInstance.cleared).toHaveBeenCalledTimes(1);
 
@@ -220,16 +225,4 @@ describe('Dialog size', () => {
     await settle(g);
     expect(document.querySelector('.panel')?.getAttribute('data-size')).toBe('m');
   });
-});
-
-describe('More', () => {
-  const text = (total: number | null) => {
-    const f = TestBed.createComponent(More);
-    f.componentRef.setInput('shown', 20);
-    if (total !== null) f.componentRef.setInput('total', total);
-    f.detectChanges();
-    return (f.nativeElement.querySelector('span') as HTMLElement).textContent?.replace(/\s+/g, ' ').trim();
-  };
-  it('shows the count alone without a total', () => expect(text(null)).toBe('Showing 20'));
-  it('shows the count of the total', () => expect(text(134)).toBe('Showing 20 of 134'));
 });

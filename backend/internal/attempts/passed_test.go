@@ -24,8 +24,8 @@ func addAttempt(t *testing.T, f *fixture, owner *identity.User, v *katas.KataVer
 	a := &Attempt{KataID: v.KataID, KataVersionID: v.ID, Status: status}
 	a.ID = r.ID
 	if status == StatusPassed {
-		now := time.Now()
-		a.PassedAt = &now
+		now, trust := time.Now(), "self_reported" // attempts_passed_trust: a passed attempt has a trust
+		a.PassedAt, a.PassedTrust = &now, &trust
 	}
 	if err := f.s.DB.Create(a).Error; err != nil {
 		t.Fatal(err)

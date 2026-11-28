@@ -5,8 +5,12 @@ description: Use when the learner wants a new kata, asks what to practise next, 
 
 # Find a kata
 
-1. If the goal or level is unclear, ask the learner what they want to practise and how experienced
-   they are (one or two short questions, not a questionnaire).
+1. Read the workspace's objective: the `objective` field of `.katalog/workspace.json` at the
+   workspace root, e.g. `"I want to learn Python"` (empty when the learner set none). When it is set,
+   don't ask what to practise; prefer katas that serve the objective unless the learner asks for
+   something else now. If the goal or level is still unclear, ask the learner what they want to
+   practise and how experienced they are (one or two short questions in chat). If you need more to pick well (experience, goals,
+   a quick quiz), use a questionnaire (skill `katalog-ask`) instead of a list of questions in chat.
 2. Search with words and filters, leaving out katas the learner has already passed:
 
    ```
@@ -17,7 +21,7 @@ description: Use when the learner wants a new kata, asks what to practise next, 
    `advanced`), `--max-minutes`, `--owner` (`katalog` for official katas), `--limit`. Without a
    shell, use the `katalog` MCP server's `search_katas` tool (`forMe: true`).
 3. Present one to three katas: reference (`owner/name`), title, summary, difficulty and estimated
-   time. Say in one line why each fits.
+   time. Say in one line why each fits, naming the workspace objective when it is set.
 4. Let the learner choose. Do not start one on your own; once they picked, use the skill
    `katalog-start`.
 

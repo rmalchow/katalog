@@ -135,10 +135,18 @@ func (s *Service) PatchInstance(w http.ResponseWriter, r *http.Request) {
 				return &settingsError{http.StatusConflict, "last_sign_in_method", "no active admin can sign in with an OIDC provider"}
 			}
 		}
-		err := tx.Model(&cur).Select("name", "password_auth", "self_signup", "imprint_url", "privacy_url", "profile_visibility").
-			Updates(next).Error
+		changes := instanceChanges(cur, next)
+		if len(changes) == 0 {
+			out = cur
+			return nil
+		}
+		if err := tx.Model(&cur).Select("name", "password_auth", "self_signup", "imprint_url", "privacy_url", "profile_visibility").
+			Updates(next).Error; err != nil {
+			return err
+		}
 		out = next
-		return err
+		actor, _ := UserFrom(r.Context())
+		return instance.Record(r.Context(), tx, actor.ID, actor.Handle, changes)
 	})
 	var se *settingsError
 	switch {
@@ -149,4 +157,22 @@ func (s *Service) PatchInstance(w http.ResponseWriter, r *http.Request) {
 	default:
 		httpx.WriteJSON(w, http.StatusOK, toAdminInstance(out))
 	}
+}
+
+// instanceChanges lists the fields that differ between cur and next for the settings history
+// (ai-provider design.md Decision 8).
+func instanceChanges(cur, next instance.Settings) []instance.Change {
+	var out []instance.Change
+	add := func(field string, old, new any) {
+		if old != new {
+			out = append(out, instance.Change{Field: field, Old: old, New: new})
+		}
+	}
+	add("name", cur.Name, next.Name)
+	add("passwordAuth", cur.PasswordAuth, next.PasswordAuth)
+	add("selfSignup", cur.SelfSignup, next.SelfSignup)
+	add("legal.imprint", cur.ImprintURL, next.ImprintURL)
+	add("legal.privacy", cur.PrivacyURL, next.PrivacyURL)
+	add("profileVisibility", cur.ProfileVisibility, next.ProfileVisibility)
+	return out
 }

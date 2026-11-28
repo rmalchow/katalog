@@ -1,0 +1,26 @@
+:host { display: flex; flex-direction: column; gap: var(--space-5); }
+p, h3 { margin: 0; }
+h3 { font-size: var(--font-size-m); }
+.locked { margin-left: var(--space-2); color: var(--color-text-muted); font-size: var(--font-size-s); font-weight: 400; }
+.field-error { color: var(--color-danger); font-size: var(--font-size-s); }
+
+.key { display: flex; flex-direction: column; gap: var(--space-2); }
+.key-label { color: var(--color-text-muted); font-size: var(--font-size-s); font-weight: 500; }
+.key-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+.models { display: flex; flex-direction: column; gap: var(--space-2); }
+.models ol { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.models li { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-m); }
+.model-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.model-head code { overflow-wrap: anywhere; }
+.model-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-left: auto; }
+.prices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.prices label { display: flex; flex-direction: column; gap: var(--space-1); flex: 1 1 7rem; color: var(--color-text-muted); font-size: var(--font-size-s); }
+
+.spend { display: flex; flex-direction: column; gap: var(--space-2); }
+.table-scroll { max-width: 100%; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: var(--space-2); text-align: start; vertical-align: top; border-top: 1px solid var(--color-border); }
+thead th { border-top: 0; color: var(--color-text-muted); font-size: var(--font-size-s); font-weight: 600; }
+td { overflow-wrap: anywhere; }
+.small { font-size: var(--font-size-s); }

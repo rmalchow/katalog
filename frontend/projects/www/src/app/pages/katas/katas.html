@@ -1,56 +1,36 @@
-<kt-page heading="Katas" lede="Search the catalogue">
-  <kt-list label="Katas" [state]="state()" [error]="error()" [busy]="loading() && !!last()"
-           [count]="last() ? rows().length : null" emptyText="No katas match." [filtered]="active()"
-           (retry)="retry()" (clear)="clear()">
-    <kt-filter-bar band [formGroup]="form" [active]="active()" (clear)="clear()">
-      <kt-search-input label="Search katas" placeholder="e.g. concurrency for someone coming from python"
-                       [value]="form.controls.q.value" (valueChange)="form.controls.q.setValue($event)"
-                       (committed)="submit()" />
-      <kt-combobox label="Language" tech formControlName="language" [source]="languages" [normalize]="slug" (committed)="submit()" />
-      <kt-combobox label="Tool" tech formControlName="tool" [source]="tools" [normalize]="slug" (committed)="submit()" />
-      <kt-combobox label="Topic" prefix="#" formControlName="topic" [source]="topics" [normalize]="slug" (committed)="submit()" />
-      <kt-combobox label="Difficulty" formControlName="difficulty" [source]="difficulties" [normalize]="level" [display]="capitalised" (committed)="submit()" />
-      <kt-combobox label="Max minutes" inputMode="numeric" formControlName="maxMinutes" [source]="presets" [normalize]="minutes" [display]="atMost" (committed)="submit()" />
-      <kt-combobox label="Owner" prefix="@" formControlName="owner" [source]="owners" [normalize]="ownerName" (committed)="submit()" />
-      @if (session.me()) {
-        <button ktToggle [pressed]="form.controls.forMe.value"
-                (pressedChange)="form.controls.forMe.setValue($event); submit()">Not passed yet</button>
-      }
-      @if (!q()?.trim()) {
-        <kt-segmented label="Sort" [options]="orders" [value]="order()" (valueChange)="sortBy($event)" />
-      }
-    </kt-filter-bar>
-    @if (unavailable()) {
-      <kt-notice band class="semantic-off" icon="info">Semantic search is unavailable right now; results match words only.</kt-notice>
+<kt-list label="Katas" illustration="empty" [state]="list.state()" [error]="list.error()" [busy]="list.busy()"
+         [count]="list.state() === 'ready' ? list.rows().length : null" emptyText="No katas match." [filtered]="active()"
+         (retry)="retry()" (clear)="filters.clear()">
+  <kt-filter-bar band [formGroup]="form" [active]="active()" (clear)="filters.clear()">
+    <kt-search-input label="Search katas" placeholder="e.g. concurrency for someone coming from python"
+                     [value]="form.controls.q.value" (valueChange)="form.controls.q.setValue($event)"
+                     (committed)="filters.submit()" />
+    <kt-combobox label="Language" tech formControlName="language" [source]="filters.languages" [normalize]="filters.slug" (committed)="filters.submit()" />
+    <kt-combobox label="Tool" tech formControlName="tool" [source]="filters.tools" [normalize]="filters.slug" (committed)="filters.submit()" />
+    <kt-combobox label="Topic" prefix="#" formControlName="topic" [source]="filters.topics" [normalize]="filters.slug" (committed)="filters.submit()" />
+    <kt-combobox label="Difficulty" formControlName="difficulty" [source]="filters.difficulties" [normalize]="filters.level" [display]="filters.capitalised" (committed)="filters.submit()" />
+    <kt-combobox label="Max minutes" inputMode="numeric" formControlName="maxMinutes" [source]="filters.presets" [normalize]="filters.minutes" [display]="filters.atMost" (committed)="filters.submit()" />
+    <kt-combobox label="Owner" prefix="@" formControlName="owner" [source]="filters.owners" [normalize]="filters.ownerName" (committed)="filters.submit()" />
+    @if (session.me()) {
+      <button ktToggle [pressed]="forMe() === 'true'"
+              (pressedChange)="filters.set('forMe', $event ? 'true' : null)">Not passed yet</button>
     }
+    @if (!q()?.trim()) {
+      <kt-segmented label="Sort" [options]="filters.orders" [value]="order()" (valueChange)="filters.sortBy($event)" />
+    }
+    <kt-pager top [page]="list.page()" [pages]="list.last()" [size]="list.size()" [total]="list.total()" [shown]="list.rows().length" (pageChange)="list.goTo($event)" />
+  </kt-filter-bar>
+  @if (unavailable()) {
+    <kt-notice band class="semantic-off" icon="info">Semantic search is unavailable right now; results match words only.</kt-notice>
+  }
 
-    @for (r of rows(); track r.kata.id) {
-      <li ktRow [link]="['/katas', r.kata.owner, r.kata.name]">
-        @if (lead(r.kata); as t) { <kt-tech-icon media decorative [value]="t" /> } @else { <kt-icon media name="kata" /> }
-        <span class="head">
-          <span class="title">{{ r.kata.title || r.kata.name }}</span>
-          <span class="by">{{ r.kata.owner }}@if (r.kata.latestVersion; as v) { · {{ v.version }}}</span>
-        </span>
-        @if (r.kata.summary) { <div secondary>{{ r.kata.summary }}</div> }
-        @if (r.kata.difficulty; as d) { <kt-badge end>{{ d }}</kt-badge> }
-        @if (r.kata.estimatedMinutes; as m) { <span end class="kit-num">{{ m }} min</span> }
-        @if (r.kata.draft) { <kt-badge end>Draft</kt-badge> }
-      </li>
-    }
+  @for (r of list.rows(); track r.kata.id) {
+    <li ktKataRow [kata]="r.kata"></li>
+  }
 
-    @if (moreError(); as e) {
-      <div foot class="more-error">
-        <kt-error-alert [error]="e" />
-        <button ktAction type="button" (click)="loadMore()">Retry</button>
-      </div>
-    }
-    <!-- One @if with one root element: only then is the block projected into kt-list's [foot] slot. -->
-    @if (rows().length ? last() : null; as l) {
-      <div foot class="foot">
-        <kt-more [class.capped]="capped(l)" [shown]="rows().length" [total]="l.total" [hasMore]="l.nextOffset !== null"
-                 [busy]="loadingMore()" (more)="loadMore()" />
-        @if (capped(l)) { <span class="muted">— narrow the search to see more</span> }
-      </div>
-    }
-  </kt-list>
-</kt-page>
+  <!-- On the last reachable page the search may hold more than the api pages to (design.md Decision 8). -->
+  <kt-pager foot [page]="list.page()" [pages]="list.last()" [size]="list.size()" [total]="list.total()" [shown]="list.rows().length"
+            [busy]="list.busy()" (pageChange)="list.goTo($event)">
+    @if (list.capped() && list.page() === list.last()) { <span class="capped"> — narrow the search to see more</span> }
+  </kt-pager>
+</kt-list>

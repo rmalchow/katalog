@@ -3,11 +3,12 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, RouterOutlet, provideRouter } from '@angular/router';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EVENT_SOURCE, Events, type EventSourceLike } from '../../events';
 import { InstanceInfo } from '../../instance';
 import type { Instance, Me } from '../../models';
 import { Session } from '../../session';
+import { Theme } from '../../theme';
 import type { NavSection } from './nav';
 import { Shell, type ShellLayout } from './shell';
 
@@ -17,7 +18,7 @@ class Page {}
 @Component({
   imports: [Shell, RouterOutlet],
   template: `
-    <kt-shell brand="Katalog admin" [brandSub]="sub()" [nav]="nav" [layout]="layout()" [footerLinks]="footerLinks()">
+    <kt-shell brand="Katalog admin" [brandSub]="sub()" [nav]="nav()" [layout]="layout()" [footerLinks]="footerLinks()">
       <a topbar href="/signin">Sign in</a>
       <router-outlet />
     </kt-shell>
@@ -27,7 +28,7 @@ class Host {
   readonly layout = signal<ShellLayout>('app');
   readonly sub = signal<string | null>(null);
   readonly footerLinks = signal<{ label: string; link: string }[]>([]);
-  readonly nav: NavSection[] = [
+  readonly nav = signal<NavSection[]>([
     {
       label: 'Learn',
       entries: [
@@ -37,7 +38,7 @@ class Host {
         { label: 'Admin', icon: 'shield', href: 'https://admin.example.org' },
       ],
     },
-  ];
+  ]);
 }
 
 describe('Shell', () => {
@@ -91,6 +92,54 @@ describe('Shell', () => {
     expect(el.querySelector('button[aria-controls]')).toBeNull();
   });
 
+  it('renders nothing of a side nav without sections: no column, no toggle, no drawer', async () => {
+    const { fixture, el } = await render();
+    fixture.componentInstance.nav.set([]);
+    await fixture.whenStable();
+    expect(el.querySelector('nav')).toBeNull();
+    expect(el.querySelector('#kt-sidenav, button[aria-controls="kt-sidenav"]')).toBeNull();
+    expect(el.querySelector('kt-shell')?.classList).not.toContain('has-nav');
+  });
+
+  it('has the theme button in the bar only while signed out', async () => {
+    const { el } = await render();
+    expect(el.querySelector('.top kt-theme-button')).not.toBeNull();
+    TestBed.inject(Session).me.set({ handle: 'bob' } as Me);
+    TestBed.tick();
+    expect(el.querySelector('kt-theme-button')).toBeNull();
+  });
+
+  it('signed in, offers the theme in the user menu as radio items and Sign out last', async () => {
+    const theme = TestBed.inject(Theme);
+    theme.set('system');
+    TestBed.inject(Session).me.set({ handle: 'bob' } as Me);
+    const signOut = vi.spyOn(TestBed.inject(Session), 'signOut').mockResolvedValue();
+    const { el, fixture } = await render();
+    await until(() => el.querySelector('kt-user-menu button'));
+    const open = async () => {
+      el.querySelector<HTMLButtonElement>('kt-user-menu button')!.click();
+      await fixture.whenStable();
+      await until(() => document.querySelector('[role^="menuitem"]'));
+      return [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+    };
+    let items = await open();
+    expect(items.map((i) => [i.textContent?.trim(), i.getAttribute('role'), i.getAttribute('aria-checked')])).toEqual([
+      ['System', 'menuitemradio', 'true'],
+      ['Light', 'menuitemradio', 'false'],
+      ['Dark', 'menuitemradio', 'false'],
+      ['Sign out', 'menuitem', null],
+    ]);
+    expect(document.querySelector('[role="group"][aria-label="Theme"]')?.querySelectorAll('[role="menuitemradio"]').length).toBe(3);
+    items[2].click();
+    await fixture.whenStable();
+    expect(theme.choice()).toBe('dark');
+    items = await open();
+    expect(items.find((i) => i.getAttribute('aria-checked') === 'true')?.textContent?.trim()).toBe('Dark');
+    items[3].click();
+    expect(signOut).toHaveBeenCalled();
+    theme.set('system');
+  });
+
   it('flips aria-expanded on the toggle and closes on Escape', async () => {
     const { fixture, el } = await render();
     const toggle = el.querySelector<HTMLButtonElement>('button[aria-controls="kt-sidenav"]')!;
@@ -109,6 +158,16 @@ describe('Shell', () => {
     expect(first?.classList.contains('skip-link')).toBe(true);
     (first as HTMLAnchorElement).click();
     expect(document.activeElement?.textContent).toBe('Page');
+  });
+
+  it('keeps focus when the navigation carries state keepFocus', async () => {
+    const { fixture, el } = await render('/katas');
+    const router = TestBed.inject(Router);
+    const probe = el.querySelector<HTMLAnchorElement>('.top a[href="/signin"]')!;
+    probe.focus();
+    await router.navigateByUrl('/approvals', { state: { keepFocus: true } });
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(probe);
   });
 
   it('shows the sub-label only when the brand does not already say it', async () => {
@@ -138,9 +197,9 @@ describe('Shell', () => {
     TestBed.inject(Session).me.set({ handle: 'bob' } as Me);
     TestBed.inject(InstanceInfo).instance.set({ legal: { imprint: '/imprint', privacy: '' } } as Instance);
     const { el } = await render();
-    await until(() => el.querySelector('kt-user-menu [aria-label="Account menu"]'));
+    await until(() => el.querySelector('kt-user-menu [aria-label="Account menu, @bob"]'));
     expect(el.querySelector('kt-user-menu')?.textContent).toContain('@bob');
-    expect(el.querySelector('[aria-label="Account menu"]')).not.toBeNull();
+    expect(el.querySelector('kt-user-menu kt-avatar')).not.toBeNull();
     expect(Array.from(el.querySelectorAll('footer a')).map((a) => a.textContent)).toEqual(['Imprint']);
     expect(el.querySelector('.top a[href="/signin"]')).not.toBeNull();
   });

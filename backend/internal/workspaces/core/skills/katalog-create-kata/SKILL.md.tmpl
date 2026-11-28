@@ -9,7 +9,9 @@ Needs a shell with the `katalog` CLI and git; the MCP server has no authoring to
 
 ## Design first (agree before writing files)
 
-1. Ask who it is for and what they can do at the end. A good kata:
+1. Ask who it is for and what they can do at the end. The workspace's objective (`objective` in
+   `.katalog/workspace.json` at the workspace root) hints at what the user knows and is learning; use
+   it as a starting point for these questions, never as a requirement for the kata. A good kata:
    - practises one idea in 15 to 90 minutes; split bigger ideas into several katas;
    - has 1 to 4 objectives, each with checks a reviewer can judge from the code alone
      ("Run returns one result per job"), not taste ("the code is clean");
@@ -31,6 +33,13 @@ Needs a shell with the `katalog` CLI and git; the MCP server has no authoring to
    and `README.md`. `init` never overwrites them; to change the licence later, edit `license` in
    `katalog.yaml`.
 
+Wrong name? Do not create a second draft: run `katalog kata rename <new-name>` in the kata folder.
+It renames the kata (old URLs redirect) and points the folder's `origin` at the new clone URL; the
+folder keeps its name, rename it yourself if you like.
+
+Abandoned drafts: never delete one on your own. Ask the user, and only on their explicit yes run
+`katalog kata delete <owner>/<name> --yes`. Deleting is permanent.
+
 ## Write
 
 6. `katalog.yaml`: title, summary, authors, licence, languages/tools, topics, difficulty,
@@ -40,7 +49,10 @@ Needs a shell with the `katalog` CLI and git; the MCP server has no authoring to
    done. Do not give away the solution.
 8. Optional `TEACHER.md`, referenced as `instructions.teacher: {file: TEACHER.md}`: hints in
    order, common mistakes, what to hold back. Learners can read it on the kata page; it guides
-   their AI, it is not a secret.
+   their AI, it is not a secret. Teacher notes may tell the AI to ask questions at a point (a
+   self-assessment before starting, a short quiz, reflection after a pass); the AI asks them as a
+   Katalog questionnaire (skill `katalog-ask`). Describe the questions in `TEACHER.md`; there is no
+   questionnaire field in `katalog.yaml`.
 9. Starter files: everything in the repository is handed to the learner.
 10. `katalog kata validate` until it exits 0. Errors read `katalog.yaml:<line>: <path>: <message>`.
 
@@ -48,15 +60,39 @@ Needs a shell with the `katalog` CLI and git; the MCP server has no authoring to
 
 11. `git add -A && git commit -m "…" && git push origin main`. Still a draft; nothing is published.
 
+## Check (when the instance runs kata checks)
+
+12. Run `katalog kata check` in the kata folder. Before the first check, tell the user once what its
+    first lines say: the kata's text and files, also of a private kata, are sent to the instance's AI
+    provider. If it says kata checks are not enabled, skip this section.
+13. Go through every finding and its recommendation (the `→` line) with the user. Fix every FLAG
+    (safety) finding before publishing: a version with one is held for an admin instead of being
+    published. Propose fixes for ADVICE. Never hide or reword text just to get past the check: the
+    check exists for the learners' agents that will read the kata. After fixing, commit,
+    `git push origin main` and check again (10 checks a day; an unchanged commit is not checked twice).
+
 ## Publish (only with the user's explicit yes)
 
-12. Tell the user: publishing makes the kata visible to everyone on the instance; a version can
-    never be changed or removed, fixes become new versions. Ask whether to publish now and wait
-    for an explicit yes. Do not tag before.
-13. `git tag v1.0.0 && git push origin v1.0.0`.
-14. If the push is rejected, lines like
+14. Encourage publishing: a draft helps nobody but its author, while a published kata is what other
+    learners find, start and learn from, and its attempts, stars and reviews show the author how it
+    lands. A first version need not be perfect; fixes simply become `v1.0.1`, `v1.1.0`. Then tell the
+    user plainly: publishing makes the kata visible to everyone on the instance, and a version can
+    never be changed or removed. When the instance runs kata checks, the version is published only once
+    its check passes (at once when the tagged commit was just checked). Ask whether to publish now
+    and wait for an explicit yes. Do not tag before. If they want to wait, say what is still missing
+    in their eyes and offer to finish it now.
+15. `git tag v1.0.0 && git push origin v1.0.0`.
+16. If the push is rejected, lines like
     `remote: katalog: refs/tags/v1.0.0: katalog.yaml:9: license: …` name each problem. Nothing was
     published; the tag exists only locally. Fix, commit, `git push origin main`,
     `git tag -f v1.0.0`, push the tag again.
-15. Accepted: the kata page is {{.Instance.URL}}/katas/<owner>/<name>. For later changes use the
-    skill `katalog-contribute`.
+17. Accepted: run `katalog kata checks --version v1.0.0 --wait` and act on what it says:
+    - **published**: give the user the kata page {{.Instance.URL}}/katas/<owner>/<name> and the
+      recommendations to consider for a later version;
+    - **held** (exit 1, `version_held`): show the findings with their recommendations, propose fixes
+      and a new version (`v1.0.1`), and say that an admin can also release it;
+    - **waiting for the check** (the checking service is unavailable): say so; it is checked
+      automatically later or an admin releases it, nothing to do now. "Still being checked": run the
+      command again.
+    The checks and recommendations stay visible with `katalog kata checks` and on the kata page's
+    Settings tab. For later changes use the skill `katalog-contribute`.

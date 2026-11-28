@@ -1,159 +1,125 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
+import { ReactiveFormsModule } from '@angular/forms';
 import {
   ApiClient,
-  Badge,
+  Combobox,
   CopyCommand,
   Events,
-  Icon,
+  FilterBar,
   List,
-  type ListState,
-  More,
-  Page,
-  Row,
+  PagedList,
+  Pager,
+  SearchInput,
   Section,
+  Segmented,
   Session,
-  TechIcon,
-  leadTech,
-  type KataAttempts,
+  type KataListPage,
   type KataSummary,
+  type SearchSort,
 } from '@katalog/shared';
+import { KataRow } from '../../lists/kata-row';
+import { ListFilters } from '../../lists/list-filters';
 
-const LIMIT = 50;
-const MAX = 100; // the api's maximum page size
-const ATTEMPT_EVENTS = ['attempt.updated', 'submission.created', 'review.posted'];
+const textKeys = ['q', 'language', 'tool', 'topic', 'difficulty', 'maxMinutes'] as const;
+const KATA_EVENTS = ['attempt.updated', 'submission.created', 'review.posted', 'review.requested', 'review.request.withdrawn'];
 
-/** `/katas/mine`, design.md Decision 11: the user's katas including drafts, with attempt counts. */
+/**
+ * `/katas/mine`, the My katas tab: the user's katas including drafts; counts and open review requests
+ * come with the listing (kata-lists design.md Decisions 3, 11). Filters, order and offset paging from
+ * the listing itself, not the search (kata-list-filters design.md Decisions 1, 4).
+ */
 @Component({
-  imports: [Badge, CopyCommand, Icon, List, More, Page, Row, Section, TechIcon],
+  imports: [ReactiveFormsModule, Combobox, CopyCommand, FilterBar, KataRow, List, Pager, SearchInput, Section, Segmented],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <kt-page heading="My katas" lede="Katas you own, drafts included">
-      <kt-list label="My katas" [state]="state()" [error]="error()" [busy]="busy()" [count]="katas().length"
-               (retry)="load(false)">
-        <p empty>You have no katas yet. Write one with the command below.</p>
-        @for (k of katas(); track k.id) {
-          <li ktRow [link]="k.latestVersion ? ['/katas', k.owner, k.name] : undefined">
-            @if (leadTech(k); as t) { <kt-tech-icon media decorative [value]="t" /> } @else { <kt-icon media name="kata" /> }
-            {{ k.title || k.name }}
-            <span secondary>{{ k.owner }}/{{ k.name }} · {{ k.latestVersion?.version ?? 'draft' }}</span>
-            @if (k.draft) { <kt-badge end>Draft</kt-badge> }
-            @if (count(k); as c) { <span end class="kit-num">{{ c.started }} started · {{ c.passed }} passed</span> }
-          </li>
-        }
-        <kt-more foot [shown]="katas().length" [hasMore]="more()" [busy]="busy()" (more)="load(true)" />
-      </kt-list>
+    <kt-list label="My katas" illustration="empty" [state]="list.state()" [error]="list.error()" [busy]="list.busy()"
+             [count]="list.state() === 'ready' ? list.rows().length : null" [filtered]="filters.active()"
+             (retry)="load()" (clear)="filters.clear()">
+      <kt-filter-bar band [formGroup]="filters.form" [active]="filters.active()" (clear)="filters.clear()">
+        <kt-search-input label="Filter your katas" placeholder="Filter your katas by name, title or summary"
+                         [value]="filters.form.controls.q.value" (valueChange)="filters.form.controls.q.setValue($event)"
+                         (committed)="filters.submit()" />
+        <kt-combobox label="Language" tech formControlName="language" [source]="filters.languages" [normalize]="filters.slug" (committed)="filters.submit()" />
+        <kt-combobox label="Tool" tech formControlName="tool" [source]="filters.tools" [normalize]="filters.slug" (committed)="filters.submit()" />
+        <kt-combobox label="Topic" prefix="#" formControlName="topic" [source]="filters.topics" [normalize]="filters.slug" (committed)="filters.submit()" />
+        <kt-combobox label="Difficulty" formControlName="difficulty" [source]="filters.difficulties" [normalize]="filters.level" [display]="filters.capitalised" (committed)="filters.submit()" />
+        <kt-combobox label="Max minutes" inputMode="numeric" formControlName="maxMinutes" [source]="filters.presets" [normalize]="filters.minutes" [display]="filters.atMost" (committed)="filters.submit()" />
+        <kt-segmented label="Sort" [options]="filters.orders" [value]="filters.order()" (valueChange)="filters.sortBy($event)" />
+        <kt-pager top [page]="list.page()" [pages]="list.last()" [size]="list.size()" [total]="list.total()" [shown]="list.rows().length" (pageChange)="list.goTo($event)" />
+      </kt-filter-bar>
+      <p empty>You have no katas yet. Write one with the command below.</p>
+      @for (k of list.rows(); track k.id) {
+        <li ktKataRow mine [kata]="k"></li>
+      }
+      <kt-pager foot [page]="list.page()" [pages]="list.last()" [size]="list.size()" [total]="list.total()" [shown]="list.rows().length"
+                  [busy]="list.busy()" (pageChange)="list.goTo($event)" />
+    </kt-list>
 
-      <kt-section heading="Write a kata" icon="my-katas">
-        <p class="muted">Create a kata skeleton with the CLI, then push it and tag a version to publish it.</p>
-        <kt-copy-command command="katalog kata init my-kata" />
-      </kt-section>
-    </kt-page>
+    <kt-section heading="Write a kata" icon="my-katas">
+      <p class="muted">Create a kata skeleton with the CLI, then push it and tag a version to publish it.</p>
+      <kt-copy-command command="katalog kata init my-kata" />
+    </kt-section>
   `,
-  styles: 'p { margin: 0; }',
+  styles: `
+    /* The list card and the "Write a kata" section are stacked with the page's usual section gap. */
+    :host { display: flex; flex-direction: column; gap: var(--space-5); }
+    p { margin: 0; }
+    kt-search-input { flex: 1 1 100%; }
+  `,
 })
 export class MyKatasPage {
-  protected readonly leadTech = leadTech;
+  readonly q = input<string>();
+  readonly language = input<string>();
+  readonly tool = input<string>();
+  readonly topic = input<string>();
+  readonly difficulty = input<string>();
+  readonly maxMinutes = input<string>();
+  readonly sort = input<string>();
+  readonly page = input<string>();
+  readonly size = input<string>();
   private readonly api = inject(ApiClient);
   private readonly session = inject(Session);
 
-  protected readonly katas = signal<KataSummary[]>([]);
-  protected readonly error = signal<unknown>(null);
-  protected readonly loaded = signal(false);
-  protected readonly busy = signal(false);
-  protected readonly more = signal(false);
-  private readonly events = inject(Events);
-  private readonly stale = new Set<string>();
-  private readonly counts = signal<Record<string, { started: number; passed: number }>>({});
+  protected readonly filters = new ListFilters({
+    path: () => '/katas/mine',
+    form: textKeys,
+    inputs: { q: this.q, language: this.language, tool: this.tool, topic: this.topic, difficulty: this.difficulty, maxMinutes: this.maxMinutes },
+    sort: this.sort,
+    orders: [
+      { value: 'newest', label: 'Newest' },
+      { value: 'title', label: 'Title' },
+      { value: 'popular', label: 'Popular' },
+      { value: 'stars', label: 'Most starred' },
+    ] as { value: SearchSort; label: string }[],
+    request: (p) => ({ ...p, owner: this.session.me()?.handle ?? '' }),
+    facets: { endpoint: '/api/v1/katas/facets', q: true },
+  });
 
-  protected readonly state = computed<ListState>(() => (this.error() ? 'error' : this.loaded() ? 'ready' : 'loading'));
-
-  private refreshAfterLoad = false;
-
-  constructor() {
-    void this.load(false);
-    this.events.on(['kata.version.published'], () => true, () => this.refresh());
-    this.events.on(
-      ATTEMPT_EVENTS,
-      (e) => {
-        const k = this.katas().find((k) => `${k.owner}/${k.name}` === e.kata);
-        if (k) this.stale.add(k.id);
-        return !!k;
-      },
-      () => this.refreshCounts(),
-    );
-  }
-
-  /**
-   * Live refetch: from the start with a limit covering the rows shown, so rows loaded on request stay.
-   * Quiet: no loading state, a failure keeps the list. While a load runs it is deferred until that
-   * load ends (a "Load more" answer refreshes only the next page). A row beyond the api's 100 stays
-   * unrefreshed until "Load more".
-   */
-  protected async refresh(): Promise<void> {
-    if (this.busy()) {
-      this.refreshAfterLoad = true;
-      return;
-    }
-    const limit = Math.min(MAX, Math.max(LIMIT, this.katas().length));
-    try {
-      const r = await this.api.get<{ katas: KataSummary[] }>('/api/v1/katas', {
-        owner: this.session.me()?.handle ?? '',
+  protected readonly list = new PagedList<KataSummary>({
+    id: 'katas.mine',
+    page: this.page,
+    size: this.size,
+    watch: () => [this.filters.apiParams(), this.filters.order()],
+    fetch: async (offset, limit) => {
+      const order = this.filters.order();
+      const r = await this.api.get<KataListPage>('/api/v1/katas', {
+        ...this.filters.apiParams(),
+        ...(order !== 'newest' ? { sort: order } : {}),
+        offset,
         limit,
       });
-      this.katas.set(r.katas);
-      this.more.set(r.katas.length === limit);
-      this.loadCounts(r.katas);
-    } catch {
-      // keep what is shown
-    }
+      return { rows: r.katas, total: r.total ?? 0 };
+    },
+    url: () => ({ commands: ['/katas/mine'], queryParams: this.filters.query() }),
+  });
+
+  constructor() {
+    const events = inject(Events);
+    events.on(['kata.version.published'], () => true, () => this.list.refresh());
+    events.on(KATA_EVENTS, (e) => this.list.rows().some((k) => `${k.owner}/${k.name}` === e.kata), () => this.list.refresh());
   }
 
-  /** Counts of the katas an attempt event named; all of them after a reconnect (`hello`, no event). */
-  private refreshCounts(): void {
-    const all = this.katas();
-    this.loadCounts(this.stale.size ? all.filter((k) => this.stale.has(k.id)) : all);
-    this.stale.clear();
-  }
-
-  /** First page, or (`next`) the page after the last loaded kata. */
-  protected async load(next: boolean): Promise<void> {
-    if (this.busy()) return;
-    this.busy.set(true);
-    this.error.set(null);
-    const after = next ? this.katas().at(-1)?.id : undefined;
-    try {
-      const r = await this.api.get<{ katas: KataSummary[] }>('/api/v1/katas', {
-        owner: this.session.me()?.handle ?? '',
-        limit: LIMIT,
-        ...(after ? { after } : {}),
-      });
-      this.katas.update((k) => (next ? [...k, ...r.katas] : r.katas));
-      this.more.set(r.katas.length === LIMIT);
-      this.loaded.set(true);
-      this.loadCounts(r.katas);
-    } catch (e) {
-      this.error.set(e);
-    } finally {
-      this.busy.set(false);
-      if (this.refreshAfterLoad) {
-        this.refreshAfterLoad = false;
-        void this.refresh();
-      }
-    }
-  }
-
-  // ponytail: one request per published kata of the loaded page (N+1), as on the dashboard; fine for
-  // an author with a handful. Upgrade path: counts in the catalogue listing.
-  private loadCounts(katas: KataSummary[]): void {
-    for (const k of katas.filter((k) => k.latestVersion)) {
-      this.api.get<KataAttempts>(`/api/v1/katas/${encodeURIComponent(k.owner)}/${encodeURIComponent(k.name)}/attempts`, { limit: 1 }).then(
-        (r) => this.counts.update((c) => ({ ...c, [k.id]: { started: r.started, passed: r.passed } })),
-        () => undefined,
-      );
-    }
-  }
-
-  protected count(k: KataSummary): { started: number; passed: number } | undefined {
-    return this.counts()[k.id];
+  protected load(): Promise<void> {
+    return this.list.reload();
   }
 }

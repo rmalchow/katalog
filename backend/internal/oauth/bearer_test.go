@@ -181,6 +181,59 @@ func TestBearerScopeAndSessionOnly(t *testing.T) {
 	}
 }
 
+func TestBearerQuestionnaires(t *testing.T) {
+	s := newTestServer(t)
+	u := createUser(t, s, "alice")
+	_, access, _ := bearerGrant(t, s, u, nil, ScopeKatalog)
+	inner := http.NewServeMux()
+	inner.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
+	h := s.Authenticate(inner, inner)
+	id := "/api/v1/questionnaires/9a3f"
+	for _, rq := range [][2]string{
+		{"PUT", id + "/answers/goroutines"}, {"POST", id + "/submit"}, {"POST", id + "/decline"}, {"DELETE", id},
+	} {
+		bearerWant(t, bearerDo(h, rq[0], rq[1], "Bearer "+access, ""), 403, "session_required")
+	}
+	for _, rq := range [][2]string{
+		{"GET", id}, {"GET", id + "/result"}, {"POST", "/api/v1/questionnaires"}, {"POST", id + "/cancel"},
+		{"GET", id + "/submit"},
+	} {
+		bearerWant(t, bearerDo(h, rq[0], rq[1], "Bearer "+access, ""), 204, "")
+	}
+	// Sessions are not affected.
+	bearerWant(t, bearerDo(h, "DELETE", id, "", ""), 204, "")
+}
+
+func TestClientLabel(t *testing.T) {
+	s := newTestServer(t)
+	u := createUser(t, s, "alice")
+	_, access, _ := bearerGrant(t, s, u, nil, ScopeKatalog)
+	_, pat := bearerPAT(t, s, u, ScopeKatalog)
+	label := func(tok string) *string {
+		_, c, err := s.Verify(t.Context(), tok)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ClientLabel(WithCredential(t.Context(), c))
+	}
+	if l := label(access); l == nil || *l != "Katalog CLI" {
+		t.Fatalf("katalog-cli: %v", l)
+	}
+	if l := label(pat); l == nil || *l != `token "laptop git"` {
+		t.Fatalf("pat: %v", l)
+	}
+	if l := ClientLabel(t.Context()); l != nil {
+		t.Fatalf("no credential: %v", *l)
+	}
+	if l := ClientLabel(WithCredential(t.Context(), &Credential{Kind: "oauth", ClientName: "Claude Code"})); *l != "Claude Code" {
+		t.Fatalf("oauth: %v", *l)
+	}
+	long := strings.Repeat("é", 150)
+	if l := ClientLabel(WithCredential(t.Context(), &Credential{Kind: "oauth", ClientName: long})); len([]rune(*l)) != 100 {
+		t.Fatalf("not cut: %d", len([]rune(*l)))
+	}
+}
+
 func TestBearerPATLastUsedHourly(t *testing.T) {
 	s := newTestServer(t)
 	u := createUser(t, s, "alice")

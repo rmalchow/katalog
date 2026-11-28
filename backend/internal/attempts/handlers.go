@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,6 +14,7 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/httpx"
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/katas"
+	"gitlab.rand0m.me/share/katalog/backend/internal/listing"
 	"gitlab.rand0m.me/share/katalog/backend/internal/manifest"
 	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
 )
@@ -25,9 +28,12 @@ func itoa(n int) string { return strconv.Itoa(n) }
 func fail(w http.ResponseWriter, err error) bool {
 	var bad *BadRequestError
 	var inv *InvalidReviewError
+	var coded *codedError
 	switch {
 	case err == nil:
 		return false
+	case errors.As(err, &coded):
+		httpx.Error(w, coded.status, coded.code, coded.msg)
 	case errors.As(err, &bad):
 		httpx.Error(w, http.StatusBadRequest, "bad_request", bad.Msg)
 	case errors.As(err, &inv):
@@ -36,6 +42,14 @@ func fail(w http.ResponseWriter, err error) bool {
 		httpx.NotFound(w, nil)
 	case errors.Is(err, ErrForbidden):
 		httpx.Error(w, http.StatusForbidden, "forbidden", "not allowed")
+	case errors.Is(err, ErrNotLatest):
+		httpx.Error(w, http.StatusConflict, "not_latest_submission", err.Error())
+	case errors.Is(err, ErrAlreadyReviewed):
+		httpx.Error(w, http.StatusConflict, "already_reviewed", err.Error())
+	case errors.Is(err, ErrNoReviewer):
+		httpx.Error(w, http.StatusConflict, "no_reviewer", err.Error())
+	case errors.Is(err, ErrRequestClosed):
+		httpx.Error(w, http.StatusConflict, "request_closed", err.Error())
 	case errors.Is(err, ErrAlreadySubmitted):
 		httpx.Error(w, http.StatusConflict, "already_submitted", err.Error())
 	case errors.Is(err, ErrUnknownCommit):
@@ -61,45 +75,120 @@ func pathID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 
 // itemRow is an attempt joined with its learner, kata, version and repository.
 type itemRow struct {
-	ID                           uuid.UUID
+	ID, LearnerID                uuid.UUID
 	Learner, KataOwner, KataName string
+	KataOwnerID                  *uuid.UUID
+	KataVisibility               repos.Visibility
 	Major, Minor, Patch          int
 	Manifest                     []byte
 	Name, Status                 string
 	ObjectivesMet                int
 	StartedAt, LastActivityAt    time.Time
 	PassedAt                     *time.Time
+	PassedTrust                  *string
 	SubmissionCount              int
 }
 
 // rows lists attempts matching where (over a, ar, kr), newest activity first unless order is set.
-func (h *Handlers) rows(r *http.Request, where, order string, limit int, args ...any) ([]itemRow, error) {
+// limit nil is no limit (Postgres reads LIMIT NULL as LIMIT ALL).
+func (h *Handlers) rows(r *http.Request, where, order string, limit any, offset int, args ...any) ([]itemRow, error) {
 	var out []itemRow
-	err := h.S.DB.WithContext(r.Context()).Raw(`SELECT a.id, lu.handle AS learner, COALESCE(ku.handle, ?) AS kata_owner,
-			kr.name AS kata_name, v.major, v.minor, v.patch, v.manifest, ar.name, a.status, a.objectives_met,
-			a.created_at AS started_at, GREATEST(a.updated_at, ar.pushed_at) AS last_activity_at, a.passed_at,
-			(SELECT count(*) FROM submissions s WHERE s.attempt_id = a.id) AS submission_count
-		FROM attempts a
-		JOIN repositories ar ON ar.id = a.id
+	err := h.S.DB.WithContext(r.Context()).Raw(`SELECT a.id, ar.owner_id AS learner_id, lu.handle AS learner, COALESCE(ku.handle, ?) AS kata_owner,
+			kr.name AS kata_name, kr.owner_id AS kata_owner_id, kr.visibility AS kata_visibility, v.major, v.minor, v.patch, v.manifest, ar.name, a.status, a.objectives_met,
+			a.created_at AS started_at, GREATEST(a.updated_at, ar.pushed_at) AS last_activity_at, a.passed_at, a.passed_trust,
+			(SELECT count(*) FROM submissions s WHERE s.attempt_id = a.id) AS submission_count`+attemptsFrom+`
 		JOIN users lu ON lu.id = ar.owner_id
-		JOIN repositories kr ON kr.id = a.kata_id
-		LEFT JOIN users ku ON ku.id = kr.owner_id
-		JOIN kata_versions v ON v.id = a.kata_version_id
-		WHERE `+where+` ORDER BY `+order+` LIMIT ?`, append(append([]any{repos.PlatformOwner}, args...), limit)...).
+		WHERE `+where+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(append([]any{repos.PlatformOwner}, args...), limit, offset)...).
 		Scan(&out).Error
 	return out, err
 }
 
+// attemptsFrom joins an attempt to its repository (ar), the kata's repository (kr) and owner (ku,
+// NULL for platform katas) and the attempted version (v).
+const attemptsFrom = `
+		FROM attempts a
+		JOIN repositories ar ON ar.id = a.id
+		JOIN repositories kr ON kr.id = a.kata_id
+		LEFT JOIN users ku ON ku.id = kr.owner_id
+		JOIN kata_versions v ON v.id = a.kata_version_id`
+
 const byActivity = "GREATEST(a.updated_at, ar.pushed_at) DESC, a.id DESC"
 
-func (h *Handlers) item(row *itemRow, m *manifest.Manifest) Item {
+// attemptOrders are the orders of GET /api/v1/attempts (design Decision 5), newer attempt first on ties.
+var attemptOrders = map[string]string{
+	"activity": byActivity,
+	"started":  "a.created_at DESC, a.id DESC",
+	"title":    "lower(coalesce(nullif(v.manifest->>'title', ''), kr.name)), a.id DESC",
+}
+
+// attemptFilter is the WHERE clause (without the keyword) over attemptsFrom of the attempts of
+// learnerID that GET /api/v1/attempts lists for the filters in qp: state, status, the attempted
+// version's language, tool, topic, difficulty and maxMinutes, the kata's owner and q.
+func attemptFilter(learnerID uuid.UUID, qp url.Values) (string, []any, error) {
+	where, args := "ar.owner_id = ?", []any{learnerID}
+	add := func(cond string, a any) { where += " AND " + cond; args = append(args, a) }
+	switch qp.Get("state") {
+	case "":
+	case "open":
+		where += " AND a.passed_at IS NULL"
+	case "completed":
+		where += " AND a.passed_at IS NOT NULL"
+	default:
+		return "", nil, errors.New("state must be open or completed")
+	}
+	switch st := Status(qp.Get("status")); st {
+	case "":
+	case StatusInProgress, StatusSubmitted, StatusNeedsCorrections, StatusPassed:
+		add("a.status = ?", string(st))
+	default:
+		return "", nil, errors.New("status must be in_progress, submitted, needs_corrections or passed")
+	}
+	for param, col := range map[string]string{"language": "languages", "tool": "tools", "topic": "topics"} {
+		if v := qp.Get(param); v != "" {
+			add("v.manifest->'"+col+"' @> to_jsonb(?::text)", v)
+		}
+	}
+	switch d := manifest.Difficulty(qp.Get("difficulty")); d {
+	case "":
+	case manifest.Beginner, manifest.Intermediate, manifest.Advanced:
+		add("v.manifest->>'difficulty' = ?", string(d))
+	default:
+		return "", nil, errors.New("difficulty must be beginner, intermediate or advanced")
+	}
+	if s := qp.Get("maxMinutes"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 1 || n > 10000 {
+			return "", nil, errors.New("maxMinutes must be an integer from 1 to 10000")
+		}
+		add("(v.manifest->>'estimatedMinutes')::int <= ?", n)
+	}
+	if o := qp.Get("owner"); o != "" {
+		if o = identity.NormalizeHandle(o); o == repos.PlatformOwner {
+			where += " AND kr.owner_id IS NULL"
+		} else {
+			add("ku.handle = ?", o)
+		}
+	}
+	words, wargs, err := listing.WordFilter(strings.TrimSpace(qp.Get("q")), "kr.name")
+	if err != nil {
+		return "", nil, err
+	}
+	return where + words, append(args, wargs...), nil
+}
+
+// item is row as seen by the caller of r: the kata is available when the caller may read it (a
+// private kata is not, except to its writers; design Decision 7).
+func (h *Handlers) item(r *http.Request, row *itemRow, m *manifest.Manifest) Item {
+	u, _ := identity.UserFrom(r.Context())
+	kata := &repos.Repository{OwnerID: row.KataOwnerID, Visibility: row.KataVisibility}
 	return Item{ID: row.ID, Learner: row.Learner, Kata: KataRef{Owner: row.KataOwner, Name: row.KataName, Title: m.Title,
-		Languages: nonNil(m.Languages), Tools: nonNil(m.Tools)},
+		Summary: m.Summary, Languages: nonNil(m.Languages), Tools: nonNil(m.Tools), Topics: nonNil(m.Topics),
+		Difficulty: string(m.Difficulty), EstimatedMinutes: m.EstimatedMinutes, Available: repos.CanRead(u, kata)},
 		Version: katas.Semver{Major: row.Major, Minor: row.Minor, Patch: row.Patch}.String(),
 		Name:    row.Name, Branch: "main", CloneURL: h.S.Repos.CloneURL(row.Learner, row.Name),
 		Status: Status(row.Status), Progress: Progress{row.ObjectivesMet, len(m.Objectives)},
 		StartedAt: row.StartedAt, LastActivityAt: row.LastActivityAt, PassedAt: row.PassedAt,
-		SubmissionCount: row.SubmissionCount}
+		PassedTrust: row.PassedTrust, SubmissionCount: row.SubmissionCount}
 }
 
 func (h *Handlers) items(r *http.Request, rows []itemRow) ([]Item, error) {
@@ -109,14 +198,14 @@ func (h *Handlers) items(r *http.Request, rows []itemRow) ([]Item, error) {
 		if err := json.Unmarshal(rows[i].Manifest, &m); err != nil {
 			return nil, err
 		}
-		out = append(out, h.item(&rows[i], &m))
+		out = append(out, h.item(r, &rows[i], &m))
 	}
 	return out, nil
 }
 
 // detail builds the detail view of attempt id; ErrNotFound when it does not exist.
 func (h *Handlers) detail(r *http.Request, id uuid.UUID) (*Detail, error) {
-	rows, err := h.rows(r, "a.id = ?", "a.id", 1, id)
+	rows, err := h.rows(r, "a.id = ?", "a.id", 1, 0, id)
 	if err != nil {
 		return nil, err
 	}
@@ -127,9 +216,23 @@ func (h *Handlers) detail(r *http.Request, id uuid.UUID) (*Detail, error) {
 	if err := json.Unmarshal(rows[0].Manifest, &m); err != nil {
 		return nil, err
 	}
-	d := &Detail{Item: h.item(&rows[0], &m), Objectives: []ObjectiveStatus{}, Submissions: []SubmissionView{}}
+	d := &Detail{Item: h.item(r, &rows[0], &m), Objectives: []ObjectiveStatus{}, Submissions: []SubmissionView{}}
 
 	db := h.S.DB.WithContext(r.Context())
+	hr, err := hasHumanReviewers(r.Context(), db, &repos.Repository{OwnerID: rows[0].KataOwnerID}, rows[0].LearnerID)
+	if err != nil {
+		return nil, err
+	}
+	d.Kata.HumanReviewers = &hr
+	var reqs []ReviewRequest // the most recent request per submission
+	if err := db.Raw(`SELECT DISTINCT ON (submission_id) * FROM review_requests WHERE attempt_id = ?
+		ORDER BY submission_id, id DESC`, id).Scan(&reqs).Error; err != nil {
+		return nil, err
+	}
+	reqBySub := map[uuid.UUID]*RequestView{}
+	for i := range reqs {
+		reqBySub[reqs[i].SubmissionID] = newRequestView(&reqs[i])
+	}
 	var subs []Submission
 	if err := db.Where("attempt_id = ?", id).Order("number").Find(&subs).Error; err != nil {
 		return nil, err
@@ -158,11 +261,16 @@ func (h *Handlers) detail(r *http.Request, id uuid.UUID) (*Detail, error) {
 		dec := deciding(bySub[s.ID])
 		views := []ReviewView{}
 		for i := range bySub[s.ID] {
-			v := newReviewView(&bySub[s.ID][i], handles[bySub[s.ID][i].ReviewerID], len(m.Objectives))
+			v := newReviewView(&bySub[s.ID][i], reviewerHandle(&bySub[s.ID][i], handles), len(m.Objectives))
 			v.Deciding = dec != nil && dec.ID == bySub[s.ID][i].ID
 			views = append(views, v)
 		}
-		d.Submissions = append(d.Submissions, newSubmissionView(&s, views))
+		sv := newSubmissionView(&s, views)
+		sv.ReviewRequest = reqBySub[s.ID]
+		if sv.AIReview, err = aiReviewSummary(r.Context(), db, s.ID); err != nil {
+			return nil, err
+		}
+		d.Submissions = append(d.Submissions, sv)
 		if dec != nil {
 			latest = dec
 		}
@@ -182,6 +290,14 @@ func (h *Handlers) detail(r *http.Request, id uuid.UUID) (*Detail, error) {
 		d.Objectives = append(d.Objectives, os)
 	}
 	return d, nil
+}
+
+// reviewerHandle is the handle of r's reviewer; the platform owner katalog for a server_ai review.
+func reviewerHandle(r *Review, handles map[uuid.UUID]string) string {
+	if r.ReviewerID == nil {
+		return repos.PlatformOwner
+	}
+	return handles[*r.ReviewerID]
 }
 
 // StartHandler: POST /api/v1/attempts.
@@ -205,26 +321,54 @@ func (h *Handlers) StartHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// List: GET /api/v1/attempts?state=open|completed, the caller's own.
+// List: GET /api/v1/attempts, the caller's own, filtered by attemptFilter and ordered by sort.
 func (h *Handlers) List(w http.ResponseWriter, r *http.Request) {
 	u, _ := identity.UserFrom(r.Context())
-	where := "ar.owner_id = ?"
-	switch r.URL.Query().Get("state") {
-	case "":
-	case "open":
-		where += " AND a.passed_at IS NULL"
-	case "completed":
-		where += " AND a.passed_at IS NOT NULL"
-	default:
-		httpx.Error(w, http.StatusBadRequest, "bad_request", "state must be open or completed")
+	where, args, err := attemptFilter(u.ID, r.URL.Query())
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	// ponytail: no paging; a learner has dozens of attempts. Add after/limit when one has thousands.
-	rows, err := h.rows(r, where, byActivity, 100000, u.ID)
+	sort := r.URL.Query().Get("sort")
+	if sort == "" {
+		sort = "activity"
+	}
+	order, ok := attemptOrders[sort]
+	if !ok {
+		httpx.Error(w, http.StatusBadRequest, "bad_request", "sort must be activity, started or title")
+		return
+	}
+	// Offset paging, unpaged without limit (design Decision 5): the activity order moves, so no cursor.
+	q, offset, limit := r.URL.Query(), 0, any(nil)
+	if s := q.Get("offset"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 0 {
+			httpx.Error(w, http.StatusBadRequest, "bad_request", "offset must be 0 or more")
+			return
+		}
+		offset = n
+	}
+	if s := q.Get("limit"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 1 || n > 100 {
+			httpx.Error(w, http.StatusBadRequest, "bad_request", "limit must be 1 to 100")
+			return
+		}
+		limit = n
+	}
+	var total int
+	if err := h.S.DB.WithContext(r.Context()).Raw(`SELECT count(*)`+attemptsFrom+` WHERE `+where, args...).Scan(&total).Error; fail(w, err) {
+		return
+	}
+	var next *int
+	if n, ok := limit.(int); ok && offset+n < total {
+		next = new(offset + n)
+	}
+	rows, err := h.rows(r, where, order, limit, offset, args...)
 	if err == nil {
 		var items []Item
 		if items, err = h.items(r, rows); err == nil {
-			httpx.WriteJSON(w, http.StatusOK, map[string]any{"attempts": items})
+			httpx.WriteJSON(w, http.StatusOK, map[string]any{"attempts": items, "total": total, "nextOffset": next})
 			return
 		}
 	}
@@ -295,13 +439,9 @@ func (h *Handlers) ReviewHandler(w http.ResponseWriter, r *http.Request) {
 
 // KataAttempts: GET /api/v1/katas/{owner}/{name}/attempts.
 func (h *Handlers) KataAttempts(w http.ResponseWriter, r *http.Request) {
-	u, _ := identity.UserFrom(r.Context())
 	bad := func(msg string) { httpx.Error(w, http.StatusBadRequest, "bad_request", msg) }
-	repo, err := h.S.Repos.Lookup(r.Context(), identity.NormalizeHandle(r.PathValue("owner")), r.PathValue("name"))
-	if err == nil && (repo.Kind != repos.KindKata || (repo.Visibility == repos.VisibilityPrivate && !repos.CanWrite(u, repo))) {
-		err = ErrNotFound
-	}
-	if fail(w, err) {
+	repo, _, _, ok := katas.Find(w, r, h.S.Repos) // hidden katas 404, old names redirect
+	if !ok {
 		return
 	}
 	where, args := "a.kata_id = ?", []any{repo.ID}
@@ -329,7 +469,7 @@ func (h *Handlers) KataAttempts(w http.ResponseWriter, r *http.Request) {
 		Scan(&counts).Error; fail(w, err) {
 		return
 	}
-	rows, err := h.rows(r, where, "a.id DESC", limit, args...)
+	rows, err := h.rows(r, where, "a.id DESC", limit, 0, args...)
 	if err == nil {
 		var items []Item
 		if items, err = h.items(r, rows); err == nil {
@@ -345,4 +485,154 @@ func nonNil(s []string) []string {
 		return []string{}
 	}
 	return s
+}
+
+// requestRows lists review requests matching where (over rr, kr), newest first, at most limit.
+func (h *Handlers) requestRows(r *http.Request, where string, limit int, args ...any) ([]RequestItem, error) {
+	var rows []struct {
+		ReviewRequest
+		Learner, AttemptName, KataOwner, KataName, KataTitle string
+		SubmissionNumber                                     int
+	}
+	if err := h.S.DB.WithContext(r.Context()).Raw(`SELECT rr.*, lu.handle AS learner, ar.name AS attempt_name,
+			s.number AS submission_number, COALESCE(ku.handle, ?) AS kata_owner, kr.name AS kata_name,
+			v.manifest->>'title' AS kata_title
+		FROM review_requests rr
+		JOIN submissions s ON s.id = rr.submission_id
+		JOIN attempts a ON a.id = rr.attempt_id
+		JOIN kata_versions v ON v.id = a.kata_version_id
+		JOIN repositories ar ON ar.id = rr.attempt_id
+		JOIN users lu ON lu.id = rr.requester_id
+		JOIN repositories kr ON kr.id = rr.kata_id
+		LEFT JOIN users ku ON ku.id = kr.owner_id
+		WHERE `+where+` ORDER BY rr.id DESC LIMIT ?`, append(append([]any{repos.PlatformOwner}, args...), limit)...).
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := []RequestItem{}
+	for i := range rows {
+		x := &rows[i]
+		out = append(out, RequestItem{RequestView: *newRequestView(&x.ReviewRequest), Learner: x.Learner,
+			Attempt:    RequestAttempt{x.AttemptID, x.AttemptName},
+			Submission: RequestSubmission{x.SubmissionID, x.SubmissionNumber},
+			Kata:       RequestKata{x.KataOwner, x.KataName, x.KataTitle}})
+	}
+	return out, nil
+}
+
+// requestPage answers {"items", "next"} of the requests matching where, paged by ?after (a request
+// id) and ?limit (1 to 100, default 50); next is the last item's id when more follow, else null.
+func (h *Handlers) requestPage(w http.ResponseWriter, r *http.Request, where string, args ...any) {
+	bad := func(msg string) { httpx.Error(w, http.StatusBadRequest, "bad_request", msg) }
+	if a := r.URL.Query().Get("after"); a != "" {
+		id, err := uuid.Parse(a)
+		if err != nil {
+			bad("after must be a review request id")
+			return
+		}
+		where += " AND rr.id < ?"
+		args = append(args, id)
+	}
+	limit := 50
+	if l := r.URL.Query().Get("limit"); l != "" {
+		n, err := strconv.Atoi(l)
+		if err != nil || n < 1 || n > 100 {
+			bad("limit must be 1 to 100")
+			return
+		}
+		limit = n
+	}
+	items, err := h.requestRows(r, where, limit+1, args...)
+	if fail(w, err) {
+		return
+	}
+	var next *uuid.UUID
+	if len(items) > limit {
+		items = items[:limit]
+		next = &items[limit-1].ID
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "next": next})
+}
+
+// requestItem answers the single request id with status.
+func (h *Handlers) requestItem(w http.ResponseWriter, r *http.Request, status int, id uuid.UUID) {
+	items, err := h.requestRows(r, "rr.id = ?", 1, id)
+	if err == nil && len(items) == 0 {
+		err = ErrNotFound
+	}
+	if !fail(w, err) {
+		httpx.WriteJSON(w, status, items[0])
+	}
+}
+
+// RequestHandler: POST /api/v1/submissions/{id}/review-requests; 201 when opened, 200 when an open
+// request already existed.
+func (h *Handlers) RequestHandler(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Message string `json:"message"`
+	}
+	if r.ContentLength != 0 { // the message is optional, and so is the body
+		if err := httpx.ReadJSON(w, r, &req); err != nil {
+			httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
+			return
+		}
+	}
+	u, _ := identity.UserFrom(r.Context())
+	rr, created, err := h.S.Request(r.Context(), u, id, req.Message)
+	if fail(w, err) {
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	h.requestItem(w, r, status, rr.ID)
+}
+
+// WithdrawHandler: DELETE /api/v1/review-requests/{id}.
+func (h *Handlers) WithdrawHandler(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	u, _ := identity.UserFrom(r.Context())
+	if _, err := h.S.Withdraw(r.Context(), u, id); !fail(w, err) {
+		h.requestItem(w, r, http.StatusOK, id)
+	}
+}
+
+// KataRequests: GET /api/v1/katas/{owner}/{name}/review-requests?state=open|answered|withdrawn|all.
+func (h *Handlers) KataRequests(w http.ResponseWriter, r *http.Request) {
+	repo, _, _, ok := katas.Find(w, r, h.S.Repos) // hidden katas 404, old names redirect
+	if !ok {
+		return
+	}
+	where, args := "rr.kata_id = ?", []any{repo.ID}
+	switch st := r.URL.Query().Get("state"); st {
+	case "", RequestOpen:
+		where, args = where+" AND rr.state = ?", append(args, RequestOpen)
+	case RequestAnswered, RequestWithdrawn:
+		where, args = where+" AND rr.state = ?", append(args, st)
+	case "all":
+	default:
+		httpx.Error(w, http.StatusBadRequest, "bad_request", "state must be open, answered, withdrawn or all")
+		return
+	}
+	h.requestPage(w, r, where, args...)
+}
+
+// MyRequests: GET /api/v1/review-requests?for=me, the open requests at every kata the caller may write.
+func (h *Handlers) MyRequests(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("for") != "me" {
+		httpx.Error(w, http.StatusBadRequest, "bad_request", "for must be me")
+		return
+	}
+	u, _ := identity.UserFrom(r.Context())
+	// repos.CanWrite in SQL: the owner of a user kata, an admin for a platform kata.
+	h.requestPage(w, r, "rr.state = ? AND (kr.owner_id = ? OR (kr.owner_id IS NULL AND ?))",
+		RequestOpen, u.ID, u.Role == identity.RoleAdmin)
 }

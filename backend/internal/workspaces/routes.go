@@ -16,5 +16,7 @@ func Mount(api *http.ServeMux, s *Service) {
 	user("POST /api/v1/workspaces", h.Create)
 	user("GET /api/v1/workspaces", h.List)
 	user("GET /api/v1/workspaces/{id}", h.Get)
+	user("PATCH /api/v1/workspaces/{id}", h.Update)
+	user("DELETE /api/v1/workspaces/{id}", h.Delete)
 	user("POST /api/v1/workspaces/{id}/regenerate", h.Regenerate)
 }

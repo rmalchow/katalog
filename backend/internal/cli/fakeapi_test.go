@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -42,10 +43,36 @@ type fakeAPI struct {
 	deviceAuths int              // POST /oauth/device_authorization calls
 	searchQuery url.Values       // the last GET /api/v1/search/katas query
 	regens      []string         // bodies of POST /api/v1/workspaces/{id}/regenerate, as received
+	kataReqs    []string         // "PATCH smoke/x {...}" and "DELETE smoke/x" as received
+	published   map[string]bool  // "<owner>/<name>" of katas DELETE refuses with kata_published
+	wsReqs      []string         // "POST {...}", "PATCH <id> {...}" and "DELETE <id>" on /api/v1/workspaces, as received
+
+	// Platform reviews (review-delivery): POST and GET /api/v1/submissions/{id}/ai-review answer
+	// aiStates one by one (the last one repeats; none at all: state none, mode off).
+	aiStates     []map[string]any
+	aiPostStatus int           // status of a successful POST (default 202)
+	aiPostErr    []any         // {status, code, message}: POST is refused with it
+	aiGetFail    bool          // GET answers 500
+	aiSleep      time.Duration // a pending state is answered after min(wait, aiSleep), honouring wait
+	aiReqs       []string      // "POST <id>" and "GET <id> wait=<n>", as received
+
+	// Kata checks (kata-checks): POST …/checks and GET …/checks/{id} answer checkStates (CheckViews)
+	// one by one, wrapped in the check state (the last one repeats); GET …/checks answers checkList.
+	checkStates     []map[string]any
+	checkPostStatus int            // status of a successful POST (default 202)
+	checkPostErr    []any          // {status, code, message}: POST is refused with it
+	checkGetErr     []any          // {status, code, message}: both GETs are refused with it
+	checkList       map[string]any // GET …/checks answer
+	checkOff        bool           // kataChecks off, disclosure null
+	checkSleep      time.Duration  // a pending check is answered after min(wait, checkSleep)
+	checkReqs       []string       // "POST o/n", "GET o/n/<id> wait=<n>", "GET o/n ?<query>", "GET o/n versions", as received
+	// GET …/versions answers versionLists one by one (the last one repeats; none: no versions).
+	versionLists [][]map[string]any
 }
 
 type fakeAttempt struct {
 	id, name, status string
+	passedTrust      string // "" is null
 	subs             []*fakeSub
 }
 
@@ -53,6 +80,7 @@ type fakeSub struct {
 	id, commit string
 	at         time.Time
 	reviews    []map[string]any
+	aiReview   map[string]any // submissions[].aiReview; nil is null
 }
 
 var fullCommitRE = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
@@ -99,6 +127,9 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		writeJSON(w, 200, map[string]any{"workspaces": append([]map[string]any{}, f.workspaces...)})
 	}))
 	mux.HandleFunc("POST /api/v1/workspaces/{id}/regenerate", f.authed(f.regenerate))
+	mux.HandleFunc("POST /api/v1/workspaces", f.authed(f.createWorkspace))
+	mux.HandleFunc("PATCH /api/v1/workspaces/{id}", f.authed(f.patchWorkspace))
+	mux.HandleFunc("DELETE /api/v1/workspaces/{id}", f.authed(f.deleteWorkspace))
 	mux.HandleFunc("POST /oauth/token", f.token)
 	mux.HandleFunc("GET /api/v1/me", f.authed(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, 200, map[string]any{"id": "0193b000-0000-7000-8000-0000000000b0", "handle": f.handle, "displayName": "Bob Example",
@@ -110,8 +141,28 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 	}))
 	mux.HandleFunc("GET /api/v1/search/katas", f.search)
 	mux.HandleFunc("POST /api/v1/katas", f.authed(f.createKata))
+	mux.HandleFunc("PATCH /api/v1/katas/{owner}/{name}", f.authed(f.renameKata))
+	mux.HandleFunc("DELETE /api/v1/katas/{owner}/{name}", f.authed(f.deleteKata))
+	star := func(w http.ResponseWriter, r *http.Request) {
+		f.kataReqs = append(f.kataReqs, r.Method+" star "+r.PathValue("owner")+"/"+r.PathValue("name"))
+		if r.PathValue("name") == "nope" {
+			fakeErr(w, 404, "not_found", "no such kata")
+			return
+		}
+		put := r.Method == http.MethodPut
+		n := 12
+		if put {
+			n = 13
+		}
+		writeJSON(w, 200, map[string]any{"stars": n, "starred": put})
+	}
+	mux.HandleFunc("PUT /api/v1/katas/{owner}/{name}/star", f.authed(star))
+	mux.HandleFunc("DELETE /api/v1/katas/{owner}/{name}/star", f.authed(star))
 	mux.HandleFunc("POST /api/v1/attempts", f.authed(f.startAttempt))
-	mux.HandleFunc("GET /api/v1/attempts", f.authed(func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /api/v1/attempts", f.authed(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("limit") || r.URL.Query().Has("offset") { // the CLI lists every attempt
+			f.t.Errorf("GET /api/v1/attempts with paging: %s", r.URL.RawQuery)
+		}
 		list := []any{}
 		for _, a := range f.attempts {
 			list = append(list, f.view(a, false))
@@ -125,6 +176,12 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 	}))
 	mux.HandleFunc("POST /api/v1/attempts/{id}/submissions", f.authed(f.submit))
 	mux.HandleFunc("POST /api/v1/submissions/{id}/reviews", f.authed(f.review))
+	mux.HandleFunc("POST /api/v1/submissions/{id}/ai-review", f.authed(f.requestAIReview))
+	mux.HandleFunc("GET /api/v1/submissions/{id}/ai-review", f.aiReviewState) // locks itself: it may sleep
+	mux.HandleFunc("POST /api/v1/katas/{owner}/{name}/checks", f.authed(f.postKataCheck))
+	mux.HandleFunc("GET /api/v1/katas/{owner}/{name}/checks", f.authed(f.listKataChecks))
+	mux.HandleFunc("GET /api/v1/katas/{owner}/{name}/checks/{id}", f.getKataCheck) // locks itself: it may sleep
+	mux.HandleFunc("GET /api/v1/katas/{owner}/{name}/versions", f.authed(f.listKataVersions))
 	mux.HandleFunc("/git/", f.gitHTTP)
 	f.Server = httptest.NewServer(mux)
 	t.Cleanup(f.Close)
@@ -213,6 +270,51 @@ func (f *fakeAPI) createKata(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, map[string]any{"owner": b.Owner, "name": b.Name, "draft": true, "cloneUrl": f.URL + "/git/" + b.Owner + "/" + b.Name + ".git"})
 }
 
+// renameKata moves the bare repository like PATCH {"name"}: 404 unknown, 409 repository_exists.
+func (f *fakeAPI) renameKata(w http.ResponseWriter, r *http.Request) {
+	owner, name := r.PathValue("owner"), r.PathValue("name")
+	body, _ := io.ReadAll(r.Body)
+	f.kataReqs = append(f.kataReqs, "PATCH "+owner+"/"+name+" "+string(body))
+	var b struct{ Name string }
+	if json.Unmarshal(body, &b) != nil || b.Name == "" {
+		fakeErr(w, 400, "bad_request", "name required")
+		return
+	}
+	if !exists(f.repo(owner, name)) {
+		fakeErr(w, 404, "not_found", "no such kata")
+		return
+	}
+	if exists(f.repo(owner, b.Name)) {
+		fakeErr(w, 409, "repository_exists", "a repository with this name exists")
+		return
+	}
+	if err := os.Rename(f.repo(owner, name), f.repo(owner, b.Name)); err != nil {
+		fakeErr(w, 500, "internal", err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"owner": owner, "name": b.Name, "draft": true, "visibility": "private",
+		"cloneUrl": f.URL + "/git/" + owner + "/" + b.Name + ".git", "shortId": "k7Qx2m", "shortUrl": f.URL + "/k/k7Qx2m"})
+}
+
+// deleteKata removes a draft's bare repository: 204, 404 unknown, 409 kata_published.
+func (f *fakeAPI) deleteKata(w http.ResponseWriter, r *http.Request) {
+	ref := r.PathValue("owner") + "/" + r.PathValue("name")
+	f.kataReqs = append(f.kataReqs, "DELETE "+ref)
+	repo := f.repo(r.PathValue("owner"), r.PathValue("name"))
+	switch {
+	case !exists(repo):
+		fakeErr(w, 404, "not_found", "no such kata")
+	case f.published[ref]:
+		fakeErr(w, 409, "kata_published", "published katas cannot be deleted")
+	default:
+		if err := os.RemoveAll(repo); err != nil {
+			fakeErr(w, 500, "internal", err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 // startAttempt creates go-worker-pool-<n> for bob from the seeded kata commit.
 func (f *fakeAPI) startAttempt(w http.ResponseWriter, r *http.Request) {
 	var b struct{ Kata, Version string }
@@ -244,7 +346,10 @@ func (f *fakeAPI) view(a *fakeAttempt, detail bool) map[string]any {
 	v := map[string]any{"id": a.id, "learner": "bob", "name": a.name, "branch": "main", "version": "v1.0.0",
 		"kata":     map[string]any{"owner": "katalog", "name": "go-worker-pool", "title": "Worker pool with channels"},
 		"cloneUrl": f.URL + "/git/bob/" + a.name + ".git", "status": a.status, "progress": map[string]int{"met": 0, "total": 2},
-		"startedAt": time.Now().UTC(), "lastActivityAt": time.Now().UTC(), "passedAt": nil, "submissionCount": len(a.subs)}
+		"startedAt": time.Now().UTC(), "lastActivityAt": time.Now().UTC(), "passedAt": nil, "submissionCount": len(a.subs), "passedTrust": nil}
+	if a.passedTrust != "" {
+		v["passedTrust"] = a.passedTrust
+	}
 	if !detail {
 		return v
 	}
@@ -254,7 +359,7 @@ func (f *fakeAPI) view(a *fakeAttempt, detail bool) map[string]any {
 	subs := []any{}
 	for i, s := range a.subs {
 		subs = append(subs, map[string]any{"id": s.id, "number": i + 1, "tag": fmt.Sprintf("submission/%d", i+1),
-			"commit": s.commit, "submittedAt": s.at, "reviews": append([]map[string]any{}, s.reviews...)})
+			"commit": s.commit, "submittedAt": s.at, "reviews": append([]map[string]any{}, s.reviews...), "aiReview": s.aiReview})
 	}
 	v["submissions"] = subs
 	return v
@@ -360,6 +465,50 @@ func (f *fakeAPI) regenerate(w http.ResponseWriter, r *http.Request) {
 	fakeErr(w, 404, "not_found", "no such workspace")
 }
 
+// createWorkspace records the body and answers a new workspace of bob. Called under the lock.
+func (f *fakeAPI) createWorkspace(w http.ResponseWriter, r *http.Request) {
+	var body map[string]string
+	b, _ := io.ReadAll(r.Body)
+	_ = json.Unmarshal(b, &body)
+	f.wsReqs = append(f.wsReqs, "POST "+string(b))
+	ws := map[string]any{"id": "0193d7a2-0000-7000-8000-0000000000c1", "owner": "bob", "name": body["name"], "objective": body["objective"],
+		"cloneUrl": f.URL + "/git/bob/" + body["name"] + ".git", "outdated": false,
+		"persona": map[string]string{"owner": "katalog", "name": body["persona"], "title": "Persona"},
+		"agent":   map[string]string{"owner": "katalog", "name": body["agent"], "title": "Agent"}}
+	f.workspaces = append(f.workspaces, ws)
+	writeJSON(w, 201, ws)
+}
+
+// patchWorkspace records the body and sets the objective, marking the workspace outdated. Called
+// under the lock.
+func (f *fakeAPI) patchWorkspace(w http.ResponseWriter, r *http.Request) {
+	b, _ := io.ReadAll(r.Body)
+	f.wsReqs = append(f.wsReqs, "PATCH "+r.PathValue("id")+" "+string(b))
+	var body struct{ Objective string }
+	_ = json.Unmarshal(b, &body)
+	for _, ws := range f.workspaces {
+		if ws["id"] == r.PathValue("id") {
+			ws["objective"], ws["outdated"] = body.Objective, true
+			writeJSON(w, 200, ws)
+			return
+		}
+	}
+	fakeErr(w, 404, "not_found", "no such workspace")
+}
+
+// deleteWorkspace records the request and drops the workspace. Called under the lock.
+func (f *fakeAPI) deleteWorkspace(w http.ResponseWriter, r *http.Request) {
+	f.wsReqs = append(f.wsReqs, "DELETE "+r.PathValue("id"))
+	for i, ws := range f.workspaces {
+		if ws["id"] == r.PathValue("id") {
+			f.workspaces = append(f.workspaces[:i], f.workspaces[i+1:]...)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
+	fakeErr(w, 404, "not_found", "no such workspace")
+}
+
 // state reads f under the lock (the race detector sees no ordering through the HTTP socket).
 func (f *fakeAPI) state(fn func()) {
 	f.mu.Lock()
@@ -397,4 +546,180 @@ func (f *fakeAPI) search(w http.ResponseWriter, r *http.Request) {
 		next = offset + n
 	}
 	writeJSON(w, 200, map[string]any{"semantic": "off", "results": results, "total": total, "nextOffset": next})
+}
+
+// nextAIState takes the next scripted platform review state for submission id. Called under the lock.
+func (f *fakeAPI) nextAIState(id string) map[string]any {
+	st := map[string]any{"state": "none", "job": nil, "review": nil, "error": nil, "mode": "off", "disclosure": nil, "canRequest": false, "quota": nil}
+	if len(f.aiStates) > 0 {
+		st = f.aiStates[0]
+		if len(f.aiStates) > 1 {
+			f.aiStates = f.aiStates[1:]
+		}
+	}
+	sub := map[string]any{"id": id, "number": 0, "attemptId": ""}
+	for _, a := range f.attempts {
+		for i, s := range a.subs {
+			if s.id == id {
+				sub["number"], sub["attemptId"] = i+1, a.id
+			}
+		}
+	}
+	out := map[string]any{"submission": sub}
+	for k, v := range st {
+		out[k] = v
+	}
+	return out
+}
+
+// requestAIReview is POST /api/v1/submissions/{id}/ai-review: refused with aiPostErr, else the
+// next state with aiPostStatus. Called under the lock.
+func (f *fakeAPI) requestAIReview(w http.ResponseWriter, r *http.Request) {
+	f.aiReqs = append(f.aiReqs, "POST "+r.PathValue("id"))
+	if b, _ := io.ReadAll(r.Body); len(b) > 0 {
+		fakeErr(w, 400, "bad_request", "the request takes no body, or {}")
+		return
+	}
+	if f.aiPostErr != nil {
+		fakeErr(w, f.aiPostErr[0].(int), f.aiPostErr[1].(string), f.aiPostErr[2].(string))
+		return
+	}
+	status := f.aiPostStatus
+	if status == 0 {
+		status = 202
+	}
+	writeJSON(w, status, f.nextAIState(r.PathValue("id")))
+}
+
+// aiReviewState is GET /api/v1/submissions/{id}/ai-review?wait=0..110 with the next state; a
+// pending one is held for min(wait, aiSleep), without the lock.
+func (f *fakeAPI) aiReviewState(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	if r.Header.Get("Authorization") != "Bearer "+f.access {
+		f.mu.Unlock()
+		fakeErr(w, 401, "unauthorized", "bearer token required")
+		return
+	}
+	wait, err := strconv.Atoi(r.URL.Query().Get("wait"))
+	if r.URL.Query().Get("wait") == "" {
+		wait, err = 0, nil
+	}
+	f.aiReqs = append(f.aiReqs, fmt.Sprintf("GET %s wait=%s", r.PathValue("id"), r.URL.Query().Get("wait")))
+	if err != nil || wait < 0 || wait > 110 {
+		f.mu.Unlock()
+		fakeErr(w, 400, "bad_request", "wait must be 0 to 110 seconds")
+		return
+	}
+	if f.aiGetFail {
+		f.mu.Unlock()
+		fakeErr(w, 500, "internal", "boom")
+		return
+	}
+	st := f.nextAIState(r.PathValue("id"))
+	sleep := min(time.Duration(wait)*time.Second, f.aiSleep)
+	f.mu.Unlock()
+	if s, _ := st["state"].(string); (s == "queued" || s == "running") && sleep > 0 {
+		time.Sleep(sleep)
+	}
+	writeJSON(w, 200, st)
+}
+
+// fakeDisclosure is the disclosure line of the fake's kata check states.
+const fakeDisclosure = "Kata checks send this kata's text and files, private katas included, to an AI provider (anthropic/claude-haiku-5.5 via OpenRouter). Details: https://www.katalog.acmealias.org/legal/ai"
+
+// nextCheckState takes the next scripted CheckView and wraps it in the check state. Called under the lock.
+func (f *fakeAPI) nextCheckState() map[string]any {
+	ch := map[string]any{}
+	if len(f.checkStates) > 0 {
+		ch = f.checkStates[0]
+		if len(f.checkStates) > 1 {
+			f.checkStates = f.checkStates[1:]
+		}
+	}
+	st := map[string]any{"check": ch, "kataChecks": "on", "disclosure": fakeDisclosure, "quota": map[string]any{"perDay": 10, "usedToday": 4}}
+	if f.checkOff {
+		st["kataChecks"], st["disclosure"] = "off", nil
+	}
+	return st
+}
+
+// postKataCheck is POST /api/v1/katas/{owner}/{name}/checks: refused with checkPostErr, else the
+// next state with checkPostStatus. Called under the lock.
+func (f *fakeAPI) postKataCheck(w http.ResponseWriter, r *http.Request) {
+	f.checkReqs = append(f.checkReqs, "POST "+r.PathValue("owner")+"/"+r.PathValue("name"))
+	if b, _ := io.ReadAll(r.Body); len(b) > 0 && string(b) != "{}" {
+		fakeErr(w, 400, "bad_request", "the request takes no body, or {}")
+		return
+	}
+	if f.checkPostErr != nil {
+		fakeErr(w, f.checkPostErr[0].(int), f.checkPostErr[1].(string), f.checkPostErr[2].(string))
+		return
+	}
+	status := f.checkPostStatus
+	if status == 0 {
+		status = 202
+	}
+	writeJSON(w, status, f.nextCheckState())
+}
+
+// listKataChecks is GET /api/v1/katas/{owner}/{name}/checks. Called under the lock.
+func (f *fakeAPI) listKataChecks(w http.ResponseWriter, r *http.Request) {
+	f.checkReqs = append(f.checkReqs, "GET "+r.PathValue("owner")+"/"+r.PathValue("name")+" ?"+r.URL.RawQuery)
+	if f.checkGetErr != nil {
+		fakeErr(w, f.checkGetErr[0].(int), f.checkGetErr[1].(string), f.checkGetErr[2].(string))
+		return
+	}
+	list := f.checkList
+	if list == nil {
+		list = map[string]any{"checks": []any{}, "total": 0, "nextOffset": nil, "kataChecks": "on", "disclosure": fakeDisclosure, "quota": nil}
+	}
+	writeJSON(w, 200, list)
+}
+
+// getKataCheck is GET /api/v1/katas/{owner}/{name}/checks/{id}?wait=0..110 with the next state; a
+// pending one is held for min(wait, checkSleep), without the lock.
+func (f *fakeAPI) getKataCheck(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	if r.Header.Get("Authorization") != "Bearer "+f.access {
+		f.mu.Unlock()
+		fakeErr(w, 401, "unauthorized", "bearer token required")
+		return
+	}
+	q := r.URL.Query().Get("wait")
+	wait, err := strconv.Atoi(q)
+	if q == "" {
+		wait, err = 0, nil
+	}
+	f.checkReqs = append(f.checkReqs, fmt.Sprintf("GET %s/%s/%s wait=%s", r.PathValue("owner"), r.PathValue("name"), r.PathValue("id"), q))
+	if err != nil || wait < 0 || wait > 110 {
+		f.mu.Unlock()
+		fakeErr(w, 400, "bad_request", "wait must be 0 to 110 seconds")
+		return
+	}
+	if f.checkGetErr != nil {
+		e := f.checkGetErr
+		f.mu.Unlock()
+		fakeErr(w, e[0].(int), e[1].(string), e[2].(string))
+		return
+	}
+	st := f.nextCheckState()
+	sleep := min(time.Duration(wait)*time.Second, f.checkSleep)
+	f.mu.Unlock()
+	if ch, _ := st["check"].(map[string]any); (ch["state"] == "queued" || ch["state"] == "running") && sleep > 0 {
+		time.Sleep(sleep)
+	}
+	writeJSON(w, 200, st)
+}
+
+// listKataVersions is GET /api/v1/katas/{owner}/{name}/versions as a writer sees it. Called under the lock.
+func (f *fakeAPI) listKataVersions(w http.ResponseWriter, r *http.Request) {
+	f.checkReqs = append(f.checkReqs, "GET "+r.PathValue("owner")+"/"+r.PathValue("name")+" versions")
+	list := []map[string]any{}
+	if len(f.versionLists) > 0 {
+		list = f.versionLists[0]
+		if len(f.versionLists) > 1 {
+			f.versionLists = f.versionLists[1:]
+		}
+	}
+	writeJSON(w, 200, map[string]any{"versions": list})
 }

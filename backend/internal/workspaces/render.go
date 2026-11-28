@@ -27,7 +27,7 @@ type Data struct {
 
 type (
 	InstanceData  struct{ Name, URL string }                         // "Katalog", "https://www.katalog.acmealias.org"
-	WorkspaceData struct{ Owner, Name, CloneURL string }             // "alice", "my-go-workspace", ".../git/alice/my-go-workspace.git"
+	WorkspaceData struct{ Owner, Name, CloneURL, Objective string }  // "alice", "my-go-workspace", ".../git/alice/my-go-workspace.git", "I want to learn Go" or ""
 	UserData      struct{ Handle string }                            // "alice"
 	PersonaData   struct{ Ref, Title, Summary, Instructions string } // "katalog/socratic-questioner", …
 	AgentData     struct{ Ref, Title, SkillsDir string }             // "katalog/claude-code", "Claude Code", ".claude/skills"
@@ -51,7 +51,7 @@ func SampleData() Data {
 		Instance:  InstanceData{Name: "Sample Katalog", URL: u},
 		MCPURL:    u + "/mcp",
 		GitURL:    u + "/git",
-		Workspace: WorkspaceData{Owner: "sample-user", Name: "sample-workspace", CloneURL: u + "/git/sample-user/sample-workspace.git"},
+		Workspace: WorkspaceData{Owner: "sample-user", Name: "sample-workspace", CloneURL: u + "/git/sample-user/sample-workspace.git", Objective: "Sample objective."},
 		User:      UserData{Handle: "sample-user"},
 		Persona:   PersonaData{Ref: "katalog/sample-persona", Title: "Sample persona", Summary: "A sample persona.", Instructions: "Sample instructions."},
 		Agent:     AgentData{Ref: "katalog/sample-agent", Title: "Sample agent", SkillsDir: manifest.DefaultSkillsDir},

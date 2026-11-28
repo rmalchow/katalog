@@ -2,20 +2,19 @@ package search
 
 import (
 	"context"
-	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-)
 
-var wordRun = regexp.MustCompile(`[\p{L}\p{N}]+`)
+	"gitlab.rand0m.me/share/katalog/backend/internal/listing"
+)
 
 // anyWordQuery turns free text into a to_tsquery string matching any of its words: runs of letters
 // and digits, at most 32, joined with " | ". Nothing else reaches the parser, so it can neither be
 // injected into nor fail. Empty when q has no letters or digits.
 func anyWordQuery(q string) string {
-	return strings.Join(wordRun.FindAllString(q, 32), " | ")
+	return strings.Join(listing.Words(q), " | ")
 }
 
 // fromPublished joins a kata to its latest version and repository; only published katas have one.
@@ -111,19 +110,6 @@ func recheck(ctx context.Context, gdb *gorm.DB, f filter, ids []uuid.UUID) (map[
 	return ok, nil
 }
 
-// browseOrder is the ORDER BY (and any join it needs) of each sort (design Decision 5); every
-// order ends with k.id DESC, newest first, so ties are deterministic.
-// ponytail: popular aggregates attempts per request; a stored counter is the upgrade at scale.
-var browseOrder = map[string][2]string{
-	"newest": {"", "k.id DESC"},
-	"title":  {"", "lower(coalesce(nullif(v.manifest->>'title', ''), r.name)), k.id DESC"},
-	"popular": {` LEFT JOIN (
-		SELECT a.kata_id, count(DISTINCT ar.owner_id) AS learners
-		FROM attempts a JOIN repositories ar ON ar.id = a.id
-		WHERE a.created_at > now() - interval '90 days'
-		GROUP BY a.kata_id) p ON p.kata_id = k.id`, "coalesce(p.learners, 0) DESC, k.id DESC"},
-}
-
 // byFilters returns the published katas matching f in the given sort order, limit of them from
 // offset, and how many match in all.
 func byFilters(ctx context.Context, gdb *gorm.DB, f filter, sort string, offset, limit int) ([]uuid.UUID, int, error) {
@@ -141,11 +127,27 @@ func byFilters(ctx context.Context, gdb *gorm.DB, f filter, sort string, offset,
 	if total <= offset {
 		return ids, total, nil
 	}
-	o, ok := browseOrder[sort]
+	o, ok := listing.BrowseOrder[sort]
 	if !ok {
-		o = browseOrder["newest"]
+		o = listing.BrowseOrder["newest"]
 	}
 	err := gdb.WithContext(ctx).Raw(`SELECT k.id`+fromPublished+o[0]+` WHERE `+where+` ORDER BY `+o[1]+` LIMIT ? OFFSET ?`,
 		append(args, limit, offset)...).Scan(&ids).Error
 	return ids, total, err
+}
+
+// prefixFullText returns up to limit published katas matching any word of q, the last word also as
+// the start of a word (`worker | chan:*`), by ts_rank then newest. Same candidates as fullText.
+func prefixFullText(ctx context.Context, gdb *gorm.DB, q string, limit int) ([]uuid.UUID, error) {
+	ids := []uuid.UUID{}
+	tsq := anyWordQuery(q)
+	if tsq == "" {
+		return ids, nil
+	}
+	where, args := filterSQL(filter{})
+	err := gdb.WithContext(ctx).Raw(`SELECT k.id`+fromPublished+`, to_tsquery('english', ?) query
+		WHERE v.search_tsv @@ query AND `+where+`
+		ORDER BY ts_rank(v.search_tsv, query) DESC, k.id DESC LIMIT ?`,
+		append(append([]any{tsq + ":*"}, args...), limit)...).Scan(&ids).Error
+	return ids, err
 }

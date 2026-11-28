@@ -14,7 +14,7 @@ const LANGS: ComboOption[] = [
   imports: [Combobox, ReactiveFormsModule],
   template: `
     <div (keydown)="outer.push($event.key)">
-      <kt-combobox label="Language" [tech]="tech" [source]="source" [normalize]="normalize" [display]="display" [prefix]="prefix" [formControl]="ctl" (committed)="commits.push($event)" />
+      <kt-combobox label="Language" [tech]="tech" [source]="source" [normalize]="normalize" [display]="display" [prefix]="prefix" [formControl]="ctl" (committed)="commits.push($event)" (submitted)="submits.push($event)" />
     </div>
   `,
 })
@@ -26,6 +26,7 @@ class Host {
   source: ComboSource = vi.fn((t: string) => LANGS.filter((o) => o.value.includes(t)));
   readonly normalize = (t: string) => (t === 'bad' ? null : t.toLowerCase());
   readonly commits: string[] = [];
+  readonly submits: string[] = [];
   readonly changes: (string | null)[] = [];
   readonly outer: string[] = [];
   constructor() {
@@ -423,7 +424,7 @@ describe('Combobox', () => {
       expect(box.hasAttribute('title')).toBe(false);
     });
 
-    it('formats with display and a muted prefix; focus shows the raw value; the form value stays raw', async () => {
+    it('formats with display and a muted prefix, focused or not; the form value stays raw', async () => {
       const { input, box, el, h, settle } = await chip((x) => {
         x.display = (v) => v.toUpperCase();
         x.prefix = '#';
@@ -434,9 +435,54 @@ describe('Combobox', () => {
       expect(box.title).toBe('Language: GO');
       input.dispatchEvent(new Event('focus'));
       await settle();
-      expect(input.value).toBe('go');
-      expect(el.querySelector('.prefix')).toBeNull();
+      expect(input.value).toBe('GO');
+      expect(el.querySelector('.prefix')!.textContent).toBe('#');
+      input.dispatchEvent(new Event('blur'));
+      await settle();
+      expect(input.value).toBe('GO');
       expect(h.ctl.value).toBe('go');
+      expect(h.commits).toEqual([]);
+    });
+
+    it('keeps the display form after a commit, and drops the prefix only while edited', async () => {
+      const { input, el, h, type, key } = await chip((x) => {
+        x.display = (v) => `≤ ${v} min`;
+        x.prefix = '#';
+      });
+      await type('30', 0);
+      expect(el.querySelector('.prefix')).toBeNull();
+      await key('Enter');
+      expect(h.commits).toEqual(['30']);
+      expect(input.value).toBe('≤ 30 min');
+      expect(el.querySelector('.prefix')).not.toBeNull();
+    });
+
+    it('blur, Tab and Enter on the unedited display form commit nothing', async () => {
+      const { input, h, key, settle, type } = await chip((x) => {
+        x.display = (v) => v.charAt(0).toUpperCase() + v.slice(1);
+        x.ctl.setValue('advanced');
+      });
+      await key('Enter');
+      await key('Tab');
+      await type('Advanced', 0); // typed back to the shown text: not an edit
+      input.dispatchEvent(new Event('blur'));
+      await settle();
+      expect(h.commits).toEqual([]);
+      expect(h.submits).toEqual(['advanced']);
+      expect(input.value).toBe('Advanced');
+      expect(h.ctl.value).toBe('advanced');
+    });
+
+    it('opening an unedited chip asks for every option, not for the value', async () => {
+      const { h, input, settle, options } = await chip((x) => {
+        x.display = (v) => v.toUpperCase();
+        x.ctl.setValue('go');
+      });
+      input.click();
+      await settle();
+      expect(h.source).toHaveBeenLastCalledWith('');
+      expect(options()).toHaveLength(3);
+      expect(document.querySelector('[role=option] mark')).toBeNull();
     });
 
     it('shows the tech registry name with tech', async () => {
@@ -448,5 +494,54 @@ describe('Combobox', () => {
       const { input } = await chip((x) => { x.tech = true; x.ctl.setValue('zzlang'); });
       expect(input.value).toBe('zzlang');
     });
+  });
+
+  describe('groups', () => {
+    const GROUPED: ComboOption[] = [
+      { value: '/all', label: 'Search all' },
+      { value: '/katas/alice/pool', label: 'Worker pool', group: 'Katas', meta: '@alice', icon: { tech: 'go' } },
+      { value: '/chandra', label: '@chandra', group: 'People', meta: 'Chandra Rao', icon: { avatar: 'chandra' } },
+      { value: '/katas/carol/rust', label: 'Rust channels', group: 'Katas' },
+    ];
+    const grouped = () => setup((h) => (h.source = () => GROUPED));
+
+    it('renders groups named by their heading, in order of first appearance, ungrouped last', async () => {
+      const { key, options } = await grouped();
+      await key('ArrowDown');
+      const groups = [...document.querySelectorAll<HTMLElement>('[role=group]')];
+      const names = groups.map((g) => document.getElementById(g.getAttribute('aria-labelledby')!)!.textContent!.trim());
+      expect(names).toEqual(['Katas', 'People']);
+      expect(groups.map((g) => g.querySelectorAll('[role=option]').length)).toEqual([2, 1]);
+      expect(options().map((o) => o.querySelector('.txt')!.textContent)).toEqual(['Worker pool', 'Rust channels', '@chandra', 'Search all']);
+      expect(options()[0].querySelector('kt-tech-icon[data-tech="go"]')).toBeTruthy();
+      expect(options()[0].querySelector('.meta')!.textContent!.trim()).toBe('@alice');
+      expect(options()[2].querySelector('kt-avatar')!.textContent).toBe('C');
+    });
+
+    it('ArrowDown moves from the last option of one group to the first of the next; headings are never active', async () => {
+      const { h, key, options, activeId } = await grouped();
+      await key('ArrowDown');
+      await key('ArrowDown');
+      expect(activeId()).toBe(options()[1].id); // last of Katas
+      await key('ArrowDown');
+      expect(options()[2].textContent).toContain('@chandra'); // first of People
+      expect(activeId()).toBe(options()[2].id);
+      for (let i = 0; i < 4; i++) {
+        await key('ArrowDown');
+        expect(document.getElementById(activeId()!)!.getAttribute('role')).toBe('option');
+      }
+      await key('Enter');
+      expect(h.commits).toEqual(['/chandra']);
+      expect(h.submits).toEqual([]);
+    });
+  });
+
+  it('submitted reports Enter without an active option, also on an empty box', async () => {
+    const { h, type, key } = await setup();
+    await key('Enter');
+    await type('Zig', 0);
+    await key('Enter');
+    expect(h.submits).toEqual(['', 'Zig']);
+    expect(h.commits).toEqual(['zig']);
   });
 });

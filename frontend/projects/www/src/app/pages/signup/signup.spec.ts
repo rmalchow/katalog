@@ -10,7 +10,7 @@ describe('SignupPage', () => {
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
     TestBed.inject(InstanceInfo).instance.set({
       name: 'K', passwordAuth: true, selfSignup: false, legal: { imprint: '', privacy: '' }, cliInstall: '', cliVersion: null, installScript: null,
-      urls: { public: 'https://www.katalog.acmealias.org', admin: null },
+      urls: { public: 'https://www.katalog.acmealias.org', admin: 'https://www.katalog.acmealias.org/admin' },
     });
     const fixture = TestBed.createComponent(SignupPage);
     fixture.detectChanges();

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
   ATTEMPT_STATUS,
@@ -6,14 +6,19 @@ import {
   ApiClient,
   ApiError,
   Badge,
+  Confirm,
   CopyCommand,
+  Field,
   ErrorAlert,
   Events,
   Icon,
   Identifier,
+  InstanceInfo,
   List,
+  Notice,
   NotFound,
   Page,
+  Passed,
   Progress,
   Props,
   Row,
@@ -23,33 +28,54 @@ import {
   Time,
   formatDate,
   formatRelative,
+  leadTech,
+  messageFor,
   type AttemptDetail,
-  type BadgeTone,
+  type KataSummary,
+  type PassedStreak,
+  type QueryParams,
+  type SearchResponse,
+  type SharedActivity,
   type Prop,
-  type ReviewerKind,
+  type QuestionnairePage,
+  type Questionnaire,
+  type Submission,
   type Trust,
-  type Verdict,
+  UnsavedInput,
 } from '@katalog/shared';
 import { PageTitle } from '../../title-strategy';
+import { QUESTIONNAIRE_STATUS } from '../profile/questionnaires/status';
+import { markPassedSeen, onDay, passedSeen } from './passed-moment';
+import { PlatformReview } from './platform-review';
 import { ReviewForm } from './review-form';
+import { kindLabels, trust, verdict } from './review-labels';
 
-const trust: Record<Trust, { label: string; tone: BadgeTone }> = {
-  self_reported: { label: 'Self-reported', tone: 'neutral' },
-  reviewer: { label: 'Reviewer', tone: 'info' },
-  trusted: { label: 'Trusted', tone: 'ok' },
+/** "Pass" in the props (platform-reviews Decision 18). */
+const passTrust: Record<Trust, string> = {
+  self_reported: 'Self-reported',
+  trusted: 'Trusted (platform review)',
+  reviewer: 'Reviewer',
 };
-const kindLabels: Record<ReviewerKind, string> = { ai: 'AI review', human: 'Human review', server_ai: 'Server AI review' };
-const verdict: Record<Verdict, { label: string; tone: BadgeTone }> = {
-  passed: { label: 'Passed', tone: 'ok' },
-  needs_work: { label: 'Needs work', tone: 'bad' },
+
+/**
+ * Refusals of POST …/ai-review (platform-reviews Decision 4). The api's message carries the numbers and
+ * times ("the next one is possible after 15:42 UTC"); these stand in when it has none.
+ */
+const AI_REFUSALS: Record<string, string> = {
+  ai_off: 'Platform AI reviews are not enabled on this instance.',
+  ai_budget_exhausted: "The instance's AI budget (daily or monthly cap) is used up; platform reviews are paused until it resets or an admin raises it.",
+  ai_quota_daily: 'You have used your platform reviews of the last 24 hours; try again later.',
+  ai_quota_submission: 'This submission already has its platform review; submit again for a new one.',
+  submission_too_large: 'The changed files of this submission are too large for a platform review. Submit fewer or smaller changed files.',
+  not_latest_submission: 'Only the latest submission can get a platform review.',
 };
 
 /** `/attempts/:id`: design.md Decision 14. */
 @Component({
   selector: 'kt-attempt-page',
   imports: [
-    RouterLink, Action, Badge, CopyCommand, ErrorAlert, Icon, Identifier, List, NotFound, Page, Progress, Props, Row, Section,
-    Status, Time, ReviewForm,
+    RouterLink, Action, Badge, Confirm, CopyCommand, Field, ErrorAlert, Icon, Identifier, List, NotFound, Notice, Page, Passed, Progress, Props, Row, Section,
+    Status, Time, ReviewForm, PlatformReview,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './attempt.html',
@@ -61,6 +87,7 @@ export class AttemptPage {
   private readonly api = inject(ApiClient);
   private readonly session = inject(Session);
   private readonly title = inject(PageTitle);
+  private readonly instance = inject(InstanceInfo).instance;
 
   protected readonly attempt = signal<AttemptDetail | null>(null);
   protected readonly error = signal<unknown>(null);
@@ -69,6 +96,9 @@ export class AttemptPage {
   protected readonly trust = trust;
   protected readonly kindLabels = kindLabels;
   protected readonly verdict = verdict;
+  protected readonly QUESTIONNAIRE_STATUS = QUESTIONNAIRE_STATUS;
+  /** The learner's questionnaires linked to this attempt; never requested for other viewers. */
+  protected readonly questionnaires = signal<Questionnaire[]>([]);
 
   protected readonly isLearner = computed(() => this.attempt()?.learner === this.session.me()?.handle);
   /** A guess at "may write the kata" (repos.CanWrite); the api decides and answers `forbidden`. */
@@ -78,6 +108,69 @@ export class AttemptPage {
     if (!a || !me || a.learner === me.handle) return false;
     return a.kata.owner === me.handle || (a.kata.owner === 'katalog' && me.role === 'admin');
   });
+  protected readonly message = signal('');
+  protected readonly requesting = signal(false);
+  protected readonly requestError = signal<unknown>(null);
+  /** Only the latest submission, with no open request and no human review, for a kata with another writer. */
+  protected canRequest(s: Submission): boolean {
+    const a = this.attempt();
+    if (!a || !this.isLearner() || a.kata.humanReviewers === false) return false;
+    if (s.number !== Math.max(...a.submissions.map((x) => x.number))) return false;
+    return s.reviewRequest?.state !== 'open' && !s.reviews.some((r) => r.reviewerKind === 'human');
+  }
+
+  // Platform reviews (platform-reviews design.md Decision 18).
+  /** The instance's AI block; an older api or an unreachable one counts as off. */
+  protected readonly ai = computed(() => this.instance()?.ai ?? null);
+  protected readonly aiOff = computed(() => (this.ai()?.reviews ?? 'off') === 'off');
+  /** The server's disclosure line (Decision 16), without its URL: the page links "Details" to /legal/ai. */
+  protected readonly disclosure = computed(() => {
+    const ai = this.ai();
+    if (!ai || this.aiOff()) return '';
+    const model = ai.models?.review;
+    if (ai.local) return `Submissions are reviewed by a language model on this instance's own infrastructure${model ? ` (${model})` : ''}.`;
+    const who = model && ai.provider ? `${model} via ${ai.provider}` : (model ?? ai.provider);
+    return `Submissions are reviewed by an AI provider${who ? ` (${who})` : ''}.`;
+  });
+  protected readonly aiRequesting = signal(false);
+  /** The refusal text of the last request, by error code. */
+  protected readonly aiRefusal = signal<string | null>(null);
+  /** The learner's latest submission. */
+  protected isLatest(s: Submission): boolean {
+    return this.latest()?.id === s.id;
+  }
+  /** The request button: learner, latest submission, reviews on, nothing queued or running, and no platform review yet unless the last job failed. */
+  protected canRequestAi(s: Submission): boolean {
+    if (!this.isLearner() || !this.isLatest(s) || this.aiOff()) return false;
+    const st = s.aiReview?.state;
+    if (st === 'queued' || st === 'running') return false;
+    return st === 'failed' || !s.reviews.some((r) => r.reviewerKind === 'server_ai');
+  }
+
+  /** The submission with the highest number, the only one a review can be requested on. */
+  protected readonly latest = computed(() => {
+    const subs = this.attempt()?.submissions ?? [];
+    return subs.length ? subs.reduce((x, y) => (y.number > x.number ? y : x)) : null;
+  });
+
+  // The passed moment (passed-moment design.md): for the learner of a passed attempt.
+  protected readonly passedShown = computed(() => this.attempt()?.status === 'passed' && this.isLearner());
+  /** Expanded the first time per attempt and browser (Decision 2), then collapsed. */
+  protected readonly passedExpanded = signal(true);
+  /** Announce only when it opens expanded on its own, not when the learner reopens it. */
+  protected readonly passedAnnounce = signal(false);
+  protected readonly streak = signal<PassedStreak | null>(null);
+  /** undefined while loading; null: none found, the catalogue link stands in. */
+  protected readonly nextKata = signal<KataSummary | null | undefined>(undefined);
+  protected readonly canRequestLatest = computed(() => {
+    const l = this.latest();
+    return !!l && this.canRequest(l);
+  });
+  protected readonly lead = computed(() => leadTech(this.attempt()?.kata));
+  private passedFor: string | null = null;
+  private extrasFor: string | null = null;
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
   protected readonly cloneUrl = computed(() => {
     const a = this.attempt();
     return a ? a.cloneUrl || `${location.origin}/git/${a.learner}/${a.name}.git` : '';
@@ -97,16 +190,154 @@ export class AttemptPage {
       { label: 'Submissions', value: a.submissionCount },
       { label: 'Started', value: formatDate(new Date(a.startedAt), true) },
       { label: 'Last activity', value: formatRelative(new Date(a.lastActivityAt), new Date()) },
+      ...(a.status === 'passed' && a.passedTrust ? [{ label: 'Pass', value: passTrust[a.passedTrust] }] : []),
     ];
   });
 
   constructor() {
     effect(() => void this.load(this.id()));
+    effect(() => {
+      const learner = !!this.attempt() && this.isLearner();
+      const id = this.id();
+      untracked(() => (learner ? void this.loadQuestionnaires(id) : this.questionnaires.set([])));
+    });
+    // Set up once per attempt when it is (or becomes, live) passed: expanded unless seen in this browser.
+    effect(() => {
+      const id = this.id();
+      if (!this.passedShown() || this.passedFor === id) return;
+      untracked(() => {
+        this.passedFor = id;
+        this.extrasFor = null;
+        this.streak.set(null);
+        this.nextKata.set(undefined);
+        const seen = passedSeen(id);
+        this.passedExpanded.set(!seen);
+        this.passedAnnounce.set(!seen);
+        if (!seen) markPassedSeen(id);
+      });
+    });
+    // The streak and the next kata are read only once the moment is expanded, once per attempt.
+    effect(() => {
+      const a = this.attempt();
+      const id = this.id();
+      if (!a || !this.passedShown() || !this.passedExpanded() || this.extrasFor === id) return;
+      untracked(() => {
+        this.extrasFor = id;
+        void this.loadStreak(a);
+        void this.loadNextKata(a);
+      });
+    });
     inject(Events).on(
-      ['attempt.updated', 'submission.created', 'review.posted'],
+      ['questionnaire.created', 'questionnaire.answered', 'questionnaire.submitted', 'questionnaire.declined', 'questionnaire.cancelled', 'questionnaire.expired'],
+      (e) => e.attempt === this.id() && !!this.attempt() && this.isLearner(),
+      () => this.loadQuestionnaires(this.id()),
+    );
+    inject(Events).on(
+      ['attempt.updated', 'submission.created', 'review.posted', 'review.requested', 'review.request.withdrawn'],
       (e) => e.attempt === this.id(),
       () => this.refresh(),
     );
+    // A platform review's job moving queued → running → done/failed (ai-provider's event; `attempt` from the payload).
+    inject(Events).on(['ai.job.updated'], (e) => e.attempt === this.id(), () => this.refresh());
+    // A typed review-request message is unsaved input (follow-agent design.md Decision 6).
+    inject(UnsavedInput).track(() => !!this.message().trim() && !this.requesting());
+  }
+
+  /**
+   * The learner's current streak from the shared activity read (own activity is always readable), in the
+   * browser's zone; left out when it fails or is 0 (Decision 5).
+   */
+  private async loadStreak(a: AttemptDetail): Promise<void> {
+    const url = `/api/v1/users/${encodeURIComponent(a.learner)}/activity`;
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    let act: SharedActivity;
+    try {
+      // Encoded by hand: HttpParams leaves the "/" of "Europe/Berlin" bare.
+      act = await this.api.get<SharedActivity>(tz ? `${url}?tz=${encodeURIComponent(tz)}` : url).catch((e: unknown) => {
+        // A zone the server's tzdata does not know yet: fall back to UTC, as the dashboard does.
+        if (tz && e instanceof ApiError && e.status === 400) return this.api.get<SharedActivity>(url);
+        throw e;
+      });
+    } catch {
+      return;
+    }
+    if (this.extrasFor !== this.id() || act.streaks.current < 1) return;
+    const today = !!a.passedAt && onDay(a.passedAt, act.to, act.timeZone);
+    this.streak.set({ days: act.streaks.current, today });
+  }
+
+  /**
+   * A next kata: the most popular one in the same lead technology that the learner has not passed (the
+   * catalogue's own `forMe` filter), one filter-only search request (Decision 6). null: the catalogue link.
+   */
+  private async loadNextKata(a: AttemptDetail): Promise<void> {
+    const q: QueryParams = { forMe: true, sort: 'popular', limit: 3 };
+    if (a.kata.languages?.[0]) q['language'] = a.kata.languages[0];
+    else if (a.kata.tools?.[0]) q['tool'] = a.kata.tools[0];
+    let next: KataSummary | null = null;
+    try {
+      const r = await this.api.get<SearchResponse>('/api/v1/search/katas', q);
+      next = r.results.map((x) => x.kata).find((k) => !(k.owner === a.kata.owner && k.name === a.kata.name)) ?? null;
+    } catch {
+      // the catalogue link stands in
+    }
+    if (this.extrasFor === this.id()) this.nextKata.set(next);
+  }
+
+  /** "Request a review" in the passed moment opens the latest submission's request control and focuses its message. */
+  protected openRequest(): void {
+    const d = this.host.nativeElement.querySelector<HTMLDetailsElement>('details[data-testid="request-review"]');
+    if (!d) return;
+    d.open = true;
+    d.querySelector('textarea')?.focus();
+  }
+
+  /** Quiet: keeps the shown list when the request fails. */
+  private async loadQuestionnaires(id: string): Promise<void> {
+    try {
+      const r = await this.api.get<QuestionnairePage>('/api/v1/questionnaires', { attempt: id, limit: 100 });
+      if (id === this.id()) this.questionnaires.set(r.items);
+    } catch {
+      // keep what is shown
+    }
+  }
+
+  protected async request(submission: string): Promise<void> {
+    this.requesting.set(true);
+    this.requestError.set(null);
+    try {
+      const message = this.message().trim();
+      await this.api.post(`/api/v1/submissions/${encodeURIComponent(submission)}/review-requests`, message ? { message } : {});
+      this.message.set('');
+      await this.refresh();
+    } catch (e) {
+      this.requestError.set(e);
+    } finally {
+      this.requesting.set(false);
+    }
+  }
+
+  protected async requestAi(submission: string): Promise<void> {
+    this.aiRequesting.set(true);
+    this.aiRefusal.set(null);
+    try {
+      await this.api.post(`/api/v1/submissions/${encodeURIComponent(submission)}/ai-review`, {});
+      await this.refresh();
+    } catch (e) {
+      this.aiRefusal.set(e instanceof ApiError && AI_REFUSALS[e.code] ? e.message || AI_REFUSALS[e.code] : messageFor(e));
+    } finally {
+      this.aiRequesting.set(false);
+    }
+  }
+
+  protected async withdraw(id: string): Promise<void> {
+    this.error.set(null);
+    try {
+      await this.api.delete(`/api/v1/review-requests/${encodeURIComponent(id)}`);
+      await this.refresh();
+    } catch (e) {
+      this.error.set(e);
+    }
   }
 
   /** Live refetch (design.md Decision 10): keeps what is shown, no error on failure. */

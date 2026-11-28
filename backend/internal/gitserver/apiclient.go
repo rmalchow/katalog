@@ -34,6 +34,11 @@ type pushBody struct {
 	Quarantine   string   `json:"quarantine,omitempty"` // pre-receive only: name of the quarantine directory under objects/
 }
 
+// redirectError: the access answer for an old name of a renamed repository the user may read.
+type redirectError struct{ owner, name string }
+
+func (e *redirectError) Error() string { return "gitserver: renamed to " + e.owner + "/" + e.name }
+
 type rejection struct {
 	Ref    string `json:"ref"`
 	Reason string `json:"reason"`
@@ -102,6 +107,7 @@ func (c apiClient) tokenInfo(ctx context.Context, token string) (userID uuid.UUI
 	return r.User.ID, r.User.Handle, r.Scopes, nil
 }
 
+// access: errNotFound, errUnavailable, or a *redirectError for an old name.
 func (c apiClient) access(ctx context.Context, userID uuid.UUID, owner, name string) (repoID uuid.UUID, canWrite bool, err error) {
 	status, b, err := c.do(ctx, http.MethodPost, "/internal/v1/git/access", c.secret,
 		map[string]string{"userId": userID.String(), "owner": owner, "name": name})
@@ -116,10 +122,15 @@ func (c apiClient) access(ctx context.Context, userID uuid.UUID, owner, name str
 		return uuid.Nil, false, fmt.Errorf("%w: access status %d", errUnavailable, status)
 	}
 	var r struct {
-		RepositoryID uuid.UUID `json:"repositoryId"`
-		CanWrite     bool      `json:"canWrite"`
+		RepositoryID uuid.UUID                     `json:"repositoryId"`
+		CanWrite     bool                          `json:"canWrite"`
+		Redirect     *struct{ Owner, Name string } `json:"redirect"`
 	}
-	if err := json.Unmarshal(b, &r); err != nil || r.RepositoryID == uuid.Nil {
+	err = json.Unmarshal(b, &r)
+	if err == nil && r.Redirect != nil && segmentRE.MatchString(r.Redirect.Owner) && segmentRE.MatchString(r.Redirect.Name) {
+		return uuid.Nil, false, &redirectError{r.Redirect.Owner, r.Redirect.Name}
+	}
+	if err != nil || r.RepositoryID == uuid.Nil {
 		return uuid.Nil, false, fmt.Errorf("%w: bad access response", errUnavailable)
 	}
 	return r.RepositoryID, r.CanWrite, nil

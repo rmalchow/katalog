@@ -1,0 +1,285 @@
+<p class="muted">Fields set by environment (KATALOG_AI_*) are shown locked.</p>
+  <kt-error-alert [error]="loadError()" />
+  @if (current(); as a) {
+    <form [formGroup]="form" (ngSubmit)="save()" class="kit-form">
+      <kt-section heading="Provider" icon="app">
+        <fieldset class="kit-choices" [attr.aria-describedby]="isLocked('provider') ? 'ai-provider-locked' : null">
+          <legend>Protocol @if (isLocked('provider')) { <span class="locked" id="ai-provider-locked">Set by environment</span> }</legend>
+          <label><input type="radio" formControlName="provider" value="off" /><span>Off<span class="muted">Nothing is sent to a language model.</span></span></label>
+          <label><input type="radio" formControlName="provider" value="openai" /><span>OpenAI-compatible<span class="muted">Chat completions: OpenRouter, OpenAI, Ollama, vLLM, …</span></span></label>
+          <label><input type="radio" formControlName="provider" value="anthropic" /><span>Anthropic<span class="muted">The Anthropic Messages API.</span></span></label>
+        </fieldset>
+        <div class="kit-grid">
+          <kt-field label="Provider name" [hint]="lockHint('providerName') ?? 'Shown on the disclosure page; empty uses the name derived from the base URL.'" [error]="fieldError('providerName')">
+            <input formControlName="providerName" [placeholder]="a.derivedProviderName" />
+          </kt-field>
+          <kt-field label="Base URL" [required]="baseUrlRequired()" [hint]="lockHint('baseUrl')" [error]="fieldError('baseUrl')">
+            <input formControlName="baseUrl" type="url" [placeholder]="baseUrlPlaceholder()" />
+          </kt-field>
+        </div>
+
+        <div class="key" role="group" aria-label="API key">
+          @if (keyLocked() || a.apiKey.set) {
+            <!-- Heads the stored or locked state; with no key the field's own label is the only one. -->
+            <p class="key-label" aria-hidden="true">API key</p>
+          }
+          @if (keyLocked()) {
+            <p class="key-state"><kt-badge tone="info" icon="lock">Set by environment</kt-badge></p>
+          } @else {
+            @if (a.apiKey.set && a.apiKey.source === 'stored') {
+              <p class="key-state" data-testid="key-state">
+                Set · ends in …{{ a.apiKey.last4 }} · updated <kt-time [value]="a.apiKey.updatedAt" mode="datetime" />
+                @if (a.apiKey.updatedBy) { by {{ a.apiKey.updatedBy }} }
+              </p>
+              @if (!a.apiKey.readable) {
+                <kt-notice tone="warn" icon="warn">Stored key unreadable, enter it again.</kt-notice>
+              }
+              <div class="key-actions">
+                @if (!replacing()) {
+                  <button ktAction type="button" icon="edit" (click)="replacing.set(true)">Replace</button>
+                }
+                <kt-confirm label="Remove" confirmLabel="Remove the API key" icon="delete" [busy]="removing()" (confirmed)="removeKey()" />
+              </div>
+            }
+            @if (!a.apiKey.set || replacing()) {
+              <kt-field [label]="a.apiKey.set ? 'New API key' : 'API key'"
+                        [hint]="a.secretsKey ? 'Write-only: never shown again after saving.' : 'Set KATALOG_SECRETS_KEY to store a key here.'"
+                        [error]="fieldError('apiKey')">
+                <input type="password" autocomplete="new-password" [formControl]="apiKey" />
+              </kt-field>
+            }
+          }
+        </div>
+
+        <fieldset class="kit-choices">
+          <legend>Data policy @if (isLocked('dataPolicy')) { <span class="locked">Set by environment</span> }</legend>
+          <label><input type="radio" formControlName="dataPolicy" value="none" /><span>None<span class="muted">The provider's standard terms apply.</span></span></label>
+          <label><input type="radio" formControlName="dataPolicy" value="no_training" /><span>No training<span class="muted">The provider does not train on what is sent.</span></span></label>
+          <label><input type="radio" formControlName="dataPolicy" value="zdr" /><span>Zero data retention<span class="muted">The provider keeps no copy after answering.</span></span></label>
+        </fieldset>
+        <p class="muted">Enforced per request only for OpenRouter; for other providers it states the terms you agreed with them and is shown on the disclosure page.</p>
+        <div class="kit-grid">
+          <kt-field label="Timeout (seconds)" [hint]="lockHint('timeoutSeconds') ?? '5 – 600'" [error]="fieldError('timeoutSeconds')">
+            <input formControlName="timeoutSeconds" type="number" min="5" max="600" />
+          </kt-field>
+          <kt-field label="Max input tokens" [hint]="lockHint('maxInputTokens') ?? '1 000 – 1 000 000'" [error]="fieldError('maxInputTokens')">
+            <input formControlName="maxInputTokens" type="number" min="1000" max="1000000" />
+          </kt-field>
+        </div>
+      </kt-section>
+
+      <kt-section heading="Models" icon="database">
+        <p class="muted">Per task an ordered list: the first model is used, the others are tried in order when it fails. Prices (USD per million tokens) are optional and only used when the provider reports no cost.</p>
+        @for (t of tasks; track t.task) {
+          <div class="models" role="group" [attr.aria-label]="t.label + ' models'">
+            <h3>{{ t.label }} @if (isLocked('models.' + t.task)) { <span class="locked">Set by environment</span> }</h3>
+            @if (fieldError('models.' + t.task); as m) { <p class="field-error" role="alert">{{ m }}</p> }
+            <ol>
+              @for (id of models()[t.task]; track id; let i = $index, last = $last) {
+                <li [attr.data-model]="id">
+                  <div class="model-head">
+                    <code>{{ id }}</code>
+                    <span class="muted">{{ i === 0 ? 'used' : 'fallback ' + i }}</span>
+                    @if (!isLocked('models.' + t.task)) {
+                      <span class="model-actions">
+                        <button ktAction kind="text" type="button" [disabled]="i === 0" [attr.aria-label]="'Move ' + id + ' up'" (click)="move(t.task, i, -1)">Up</button>
+                        <button ktAction kind="text" type="button" [disabled]="last" [attr.aria-label]="'Move ' + id + ' down'" (click)="move(t.task, i, 1)">Down</button>
+                        <button ktAction kind="text" tone="danger" type="button" [attr.aria-label]="'Remove ' + id" (click)="removeModel(t.task, id)">Remove</button>
+                      </span>
+                    }
+                  </div>
+                  <ng-container *ngTemplateOutlet="priceRow; context: { $implicit: id }" />
+                  @if (t.task === 'kataCheck' && noBatchPrice(id)) {
+                    <p class="muted small" data-testid="no-batch-price">No batch price: batched jobs are costed at the regular price.</p>
+                  }
+                </li>
+              } @empty {
+                <li class="muted">No model.</li>
+              }
+            </ol>
+            @if (!isLocked('models.' + t.task)) {
+              <div class="kit-inline">
+                <input [formControl]="newModel[t.task]" [attr.aria-label]="'Add a ' + t.label.toLowerCase() + ' model'" placeholder="model id" (keydown.enter)="$event.preventDefault(); addModel(t.task)" />
+                <button ktAction type="button" icon="add" (click)="addModel(t.task)">Add</button>
+              </div>
+            }
+            <kt-field class="escalation" [label]="t.escalationLabel" [hint]="lockHint('escalation.' + t.task) ?? t.escalationHint" [error]="fieldError('escalation.' + t.task)">
+              <input [id]="'escalation-' + t.task" [formControlName]="t.escalation" placeholder="Off" autocomplete="off" spellcheck="false" />
+            </kt-field>
+          </div>
+        }
+        @if (escalationOnly().length) {
+          <div class="models" role="group" aria-label="Escalation models" data-testid="escalation-prices">
+            <h3>Escalation models</h3>
+            <p class="muted small">Used only for escalations; add prices so their calls are not costed as unknown.</p>
+            <ol>
+              @for (id of escalationOnly(); track id) {
+                <li [attr.data-model]="id">
+                  <div class="model-head"><code>{{ id }}</code><span class="muted">escalation</span></div>
+                  <ng-container *ngTemplateOutlet="priceRow; context: { $implicit: id }" />
+                </li>
+              }
+            </ol>
+          </div>
+        }
+        @if (fieldError('prices'); as m) { <p class="field-error" role="alert">{{ m }}</p> }
+
+        <ng-template #priceRow let-id>
+          <div class="prices">
+            @for (part of priceParts; track part.key) {
+              <label>
+                <span>{{ part.label }}</span>
+                <input type="number" min="0" max="1000" step="any" [disabled]="isLocked('prices')"
+                       [value]="price(id, part.key)" (input)="setPrice(id, part.key, $any($event.target).value)"
+                       [attr.aria-label]="id + ' ' + part.key + ' price, USD per million tokens'" />
+              </label>
+            }
+          </div>
+        </ng-template>
+      </kt-section>
+
+      <kt-section heading="Features" icon="kata">
+        <fieldset class="kit-choices">
+          <legend>Platform reviews @if (isLocked('reviewMode')) { <span class="locked">Set by environment</span> }</legend>
+          <label><input type="radio" formControlName="reviewMode" value="off" /><span>Off</span></label>
+          <label><input type="radio" formControlName="reviewMode" value="on_request" /><span>On request<span class="muted">A learner asks for a review of a submission.</span></span></label>
+          <label><input type="radio" formControlName="reviewMode" value="on_submit" /><span>On every submission</span></label>
+        </fieldset>
+        <label><input type="checkbox" class="kit-switch" role="switch" formControlName="kataChecks" /> Kata checks
+          @if (isLocked('kataChecks')) { <span class="locked">Set by environment</span> }</label>
+        <fieldset class="kit-choices" data-testid="batch-mode">
+          <legend>Kata checks through a batch interface @if (isLocked('batch.kataCheck')) { <span class="locked">Set by environment</span> }</legend>
+          <label><input type="radio" formControlName="batchKataCheck" value="auto" /><span>Auto<span class="muted">Use the provider's batch interface when it has one.</span></span></label>
+          <label><input type="radio" formControlName="batchKataCheck" value="off" /><span>Off<span class="muted">Every check is sent on its own.</span></span></label>
+        </fieldset>
+        <p class="muted">Half price for re-checks, results within minutes to hours. Used with Anthropic, and with OpenRouter while the data policy is None. Publish checks and dry runs are never batched.</p>
+        <fieldset class="kit-choices" data-testid="unchecked-publish">
+          <legend>When no check can run @if (isLocked('uncheckedPublish')) { <span class="locked">Set by environment</span> }</legend>
+          <label><input type="radio" formControlName="uncheckedPublish" value="hold" /><span>Hold the version<span class="muted">It waits until the check runs or an admin releases it (default).</span></span></label>
+          <label><input type="radio" formControlName="uncheckedPublish" value="allow" /><span>Publish it unchecked<span class="muted">It is checked automatically once checks can run again.</span></span></label>
+        </fieldset>
+        @if (fieldError('uncheckedPublish'); as m) { <p class="field-error" role="alert">{{ m }}</p> }
+        @if (fieldError('batch.kataCheck'); as m) { <p class="field-error" role="alert">{{ m }}</p> }
+      </kt-section>
+
+      <kt-section heading="Limits" icon="shield">
+        <div class="kit-grid">
+          <kt-field label="Reviews per user per day" [hint]="lockHint('limits.reviewsPerUserPerDay')" [error]="fieldError('limits.reviewsPerUserPerDay')">
+            <input formControlName="reviewsPerUserPerDay" type="number" min="0" max="1000" />
+          </kt-field>
+          <kt-field label="Reviews per submission" [hint]="lockHint('limits.reviewsPerSubmission')" [error]="fieldError('limits.reviewsPerSubmission')">
+            <input formControlName="reviewsPerSubmission" type="number" min="1" max="10" />
+          </kt-field>
+          <kt-field label="Dry-run checks per author per day" [hint]="lockHint('limits.checksPerAuthorPerDay')" [error]="fieldError('limits.checksPerAuthorPerDay')">
+            <input formControlName="checksPerAuthorPerDay" type="number" min="0" max="1000" />
+          </kt-field>
+          <kt-field label="Monthly budget (USD)" [hint]="lockHint('budget.monthlyUsd') ?? 'Empty: no cap.'" [error]="fieldError('budget.monthlyUsd')">
+            <input formControlName="monthlyUsd" type="number" min="0.01" step="0.01" />
+          </kt-field>
+          <kt-field label="Daily budget (USD)" [hint]="lockHint('budget.dailyUsd') ?? 'Empty: no cap. Resets at 00:00 UTC.'" [error]="fieldError('budget.dailyUsd')">
+            <input formControlName="dailyUsd" type="number" min="0.01" max="1000000" step="0.01" />
+          </kt-field>
+          <kt-field label="Warning threshold (%)" [hint]="lockHint('budget.warnPercent') ?? 'Applies to both caps.'" [error]="fieldError('budget.warnPercent')">
+            <input formControlName="warnPercent" type="number" min="1" max="99" />
+          </kt-field>
+          <kt-field label="Calls per minute (instance)" [hint]="lockHint('limits.callsPerMinute') ?? 'All api processes together. Requests wait for a free slot.'" [error]="fieldError('limits.callsPerMinute')">
+            <input formControlName="callsPerMinute" type="number" min="1" max="600" />
+          </kt-field>
+          <kt-field label="Calls per job" [hint]="lockHint('limits.callsPerJob') ?? 'Retries, repairs and fallback models included. A job that needs more fails.'" [error]="fieldError('limits.callsPerJob')">
+            <input formControlName="callsPerJob" type="number" min="1" max="100" />
+          </kt-field>
+        </div>
+      </kt-section>
+
+      @if (error(); as m) { <kt-notice tone="bad" icon="alert">{{ m }}</kt-notice> }
+      <div class="kit-form-actions">
+        <button ktAction type="button" icon="refresh" [busy]="testing()" (click)="test()">Test connection</button>
+        <button ktAction tone="primary" [busy]="busy()">Save</button>
+      </div>
+    </form>
+
+    @if (status(); as s) {
+      <kt-section heading="Status" icon="dashboard">
+        <div actions>
+          <kt-badge [tone]="s.state === 'ready' ? 'ok' : s.state === 'off' ? 'neutral' : 'warn'">{{ s.state === 'ready' ? 'Ready' : s.state === 'off' ? 'Off' : 'Not ready' }}</kt-badge>
+        </div>
+        @for (p of s.problems; track p) { <kt-notice tone="warn" icon="warn">{{ problemText[p] ?? p }}</kt-notice> }
+        <div class="spend">
+          @if (s.daySpend; as d) {
+            <p data-testid="day-spend">Spend {{ d.day }}: <strong>{{ daySpendText() }}</strong></p>
+            @if (d.capUsd !== null) {
+              <kt-progress [value]="d.usd" [max]="d.capUsd" label="Spend today against the daily cap" [tone]="s.problems.includes('daily_budget_exhausted') ? 'bad' : 'primary'" />
+            }
+          }
+          <p>Spend {{ s.spend.month }}: <strong>{{ spendText() }}</strong></p>
+          @if (s.spend.capUsd !== null) {
+            <kt-progress [value]="s.spend.usd" [max]="s.spend.capUsd" label="Spend this month against the cap" [tone]="s.problems.includes('monthly_budget_exhausted') ? 'bad' : 'primary'" />
+          }
+        </div>
+        <h3>Jobs in the last 24 hours</h3>
+        <kt-props [items]="jobProps()" />
+        <p>Circuit breaker: <strong>{{ s.breaker.state }}</strong>
+          @if (s.breaker.state === 'open' && s.breaker.openUntil) { until <kt-time [value]="s.breaker.openUntil" mode="datetime" /> }</p>
+        @if (s.lastError; as e) {
+          <p>Last error <kt-time [value]="e.at" />: <code>{{ e.code }}</code> {{ e.message }}</p>
+        } @else {
+          <p class="muted">No provider error recorded.</p>
+        }
+
+        <h3>Test connection</h3>
+        @if (testError(); as m) { <kt-notice tone="bad" icon="alert">{{ m }}</kt-notice> }
+        @if (testResults(); as results) {
+          <div class="table-scroll" tabindex="0" role="group" aria-label="Test results">
+            <table data-testid="test-results">
+              <thead><tr><th scope="col">Task</th><th scope="col">Model</th><th scope="col">Used model</th><th scope="col">Latency</th><th scope="col">Result</th></tr></thead>
+              <tbody>
+                @for (r of results; track r.task + r.model) {
+                  <tr>
+                    <td>{{ r.task === 'review' ? 'Review' : 'Kata check' }}</td>
+                    <td><code>{{ r.model }}</code></td>
+                    <td>@if (r.usedModel) { <code>{{ r.usedModel }}</code> } @else { — }</td>
+                    <td class="kit-num">{{ r.latencyMs }} ms</td>
+                    <td>
+                      @if (r.ok) { <kt-badge tone="ok" icon="ok">OK</kt-badge> }
+                      @else { <kt-badge tone="bad" icon="alert">{{ r.error?.code ?? 'failed' }}</kt-badge> {{ r.error?.message }} }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else if (!testError()) {
+          <p class="muted">Test connection sends the form's current values, unsaved ones included, and calls each model once.</p>
+        }
+
+        <h3>Last 20 jobs</h3>
+        <kt-error-alert [error]="jobsError()" />
+        @if (jobs(); as list) {
+          @if (list.length) {
+            <div class="table-scroll" tabindex="0" role="group" aria-label="Jobs">
+              <table data-testid="jobs">
+                <thead><tr><th scope="col">Created</th><th scope="col">Kind</th><th scope="col">Batch</th><th scope="col">State</th><th scope="col">Model</th><th scope="col">By</th><th scope="col">Cost</th><th scope="col">Error</th></tr></thead>
+                <tbody>
+                  @for (j of list; track j.id) {
+                    <tr>
+                      <td><kt-time [value]="j.createdAt" /></td>
+                      <td>{{ j.kind }}</td>
+                      <td>{{ j.batch ? 'yes' : '—' }}</td>
+                      <td><kt-badge [tone]="stateTone(j.state)">{{ j.state }}</kt-badge></td>
+                      <td>@if (j.model) { <code>{{ j.model }}</code> } @else { — }</td>
+                      <td>{{ j.user?.handle ?? '—' }}</td>
+                      <td class="kit-num">{{ cost(j) }}</td>
+                      <td>@if (j.error; as e) { <code>{{ e.code }}</code> {{ e.message }} } @else { — }</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <p class="muted">No jobs yet.</p>
+          }
+        }
+      </kt-section>
+    }
+  }
+  <kt-settings-history area="ai" />

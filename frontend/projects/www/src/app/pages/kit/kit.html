@@ -55,12 +55,46 @@
     </table>
     </div>
     <div class="demo-row" data-testid="tech-fallback">
-      <strong>Fallback</strong> <kt-tech value="cargo" /> <kt-tech-icon value="cargo" />
+      <strong>Fallback</strong> <kt-tech value="cargo" /> <kt-tech-icon value="cargo" /> <kt-tech-tile value="cargo" /> <kt-tech-tile />
+    </div>
+    <h3>Tiles and accents</h3>
+    <div class="demo-panels">
+      @for (m of modes; track m) {
+        <div class="demo-panel" [attr.data-theme-scope]="m" data-testid="tech-tiles">
+          <kt-tech-tile value="go" size="lg" [mode]="m" labelled />
+          @for (e of tech; track e.key) {
+            <kt-tech-tile [value]="e.key" [mode]="m" labelled />
+          }
+        </div>
+      }
+    </div>
+    <div class="demo-scroll" tabindex="0" role="region" aria-label="Technology accents table">
+    <table class="demo-table" data-testid="tech-accents">
+      <thead>
+        <tr><th>Key</th>
+          @for (m of modes; track m) { <th>{{ m }} hue</th><th>{{ m }} tint</th><th>{{ m }} ink</th><th>{{ m }} ink/tint</th><th>{{ m }} muted/tint</th> }</tr>
+      </thead>
+      <tbody>
+        @for (r of accentRows; track r.key) {
+          <tr>
+            <td><code>{{ r.key }}</code></td>
+            @for (t of r.themes; track t.mode) {
+              @if (t.a; as a) {
+                <td><span class="demo-dot" [style.background]="a.hue"></span>{{ a.hue }}</td><td>{{ a.tint }}</td><td>{{ a.ink }}</td>
+                <td>{{ t.inkTint }}</td><td>{{ t.mutedTint }}</td>
+              } @else {
+                <td colspan="5">neutral tokens</td>
+              }
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
     </div>
   </kt-section>
 
   <kt-section heading="Buttons" icon="app">
-    @for (tone of ['neutral', 'primary', 'danger']; track tone) {
+    @for (tone of ['neutral', 'primary', 'ember', 'danger']; track tone) {
       <div class="demo-row">
         <button ktAction type="button" [tone]="$any(tone)">{{ tone }} button</button>
         <button ktAction type="button" kind="text" [tone]="$any(tone)">{{ tone }} text</button>
@@ -86,6 +120,9 @@
       @for (t of ['neutral', 'info', 'ok', 'warn', 'bad']; track t) { <kt-badge [tone]="$any(t)">{{ t }}</kt-badge> }
       <kt-badge tone="ok" icon="ok">With icon</kt-badge>
     </div>
+    <div class="demo-row" data-testid="difficulty">
+      @for (d of ['beginner', 'intermediate', 'advanced', 'expert']; track d) { <kt-difficulty [value]="d" /> }
+    </div>
     <div class="demo-row">
       @for (s of attemptStatuses; track s) { <kt-status [value]="s" [map]="attemptMap" /> }
     </div>
@@ -94,10 +131,27 @@
     </div>
   </kt-section>
 
+  <kt-section heading="Kata cards" icon="kata">
+    <div class="kata-cards" data-testid="kata-cards">
+      @for (k of kataCards; track k.name) { <kt-kata-card [kata]="k" /> }
+    </div>
+  </kt-section>
+
+  <kt-section heading="Passed moment" icon="ok">
+    <div class="passed-demo" data-testid="passed-demo">
+      <kt-passed heading="Worker pool with channels" [met]="4" [total]="4" [submissions]="2" [minutes]="60" [streak]="{ days: 7, today: true }"
+        [topics]="['concurrency', 'channels', 'goroutines', 'context']" tech="go" [announce]="false">
+        <button ktAction actions type="button" tone="primary" icon="agent">Request a review</button>
+        <a ktAction actions icon="kata" href="#">Next: The rate limiter</a>
+      </kt-passed>
+      <kt-passed heading="Worker pool with channels" [met]="4" [total]="4" [expanded]="false" [announce]="false" />
+    </div>
+  </kt-section>
+
   <kt-section heading="Inline controls" icon="edit">
     <div class="kit-inline">
       <select aria-label="Version"><option>v1.2.0 (latest)</option><option>v1.1.0</option></select>
-      <button ktAction tone="primary" icon="attempt" type="button">Start attempt</button>
+      <button ktAction tone="ember" icon="attempt" type="button">Start attempt</button>
     </div>
     <div class="kit-inline">
       <input aria-label="Token name" placeholder="Token name" />
@@ -127,6 +181,34 @@
     <kt-state kind="error" [error]="err" />
   </kt-section>
 
+  <kt-section heading="Illustrations" icon="edit">
+    <div class="demo-panels">
+      @for (m of modes; track m) {
+        <div class="demo-panel demo-drawings" [attr.data-theme-scope]="m" data-testid="illustrations">
+          @for (n of illustrations; track n) {
+            <figure><kt-illustration [name]="n" /><figcaption><code>{{ n }}</code></figcaption></figure>
+          }
+        </div>
+      }
+    </div>
+    <ul class="demo-ratios" data-testid="line-ratios">
+      @for (r of lineRows; track r.mode) {
+        <li><strong>{{ r.mode }}</strong>
+          @for (x of r.ratios; track x.name) { <span>line/{{ x.name.replace('--color-', '') }} {{ x.ratio ? x.ratio.toFixed(1) : '–' }}</span> }
+          <span>soft/surface {{ r.soft ? r.soft.toFixed(1) : '–' }}</span>
+        </li>
+      }
+    </ul>
+    <h3>Empty state</h3>
+    <div class="demo-panels">
+      @for (m of modes; track m) {
+        <div class="demo-panel demo-block" [attr.data-theme-scope]="m">
+          <kt-state kind="empty" illustration="empty">No open attempts. <a href="/katas">Find a kata</a></kt-state>
+        </div>
+      }
+    </div>
+  </kt-section>
+
   <kt-section heading="Sections" icon="menu">
     <kt-section heading="Neutral" headingLevel="3"><p>Body</p><button actions ktAction type="button" icon="add">Action</button></kt-section>
     <kt-section heading="Empty" headingLevel="3" [empty]="true">Nothing to show.</kt-section>
@@ -141,6 +223,13 @@
     </div>
     <kt-props [items]="props" />
     <kt-progress [value]="2" [max]="3" label="Steps" />
+    <kt-progress [value]="1" [max]="3" label="Your attempt" tone="ember" />
+    <div class="demo-stats">
+      <kt-stat value="12" label="Katas passed" accent="var(--chart-3)" />
+      <kt-stat value="2" label="Open attempts" accent="var(--chart-1)" />
+      <kt-stat value="6 days" label="Streak" secondary="14 longest" tone="ember" icon="flame" />
+      <kt-stat value="3" label="Plain" />
+    </div>
   </kt-section>
 
   <kt-section heading="Identifier, copy, time, avatar" icon="terminal">
@@ -170,13 +259,13 @@
       @for (r of rows; track r.name) {
         <li ktRow class="cols"><span>{{ r.name }}</span><span>{{ r.lang }}</span><kt-status [value]="r.status" [map]="attemptMap" /></li>
       }
-      <kt-more foot [shown]="rows.length" [hasMore]="true" (more)="toasts.info('More')" />
+      <kt-pager foot [page]="1" [pages]="2" [size]="5" [total]="rows.length + 5" [shown]="rows.length" (pageChange)="toasts.info('Page ' + $event)" (sizeChange)="toasts.info($event + ' per page')" />
     </kt-list>
-    <kt-list label="Pager with total" state="ready" [count]="rows.length">
+    <kt-list label="Pager, many pages" state="ready" [count]="rows.length">
       @for (r of rows; track r.name) {
         <li ktRow class="cols"><span>{{ r.name }}</span></li>
       }
-      <kt-more foot [shown]="rows.length" [total]="134" [hasMore]="true" (more)="toasts.info('More')" />
+      <kt-pager foot [page]="demoPage()" [pages]="134" [size]="10" [total]="1337" [shown]="rows.length" (pageChange)="demoPage.set($event)" (sizeChange)="toasts.info($event + ' per page')" />
     </kt-list>
     <kt-list label="Filtered" state="ready" [count]="rows.length">
       <kt-filter-bar band [active]="!!q() || notPassed()" (clear)="q.set(''); notPassed.set(false)">
@@ -214,6 +303,28 @@
     </form>
   </kt-section>
 
+  <kt-section heading="Stepper, choices, scale" icon="question">
+    <h3>Stepper</h3>
+    <p class="muted">Below 48rem the list becomes a "Question 3 of 4" menu button.</p>
+    <div class="demo-steps">
+      <kt-stepper label="Questions" noun="Question" [steps]="steps" [current]="step()" (select)="step.set($event)" />
+      <p>Current step: {{ step() + 1 }} ({{ steps[step()].label }})</p>
+    </div>
+    <h3>Choice group</h3>
+    <div class="demo-choices">
+      <kt-choice-group legend="One choice" [options]="choiceOptions" [(value)]="single" />
+      <kt-choice-group legend="One choice or other" [options]="choiceOptions" other [(value)]="singleOther" />
+      <kt-choice-group legend="Up to two" [options]="choiceOptions" multiple [max]="2" [(value)]="several" />
+      <kt-choice-group legend="Read-only" [options]="choiceOptions" multiple disabled [value]="['ctx']" />
+    </div>
+    <h3>Scale</h3>
+    <div class="demo-choices">
+      <kt-scale label="Confidence" [min]="1" [max]="5" minLabel="Not at all" maxLabel="Very confident" [(value)]="scale" />
+      <kt-scale label="Eleven steps" [min]="0" [max]="10" minLabel="Never" />
+      <kt-scale label="Read-only" [min]="1" [max]="4" disabled [value]="3" />
+    </div>
+  </kt-section>
+
   <kt-section heading="Menu, dialog, tooltip, toasts" icon="more">
     <div class="demo-row">
       <kt-menu [items]="menuItems" label="Actions" />
@@ -222,6 +333,7 @@
       <button ktAction type="button" (click)="toasts.success('Saved')">Success</button>
       <button ktAction type="button" (click)="toasts.info('Heads up')">Info</button>
       <button ktAction type="button" (click)="toasts.error('Failed')">Error</button>
+      <button ktAction type="button" (click)="toasts.info('Claude Code has 4 questions for you', { action: { label: 'Answer', link: '/_kit' } })">Info with action</button>
     </div>
     <kt-dialog [(open)]="dialogOpen" heading="Dialog">
       <p>Dialog body.</p>
@@ -240,9 +352,30 @@
     </div>
   </kt-section>
 
+  <kt-section heading="Charts" icon="dashboard">
+    <div class="demo-stats">
+      <kt-stat [value]="3" label="Katas passed" />
+      <kt-stat value="2 days" label="Streak" secondary="4 longest" />
+      <kt-stat value="2 h 30 min" label="Practice (estimated)" />
+    </div>
+    <h3>Heatmap</h3>
+    <kt-heatmap [from]="heat.from" [to]="heat.to" [days]="heat.days" [kinds]="chartKinds" />
+    <h3>Heatmap, empty</h3>
+    <kt-heatmap [from]="heat.from" [to]="heat.to" [kinds]="chartKinds" />
+    <h3>Stacked bars</h3>
+    <kt-stacked-bars label="Activity per week" [series]="chartKinds" [groups]="weeks" />
+    <h3>Tag cloud</h3>
+    <kt-tag-cloud [categories]="cloudCategories" [tags]="cloudTags" />
+  </kt-section>
+
   <kt-section heading="Connection hint" icon="refresh">
     <p>Shown in the top bar while the live event stream has been gone for 10 seconds.</p>
     <kt-connection-hint />
+  </kt-section>
+
+  <kt-section heading="Follow pill" icon="agent">
+    <p>Shown in the top bar while the tab follows the user's agent; below 30rem only the dot and ✕ show.</p>
+    <kt-follow-pill (stop)="toasts.info('Stopped following')" />
   </kt-section>
 
   <kt-danger-zone name="kit" entity="kit">
@@ -288,5 +421,14 @@
       </tbody>
     </table>
     </div>
+  </kt-section>
+
+  <kt-section heading="Files" icon="repository">
+    <div class="demo-files">
+      <kt-file-tree [entries]="fileEntries" [selected]="filePath()" [link]="fileLink" />
+      @if (file(); as f) { <kt-file-view [file]="f" [cloneCommand]="cloneCommand" /> }
+    </div>
+    <h3>Truncated tree</h3>
+    <kt-file-view truncated [file]="tooLargeFile" [cloneCommand]="cloneCommand" />
   </kt-section>
 </kt-page>

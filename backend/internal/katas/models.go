@@ -3,7 +3,12 @@
 package katas
 
 import (
+	"crypto/rand"
+	"strings"
+	"time"
+
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/db"
 	"gitlab.rand0m.me/share/katalog/backend/internal/manifest"
@@ -12,10 +17,51 @@ import (
 // Kata is the catalogue row of a kata repository; ID is the repository's id.
 type Kata struct {
 	db.Model
+	ShortID         string
 	LatestVersionID *uuid.UUID `gorm:"type:uuid"`
+	StarCount       int        `gorm:"->"` // read-only: only stars.go moves it
 }
 
 func (Kata) TableName() string { return "katas" }
+
+// BeforeCreate assigns the UUIDv7 and, when not preset, a fresh short id.
+func (k *Kata) BeforeCreate(tx *gorm.DB) error {
+	if k.ShortID == "" {
+		k.ShortID = newShortID()
+	}
+	return k.Model.BeforeCreate(tx)
+}
+
+// shortIDAlphabet is lowercase Crockford base32: digits and letters without i, l, o, u.
+const shortIDAlphabet = "0123456789abcdefghjkmnpqrstvwxyz"
+
+// newShortID draws a random short id; a variable so a test can force a collision.
+var newShortID = func() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b) // crypto/rand.Read never fails
+	for i := range b {
+		b[i] = shortIDAlphabet[b[i]%32] // 256 = 8 × 32: uniform
+	}
+	return string(b)
+}
+
+// parseShortID lowercases s and reports whether it is a well-formed short id.
+func parseShortID(s string) (string, bool) {
+	if len(s) != 8 {
+		return "", false
+	}
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if !strings.ContainsRune(shortIDAlphabet, rune(c)) {
+			return "", false
+		}
+		b[i] = c
+	}
+	return string(b), true
+}
 
 // KataVersion is one immutable, indexed version tag of a kata.
 type KataVersion struct {
@@ -27,9 +73,34 @@ type KataVersion struct {
 	LearnerInstructions string
 	TeacherInstructions *string
 	SearchText          string
+	// State is pending_check, published or held (kata-checks design.md Decision 11); only published
+	// versions are listed, searched, startable and eligible as the latest.
+	State       string
+	Unchecked   bool       // published without a finished check
+	PublishedAt *time.Time // when it became published; nil until then
+	ReleasedAt  *time.Time
+	ReleasedBy  *uuid.UUID `gorm:"type:uuid"`
+	ReleaseNote *string
 }
 
+// Version states.
+const (
+	StatePendingCheck = "pending_check"
+	StatePublished    = "published"
+	StateHeld         = "held"
+)
+
 func (KataVersion) TableName() string { return "kata_versions" }
+
+// BeforeCreate assigns the UUIDv7; a version created without a state is published now (fixtures and
+// callers that predate checked publishing).
+func (v *KataVersion) BeforeCreate(tx *gorm.DB) error {
+	if v.State == "" {
+		now := time.Now()
+		v.State, v.PublishedAt = StatePublished, &now
+	}
+	return v.Model.BeforeCreate(tx)
+}
 
 func (v *KataVersion) Semver() Semver { return Semver{v.Major, v.Minor, v.Patch} }
 

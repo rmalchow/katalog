@@ -28,7 +28,8 @@ type gitAPI struct {
 		user   fakeUser
 		scopes []string
 	}
-	repos map[string]fakeRepo // "owner/name"
+	repos     map[string]fakeRepo // "owner/name"
+	redirects map[string]string   // "owner/old name" → current name under the same owner
 
 	mu        sync.Mutex
 	pre, post []pushBody
@@ -65,10 +66,18 @@ func newGitAPI(t *testing.T, f *gitAPI) *httptest.Server {
 		}
 		var in struct{ UserID, Owner, Name string }
 		json.NewDecoder(r.Body).Decode(&in)
-		repo, ok := f.repos[in.Owner+"/"+in.Name]
+		name, renamed := f.redirects[in.Owner+"/"+in.Name]
+		if !renamed {
+			name = in.Name
+		}
+		repo, ok := f.repos[in.Owner+"/"+name]
 		isOwner := ok && repo.owner.id.String() == in.UserID
 		if !ok || (repo.private && !isOwner) {
 			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if renamed {
+			json.NewEncoder(w).Encode(map[string]any{"redirect": map[string]string{"owner": in.Owner, "name": name}})
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]any{"repositoryId": repo.id, "kind": "kata", "canWrite": isOwner})

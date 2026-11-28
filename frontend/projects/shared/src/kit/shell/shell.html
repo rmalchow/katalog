@@ -11,7 +11,6 @@
     <span class="name">{{ brand() }}</span>
   </a>
   @if (sub(); as sub) { <span class="sub">{{ sub }}</span> }
-  <span class="spacer"></span>
   @if (events.reconnecting()) { <kt-connection-hint /> }
   <div class="extras"><ng-content select="[topbar]" /></div>
   @if (session.me(); as me) {
@@ -21,8 +20,10 @@
     } @placeholder {
       <span class="user-placeholder">{{ '@' + me.handle }}</span>
     }
+  } @else {
+    <!-- Signed in, the theme is in the user menu (top-bar design.md Decision 3). -->
+    <kt-theme-button />
   }
-  <kt-theme-button />
   @if (loading()) { <div class="progress kit-reveal" role="progressbar" aria-label="Loading page"></div> }
 </header>
 @if (hasNav()) {

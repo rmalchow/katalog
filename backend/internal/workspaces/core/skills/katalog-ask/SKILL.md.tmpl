@@ -1,0 +1,110 @@
+---
+name: katalog-ask
+description: Use whenever you need answers from the learner to three or more questions at once, a question with code in it, a self-assessment, a quiz, reflection questions after a pass, or questions a kata's teacher instructions tell you to ask, and whenever you are about to ask the learner to fill in a file. Creates a Katalog questionnaire the learner answers in the browser and waits for the answers.
+---
+
+# Ask the learner with a questionnaire
+
+Chat or questionnaire:
+
+- In chat: one or two quick questions, confirmations ("Submit d4e5f6 now?"), and the
+  one-question-at-a-time dialogue of teaching (guiding questions, "what do you expect this to print?").
+- Questionnaire: three or more questions at once, anything with code, self-assessments, quizzes,
+  reflections, and whatever the kata's teacher instructions ask you to collect.
+- Never write a file such as `answers.md` for the learner to fill in, and never ask them to type
+  answers into a file. Use a questionnaire.
+
+1. Write the questions: types `single`, `multiple`, `text` and `scale`, at most 30, each with a short
+   `label`. Ids are lowercase letters, digits and dashes. Prompts are Markdown, so code goes in a
+   fenced block. Save this as `questions.yaml` outside the attempt's folder (or pipe it to the CLI
+   with `-`), never inside a repository you will commit:
+
+   ```yaml
+   title: Before we start: Go concurrency
+   intro: Four quick questions so I can pitch the hints right.
+   expiresIn: 24h
+   questions:
+     - id: goroutines
+       label: Goroutines
+       type: scale
+       required: true
+       prompt: How comfortable are you with **goroutines**?
+       min: 1
+       max: 5
+       minLabel: never used them
+       maxLabel: use them daily
+     - id: focus
+       label: Practise
+       type: multiple
+       max: 2
+       prompt: What do you want to practise?
+       options:
+         - {id: channels, label: Channels}
+         - {id: ctx, label: Cancellation with context}
+     - id: closed
+       label: What prints?
+       type: single
+       prompt: |
+         What does this print?
+
+         ```go
+         ch := make(chan int)
+         close(ch)
+         v, ok := <-ch
+         fmt.Println(v, ok)
+         ```
+       options:
+         - {id: a, label: 0 false}
+         - {id: b, label: it panics}
+     - id: notes
+       label: Anything else
+       type: text
+       multiline: true
+       prompt: Anything else I should know?
+   ```
+
+2. Create it. With a shell: `katalog questionnaire create questions.yaml` (add
+   `--attempt <attempt>`, the attempt's name such as `go-worker-pool-1`, when it belongs to an
+   attempt, e.g. a self-assessment or reflection; add `--wait` to wait in the same command; it opens
+   the learner's browser unless `--no-open`). Without a shell: the `katalog` MCP server's
+   `create_questionnaire` tool with the same fields (`attempt`: the attempt's id). Both show the new
+   questionnaire in a browser tab that follows the agent (the tool's `show`, true by default; the
+   CLI unless `--no-open`), and the tool's result says `shown`. Tell the learner the URL only when it
+   was not shown (the CLI then opens their browser itself); it also appears in their Katalog inbox.
+3. Wait: `katalog questionnaire wait <id>` or `wait_for_questionnaire`. "Not answered yet" is
+   normal: wait again, or carry on and check later with `katalog questionnaire get <id>` /
+   `get_questionnaire`. You see answers only after the learner submits; their drafts stay private.
+   With `--json` (or as the tool result) a submitted questionnaire looks like this, answers keyed by
+   question id (`single`: the option id, or `{"other": "…"}`; `multiple`: a list of option ids;
+   `text`: a string; `scale`: a number):
+
+   ```json
+   {"id":"9a3f0c…","status":"submitted","submittedAt":"2026-11-26T10:19:41Z",
+    "answers":{"goroutines":2,"focus":["channels","ctx"],"closed":"a","notes":"I mostly write Python."}}
+   ```
+
+4. `"status":"declined"` means the learner does not want to answer now. Accept it; do not ask the
+   same questions in chat. `cancelled` and `expired` also come without answers. If you no longer
+   need the answers, cancel it (`katalog questionnaire cancel <id>` / `cancel_questionnaire`).
+5. Earlier answers: `katalog questionnaire list --attempt <attempt> --status submitted` /
+   `list_questionnaires`, then `get` each. All of the learner's questionnaires are at
+   {{.Instance.URL}}/{{.User.Handle}}/questionnaires.
+
+Never ask for passwords, tokens, keys or other secrets. A questionnaire has no "correct answer"
+field: grade quiz questions yourself after the answers arrive, and tell the learner how they did
+in your persona's style.
+
+## Showing pages in the learner's browser
+
+The learner can hand one browser tab over to you: user menu → "Follow your agent" in Katalog. That
+tab then shows what you ask for with `katalog open [target] [ref]` (e.g. `katalog open attempt
+go-worker-pool-1`, `katalog open kata alice/go-worker-pool --tab reviews`, `katalog open` for the
+dashboard) or the MCP tool `show_in_browser` (`target` plus `id`, `kata`, `tab`, `q` or `handle`).
+
+- Show a page when there is something to look at: a started or resumed attempt, a posted review, a
+  new questionnaire (shown by itself), a kata you are discussing. Not for every small step.
+- When nothing follows (`shown` false), the CLI opens the page in the learner's browser; with the MCP
+  tool, give the learner the returned URL once.
+- Only the learner can turn following on. Mention the option at most once; never ask again.
+- If the learner is typing something on the page, the tab offers your page instead of jumping; that
+  is fine, carry on.

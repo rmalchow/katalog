@@ -235,6 +235,9 @@ func TestE2EAttemptWithGit(t *testing.T) {
 		t.Fatalf("submission/1 moved: %q", got)
 	}
 
+	// Bob asks alice for a human review; his own AI review leaves the request open.
+	call("POST", "/api/v1/submissions/"+sub2.ID.String()+"/review-requests", "bob-token",
+		map[string]string{"message": "Is the feeder leak real?"}, http.StatusCreated, nil)
 	review(sub2.ID.String(), "passed", true)
 	expect(id, StatusPassed, 3)
 	if detail.PassedAt == nil {
@@ -256,6 +259,12 @@ func TestE2EAttemptWithGit(t *testing.T) {
 	call("GET", "/api/v1/katas/alice/go-worker-pool/attempts", "alice-token", nil, http.StatusOK, &kataAttempts)
 	if kataAttempts.Started != 2 || kataAttempts.Passed != 1 || len(kataAttempts.Attempts) != 2 {
 		t.Fatalf("kata attempts: %+v", kataAttempts)
+	}
+	// The kata detail carries the same counts, to anonymous visitors too.
+	var kd katas.Detail
+	call("GET", "/api/v1/katas/alice/go-worker-pool", "", nil, http.StatusOK, &kd)
+	if kd.Stats != (katas.Stats{AttemptsStarted: kataAttempts.Started, AttemptsPassed: kataAttempts.Passed, OpenReviewRequests: 1}) {
+		t.Fatalf("kata stats %+v, attempts list %d/%d", kd.Stats, kataAttempts.Started, kataAttempts.Passed)
 	}
 
 	// Alice publishes v1.1.0; Bob merges it from upstream into his first attempt (Decision 11).

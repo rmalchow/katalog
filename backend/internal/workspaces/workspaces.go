@@ -33,9 +33,10 @@ type Service struct {
 }
 
 var (
-	ErrNotFound       = errors.New("workspace not found")
-	ErrUnknownPersona = errors.New("unknown persona")
-	ErrUnknownAgent   = errors.New("unknown agent")
+	ErrNotFound         = errors.New("workspace not found")
+	ErrUnknownPersona   = errors.New("unknown persona")
+	ErrUnknownAgent     = errors.New("unknown agent")
+	ErrInvalidObjective = errors.New("objective must be one line of at most 280 characters")
 )
 
 func New(gdb *gorm.DB, reposSvc *repos.Service, cfg Config) *Service {

@@ -3,7 +3,6 @@ package attempts
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"strings"
 
 	"gorm.io/gorm"
@@ -11,14 +10,15 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/db"
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/katas"
+	"gitlab.rand0m.me/share/katalog/backend/internal/notifications"
 	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
 )
 
 const startTries = 5
 
 // Start forks the kata version into a new attempt repository of actor's. kataRef is
-// "<owner>/<name>"; version "" means the kata's latest. A missing, unreadable or draft kata, or an
-// unpublished version, is ErrNotFound.
+// "<owner>/<name>" (its current name: old names do not redirect here); version "" means the kata's
+// latest. A missing, unreadable, draft or private kata, or an unpublished version, is ErrNotFound.
 func (s *Service) Start(ctx context.Context, actor *identity.User, kataRef, version string) (*Attempt, error) {
 	owner, name, ok := strings.Cut(kataRef, "/")
 	owner = identity.NormalizeHandle(owner)
@@ -32,7 +32,8 @@ func (s *Service) Start(ctx context.Context, actor *identity.User, kataRef, vers
 	if err != nil {
 		return nil, err
 	}
-	// A draft (private kata) is not startable, not even by its author.
+	// A private repository (a draft, or a kata its author made private) is not startable, not even
+	// by its author.
 	if kataRepo.Kind != repos.KindKata || kataRepo.Visibility != repos.VisibilitySignedIn ||
 		!repos.CanRead(actor, kataRepo) {
 		return nil, ErrNotFound
@@ -67,12 +68,19 @@ func (s *Service) Start(ctx context.Context, actor *identity.User, kataRef, vers
 	// ponytail: the attempts row is inserted after Fork's transaction; if this insert fails, the
 	// repository stays without its row (unlisted, harmless) and the next start takes the next number.
 	a := &Attempt{Model: db.Model{ID: repo.ID}, KataID: kataRepo.ID, KataVersionID: v.ID, Status: StatusInProgress}
-	if err := s.DB.WithContext(ctx).Create(a).Error; err != nil {
+	// The row, its event and the writers' notifications commit together.
+	if err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(a).Error; err != nil {
+			return err
+		}
+		if err := publish(ctx, tx, "attempt.updated", actor.ID, kataRepo, map[string]any{"attempt": a.ID}); err != nil {
+			return err
+		}
+		return notifyStarted(ctx, tx, actor, kataRepo, v, a)
+	}); err != nil {
 		return nil, err
 	}
-	if err := publish(ctx, s.DB, "attempt.updated", actor.ID, kataRepo, map[string]any{"attempt": a.ID}); err != nil {
-		slog.ErrorContext(ctx, "publish attempt.updated failed", "attempt", a.ID, "error", err)
-	}
+	notifications.Poke()
 	return a, nil
 }
 
@@ -95,7 +103,7 @@ func (s *Service) version(ctx context.Context, kataRepo *repos.Repository, versi
 		if perr != nil {
 			return nil, &BadRequestError{Msg: perr.Error()}
 		}
-		err = q.Take(&v, "kata_id = ? AND major = ? AND minor = ? AND patch = ?",
+		err = q.Take(&v, "kata_id = ? AND major = ? AND minor = ? AND patch = ? AND state = 'published'",
 			kataRepo.ID, sv.Major, sv.Minor, sv.Patch).Error
 	}
 	if err != nil {

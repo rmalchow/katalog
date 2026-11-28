@@ -70,4 +70,32 @@ describe('SettingsPage', () => {
     await tick(fixture);
     expect(el.textContent).toContain('Semantic search is not configured on this instance.');
   });
+
+  it('shows the instance history and refetches it after saving', async () => {
+    const { fixture, el, input } = await render();
+    const history = http.expectOne((r) => r.url === '/api/v1/admin/instance/history');
+    expect(history.request.params.get('area')).toBe('instance');
+    expect(history.request.params.get('limit')).toBe('20');
+    history.flush({ entries: [], total: 0, nextOffset: null });
+    await tick(fixture);
+    expect(el.textContent).toContain('No changes recorded yet.');
+
+    input('name').value = 'Dojo';
+    input('name').dispatchEvent(new Event('input'));
+    el.querySelector('form button')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await tick(fixture);
+    http.expectOne('/api/v1/admin/instance').flush({ ...settings, name: 'Dojo' });
+    await tick(fixture);
+    http.expectOne('/api/v1/instance').flush({});
+    http.expectOne((r) => r.url === '/api/v1/admin/instance/history').flush({
+      entries: [{ id: 'h1', at: '2026-11-28T14:03:00Z', by: { id: 'u1', handle: 'alice' }, changes: [{ field: 'name', old: 'K', new: 'Dojo' }] }],
+      total: 1,
+      nextOffset: null,
+    });
+    await tick(fixture);
+    const row = el.querySelector('kt-settings-history tbody tr');
+    expect(row?.textContent).toContain('alice');
+    expect(row?.textContent).toContain('name');
+    expect(row?.textContent).toContain('K → Dojo');
+  });
 });

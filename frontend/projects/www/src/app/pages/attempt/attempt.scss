@@ -7,3 +7,6 @@
 .summary { margin: 0; }
 details > summary { cursor: pointer; }
 details[open] > summary { margin-bottom: var(--space-3); }
+.platform-review { padding: var(--space-3) var(--space-4); }
+.ai-state { display: flex; align-items: center; gap: var(--space-2); }
+.ai-request > p { margin-block: var(--space-2); }

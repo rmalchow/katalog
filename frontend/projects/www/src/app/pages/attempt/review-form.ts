@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, ElementRef, inject, input, output, signal, type OnInit } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Action, ApiClient, ErrorAlert, Field, type Verdict } from '@katalog/shared';
+import { Action, ApiClient, ErrorAlert, Field, UnsavedInput, type Verdict } from '@katalog/shared';
 
 /**
  * Human review of one submission (design.md Decision 8): one row per objective, a verdict and a
@@ -41,6 +41,8 @@ export class ReviewForm implements OnInit {
   });
 
   constructor() {
+    // A started review is unsaved input (follow-agent design.md Decision 6).
+    inject(UnsavedInput).track(() => this.form.dirty && !this.busy());
     this.form.controls.verdict.valueChanges.pipe(takeUntilDestroyed()).subscribe((v) => {
       for (const row of this.form.controls.objectives.controls) {
         const met = row.controls.met;

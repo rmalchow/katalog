@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -187,4 +188,44 @@ func (c *ctx) localState(dir string) (localState, error) {
 		}
 	}
 	return s, nil
+}
+
+// ensureExclude lists /.katalog/ once in the clone's own exclude file (Decision 7).
+func (c *ctx) ensureExclude(dir string) error {
+	out, err := c.quietGit(dir, "rev-parse", "--git-path", "info/exclude")
+	if err != nil {
+		return err
+	}
+	p := strings.TrimSpace(out)
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(dir, p)
+	}
+	old, err := os.ReadFile(p)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	for _, line := range strings.Split(string(old), "\n") {
+		if strings.TrimSpace(line) == "/.katalog/" {
+			return nil
+		}
+	}
+	add := "/.katalog/\n"
+	if len(old) > 0 {
+		add = "\n" + add
+		if old[len(old)-1] == '\n' {
+			add = add[1:]
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(add); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }

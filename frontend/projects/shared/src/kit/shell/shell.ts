@@ -13,9 +13,11 @@ import { ThemeButton } from './theme-button';
 import { ToastRegion } from './toasts';
 import { UserMenu } from './user-menu';
 
-export type ShellLayout = 'app' | 'public' | 'auth';
+/** `aside`: as `app`, and `main` is wide enough for a kt-page [aside] beside the full content column.
+ *  `aside-public`: the same for signed-out visitors, around the narrower public column. */
+export type ShellLayout = 'app' | 'aside' | 'aside-public' | 'public' | 'auth';
 
-/** `data.layout` of the deepest activated route, read after each navigation; for the apps' roots. */
+/** `data.layout` of the deepest activated route that sets one, read after each navigation; for the apps' roots. */
 export function routeLayout(): Signal<ShellLayout | undefined> {
   const router = inject(Router);
   return toSignal(
@@ -23,8 +25,12 @@ export function routeLayout(): Signal<ShellLayout | undefined> {
       filter((e) => e instanceof NavigationEnd),
       map(() => {
         let r = router.routerState.snapshot.root;
-        while (r.firstChild) r = r.firstChild;
-        return r.data['layout'] as ShellLayout | undefined;
+        let layout = r.data['layout'] as ShellLayout | undefined;
+        while (r.firstChild) {
+          r = r.firstChild;
+          layout = (r.data['layout'] as ShellLayout | undefined) ?? layout;
+        }
+        return layout;
       }),
     ),
   );
@@ -32,7 +38,8 @@ export function routeLayout(): Signal<ShellLayout | undefined> {
 
 /**
  * <kt-shell>: everything around a page, shared by both apps (design.md Decision 4): skip link, top
- * bar (brand, connection hint, `[topbar]` slot, user menu, theme), side nav (drawer below 52rem), route progress,
+ * bar (brand, connection hint, `[topbar]` slot, user menu or, signed out, the theme button), side nav only when
+ * `nav` has entries (drawer below 52rem), route progress,
  * main content (default slot), footer with the instance's legal links, toast region.
  */
 @Component({
@@ -70,7 +77,7 @@ export class Shell {
     const s = this.brandSub()?.trim();
     return s && !this.brand().toLowerCase().includes(s.toLowerCase()) ? s : null;
   });
-  protected readonly hasNav = computed(() => this.layout() === 'app' && this.nav().some((s) => s.entries.length > 0));
+  protected readonly hasNav = computed(() => (this.layout() === 'app' || this.layout() === 'aside' || this.layout() === 'aside-public') && this.nav().some((s) => s.entries.length > 0));
   /** The drawer (below 52rem). */
   protected readonly open = signal(false);
   /** A navigation is running (the progress bar shows after the delayed reveal). */
@@ -83,10 +90,16 @@ export class Shell {
 
   constructor() {
     let path: string | null = null;
-    inject(Router)
+    let keep = false;
+    const router = inject(Router);
+    router
       .events.pipe(takeUntilDestroyed())
       .subscribe((e) => {
-        if (e instanceof NavigationStart) this.loading.set(true);
+        if (e instanceof NavigationStart) {
+          this.loading.set(true);
+          // In-page selection (e.g. a row of a split panel) navigates with state `{ keepFocus: true }`.
+          keep = !!router.getCurrentNavigation()?.extras.state?.['keepFocus'];
+        }
         if (e instanceof NavigationEnd || e instanceof NavigationCancel || e instanceof NavigationError) {
           this.loading.set(false);
           this.open.set(false);
@@ -96,7 +109,7 @@ export class Shell {
         // main area when it has none yet.
         if (e instanceof NavigationEnd) {
           const next = e.urlAfterRedirects.split(/[?#]/)[0];
-          if (path !== null && next !== path) afterNextRender(() => focusHeading(), { injector: this.injector });
+          if (path !== null && next !== path && !keep) afterNextRender(() => focusHeading(), { injector: this.injector });
           path = next;
         }
       });

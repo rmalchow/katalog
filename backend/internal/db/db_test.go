@@ -2,9 +2,11 @@ package db_test
 
 import (
 	"io/fs"
+	"regexp"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/pressly/goose/v3"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/db"
 	"gitlab.rand0m.me/share/katalog/backend/internal/db/dbtest"
@@ -83,5 +85,46 @@ func TestSchemaNameFitsLimit(t *testing.T) {
 	}
 	if a, b := dbtest.SchemaName("TestX"), dbtest.SchemaName("TestX"); a == b {
 		t.Fatalf("schema names not unique: %q", a)
+	}
+}
+
+// TestKataShortIDBackfill: katas from before 00011 end with distinct, well-formed short ids.
+func TestKataShortIDBackfill(t *testing.T) {
+	gdb := dbtest.New(t)
+	sqlDB, err := gdb.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DownTo(t.Context(), 10); err != nil {
+		t.Fatal(err)
+	}
+	const n = 200
+	if err := gdb.Exec(`INSERT INTO repositories (id, name, kind, visibility, created_at, updated_at)
+		SELECT gen_random_uuid(), 'kata-' || i, 'kata', 'signed_in', now(), now() FROM generate_series(1, ?) i`, n).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Exec(`INSERT INTO katas (id, created_at, updated_at) SELECT id, now(), now() FROM repositories`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(t.Context(), sqlDB); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	if err := gdb.Raw(`SELECT short_id FROM katas`).Scan(&ids).Error; err != nil {
+		t.Fatal(err)
+	}
+	re, seen := regexp.MustCompile(`^[0-9abcdefghjkmnpqrstvwxyz]{8}$`), map[string]bool{}
+	for _, id := range ids {
+		if !re.MatchString(id) || seen[id] {
+			t.Fatalf("short id %q malformed or repeated", id)
+		}
+		seen[id] = true
+	}
+	if len(seen) != n {
+		t.Fatalf("%d short ids, want %d", len(seen), n)
 	}
 }

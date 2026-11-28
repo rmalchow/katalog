@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -45,9 +47,27 @@ func (s *Service) createSession(ctx context.Context, userID uuid.UUID) (string, 
 	return token, err
 }
 
-func (s *Service) setSessionCookie(w http.ResponseWriter, token string) {
+// cookieDomain is the Domain attribute for a session cookie set in answer to r: the configured
+// cookie domain when r's host is that domain or below it, otherwise none (host-only), so a request
+// on an extra origin such as www.katalog.localhost still gets a cookie its browser keeps.
+func (s *Service) cookieDomain(r *http.Request) string {
+	d := s.Cfg.CookieDomain
+	if d == "" {
+		return ""
+	}
+	host := strings.ToLower(r.Host)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	if host == d || strings.HasSuffix(host, "."+d) {
+		return d
+	}
+	return ""
+}
+
+func (s *Service) setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
 	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: token, Path: "/", MaxAge: int(s.Cfg.SessionTTL.Seconds()), Domain: s.Cfg.CookieDomain,
+		Name: sessionCookie, Value: token, Path: "/", MaxAge: int(s.Cfg.SessionTTL.Seconds()), Domain: s.cookieDomain(r),
 		HttpOnly: true, Secure: s.secureCookies(), SameSite: http.SameSiteLaxMode,
 	})
 }
@@ -82,7 +102,7 @@ func Authenticate(s *Service, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cookies := r.CookiesNamed(sessionCookie)
 		for _, c := range cookies {
-			p, err := s.lookup(r.Context(), w, c.Value)
+			p, err := s.lookup(w, r, c.Value)
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				continue
 			}
@@ -101,7 +121,8 @@ func Authenticate(s *Service, next http.Handler) http.Handler {
 }
 
 // lookup resolves a session token, sliding the expiry (and re-sending the cookie) when due.
-func (s *Service) lookup(ctx context.Context, w http.ResponseWriter, token string) (principal, error) {
+func (s *Service) lookup(w http.ResponseWriter, r *http.Request, token string) (principal, error) {
+	ctx := r.Context()
 	gdb := s.DB.WithContext(ctx)
 	now := time.Now()
 	var sess Session
@@ -116,7 +137,7 @@ func (s *Service) lookup(ctx context.Context, w http.ResponseWriter, token strin
 		if err := gdb.Model(&sess).Update("expires_at", now.Add(s.Cfg.SessionTTL)).Error; err != nil {
 			return principal{}, err
 		}
-		s.setSessionCookie(w, token)
+		s.setSessionCookie(w, r, token)
 	}
 	return principal{user: &u, sessionID: sess.ID}, nil
 }

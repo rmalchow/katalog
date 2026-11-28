@@ -9,9 +9,11 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	_ "time/tzdata" // time zones for GET /api/v1/me/activity, whatever the image carries
 
 	"github.com/google/uuid"
 
+	"gitlab.rand0m.me/share/katalog/backend/internal/ai"
 	"gitlab.rand0m.me/share/katalog/backend/internal/attempts"
 	"gitlab.rand0m.me/share/katalog/backend/internal/config"
 	"gitlab.rand0m.me/share/katalog/backend/internal/db"
@@ -23,8 +25,11 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/katas"
 	"gitlab.rand0m.me/share/katalog/backend/internal/mail"
 	"gitlab.rand0m.me/share/katalog/backend/internal/manifest"
+	"gitlab.rand0m.me/share/katalog/backend/internal/navigate"
+	"gitlab.rand0m.me/share/katalog/backend/internal/notifications"
 	"gitlab.rand0m.me/share/katalog/backend/internal/oauth"
 	"gitlab.rand0m.me/share/katalog/backend/internal/profiles"
+	"gitlab.rand0m.me/share/katalog/backend/internal/questionnaires"
 	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
 	"gitlab.rand0m.me/share/katalog/backend/internal/search"
 	"gitlab.rand0m.me/share/katalog/backend/internal/server"
@@ -78,7 +83,7 @@ func run(cfg config.API) error {
 		slog.Warn("KATALOG_SMTP_HOST not set: emails are written to the log")
 	}
 	svc := identity.NewService(gdb, sender, identity.Config{PublicURL: cfg.PublicURL, SessionTTL: cfg.SessionTTL, BootstrapAdmins: cfg.BootstrapAdmins,
-		CookieDomain: cfg.CookieDomain, AdminURL: cfg.AdminURL})
+		CookieDomain: cfg.CookieDomain, ExtraOrigins: cfg.ExtraOrigins})
 	oidc := identity.NewOIDC(svc, cfg.OIDC)
 
 	providers := make([]oauth.Provider, len(cfg.OIDC))
@@ -88,7 +93,11 @@ func run(cfg config.API) error {
 	oauthSrv := oauth.New(gdb, oauth.Config{PublicURL: cfg.PublicURL, AccessTTL: cfg.OAuthAccessTokenTTL,
 		RefreshTTL: cfg.OAuthRefreshTokenTTL, Providers: providers})
 	slog.Info("oauth", "oauthIssuer", cfg.PublicURL)
-	slog.Info("admin app", "adminURL", cfg.AdminURL, "cookieDomain", cfg.CookieDomain)
+	slog.Info("origins", "adminURL", cfg.PublicURL+"/admin", "cookieDomain", cfg.CookieDomain, "extraOrigins", cfg.ExtraOrigins)
+	if os.Getenv("KATALOG_ADMIN_URL") != "" {
+		// admin-path design.md Decision 3: the admin app moved to /admin of the public site.
+		slog.Warn("KATALOG_ADMIN_URL is no longer read: the admin app is served at /admin of KATALOG_PUBLIC_URL")
+	}
 
 	reposSvc := repos.New(gdb, repos.Config{PublicURL: cfg.PublicURL, GitInternalURL: cfg.GitInternalURL, InternalSecret: cfg.InternalSecret})
 	slog.Info("git hosting", "enabled", reposSvc.Enabled())
@@ -112,8 +121,22 @@ func run(cfg config.API) error {
 	runCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go searchSvc.Run(runCtx)
+	go attemptsSvc.RunReminders(runCtx)
+	notificationsSvc := notifications.New(gdb, sender, cfg.PublicURL) // instance name read per email
+	go notificationsSvc.Run(runCtx)
 	hub := events.NewHub(cfg.DatabaseURL, slog.Default())
 	go hub.Run(runCtx)
+	aiSvc := ai.New(gdb, cfg.AI, cfg.SecretsKey)
+	go aiSvc.Run(runCtx)
+	attemptsSvc.UseAI(aiSvc, hub, cfg.PublicURL) // platform reviews (platform-reviews design.md Decision 1)
+	katasSvc.UseAI(aiSvc, hub, cfg.PublicURL)    // kata checks (kata-checks design.md Decision 1)
+	katasSvc.UseReviewItems(attemptsSvc)         // the review side of the admin AI submissions list
+	go katasSvc.RunCheckSweep(runCtx)
+	if cfg.SecretsKey == nil {
+		slog.Info("KATALOG_SECRETS_KEY not set: an AI provider key cannot be stored in the admin app")
+	}
+	questionnairesSvc := questionnaires.New(gdb, hub, reposSvc, cfg.PublicURL)
+	go questionnairesSvc.RunSweep(runCtx)
 
 	dl := downloads.Store{Dir: cfg.DownloadsDir}
 	if rel, err := dl.Current(); rel != nil {
@@ -123,7 +146,7 @@ func run(cfg config.API) error {
 	}
 
 	api := http.NewServeMux()
-	api.Handle("GET /api/v1/instance", instance.Handler(gdb, cfg.CLIInstall, cfg.PublicURL, cfg.AdminURL, dl))
+	api.Handle("GET /api/v1/instance", instance.Handler(gdb, cfg.CLIInstall, cfg.PublicURL, dl, instance.WithAI(aiSvc.PublicBlock)))
 	identity.Mount(api, svc, oidc)
 	profiles.Mount(api, gdb)
 	oauth.MountAPI(api, oauthSrv)
@@ -132,7 +155,11 @@ func run(cfg config.API) error {
 	attempts.Mount(api, attemptsSvc)
 	search.Mount(api, searchSvc)
 	workspaces.Mount(api, wsSvc)
-	api.Handle("GET /api/v1/events", events.Handler(hub, svc, events.Heartbeat))
+	notifications.Mount(api, notificationsSvc)
+	questionnaires.Mount(api, questionnairesSvc)
+	ai.Mount(api, aiSvc)
+	api.Handle("GET /api/v1/events", events.Handler(hub, svc, events.DBPresence{DB: gdb}, events.Heartbeat))
+	navigate.Mount(api, navigate.New(gdb, reposSvc, cfg.PublicURL))
 	api.HandleFunc("GET /api/v1/schemas/kata-manifest/v1.json", manifest.ServeSchema)
 	api.HandleFunc("/api/v1/", httpx.NotFound)
 
@@ -140,6 +167,8 @@ func run(cfg config.API) error {
 	oauth.MountRoot(mux, oauthSrv, func(h http.Handler) http.Handler { return identity.CrossOrigin(identity.Authenticate(svc, h)) })
 	repos.MountInternal(mux, reposSvc)
 	downloads.Mount(mux, dl, cfg.PublicURL) // outside /api/v1: no session, no CORS
+	// Short links /k/… on www: the session cookie identifies the requester (drafts), no CORS.
+	katas.MountShortLinks(mux, katasSvc, func(h http.Handler) http.Handler { return identity.Authenticate(svc, h) })
 	mux.Handle("/api/v1/", identity.CrossOrigin(oauthSrv.Authenticate(identity.Authenticate(svc, api), api)))
 	seedCtx, cancelSeed := context.WithCancel(ctx)
 	defer cancelSeed()

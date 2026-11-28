@@ -9,11 +9,16 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/gitserver"
 )
 
 // TestMain lets the test binary act as the katalog CLI when started through a symlink named
 // katalog: e2e_test.go puts one on PATH so git's "!katalog git-credential" runs this code.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 2 && os.Args[1] == "hook" { // the real git service's hook, see e2e_real_test.go
+		os.Exit(gitserver.RunHook(os.Args[2], os.Stdin, os.Stderr, os.Getenv, nil))
+	}
 	if filepath.Base(os.Args[0]) == "katalog" {
 		os.Exit(Main(os.Args[1:], OS()))
 	}

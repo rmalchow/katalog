@@ -22,7 +22,7 @@ type Config struct {
 	SessionTTL      time.Duration
 	BootstrapAdmins []string // lowercased addresses
 	CookieDomain    string   // optional, no leading dot: the session cookie then reaches every subdomain
-	AdminURL        string   // optional, no trailing slash: the second origin sign-in may return to
+	ExtraOrigins    []string // optional, lowercased, no trailing slash: further origins sign-in may return to
 }
 
 // Service holds what every identity handler needs.
@@ -74,7 +74,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request, u *User) error 
 	if err != nil {
 		return err
 	}
-	s.setSessionCookie(w, token)
+	s.setSessionCookie(w, r, token)
 	return nil
 }
 

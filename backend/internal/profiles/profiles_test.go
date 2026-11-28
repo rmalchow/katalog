@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -134,8 +135,8 @@ func wantStatus(t *testing.T, w *httptest.ResponseRecorder, code int) {
 
 func TestHandler(t *testing.T) {
 	e := newEnv(t, "public")
-	e.user(t, "alice")
-	e.user(t, "sig", vis(identity.VisibilitySignedIn))
+	e.user(t, "alice", func(u *identity.User) { u.Tagline = "I like trains" })
+	e.user(t, "sig", vis(identity.VisibilitySignedIn), func(u *identity.User) { u.Tagline = "secret tagline" })
 	priv := e.user(t, "priv", vis(identity.VisibilityPrivate))
 	e.user(t, "pend", status(identity.StatusPending))
 	adm := e.user(t, "boss", admin)
@@ -147,12 +148,16 @@ func TestHandler(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
 		t.Fatal(err)
 	}
-	if _, has := m["email"]; has || m["handle"] != "alice" || m["displayName"] != "Name alice" || m["createdAt"] == nil || len(m) != 3 {
+	if _, has := m["email"]; has || m["handle"] != "alice" || m["displayName"] != "Name alice" || m["tagline"] != "I like trains" || m["createdAt"] == nil || m["stats"] == nil || len(m) != 5 {
 		t.Errorf("body %v", m)
 	}
 
 	wantStatus(t, e.get(t, "nobody", nil), 404)
-	wantStatus(t, e.get(t, "sig", nil), 404)
+	w = e.get(t, "sig", nil)
+	wantStatus(t, w, 404)
+	if strings.Contains(w.Body.String(), "secret tagline") {
+		t.Errorf("hidden profile leaked its tagline: %s", w.Body)
+	}
 	wantStatus(t, e.get(t, "sig", other), 200)
 	wantStatus(t, e.get(t, "priv", other), 404)
 	wantStatus(t, e.get(t, "priv", priv), 200)
@@ -169,4 +174,79 @@ func TestInstanceDefaultFollowed(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantStatus(t, e.get(t, "alice", nil), 404)
+}
+
+// kata inserts a kata repository of owner with stars and attempts (by learner); version gives it a
+// published version, visibility "private" makes it a draft (no version) or a kata made private.
+func (e *env) kata(t *testing.T, owner, learner *identity.User, name, visibility string, version bool, stars, attempts int) {
+	t.Helper()
+	id := uuid.New()
+	err := e.gdb.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(`INSERT INTO repositories (id, owner_id, name, kind, visibility, created_at, updated_at)
+			VALUES (?, ?, ?, 'kata', ?, now(), now())`, id, owner.ID, name, visibility).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec(`INSERT INTO katas (id, short_id, star_count, created_at, updated_at)
+			VALUES (?, substr(md5(?), 1, 8), ?, now(), now())`, id, name, stars).Error; err != nil {
+			return err
+		}
+		if !version {
+			return nil
+		}
+		vid := uuid.New()
+		if err := tx.Exec(`INSERT INTO kata_versions (id, kata_id, major, minor, patch, commit_sha, manifest,
+			learner_instructions, search_text, created_at, updated_at, published_at)
+			VALUES (?, ?, 1, 0, 0, repeat('a', 40), '{}', '', '', now(), now(), now())`, vid, id).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec(`UPDATE katas SET latest_version_id = ? WHERE id = ?`, vid, id).Error; err != nil {
+			return err
+		}
+		return tx.Exec(`WITH r AS (
+				INSERT INTO repositories (id, owner_id, name, kind, visibility, created_at, updated_at)
+				SELECT gen_random_uuid(), ?, ? || '-' || n, 'attempt', 'private', now(), now()
+				FROM generate_series(1, ?) n RETURNING id)
+			INSERT INTO attempts (id, kata_id, kata_version_id, status, objectives_met, created_at, updated_at)
+			SELECT r.id, ?, ?, 'in_progress', 0, now(), now() FROM r`, learner.ID, name, attempts, id, vid).Error
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStats(t *testing.T) {
+	e := newEnv(t, "public")
+	alice := e.user(t, "alice")
+	bob := e.user(t, "bob")
+	e.user(t, "carol")
+	e.user(t, "sig", vis(identity.VisibilitySignedIn))
+	e.kata(t, alice, bob, "go-worker-pool", "signed_in", true, 12, 47)
+	e.kata(t, alice, bob, "sql-joins", "signed_in", true, 29, 73)
+	e.kata(t, alice, bob, "rust-threads", "private", true, 5, 3) // published, then made private
+	e.kata(t, alice, bob, "rust-lifetimes", "private", false, 0, 0)
+
+	statsOf := func(handle string, viewer *identity.User) stats {
+		t.Helper()
+		w := e.get(t, handle, viewer)
+		wantStatus(t, w, 200)
+		var b struct{ Stats *stats }
+		if err := json.Unmarshal(w.Body.Bytes(), &b); err != nil || b.Stats == nil {
+			t.Fatalf("no stats (%v): %s", err, w.Body)
+		}
+		return *b.Stats
+	}
+	want := stats{Katas: 2, Stars: 41, AttemptsStarted: 120}
+	for i, v := range []*identity.User{nil, bob, alice} { // anonymous, another user, alice herself
+		if got := statsOf("alice", v); got != want {
+			t.Errorf("viewer %d: stats %+v, want %+v", i, got, want)
+		}
+	}
+	if got := statsOf("carol", nil); got != (stats{}) {
+		t.Errorf("no katas: stats %+v, want zeros", got)
+	}
+	w := e.get(t, "sig", nil)
+	wantStatus(t, w, 404)
+	if strings.Contains(w.Body.String(), "stats") {
+		t.Errorf("hidden profile leaked stats: %s", w.Body)
+	}
 }

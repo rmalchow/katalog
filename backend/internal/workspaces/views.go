@@ -14,6 +14,7 @@ type workspaceJSON struct {
 	ID              string     `json:"id"`
 	Owner           string     `json:"owner"`
 	Name            string     `json:"name"`
+	Objective       string     `json:"objective"`
 	CloneURL        string     `json:"cloneUrl"`
 	Persona         ref        `json:"persona"`
 	Agent           ref        `json:"agent"`
@@ -25,7 +26,7 @@ type workspaceJSON struct {
 }
 
 func newWorkspaceJSON(v *View, withChanged bool) workspaceJSON {
-	w := workspaceJSON{ID: v.ID.String(), Owner: v.Owner, Name: v.Name, CloneURL: v.CloneURL,
+	w := workspaceJSON{ID: v.ID.String(), Owner: v.Owner, Name: v.Name, Objective: v.Objective, CloneURL: v.CloneURL,
 		Persona: ref(v.Persona), Agent: ref(v.Agent), GeneratedCommit: v.GeneratedCommit,
 		GeneratedAt: v.GeneratedAt, Outdated: v.Outdated, CreatedAt: v.CreatedAt}
 	if withChanged {

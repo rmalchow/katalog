@@ -19,6 +19,7 @@ export const SEARCH_DEBOUNCE_MS = 300;
 /**
  * <kt-filter-bar band [active]="hasFilters()" (clear)="clearFilters()">: a wrapping row of filter
  * controls with a trailing "Clear" that is always rendered (hidden while not active, so nothing shifts).
+ * Comboboxes in it share the free width (flex 1 1 10rem) and keep it whatever their value or focus.
  * Unencapsulated so projected selects get the compact look; rules are scoped under kt-filter-bar.
  */
 @Component({
@@ -36,7 +37,13 @@ export const SEARCH_DEBOUNCE_MS = 300;
   styles: `
     kt-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
     kt-filter-bar select { width: auto; }
+    /* Comboboxes share the free width equally and never size to their value: committing, clearing,
+       focusing or blurring one leaves every control in the bar where it was. */
+    kt-filter-bar kt-combobox { flex: 1 1 10rem; }
     kt-filter-bar .kt-filter-clear { margin-left: auto; }
+    /* The list's page controls, repeated at the right end of the bar, clearly apart from the filters. */
+    kt-filter-bar kt-pager[top] { order: 2; margin-left: var(--space-4); padding-left: var(--space-4); border-left: 1px solid var(--color-border); }
+    kt-filter-bar .kt-filter-clear { order: 1; }
   `,
 })
 export class FilterBar {

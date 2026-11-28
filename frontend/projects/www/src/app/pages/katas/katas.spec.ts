@@ -51,6 +51,16 @@ async function open(query: Record<string, string>, me: Me | null) {
 }
 
 describe('KatasPage', () => {
+  it('a search without results says no katas match, with the empty drawing and Clear filters', async () => {
+    const { fixture, http, el } = await open({ q: 'cobol mainframe' }, null);
+    http.expectOne((r) => r.url === '/api/v1/search/katas').flush({ semantic: 'used', total: 0, nextOffset: null, results: [] });
+    await settle(fixture);
+    const empty = el.querySelector('.kt-list-empty')!;
+    expect(empty.textContent).toContain('No matches.');
+    expect(empty.querySelector('kt-illustration[data-name="empty"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect([...empty.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Clear filters')).toBe(true);
+  });
+
   it('shows the lead technology logo per row: language, else tool, else the kata glyph', async () => {
     const { fixture, http, el } = await open({}, null);
     const res = response('used');
@@ -74,13 +84,14 @@ describe('KatasPage', () => {
     const req = http.expectOne((r) => r.url === '/api/v1/search/katas');
     expect(req.request.params.get('q')).toBe('channels');
     expect(req.request.params.get('language')).toBe('go');
-    expect(req.request.params.get('limit')).toBe('20');
+    expect(req.request.params.get('limit')).toBe('10');
     expect(req.request.params.has('forMe')).toBe(false); // signed out: never sent
     req.flush(response('used'));
     await settle(fixture);
     expect(el.textContent).toContain('Worker pool with channels');
-    expect(el.textContent).toContain('alice · v1.2.0');
-    expect(el.querySelector('li kt-badge')?.textContent).toContain('beginner');
+    expect(el.textContent).toContain('@alice');
+    expect(el.textContent).toContain('v1.2.0 · published');
+    expect(el.querySelector('li .tags')?.textContent).toContain('Beginner');
     expect(el.textContent).toContain('45 min');
     expect(el.textContent).toContain('Bounded concurrency.');
     expect(el.textContent).not.toContain('MIT'); // licence, languages and topics leave the row
@@ -114,76 +125,100 @@ describe('KatasPage', () => {
   describe('paging and order', () => {
     const search = (r: { url: string }) => r.url === '/api/v1/search/katas';
 
-    it('asks for 20 first, shows the total, loads more by offset and keeps n in the URL', async () => {
+    it('asks for page 1 of 10, shows the range and goes to page 2 by navigation', async () => {
       const { fixture, http, el } = await open({ language: 'go' }, null);
       const first = http.expectOne(search);
-      expect(first.request.params.get('limit')).toBe('20');
+      expect(first.request.params.get('limit')).toBe('10');
       expect(first.request.params.has('offset')).toBe(false);
       expect(first.request.params.has('sort')).toBe(false);
-      first.flush(results(0, 20, 61, 20));
+      first.flush(results(0, 10, 61, 10));
       await settle(fixture);
-      expect(el.querySelector('kt-more')?.textContent).toContain('Showing 20 of 61');
+      expect(el.querySelector('kt-pager .range')?.textContent).toContain('Showing 1–10 of 61');
       // Projected into kt-list's padded foot, not into the <ul> of rows.
-      expect(el.querySelector('.kt-list-foot kt-more')).not.toBeNull();
+      expect(el.querySelector('.kt-list-foot kt-pager')).not.toBeNull();
+      expect(el.querySelector('button[aria-label="Page 1"]')?.getAttribute('aria-current')).toBe('page');
+      expect(el.querySelector('button[aria-label="Page 2"]')).not.toBeNull();
       const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 
-      el.querySelector<HTMLButtonElement>('kt-more button')!.click();
-      const more = http.expectOne(search);
-      expect(more.request.params.get('offset')).toBe('20');
-      expect(more.request.params.get('limit')).toBe('20');
-      expect(more.request.params.get('language')).toBe('go');
-      more.flush(results(19, 20, 61, 40)); // k19 shifted onto page 2: shown once
-      await settle(fixture);
-      expect(el.querySelectorAll('li').length).toBe(39);
-      expect(el.querySelector('kt-more')?.textContent).toContain('Showing 39 of 61');
-      expect(nav).toHaveBeenCalledWith(['/katas'], { queryParams: { language: 'go', n: 40 }, replaceUrl: true, scroll: 'manual' });
+      el.querySelector<HTMLButtonElement>('button[aria-label="Next page"]')!.click();
+      expect(nav).toHaveBeenCalledWith(['/katas'], { queryParams: { language: 'go', page: 2 }, replaceUrl: false });
+      http.expectNone(search); // the address change fetches, not the click
 
-      fixture.componentRef.setInput('n', '40'); // the router binds the new URL: no reload
+      fixture.componentRef.setInput('page', '2'); // the router binds the new URL
+      await fixture.whenStable();
+      const second = http.expectOne(search);
+      expect(second.request.params.get('offset')).toBe('10');
+      expect(second.request.params.get('limit')).toBe('10');
+      expect(second.request.params.get('language')).toBe('go');
+      second.flush(results(10, 10, 61, 20));
       await settle(fixture);
-      http.expectNone(search);
-      expect(el.querySelectorAll('li').length).toBe(39);
+      expect(el.querySelectorAll('li').length).toBe(10);
+      expect(el.querySelector('li')?.textContent).toContain('Kata 10');
+      expect(el.querySelector('kt-pager .range')?.textContent).toContain('Showing 11–20 of 61');
+      expect(el.querySelector('button[aria-label="Page 2"]')?.getAttribute('aria-current')).toBe('page');
     });
 
-    it('restores n=120 in requests of 50, 50 and 20', async () => {
-      const { fixture, http, el } = await open({ language: 'go', n: '120' }, null);
-      for (const [offset, limit, next] of [[0, 50, 50], [50, 50, 100], [100, 20, 120]]) {
+    it('opens ?page=2&size=20 with one request of offset 20, limit 20', async () => {
+      const { fixture, http, el } = await open({ language: 'go', page: '2', size: '20' }, null);
+      const req = http.expectOne(search);
+      expect(req.request.params.get('offset')).toBe('20');
+      expect(req.request.params.get('limit')).toBe('20');
+      req.flush(results(20, 20, 61, 40));
+      await settle(fixture);
+      http.expectNone(search);
+      expect(el.querySelectorAll('li').length).toBe(20);
+      expect(el.querySelector('kt-pager .range')?.textContent).toContain('Showing 21–40 of 61');
+    });
+
+    it('ignores a page or size it cannot read', async () => {
+      const queries: Record<string, string>[] = [{ page: 'abc' }, { page: '0' }, { size: '15' }];
+      for (const query of queries) {
+        const { http } = await open(query, null);
         const req = http.expectOne(search);
-        expect(req.request.params.get('limit')).toBe(String(limit));
-        expect(req.request.params.get('offset') ?? '0').toBe(String(offset));
-        req.flush(results(offset, limit, 200, next));
-        await settle(fixture);
+        expect(req.request.params.get('limit')).toBe('10');
+        expect(req.request.params.has('offset')).toBe(false);
+        TestBed.resetTestingModule();
       }
-      expect(el.querySelectorAll('li').length).toBe(120);
-      expect(el.querySelector('kt-more')?.textContent).toContain('Showing 120 of 200');
     });
 
-    it('ignores an n that is not a multiple of 20 from 40 to 520', async () => {
-      const { http } = await open({ n: '30' }, null);
-      expect(http.expectOne(search).request.params.get('limit')).toBe('20');
-    });
-
-    it('stops restoring when the results end early', async () => {
-      const { fixture, http, el } = await open({ n: '120' }, null);
-      http.expectOne(search).flush(results(0, 30, 30, null));
+    it('falls back to the last page, replacing the address, when the page asked for is gone', async () => {
+      const { fixture, http } = await open({ page: '9' }, null);
+      const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      const req = http.expectOne(search);
+      expect(req.request.params.get('offset')).toBe('80');
+      req.flush(results(80, 0, 30, null));
       await settle(fixture);
-      http.expectNone(search);
-      expect(el.querySelectorAll('li').length).toBe(30);
-      expect(el.querySelector('kt-more button')).toBeNull();
-      expect(el.textContent).not.toContain('narrow the search');
+      expect(nav).toHaveBeenCalledWith(['/katas'], { queryParams: { page: 3 }, replaceUrl: true });
     });
 
-    it('sends the order without text and navigates on an order choice without n', async () => {
-      const { fixture, http, el } = await open({ topic: 'concurrency', sort: 'title', n: '40' }, null);
+    it('sends the order without text and navigates on an order choice without page', async () => {
+      const { fixture, http, el } = await open({ topic: 'concurrency', sort: 'title', page: '4' }, null);
       expect(http.expectOne(search).request.params.get('sort')).toBe('title');
       await settle(fixture);
       const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       const radios = [...el.querySelectorAll<HTMLButtonElement>('kt-segmented[aria-label="Sort"] button')];
-      expect(radios.map((b) => b.textContent?.trim())).toEqual(['Newest', 'Title', 'Popular']);
+      expect(radios.map((b) => b.textContent?.trim())).toEqual(['Newest', 'Title', 'Popular', 'Most starred']);
       expect(radios[1].getAttribute('aria-checked')).toBe('true');
       radios[2].click();
       expect(nav).toHaveBeenCalledWith(['/katas'], { queryParams: { topic: 'concurrency', sort: 'popular' } });
       radios[0].click();
       expect(nav).toHaveBeenCalledWith(['/katas'], { queryParams: { topic: 'concurrency' } });
+    });
+
+    it('Most starred: requests sort=stars and shows "★ n" only on rows with stars', async () => {
+      const { fixture, http, el } = await open({ sort: 'stars' }, null);
+      const req = http.expectOne(search);
+      expect(req.request.params.get('sort')).toBe('stars');
+      const res = response('off');
+      const r = res.results[0];
+      res.results = [{ ...r, kata: { ...r.kata, id: 'a', stars: 13 } }, { ...r, kata: { ...r.kata, id: 'b', stars: 0 } }];
+      req.flush(res);
+      await settle(fixture);
+      const rows = [...el.querySelectorAll('li')];
+      expect(rows[0].querySelector('.end [aria-hidden=true]')?.textContent).toBe('★ 13');
+      expect(rows[0].querySelector('.visually-hidden')?.textContent).toBe('13 stars');
+      expect(rows[1].textContent).not.toContain('★'); // zero counts are hidden
+      expect(el.querySelector('kt-segmented[aria-label="Sort"] [aria-checked="true"]')?.textContent?.trim()).toBe('Most starred');
     });
 
     it('offers no order and sends no sort while there is text', async () => {
@@ -193,12 +228,14 @@ describe('KatasPage', () => {
       expect(req.request.params.has('sort')).toBe(false);
       req.flush(response('used'));
       await settle(fixture);
-      expect(el.querySelector('kt-segmented')).toBeNull();
+      expect(el.querySelector('kt-segmented[aria-label="Sort"]')).toBeNull();
     });
 
-    it('starts over from 20 on a filter change and keeps the order', async () => {
-      const { fixture, http, el } = await open({ language: 'go', topic: 'concurrency', sort: 'title', n: '40' }, null);
-      http.expectOne(search).flush(results(0, 40, 61, 40));
+    it('starts over at page 1 on a filter change and keeps the order', async () => {
+      const { fixture, http, el } = await open({ language: 'go', topic: 'concurrency', sort: 'title', page: '4' }, null);
+      const req = http.expectOne(search);
+      expect(req.request.params.get('offset')).toBe('30');
+      req.flush(results(30, 10, 61, 40));
       await settle(fixture);
       const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       el.querySelector<HTMLButtonElement>('button[aria-label="Remove Language filter"]')!.click();
@@ -207,32 +244,52 @@ describe('KatasPage', () => {
       expect(nav).toHaveBeenLastCalledWith(['/katas'], { queryParams: { sort: 'title' } });
     });
 
-    it('asks to narrow the search when results lie beyond the offset cap', async () => {
+    it('offers no page beyond the offset cap and asks to narrow the search on the last one', async () => {
       const { fixture, http, el } = await open({}, null);
-      http.expectOne(search).flush(results(0, 20, 734, null));
+      http.expectOne(search).flush(results(0, 10, 734, 10));
       await settle(fixture);
-      expect(el.querySelector('kt-more button')).toBeNull();
-      expect(el.textContent).toContain('Showing 20 of 734');
-      expect(el.textContent).toContain('narrow the search to see more');
+      expect(el.querySelector('kt-pager .range')?.textContent).toContain('Showing 1–10 of 734');
+      // 734 at 10 a page would be 74 pages; offset 500 is the last reachable, page 51.
+      expect(el.querySelector('kt-pager .compact')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('1 / 51');
+      expect(el.textContent).not.toContain('narrow the search');
+      TestBed.resetTestingModule();
+
+      const last = await open({ page: '51' }, null);
+      const req = last.http.expectOne(search);
+      expect(req.request.params.get('offset')).toBe('500');
+      expect(req.request.params.get('limit')).toBe('10');
+      req.flush(results(500, 10, 734, 510));
+      await settle(last.fixture);
+      expect(last.el.querySelector('kt-pager .range')?.textContent).toContain('Showing 501–510 of 734');
+      expect(last.el.querySelector('kt-pager .range')?.textContent).toContain('narrow the search to see more');
+      expect(last.el.querySelector<HTMLButtonElement>('button[aria-label="Next page"]')!.disabled).toBe(true);
     });
 
-    it('keeps the rows when loading more fails and retries the same offset', async () => {
-      const { fixture, http, el } = await open({}, null);
-      http.expectOne(search).flush(results(0, 20, 61, 20));
+    it('asks for the last reachable page instead of one past the offset cap, and names it in the address', async () => {
+      const { fixture, http } = await open({ page: '60' }, null);
+      const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      const req = http.expectOne(search);
+      expect(req.request.params.get('offset')).toBe('500');
+      req.flush(results(500, 10, 734, 510));
       await settle(fixture);
-      el.querySelector<HTMLButtonElement>('kt-more button')!.click();
-      http.expectOne(search).flush({ error: 'boom' }, { status: 500, statusText: 'Server Error' });
+      expect(nav).toHaveBeenCalledWith(['/katas'], { queryParams: { page: 51 }, replaceUrl: true });
+    });
+
+    it('shows the error when a page fails and retries the same offset', async () => {
+      const { fixture, http, el } = await open({ page: '2' }, null);
+      const failed = http.expectOne(search);
+      expect(failed.request.params.get('offset')).toBe('10');
+      failed.flush({ error: 'boom' }, { status: 500, statusText: 'Server Error' });
       await settle(fixture);
-      expect(el.querySelectorAll('li').length).toBe(20);
       expect(el.querySelector('kt-error-alert')).not.toBeNull();
       const retry = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Retry')!;
-      vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       retry.click();
       const again = http.expectOne(search);
-      expect(again.request.params.get('offset')).toBe('20');
-      again.flush(results(20, 20, 61, 40));
+      expect(again.request.params.get('offset')).toBe('10');
+      expect(again.request.params.get('limit')).toBe('10');
+      again.flush(results(10, 10, 61, 20));
       await settle(fixture);
-      expect(el.querySelectorAll('li').length).toBe(40);
+      expect(el.querySelectorAll('li').length).toBe(10);
       expect(el.querySelector('kt-error-alert')).toBeNull();
     });
   });
@@ -242,9 +299,10 @@ describe('KatasPage', () => {
 
     async function filters(query: Record<string, string>, me: Me | null = null) {
       const o = await open(query, me);
+      // Spied before the flush: a page past the one result falls back to the last page by navigation.
+      const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       o.http.expectOne((r) => r.url === '/api/v1/search/katas').flush(response('used'));
       await settle(o.fixture);
-      const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       vi.useFakeTimers();
       const input = (label: string) =>
         [...o.el.querySelectorAll('kt-combobox')].find((c) => c.querySelector('label')?.textContent === label)!
@@ -278,10 +336,10 @@ describe('KatasPage', () => {
     });
 
     it('asks for suggestions without order or paging', async () => {
-      const { http, type } = await filters({ sort: 'popular', n: '40' });
+      const { http, type } = await filters({ sort: 'popular', page: '4', size: '20' });
       await type('Language', 'g');
       const params = http.expectOne((r) => r.url === '/api/v1/search/katas/facets').request.params;
-      for (const k of ['sort', 'n', 'offset']) expect(params.has(k)).toBe(false);
+      for (const k of ['sort', 'page', 'size', 'offset']) expect(params.has(k)).toBe(false);
     });
 
     it('never sends forMe from an anonymous visitor', async () => {
@@ -337,7 +395,15 @@ describe('KatasPage', () => {
       await type('Difficulty', 'expert');
       await key('Difficulty', 'Enter');
       expect(nav).not.toHaveBeenCalled();
-      expect(input('Difficulty').value).toBe('beginner');
+      expect(input('Difficulty').value).toBe('Beginner'); // the display form, as before the edit
+    });
+
+    it('commits a Max minutes preset typed as its chip text', async () => {
+      const { type, key, nav, input } = await filters({});
+      await type('Max minutes', '≤ 30 min');
+      await key('Max minutes', 'Enter');
+      expect(nav).toHaveBeenCalledWith(['/katas'], { queryParams: { maxMinutes: '30' } });
+      expect(input('Max minutes').value).toBe('≤ 30 min');
     });
   });
 });

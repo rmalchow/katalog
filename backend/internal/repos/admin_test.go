@@ -156,7 +156,24 @@ func TestAdminList(t *testing.T) {
 	if len(first) != 1 || len(rest) != 2 {
 		t.Errorf("paging: %d then %d", len(first), len(rest))
 	}
-	for _, q := range []string{"?kind=workspace", "?kind=bogus", "?limit=0", "?limit=101", "?after=x"} {
+	// Offset paging answers total and nextOffset; without offset neither is present.
+	_, _, plain := listRepos(h, "?limit=1")
+	if _, ok := plain["total"]; ok {
+		t.Errorf("total without offset: %v", plain)
+	}
+	_, p1, raw1 := listRepos(h, "?offset=0&limit=2")
+	_, p2, raw2 := listRepos(h, "?offset=2&limit=2")
+	if len(p1) != 2 || len(p2) != 1 || raw1["total"] != float64(3) || raw1["nextOffset"] != float64(2) || raw2["nextOffset"] != nil {
+		t.Errorf("offset paging: %v %v", raw1, raw2)
+	}
+	if p1[0]["id"] != first[0]["id"] || p2[0]["id"] == p1[1]["id"] {
+		t.Errorf("offset order: %v %v", p1, p2)
+	}
+	if _, _, raw := listRepos(h, "?kind=persona&offset=0"); raw["total"] != float64(1) {
+		t.Errorf("filtered total: %v", raw)
+	}
+	for _, q := range []string{"?kind=workspace", "?kind=bogus", "?limit=0", "?limit=101", "?after=x", "?offset=-1", "?offset=x",
+		"?offset=0&after=" + first[0]["id"].(string)} {
 		if code, _, raw := listRepos(h, q); code != 400 || errCode(raw) != "bad_request" {
 			t.Errorf("%s: %d %v", q, code, raw)
 		}

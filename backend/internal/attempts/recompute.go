@@ -7,7 +7,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// recompute writes the derived status, objectives_met and passed_at of the attempt; call it inside
+// recompute writes the derived status, objectives_met, passed_at and passed_trust of the attempt; call it inside
 // the transaction that holds the attempt row locked.
 func recompute(ctx context.Context, tx *gorm.DB, attemptID uuid.UUID) error {
 	tx = tx.WithContext(ctx)
@@ -24,7 +24,7 @@ func recompute(ctx context.Context, tx *gorm.DB, attemptID uuid.UUID) error {
 	for _, r := range revs {
 		bySub[r.SubmissionID] = append(bySub[r.SubmissionID], r)
 	}
-	status, met, passedAt := derive(subs, bySub)
-	return tx.Exec(`UPDATE attempts SET status = ?, objectives_met = ?, passed_at = ?, updated_at = now() WHERE id = ?`,
-		status, met, passedAt, attemptID).Error
+	status, met, passedAt, trust := derive(subs, bySub)
+	return tx.Exec(`UPDATE attempts SET status = ?, objectives_met = ?, passed_at = ?, passed_trust = ?, updated_at = now()
+		WHERE id = ?`, status, met, passedAt, trust, attemptID).Error
 }

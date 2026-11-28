@@ -11,3 +11,19 @@
 .demo-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-s); }
 .demo-table th, .demo-table td { text-align: left; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--color-border); }
 .demo-code-panel { display: block; background: var(--color-bg); }
+.demo-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
+.demo-files { display: grid; grid-template-columns: minmax(0, 18rem) minmax(0, 1fr); gap: var(--space-4); align-items: start; margin-bottom: var(--space-4); }
+@media (max-width: 40rem) { .demo-files { grid-template-columns: minmax(0, 1fr); } }
+.demo-steps { display: grid; grid-template-columns: minmax(0, 16rem) minmax(0, 1fr); gap: var(--space-4); align-items: start; margin-bottom: var(--space-4); }
+@media (max-width: 48rem) { .demo-steps { grid-template-columns: minmax(0, 1fr); } }
+.demo-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: var(--space-4); margin-bottom: var(--space-4); }
+.demo-dot { display: inline-block; width: 0.75rem; height: 0.75rem; margin-right: var(--space-1); vertical-align: -0.1em; border-radius: 2px; }
+.demo-drawings { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: var(--space-4); align-items: end; }
+.demo-drawings figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: var(--space-2); }
+.demo-drawings kt-illustration { width: 100%; }
+.demo-drawings figcaption { font-size: var(--font-size-s); }
+.demo-block { display: block; }
+.demo-ratios { display: flex; flex-direction: column; gap: var(--space-1); margin: 0 0 var(--space-4); padding: 0; list-style: none; font-size: var(--font-size-s); }
+.demo-ratios li { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.kata-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); gap: var(--space-4); }
+.passed-demo { display: grid; gap: var(--space-4); }

@@ -132,7 +132,7 @@ func TestEarlierRevisionWithoutSession(t *testing.T) {
 		Result struct{ Tools []struct{ Name string } }
 	}
 	_ = json.Unmarshal([]byte(body), &list)
-	if resp.StatusCode != http.StatusOK || len(list.Result.Tools) != 8 {
+	if resp.StatusCode != http.StatusOK || len(list.Result.Tools) != 19 {
 		t.Fatalf("tools/list: status %d, body %s", resp.StatusCode, body)
 	}
 }

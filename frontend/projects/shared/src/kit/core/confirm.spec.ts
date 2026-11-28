@@ -1,7 +1,7 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CONFIRM_GUARD_MS, Confirm } from './confirm';
+import { CONFIRM_ALIGN, CONFIRM_GUARD_MS, Confirm } from './confirm';
 
 @Component({
   imports: [Confirm],
@@ -42,6 +42,31 @@ describe('Confirm', () => {
     await fixture.whenStable();
     expect(host.confirmed).toHaveBeenCalledTimes(1);
     expect(buttons().map((b) => b.textContent?.trim())).toEqual(['Delete']);
+  });
+
+  it('ignores Cancel within the double-click guard', async () => {
+    const { fixture, host, buttons, now } = await render();
+    buttons()[0].click();
+    await fixture.whenStable();
+    const cancel = buttons()[1];
+    now.mockReturnValue(1000 + CONFIRM_GUARD_MS - 1);
+    cancel.click();
+    await fixture.whenStable();
+    expect(buttons().map((b) => b.textContent?.trim())).toEqual(['Delete token laptop', 'Cancel']);
+    now.mockReturnValue(1000 + CONFIRM_GUARD_MS);
+    buttons()[1].click();
+    await fixture.whenStable();
+    expect(buttons().map((b) => b.textContent?.trim())).toEqual(['Delete']);
+    expect(host.confirmed).not.toHaveBeenCalled();
+  });
+
+  it('in an end-aligned slot arms as Cancel, then the confirm button, focus on confirm', async () => {
+    TestBed.configureTestingModule({ providers: [{ provide: CONFIRM_ALIGN, useValue: 'end' }] });
+    const { fixture, buttons } = await render();
+    buttons()[0].click();
+    await fixture.whenStable();
+    expect(buttons().map((b) => b.textContent?.trim())).toEqual(['Cancel', 'Delete token laptop']);
+    expect(document.activeElement).toBe(buttons()[1]);
   });
 
   it('reverts on Escape with focus back on the button', async () => {

@@ -7,7 +7,7 @@ import type { AdminUser } from '@katalog/shared';
 import { UserPage } from './user';
 
 const user = (o: Partial<AdminUser>): AdminUser =>
-  ({ id: 'u1', handle: 'carol', email: 'c@x.org', emailVerified: true, displayName: '', role: 'admin', status: 'active', providers: [], hasPassword: true, createdAt: '2026-11-24T10:00:00Z', ...o });
+  ({ id: 'u1', handle: 'carol', email: 'c@x.org', emailVerified: true, displayName: '', role: 'admin', status: 'active', providers: [], hasPassword: true, createdAt: '2026-11-24T10:00:00Z', lastSeenAt: null, katas: 0, attempts: 0, ...o });
 const tick = async (f: { whenStable(): Promise<unknown> }) => {
   await new Promise((r) => setTimeout(r));
   await f.whenStable();

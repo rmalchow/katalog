@@ -72,3 +72,15 @@ export function codeLanguage(word: string | null): CodeLanguage {
 export function fenceWord(code: Element): string | null {
   return /(?:^|\s)language-(\S+)/.exec(code.getAttribute('class') ?? '')?.[1] ?? null;
 }
+
+/**
+ * The fence word for a file: its extension, or the whole name when it has none (`Dockerfile`, `Makefile`),
+ * resolved like a fence word (kata-files design.md Decision 6); null when unknown, so the file shows plain.
+ */
+export function fileLanguage(path: string): string | null {
+  const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
+  const dot = name.lastIndexOf('.');
+  const word = dot > 0 ? name.slice(dot + 1) : name;
+  const l = codeLanguage(word);
+  return l.tech || l.grammar || Object.hasOwn(FENCE_ONLY, word) ? word : null;
+}

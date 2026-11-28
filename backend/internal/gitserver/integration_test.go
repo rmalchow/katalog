@@ -2,6 +2,7 @@ package gitserver
 
 import (
 	"crypto/rand"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -35,6 +36,7 @@ func TestSmartHTTPWithGit(t *testing.T) {
 			"alice/go-worker-pool": {uuid.Must(uuid.NewV7()), alice, false},
 			"alice/diary":          {uuid.Must(uuid.NewV7()), alice, true},
 		},
+		redirects: map[string]string{"alice/worker-pool": "go-worker-pool", "alice/old-diary": "diary"},
 	}
 	api := newGitAPI(t, f)
 	s, err := New(Options{RepoRoot: t.TempDir(), APIURL: api.URL, Secret: testSecret,
@@ -159,5 +161,72 @@ func TestSmartHTTPWithGit(t *testing.T) {
 	}
 	if u := post[2].Updates; len(u) != 1 || u[0] != (update{"refs/heads/main", first, big}) {
 		t.Fatalf("big push body %+v", post[2])
+	}
+
+	// An old name redirects: git follows the 302 of info/refs, warns, and talks to the new URL.
+	redirected := func(newPath string, args ...string) {
+		t.Helper()
+		out := ok(args...)
+		if want := "warning: redirecting to http://" + host + "/git/" + newPath + "/"; !strings.Contains(out, want) {
+			t.Fatalf("git %v: no %q in\n%s", args, want, out)
+		}
+	}
+	redirected("alice/go-worker-pool.git", "clone", url("bob-read", "alice/worker-pool.git"), "c")
+	if got := ok("-C", "c", "rev-parse", "HEAD"); got != big {
+		t.Fatalf("clone through old URL at %s, want %s", got, big)
+	}
+	redirected("alice/go-worker-pool", "-C", "c", "fetch", url("bob-read", "alice/worker-pool"))
+	redirected("alice/go-worker-pool.git", "-C", "a", "push", url("alice-write", "alice/worker-pool.git"), big+":refs/heads/renamed")
+	if got := strings.Fields(ok("ls-remote", url("bob-read", "alice/go-worker-pool.git"), "refs/heads/renamed") + " -")[0]; got != big {
+		t.Fatalf("push through old URL: renamed at %s, want %s", got, big)
+	}
+	// Unreadable target: as missing. The owner is redirected.
+	fails("not found", "ls-remote", url("bob-read", "alice/old-diary.git"))
+	redirected("alice/diary.git", "ls-remote", url("alice-write", "alice/old-diary.git"))
+
+	// The normal CLI flow: no credentials in the URL, a credential helper answers git's 401. git (2.56)
+	// applies a redirect only to a first attempt, so after the authenticated retry of info/refs it POSTs
+	// to the old name, which is served as for the current name.
+	helper := func(token string, args ...string) []string {
+		return append([]string{"-c", "credential.helper=!f() { echo username=x; echo password=" + token + "; }; f"}, args...)
+	}
+	ok(helper("bob-read", "clone", "-q", url("", "alice/worker-pool.git"), "d")...)
+	if got := ok("-C", "d", "rev-parse", "HEAD"); got != big {
+		t.Fatalf("helper clone through old URL at %s, want %s", got, big)
+	}
+	ok(helper("bob-read", "-C", "d", "fetch", "-q", url("", "alice/worker-pool"))...)
+	ok(helper("alice-write", "-C", "a", "push", "-q", url("", "alice/worker-pool.git"), big+":refs/heads/via-helper")...)
+	if got := strings.Fields(ok("ls-remote", url("bob-read", "alice/go-worker-pool.git"), "refs/heads/via-helper") + " -")[0]; got != big {
+		t.Fatalf("helper push through old URL: via-helper at %s, want %s", got, big)
+	}
+	fails("403", helper("bob-write", "-C", "d", "push", url("", "alice/worker-pool.git"), big+":refs/heads/bob")...)
+
+	// The 302 keeps the query. A POST to an old name gets the current name's authentication and
+	// authorization: anonymous 401, unreadable target 404, no write 403.
+	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, c := range []struct {
+		method, path, token string
+		status              int
+		location            string
+	}{
+		{"GET", "alice/worker-pool.git/info/refs?service=git-receive-pack", "bob-write", 302, "/git/alice/go-worker-pool.git/info/refs?service=git-receive-pack"},
+		{"GET", "alice/worker-pool/info/refs?service=git-upload-pack", "bob-write", 302, "/git/alice/go-worker-pool/info/refs?service=git-upload-pack"},
+		{"POST", "alice/worker-pool.git/git-upload-pack", "", 401, ""},
+		{"POST", "alice/old-diary.git/git-upload-pack", "bob-read", 404, ""},
+		{"POST", "alice/worker-pool.git/git-receive-pack", "bob-read", 403, ""},
+		{"POST", "alice/worker-pool.git/git-receive-pack", "bob-write", 403, ""},
+	} {
+		req, _ := http.NewRequest(c.method, ts.URL+"/git/"+c.path, nil)
+		if c.token != "" {
+			req.SetBasicAuth("x", c.token)
+		}
+		resp, err := noFollow.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != c.status || resp.Header.Get("Location") != c.location {
+			t.Fatalf("%s %s as %q: %d %q, want %d %q", c.method, c.path, c.token, resp.StatusCode, resp.Header.Get("Location"), c.status, c.location)
+		}
 	}
 }

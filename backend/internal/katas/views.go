@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"gitlab.rand0m.me/share/katalog/backend/internal/katas/katacheck"
 	"gitlab.rand0m.me/share/katalog/backend/internal/manifest"
 	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
 )
@@ -36,8 +37,12 @@ type Summary struct {
 	Owner string    `json:"owner"`
 	Name  string    `json:"name"`
 	Draft bool      `json:"draft"`
+	// Visibility: signed_in (published), private (a draft, or a published kata made private).
+	Visibility repos.Visibility `json:"visibility"`
 	*Meta
 	LatestVersion *LatestRef `json:"latestVersion"`
+	Stars         int        `json:"stars"`
+	Stats         Stats      `json:"stats"`
 }
 
 type AuthorView struct {
@@ -63,16 +68,46 @@ type DetailMeta struct {
 
 type Detail struct {
 	Summary
+	ShortID   string    `json:"shortId"`
+	ShortURL  string    `json:"shortUrl"`
 	CloneURL  string    `json:"cloneUrl"`
 	CreatedAt time.Time `json:"createdAt"`
+	Starred   bool      `json:"starred,omitempty"` // only for a signed-in requester who starred it
+	// Checked: the latest version passed the instance's kata check (kata-checks design.md Decision 11).
+	Checked bool `json:"checked"`
 	*DetailMeta
 }
 
+// Stats counts the attempts at every version of a kata; public, it names no learner.
+type Stats struct {
+	AttemptsStarted int `json:"attemptsStarted"`
+	AttemptsPassed  int `json:"attemptsPassed"`
+	// OpenReviewRequests: the kata's review requests in state open.
+	OpenReviewRequests int `json:"openReviewRequests"`
+}
+
+// VersionItem is one version of the versions list. State and Unchecked for everyone; Check (the
+// version's newest check), WaitReason and Released only for writers and admins (kata-checks design.md
+// Decision 7). PublishedAt is nil while the version is not published.
 type VersionItem struct {
-	Version     string    `json:"version"`
-	Commit      string    `json:"commit"`
-	PublishedAt time.Time `json:"publishedAt"`
-	Title       string    `json:"title"`
+	Version     string          `json:"version"`
+	Commit      string          `json:"commit"`
+	PublishedAt *time.Time      `json:"publishedAt"`
+	Title       string          `json:"title"`
+	State       string          `json:"state"`
+	Unchecked   bool            `json:"unchecked"`
+	Check       *VersionCheck   `json:"check,omitempty"`
+	WaitReason  *string         `json:"waitReason,omitempty"`
+	Released    *VersionRelease `json:"released,omitempty"`
+}
+
+// VersionCheck is a version's newest check, for writers and admins.
+type VersionCheck struct {
+	ID         uuid.UUID        `json:"id"`
+	State      string           `json:"state"`
+	Outcome    *string          `json:"outcome"`
+	Counts     katacheck.Counts `json:"counts"`
+	WaitReason *string          `json:"waitReason"`
 }
 
 type InstructionsView struct {
@@ -82,9 +117,12 @@ type InstructionsView struct {
 
 // VersionView is one version with its content (signed-in only, so authors and checks are full).
 type VersionView struct {
-	Version     string    `json:"version"`
-	Commit      string    `json:"commit"`
-	PublishedAt time.Time `json:"publishedAt"`
+	Version     string        `json:"version"`
+	Commit      string        `json:"commit"`
+	PublishedAt *time.Time    `json:"publishedAt"`
+	State       string        `json:"state"`
+	Unchecked   bool          `json:"unchecked"`
+	Check       *VersionCheck `json:"check,omitempty"`
 	Meta
 	*DetailMeta
 	Instructions InstructionsView `json:"instructions"`
@@ -124,7 +162,8 @@ func newDetailMeta(m *manifest.Manifest, full bool) *DetailMeta {
 
 func newVersionView(v *KataVersion) VersionView {
 	m := v.Loaded()
-	out := VersionView{Version: v.Semver().String(), Commit: v.CommitSHA, PublishedAt: v.CreatedAt, Meta: *newMeta(m),
+	out := VersionView{Version: v.Semver().String(), Commit: v.CommitSHA, PublishedAt: v.PublishedAt, State: v.State,
+		Unchecked: v.Unchecked, Meta: *newMeta(m),
 		DetailMeta: newDetailMeta(m, true), Instructions: InstructionsView{Learner: m.Instructions.Learner.Content}}
 	if t := m.Instructions.Teacher; t != nil {
 		out.Instructions.Teacher = &t.Content
@@ -137,22 +176,36 @@ type listRow struct {
 	ID                  uuid.UUID
 	Name, Owner         string
 	Visibility          repos.Visibility
+	Draft               bool
 	Major, Minor, Patch *int
 	CommitSHA           *string
 	PublishedAt         *time.Time
 	Manifest            []byte
+	StarCount           int
+	Stats
 }
 
 // summarySelect is the catalogue query up to its WHERE; the first argument is the platform owner handle.
-const summarySelect = `SELECT k.id, r.name, COALESCE(u.handle, ?) AS owner, r.visibility,
-			v.major, v.minor, v.patch, v.commit_sha, v.created_at AS published_at, v.manifest
-		FROM katas k JOIN repositories r ON r.id = k.id
-		LEFT JOIN users u ON u.id = r.owner_id
-		LEFT JOIN kata_versions v ON v.id = k.latest_version_id
+const summarySelect = summaryColumns + listFrom + `
 		WHERE `
 
+// listFrom joins a kata to its repository, owner (u, NULL for platform katas) and latest version
+// (v, NULL for a draft).
+const listFrom = `
+		FROM katas k JOIN repositories r ON r.id = k.id
+		LEFT JOIN users u ON u.id = r.owner_id
+		LEFT JOIN kata_versions v ON v.id = k.latest_version_id`
+
+// summaryColumns are the catalogue row's columns over listFrom.
+const summaryColumns = `SELECT k.id, r.name, COALESCE(u.handle, ?) AS owner, r.visibility,
+			k.latest_version_id IS NULL AS draft,
+			v.major, v.minor, v.patch, v.commit_sha, COALESCE(v.published_at, v.created_at) AS published_at, v.manifest, k.star_count,
+			(SELECT count(*) FROM attempts a WHERE a.kata_id = k.id) AS attempts_started,
+			(SELECT count(*) FROM attempts a WHERE a.kata_id = k.id AND a.passed_at IS NOT NULL) AS attempts_passed,
+			(SELECT count(*) FROM review_requests rr WHERE rr.kata_id = k.id AND rr.state = 'open') AS open_review_requests`
+
 func (row listRow) summary() (Summary, error) {
-	s := Summary{ID: row.ID, Owner: row.Owner, Name: row.Name, Draft: row.Visibility == repos.VisibilityPrivate}
+	s := Summary{ID: row.ID, Owner: row.Owner, Name: row.Name, Draft: row.Draft, Visibility: row.Visibility, Stars: row.StarCount, Stats: row.Stats}
 	if row.Manifest != nil {
 		var m manifest.Manifest
 		if err := json.Unmarshal(row.Manifest, &m); err != nil {

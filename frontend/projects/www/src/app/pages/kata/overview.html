@@ -1,0 +1,114 @@
+@if (kata(); as k) {
+  <!-- kata-settings-tab design.md Decision 4: Clone, Summary, README always, in this order, each with an
+       empty text instead of disappearing. The repository answers signed-out visitors 401. -->
+  <kt-section heading="Clone" icon="repository" data-testid="clone">
+    @if (!signedIn()) {
+      <p class="muted">Sign in to clone the repository.</p>
+    } @else if (clone()) {
+      <kt-copy-command [command]="clone()" />
+    } @else {
+      <p class="muted">No clone URL is available for this kata.</p>
+    }
+  </kt-section>
+
+  <kt-section heading="Summary" icon="info" data-testid="summary-section">
+    @if (meta()?.summary; as s) {
+      <p class="summary" data-testid="summary">{{ s }}</p>
+    } @else {
+      <p class="muted" data-testid="summary-empty">No summary yet.</p>
+    }
+  </kt-section>
+
+  <kt-section heading="README" icon="book" data-testid="readme">
+    @if (!signedIn()) {
+      <p class="muted">The README, the instructions and the checks of each objective are shown to signed-in users.</p>
+      <p><a ktAction tone="primary" routerLink="/signin" [queryParams]="{ returnTo: returnTo() }">Sign in</a></p>
+    } @else if (readmeError()) {
+      <kt-error-alert [error]="readmeError()" />
+    } @else if (readmeMissing()) {
+      <p class="muted" data-testid="readme-empty">No README yet.</p>
+    } @else if (readme(); as r) {
+      @if (r.content !== undefined) {
+        <div class="prose" [ktProse]="readmeHtml()"></div>
+      } @else {
+        <p class="muted" data-testid="readme-unshown">The README is {{ r.binary ? 'binary' : 'too large' }} to show here.</p>
+      }
+    } @else {
+      <kt-state kind="loading" />
+    }
+  </kt-section>
+
+  @if (signedIn() && !k.draft) {
+    <!-- Only when the learner instructions are not the README itself (design.md Decision 4). -->
+    @if (contentError()) {
+      <kt-error-alert [error]="contentError()" />
+    } @else if (instructionsDiffer()) {
+      <kt-section heading="Instructions" icon="book" data-testid="instructions">
+        <div class="prose" [ktProse]="learnerHtml()"></div>
+      </kt-section>
+    }
+
+    @if (mine().length) {
+      <kt-section heading="Your attempts" icon="attempt">
+        <kt-list label="Your attempts" [count]="mine().length">
+          @for (a of mine(); track a.id) {
+            <li ktRow [link]="['/attempts', a.id]">
+              {{ a.name }}
+              <span secondary>{{ a.version }} · <span class="kit-num">{{ a.progress.met }} of {{ a.progress.total }}</span> objectives met</span>
+              <kt-status end [value]="a.status" [map]="ATTEMPT_STATUS" />
+              <kt-time end [value]="a.lastActivityAt" />
+            </li>
+          }
+        </kt-list>
+      </kt-section>
+    }
+
+    @if (teacherHtml(); as t) {
+      <kt-section heading="Teacher instructions" icon="agent">
+        <details>
+          <summary>For your AI teacher</summary>
+          <div class="prose" [ktProse]="t"></div>
+        </details>
+      </kt-section>
+    }
+  }
+
+  @if (!k.draft) {
+    @if (objectives().length) {
+      <kt-section heading="Objectives" icon="ok">
+        <kt-list label="Objectives" [count]="objectives().length">
+          @for (o of objectives(); track o.id) {
+            <li ktRow>
+              {{ o.title }}
+              @if (o.description) { <div secondary class="wrap">{{ o.description }}</div> }
+              @for (c of o.checks ?? []; track $index) {
+                <div secondary class="wrap check"><kt-icon name="check" aria-hidden="true" /> {{ c }}</div>
+              }
+            </li>
+          }
+        </kt-list>
+      </kt-section>
+    }
+
+    @if (prerequisites().length) {
+      <kt-section heading="Prerequisites" icon="info">
+        <ul class="prereqs">
+          @for (p of prerequisites(); track $index) { <li>{{ p }}</li> }
+        </ul>
+      </kt-section>
+    }
+
+    @if (persona(); as p) {
+      <kt-section heading="Suggested persona" icon="persona">
+        @if (p.title) {
+          <p>{{ p.title }} ·
+            <a [routerLink]="['/', session.me()?.handle, 'workspaces', 'new']" [queryParams]="{ persona: p.owner + '/' + p.name }">Create a workspace with it</a>
+          </p>
+        } @else {
+          <!-- The persona lookup needs a session (personas spec): signed out, the slug reads as a name. -->
+          <p>{{ humanise(p.name) }}</p>
+        }
+      </kt-section>
+    }
+  }
+}

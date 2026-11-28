@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { Tooltip } from '../tooltip';
 
-export type TimeMode = 'relative' | 'date' | 'datetime';
+export type TimeMode = 'relative' | 'date' | 'datetime' | 'month';
 
 const parts = (d: Date): Record<string, string> =>
   Object.fromEntries(
@@ -16,6 +16,9 @@ export function formatDate(d: Date, withTime = false): string {
   const date = `${p['year']}-${p['month']}-${p['day']}`;
   return withTime ? `${date} ${p['hour']}:${p['minute']}` : date;
 }
+
+/** "Dec 2019", local time zone. */
+export const formatMonth = (d: Date): string => new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric' }).format(d);
 
 const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 
@@ -56,11 +59,12 @@ export class Time {
   });
   // ponytail: computed once per value, not ticking; a page open for hours shows a stale age.
   protected readonly text = computed(() => this.format(this.mode()));
-  protected readonly tip = computed(() => this.format(this.mode() === 'relative' ? 'datetime' : 'relative'));
+  protected readonly tip = computed(() => this.format(this.mode() === 'relative' ? 'datetime' : this.mode() === 'month' ? 'date' : 'relative'));
 
   private format(mode: TimeMode): string {
     const d = this.date();
     if (!d) return '';
+    if (mode === 'month') return formatMonth(d);
     return mode === 'relative' ? formatRelative(d, new Date()) : formatDate(d, mode === 'datetime');
   }
 }

@@ -59,7 +59,8 @@ func insertRepo(t *testing.T, gdb *gorm.DB, owner, name string, published bool) 
 		VALUES (?, ?, ?, 'kata', ?, now(), now())`, id, ownerID(t, gdb, owner), name, vis).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := gdb.Exec(`INSERT INTO katas (id, created_at, updated_at) VALUES (?, now(), now())`, id).Error; err != nil {
+	// The short id: the UUID's last 8 hex digits (random bits, and hex is a subset of the alphabet).
+	if err := gdb.Exec(`INSERT INTO katas (id, short_id, created_at, updated_at) VALUES (?, right(?::text, 8), now(), now())`, id, id).Error; err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -91,8 +92,8 @@ func insertKata(t *testing.T, gdb *gorm.DB, f fixture, versions ...string) (kata
 			t.Fatal(err)
 		}
 		if err := gdb.Exec(`INSERT INTO kata_versions (id, kata_id, major, minor, patch, commit_sha, manifest,
-			learner_instructions, search_text, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, now(), now())`,
+			learner_instructions, search_text, created_at, updated_at, published_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, now(), now(), now())`,
 			latestVersionID, kataID, maj, min, pat, sha, string(mj), f.Readme, m.SearchText()).Error; err != nil {
 			t.Fatal(err)
 		}

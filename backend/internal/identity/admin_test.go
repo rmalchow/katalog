@@ -73,8 +73,31 @@ func TestAdminListPagination(t *testing.T) {
 	if last["email"] != "o@example.com" || fmt.Sprint(last["providers"]) != "[dex]" || last["hasPassword"] != false {
 		t.Fatalf("item %v", last)
 	}
-	for _, q := range []string{"limit=0", "limit=101", "limit=x", "status=bogus", "after=zzz"} {
+	for _, q := range []string{"limit=0", "limit=101", "limit=x", "status=bogus", "after=zzz", "offset=-1", "offset=x",
+		fmt.Sprintf("offset=0&after=%v", p1[0]["id"])} {
 		meWantCode(t, serve(h, "GET", "/admin/users?"+q, "", c), 400, "bad_request")
+	}
+
+	// Offset paging: total and nextOffset over the same filters, in the cursor order.
+	var o1, o2 struct {
+		Users      []map[string]any
+		Total      int
+		NextOffset *int
+	}
+	w := serve(h, "GET", "/admin/users?status=pending&offset=0&limit=2", "", c)
+	if err := json.Unmarshal(w.Body.Bytes(), &o1); err != nil || w.Code != 200 {
+		t.Fatalf("offset page 1: %d %v", w.Code, err)
+	}
+	w = serve(h, "GET", "/admin/users?status=pending&offset=2&limit=2", "", c)
+	if err := json.Unmarshal(w.Body.Bytes(), &o2); err != nil || w.Code != 200 {
+		t.Fatalf("offset page 2: %d %v", w.Code, err)
+	}
+	if o1.Total != 3 || o1.NextOffset == nil || *o1.NextOffset != 2 || o2.NextOffset != nil || len(o2.Users) != 1 || o2.Users[0]["id"] != pend[2]["id"] {
+		t.Fatalf("offset pages %+v %+v", o1, o2)
+	}
+	if !strings.Contains(serve(h, "GET", "/admin/users?limit=1", "", c).Body.String(), `"users"`) ||
+		strings.Contains(serve(h, "GET", "/admin/users?limit=1", "", c).Body.String(), `"total"`) {
+		t.Fatal("cursor answer must not carry total")
 	}
 }
 
@@ -280,4 +303,50 @@ func TestAdminEmitters(t *testing.T) {
 	usr.want("session.ended", map[string]any{})
 	adm.none()
 	usr.none()
+}
+
+func TestAdminListRoleAndStats(t *testing.T) {
+	s, h, a, c := adminSetup(t)
+	bob := createUser(t, s, "bob@example.com")
+	quiet := createUser(t, s, "quiet@example.com")
+	signedInClient(t, s, bob) // a live session: bob was seen
+
+	// bob owns one kata (a draft would count the same) and has two attempts at it.
+	gdb := s.DB
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if err := gdb.Exec(q, args...).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	kata, ver := uuid.New(), uuid.New()
+	exec(`INSERT INTO repositories (id, owner_id, name, kind, visibility, created_at, updated_at) VALUES (?, ?, 'k', 'kata', 'signed_in', now(), now())`, kata, bob.ID)
+	exec(`INSERT INTO katas (id, short_id, created_at, updated_at) VALUES (?, 'abcdefgh', now(), now())`, kata)
+	exec(`INSERT INTO kata_versions (id, kata_id, major, minor, patch, commit_sha, manifest, learner_instructions, search_text, created_at, updated_at, published_at)
+	      VALUES (?, ?, 1, 0, 0, ?, '{}', '', '', now(), now(), now())`, ver, kata, strings.Repeat("a", 40))
+	for _, n := range []string{"a1", "a2"} {
+		id := uuid.New()
+		exec(`INSERT INTO repositories (id, owner_id, name, kind, visibility, created_at, updated_at) VALUES (?, ?, ?, 'attempt', 'private', now(), now())`, id, bob.ID, n)
+		exec(`INSERT INTO attempts (id, kata_id, kata_version_id, status, objectives_met, created_at, updated_at) VALUES (?, ?, ?, 'in_progress', 0, now(), now())`, id, kata, ver)
+	}
+
+	byHandle := map[string]map[string]any{}
+	for _, u := range adminUsers(t, serve(h, "GET", "/admin/users", "", c)) {
+		byHandle[u["handle"].(string)] = u
+	}
+	if b := byHandle[bob.Handle]; b["katas"] != float64(1) || b["attempts"] != float64(2) || b["lastSeenAt"] == nil {
+		t.Fatalf("bob %v", b)
+	}
+	if q := byHandle[quiet.Handle]; q["katas"] != float64(0) || q["attempts"] != float64(0) || q["lastSeenAt"] != nil {
+		t.Fatalf("quiet %v", q)
+	}
+
+	admins := adminUsers(t, serve(h, "GET", "/admin/users?role=admin", "", c))
+	if len(admins) != 1 || admins[0]["id"] != a.ID.String() {
+		t.Fatalf("role=admin: %v", admins)
+	}
+	if n := len(adminUsers(t, serve(h, "GET", "/admin/users?role=user", "", c))); n != 2 {
+		t.Fatalf("role=user: %d", n)
+	}
+	meWantCode(t, serve(h, "GET", "/admin/users?role=root", "", c), 400, "bad_request")
 }

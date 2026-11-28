@@ -17,6 +17,23 @@
 //          attr 6.9/7.1  meta 6.8/7.0  regexp 6.9/7.1  variable 7.5/7.7  addition 7.0/7.2  deletion 7.5/7.7
 //   dark   keyword 7.6/8.1  string 9.5/10.2  number 8.9/9.5  comment 6.4/6.9  title 8.2/8.8  type 11.2/12.0
 //          attr 9.4/10.0  meta 8.4/8.9  regexp 8.2/8.7  variable 8.2/8.7  addition 9.5/10.2  deletion 7.8/8.3
+//   Ember and difficulty (colour-accents design.md Decisions 1, 2):
+//   light  ember/surface 5.6  ember/bg 5.2  ember/surface-hover 4.8  ember/ember-subtle 5.1  on-ember/ember 5.6
+//          on-ember/ember-hover 7.3  text/ember-subtle 15.8  muted/ember-subtle 6.2
+//          beginner 4.6  intermediate 5.8  advanced 5.8 (each on its -bg)
+//   dark   ember/surface 8.3  ember/bg 9.0  ember/surface-hover 7.0  ember/ember-subtle 7.4  on-ember/ember 9.1
+//          on-ember/ember-hover 10.8  text/ember-subtle 12.7  muted/ember-subtle 6.1
+//          beginner 7.5  intermediate 7.9  advanced 7.6
+//   Line art (line-art-illustrations design.md Decision 2): the line reaches 3:1 on everything a drawing
+//   sits on or fills with; the soft line is secondary detail and stays below 3:1 on purpose.
+//   light  line/surface 10.0  line/bg 9.3  line/sunken 9.7  line/band 8.6  line/fills ≥ 8.6  soft/surface 2.5
+//   dark   line/surface 10.8  line/bg 11.7  line/sunken 10.1  line/band 9.1  line/fills ≥ 8.8  soft/surface 3.3
+//   Landing bands (landing-story design.md Decision 8):
+//   light  text/band-tinted 15.7  muted/band-tinted 6.2  line/band-tinted 9.0
+//   dark   text/band-tinted 14.4  muted/band-tinted 6.9  line/band-tinted 10.8
+//   both   promo-text on promo-start/mid/end 6.7/10.5/12.0  promo-muted on them 5.2/8.1/9.3
+//   Technology accents (hue, tint, ink) are derived per theme at runtime from these tokens (tech-accent.ts):
+//   ink on tint and on surface, text and muted on tint, each ≥ 4.6.
 //   The strong border is the edge of inputs and neutral buttons, so it keeps 3:1 (WCAG 1.4.11):
 //   gray-450 light, #626c79 dark. amber-600 is #985a00 so warn text keeps 4.5:1 on amber-50.
 //
@@ -54,6 +71,31 @@
   --tone-info-bg: var(--blue-50);
   --tone-neutral: var(--gray-600);
   --tone-neutral-bg: var(--gray-100);
+  // colour-accents design.md Decisions 1 and 2: the warm second accent ("ember": starting, your own
+  // attempts, the streak) and the three difficulty tones.
+  --color-ember: var(--ember-600);
+  --color-star: #facc15;      /* a star you gave: filled yellow */
+  --color-star-line: #ca8a04;
+  --color-ember-hover: var(--ember-700);
+  --color-ember-subtle: var(--ember-50);
+  --color-on-ember: var(--white);
+  --tone-beginner: var(--green-600);
+  --tone-beginner-bg: #e6f4ea;
+  --tone-intermediate: #8a5200;
+  --tone-intermediate-bg: #fdf3dc;
+  --tone-advanced: #6d3fc0;
+  --tone-advanced-bg: #f1ebfc;
+  // line-art-illustrations design.md Decision 2: the stroke of kt-illustration and its secondary detail.
+  --la-line: var(--gray-700);
+  --la-soft: var(--gray-400);
+  // landing-story design.md Decision 8: the "How it works" band, and the closing band (the same in both
+  // themes: the dark set does not override the promo tokens).
+  --color-band-tinted: #eef3fa;
+  --color-promo-start: var(--blue-600);
+  --color-promo-mid: #0a3f7a;
+  --color-promo-end: #3b2a6e;
+  --color-promo-text: var(--white);
+  --color-promo-muted: #d6e4f5;
   --color-tooltip-bg: var(--gray-800);
   --color-tooltip-text: var(--white);
   --color-skeleton: var(--gray-100);
@@ -77,6 +119,22 @@
   --color-code-variable: var(--red-700);
   --color-code-addition: var(--green-700);
   --color-code-deletion: var(--red-700);
+
+  // Charts (dashboard-insights design.md Decision 7), checked with the dataviz skill's validator
+  // against --color-surface. heat-0 is an empty day (a near-surface gray); heat-1…4 is a one-hue
+  // ordinal blue ramp, light end 2.06:1. chart-1…5 are categorical in this fixed order (worst adjacent
+  // CVD ΔE 11.8, normal-vision 20.5); 2–5 sit below 3:1 on white, so every chart using them also
+  // has a legend and a table alternative.
+  --heat-0: var(--gray-100);
+  --heat-1: #84b9f3;
+  --heat-2: #338ced;
+  --heat-3: #1b64be;
+  --heat-4: var(--blue-700);
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
 
   --shadow-1: 0 1px 2px rgb(22 26 32 / 0.08);
   --shadow-2: 0 4px 16px rgb(22 26 32 / 0.16);
@@ -112,6 +170,21 @@
   --tone-info-bg: #16243a;
   --tone-neutral: #aab2bf;
   --tone-neutral-bg: #232932;
+  --color-ember: #ff9a5c;
+  --color-star: #facc15;      /* a star you gave: filled yellow */
+  --color-star-line: #eab308;
+  --color-ember-hover: #ffb27f;
+  --color-ember-subtle: #33200f;
+  --color-on-ember: #1a0d03;
+  --tone-beginner: #6fd08c;
+  --tone-beginner-bg: #15301f;
+  --tone-intermediate: #f0b45a;
+  --tone-intermediate-bg: #33270f;
+  --tone-advanced: #c3a3ff;
+  --tone-advanced-bg: #271c3d;
+  --la-line: var(--gray-300);
+  --la-soft: #626c79;
+  --color-band-tinted: #121a26;
   --color-tooltip-bg: #e6e9ee;
   --color-tooltip-text: #161a20;
   --color-skeleton: #232932;
@@ -129,6 +202,18 @@
   --color-code-variable: #ff9e80;
   --color-code-addition: #8fd694;
   --color-code-deletion: #f59a9a;
+  // Charts, dark steps of the same ramps (dark end near the surface; dark end of heat 2.03:1;
+  // chart worst adjacent CVD ΔE 11.1, normal-vision 21.1, all ≥ 3:1).
+  --heat-0: #232932;
+  --heat-1: #0f4a96;
+  --heat-2: #1b64be;
+  --heat-3: #338ced;
+  --heat-4: #9dc8f7;
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
   --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-2: 0 4px 16px rgb(0 0 0 / 0.5);
   --shadow-section: 0 1px 2px rgb(0 0 0 / 0.3);
@@ -163,6 +248,9 @@
   --red-50: #fdeeee;
   --red-600: #c22f2f;
   --red-700: #9e2424;
+  --ember-50: #fff1e8;
+  --ember-600: #b93d0b;
+  --ember-700: #9a3412;
   --ink-900: #15191f;
 
   @include light;
@@ -193,7 +281,9 @@
   --topbar-height: 3.25rem;
   --sidenav-width: 15rem;
   --content-max-width: 80rem;
-  --public-max-width: 72rem;
+  --public-max-width: var(--content-max-width); /* signed out uses the same column as signed in */
+  /* A kt-page [aside] beside the content column (the kata page's sidebar). */
+  --page-aside-width: 16rem;
   --section-padding: 1rem;
   --transition-fast: 120ms ease-out;
 }

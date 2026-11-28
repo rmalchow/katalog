@@ -92,18 +92,24 @@ func (s *session) token(ctx context.Context, force bool) (string, error) {
 // forgotten (PATs are never refreshed, so the forced retry could not help), and an OAuth login
 // still refused after the forced refresh says so. Commands call this, not s.api.do.
 func (s *session) do(ctx context.Context, method, path string, query url.Values, body, out any) error {
-	err := s.api.do(ctx, method, path, query, body, out)
+	_, err := s.doStatus(ctx, method, path, query, body, out)
+	return err
+}
+
+// doStatus is do that also returns the 2xx status of the answer.
+func (s *session) doStatus(ctx context.Context, method, path string, query url.Values, body, out any) (int, error) {
+	status, err := s.api.doStatus(ctx, method, path, query, body, out)
 	var e *Error
 	if s.entry == nil || !errors.As(err, &e) || e.Status != http.StatusUnauthorized {
-		return err
+		return status, err
 	}
 	if s.entry.Kind == "pat" {
 		if ferr := s.forget(s.entry.AccessToken); ferr != nil {
-			return ferr
+			return 0, ferr
 		}
-		return loginErr("session_expired", "your personal access token for %s is no longer valid; run katalog login", s.instance)
+		return 0, loginErr("session_expired", "your personal access token for %s is no longer valid; run katalog login", s.instance)
 	}
-	return loginErr("session_expired", "your login to %s is no longer valid; run: katalog login", s.instance)
+	return 0, loginErr("session_expired", "your login to %s is no longer valid; run: katalog login", s.instance)
 }
 
 // forget removes the instance's entry if it still holds accessToken (another process may have

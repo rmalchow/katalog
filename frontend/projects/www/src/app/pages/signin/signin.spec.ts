@@ -8,7 +8,7 @@ import { SigninPage } from './signin';
 
 const inst = (o: Partial<Instance> = {}): Instance => ({
   name: 'Katalog (dev)', passwordAuth: true, selfSignup: true, legal: { imprint: '', privacy: '' }, cliInstall: '', cliVersion: null, installScript: null,
-  urls: { public: 'https://www.katalog.acmealias.org', admin: null }, ...o,
+  urls: { public: 'https://www.katalog.acmealias.org', admin: 'https://www.katalog.acmealias.org/admin' }, ...o,
 });
 
 async function setup(input: Record<string, string>, instance: Instance) {
@@ -40,6 +40,14 @@ describe('SigninPage', () => {
     expect(el.querySelector('h1')?.textContent?.trim()).toBe('Sign in to Katalog (dev)');
   });
 
+  it('links to /signup only while sign-up is open', async () => {
+    const { el } = await setup({}, inst());
+    expect(el.querySelector('a[href="/signup"]')?.textContent).toBe('Sign up');
+    TestBed.resetTestingModule();
+    const closed = await setup({}, inst({ selfSignup: false }));
+    expect(closed.el.querySelector('a[href="/signup"]')).toBeNull();
+  });
+
   it('shows no password fields when disabled', async () => {
     const { el } = await setup({}, inst({ passwordAuth: false }));
     expect(el.querySelector('input')).toBeNull();
@@ -65,10 +73,9 @@ describe('SigninPage', () => {
     expect(location.assign).toHaveBeenCalledWith('/');
   });
 
-  it('returns to the admin app when its URL is the instance admin URL', async () => {
-    const admin = 'https://admin.katalog.acmealias.org';
-    const returnTo = admin + '/approvals';
-    const { fixture, location } = await setup({ returnTo }, inst({ urls: { public: 'https://www.katalog.acmealias.org', admin } }));
+  it('returns to the admin app at /admin, a full page load into the other app', async () => {
+    const returnTo = '/admin/approvals';
+    const { fixture, location } = await setup({ returnTo }, inst());
     TestBed.inject(Session).me.set({ handle: 'ops' } as never);
     await fixture.whenStable();
     expect(location.assign).toHaveBeenCalledWith(returnTo);

@@ -25,6 +25,7 @@ func (s *Service) Submit(ctx context.Context, actor *identity.User, attemptID uu
 		return nil, &BadRequestError{Msg: "commit must be a full commit id; use git rev-parse HEAD"}
 	}
 	var sub *Submission
+	queued := false
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		l, err := s.load(ctx, tx, attemptID, true)
 		if err != nil {
@@ -76,11 +77,18 @@ func (s *Service) Submit(ctx context.Context, actor *identity.User, attemptID uu
 		if err := recompute(ctx, tx, attemptID); err != nil {
 			return err
 		}
-		return publish(ctx, tx, "submission.created", actor.ID, &l.KataRepo,
-			map[string]any{"attempt": attemptID, "submission": sub.ID})
+		if err := publish(ctx, tx, "submission.created", actor.ID, &l.KataRepo,
+			map[string]any{"attempt": attemptID, "submission": sub.ID}); err != nil {
+			return err
+		}
+		queued = s.queueOnSubmit(ctx, tx, actor.ID, sub)
+		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	if d := s.aiFor(); queued && d != nil {
+		d.ai.Poke()
 	}
 	return sub, nil
 }

@@ -83,3 +83,26 @@ describe('Time', () => {
     expect(el.textContent?.trim()).toBe('—');
   });
 });
+
+@Component({
+  imports: [State],
+  template: `
+    <kt-state id="plain" kind="empty" message="Nothing here yet." />
+    <kt-state id="drawn" kind="empty" illustration="empty">No open attempts.</kt-state>
+  `,
+})
+class EmptyHost {}
+
+describe('State empty', () => {
+  it('shows the text, with a decorative drawing above it only when illustration is set', async () => {
+    const fixture = TestBed.createComponent(EmptyHost);
+    await fixture.whenStable();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('#plain')?.textContent?.trim()).toBe('Nothing here yet.');
+    expect(el.querySelector('#plain kt-illustration')).toBeNull();
+    const drawing = el.querySelector('#drawn kt-illustration')!;
+    expect(drawing.getAttribute('data-name')).toBe('empty');
+    expect(drawing.getAttribute('aria-hidden')).toBe('true');
+    expect(el.querySelector('#drawn')?.textContent?.trim()).toBe('No open attempts.');
+  });
+});

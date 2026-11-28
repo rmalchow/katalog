@@ -59,17 +59,16 @@
   justify-content: center;
   width: 1.75rem;
   height: 1.75rem;
-  border-radius: var(--radius-m);
-  background: var(--color-primary);
-  color: var(--color-text-inverse);
+  color: var(--color-primary);
 }
+// The dumbbell on its own, no tile behind it, a little larger than an inline icon.
+.mark kt-icon { width: 1.625rem; height: 1.625rem; }
 .name, .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub { min-width: 0; color: var(--color-text-muted); }
 // Phones: the brand keeps its room; the sub-label (instance name) is the first thing to go.
 @media (max-width: 30rem) { .sub { display: none; } }
-.spacer { flex: 1; }
-.extras { display: flex; align-items: center; gap: var(--space-2); }
-.extras:empty { display: none; }
+// The app's items take the flexible middle (www: the search box grows there), pushing the user menu right.
+.extras { display: flex; flex: 1; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; }
 .progress {
   position: absolute;
   left: 0;
@@ -97,6 +96,9 @@ main {
   margin: 0 auto;
   padding: var(--space-5) var(--space-6) 6rem;
 }
+:host { --page-column: var(--content-max-width); }
+:host(.layout-public), :host(.layout-aside-public) { --page-column: var(--public-max-width); }
+:host(.layout-aside) main, :host(.layout-aside-public) main { max-width: none; } /* kt-page keeps the column centred where every page has it; its [aside] uses the margin. */
 :host(.layout-public) main { max-width: calc(var(--public-max-width) + 2 * var(--space-6)); }
 :host(.layout-auth) main { max-width: calc(24rem + 2 * var(--space-6)); padding-top: var(--space-6); }
 footer {

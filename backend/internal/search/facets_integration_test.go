@@ -72,7 +72,7 @@ func (e *facetEnv) ok(query string) []FacetValue {
 func fv(kv ...any) []FacetValue {
 	out := []FacetValue{}
 	for i := 0; i < len(kv); i += 2 {
-		out = append(out, FacetValue{kv[i].(string), kv[i+1].(int)})
+		out = append(out, FacetValue{Value: kv[i].(string), Count: kv[i+1].(int)})
 	}
 	return out
 }

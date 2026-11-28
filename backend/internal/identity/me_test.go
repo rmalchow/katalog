@@ -73,7 +73,7 @@ func TestMeGetAndAuth(t *testing.T) {
 	meLink(t, s, u, "dex")
 	m := meJSON(t, serve(h, "GET", "/me", "", signedInClient(t, s, u)))
 	if m["handle"] != u.Handle || m["email"] != "a@example.com" || m["emailVerified"] != true ||
-		m["role"] != "user" || m["hasPassword"] != true || m["profileVisibility"] != nil ||
+		m["role"] != "user" || m["tagline"] != "" || m["hasPassword"] != true || m["profileVisibility"] != nil ||
 		m["profileVisibilityDefault"] != "public" || len(m["identities"].([]any)) != 1 {
 		t.Fatalf("unexpected body %v", m)
 	}
@@ -113,6 +113,32 @@ func TestMePatch(t *testing.T) {
 		long[i] = 'x'
 	}
 	meWantCode(t, serve(h, "PATCH", "/me", `{"displayName":"`+string(long)+`"}`, c), 400, "bad_request")
+}
+
+func TestMePatchTagline(t *testing.T) {
+	s, _ := newTestService(t)
+	h := meMux(s)
+	u := createUser(t, s, "a@example.com")
+	c := signedInClient(t, s, u)
+	want := func(body, tagline string) {
+		t.Helper()
+		w := serve(h, "PATCH", "/me", body, c)
+		if m := meJSON(t, w); w.Code != 200 || m["tagline"] != tagline {
+			t.Fatalf("%s: %d %v", body, w.Code, m)
+		}
+		if m := meJSON(t, serve(h, "GET", "/me", "", c)); m["tagline"] != tagline {
+			t.Fatalf("%s: GET /me tagline %v", body, m["tagline"])
+		}
+	}
+	want(`{"tagline":"I like trains"}`, "I like trains")
+	want(`{"tagline":"  I like trains, too  "}`, "I like trains, too")
+	want(`{"displayName":"Al"}`, "I like trains, too") // absent leaves it alone
+	for _, bad := range []string{strings.Repeat("ä", 81), `a\nb`, `a\tb`} {
+		meWantCode(t, serve(h, "PATCH", "/me", `{"tagline":"`+bad+`"}`, c), 400, "bad_request")
+	}
+	want(`{"displayName":"Al"}`, "I like trains, too") // rejected leaves it unchanged
+	want(`{"tagline":"`+strings.Repeat("ä", 80)+`"}`, strings.Repeat("ä", 80))
+	want(`{"tagline":"   "}`, "")
 }
 
 func TestMePassword(t *testing.T) {
@@ -264,7 +290,7 @@ func TestMePasswordEndsOtherStreams(t *testing.T) {
 	t.Cleanup(func() { cancel(); <-stopped })
 	<-probe.C // resync: the hub listens
 
-	srv := httptest.NewServer(Authenticate(s, events.Handler(hub, s, time.Hour)))
+	srv := httptest.NewServer(Authenticate(s, events.Handler(hub, s, nil, time.Hour)))
 	t.Cleanup(srv.Close)
 	ownCh, otherCh := openStream(t, srv, own), openStream(t, srv, other)
 	for _, ch := range []<-chan string{ownCh, otherCh} {
@@ -290,4 +316,31 @@ func TestMePasswordEndsOtherStreams(t *testing.T) {
 	if n, ok := streamNext(t, ownCh); !ok || n != "ping.test" {
 		t.Fatalf("own stream got %q (open %v)", n, ok)
 	}
+}
+
+func TestMePatchShowActivity(t *testing.T) {
+	s, _ := newTestService(t)
+	h := meMux(s)
+	u := createUser(t, s, "a@example.com")
+	c := signedInClient(t, s, u)
+	want := func(body string, show bool) {
+		t.Helper()
+		w := serve(h, "PATCH", "/me", body, c)
+		if m := meJSON(t, w); w.Code != 200 || m["showActivity"] != show {
+			t.Fatalf("%s: %d %v", body, w.Code, m)
+		}
+		if m := meJSON(t, serve(h, "GET", "/me", "", c)); m["showActivity"] != show {
+			t.Fatalf("%s: GET /me showActivity %v", body, m["showActivity"])
+		}
+	}
+	want(`{}`, true) // a new user shares by default
+	want(`{"showActivity":false}`, false)
+	for _, bad := range []string{`null`, `"no"`, `0`, `"false"`} {
+		meWantCode(t, serve(h, "PATCH", "/me", `{"showActivity":`+bad+`,"tagline":"x"}`, c), 400, "bad_request")
+	}
+	want(`{"displayName":"Al"}`, false) // absent, and the rejected patches, left it unchanged
+	if m := meJSON(t, serve(h, "GET", "/me", "", c)); m["tagline"] != "" {
+		t.Fatalf("rejected patch changed the tagline: %v", m)
+	}
+	want(`{"showActivity":true}`, true)
 }

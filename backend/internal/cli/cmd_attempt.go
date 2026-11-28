@@ -46,6 +46,7 @@ type attemptItem struct {
 		Total int `json:"total"`
 	} `json:"progress"`
 	LastActivityAt time.Time `json:"lastActivityAt"`
+	PassedTrust    *string   `json:"passedTrust"` // self_reported | trusted | reviewer; null unless passed
 }
 
 type attemptDetail struct {
@@ -65,16 +66,42 @@ type submissionView struct {
 	Commit      string       `json:"commit"`
 	SubmittedAt time.Time    `json:"submittedAt"`
 	Reviews     []reviewView `json:"reviews"`
+	// AIReview is the submission's most recent platform review job (attempt detail only).
+	AIReview *aiReviewSummary `json:"aiReview"`
+}
+
+// aiReviewSummary is submissions[].aiReview: {"state","jobId","error"} or null.
+type aiReviewSummary struct {
+	State string         `json:"state"` // queued | running | done | failed
+	JobID string         `json:"jobId"`
+	Error *aiReviewError `json:"error"`
 }
 
 type reviewView struct {
+	ID           string            `json:"id"`
 	ReviewerKind string            `json:"reviewerKind"`
+	Reviewer     string            `json:"reviewer"`
 	Trust        string            `json:"trust"`
 	Verdict      string            `json:"verdict"`
 	Met          int               `json:"met"`
 	Total        int               `json:"total"`
 	Objectives   []reviewObjective `json:"objectives"`
+	Summary      string            `json:"summary"`
+	CreatedAt    time.Time         `json:"createdAt"`
 	Deciding     bool              `json:"deciding"`
+	Details      *reviewDetails    `json:"details"` // server_ai only
+
+	raw json.RawMessage // the review object exactly as the api sent it (for the .json review file)
+}
+
+// UnmarshalJSON keeps the api's object next to the decoded fields.
+func (r *reviewView) UnmarshalJSON(b []byte) error {
+	type plain reviewView
+	if err := json.Unmarshal(b, (*plain)(r)); err != nil {
+		return err
+	}
+	r.raw = append(json.RawMessage(nil), b...)
+	return nil
 }
 
 func (a attemptItem) kataRef() string { return a.Kata.Owner + "/" + a.Kata.Name }
@@ -483,7 +510,13 @@ func (c *ctx) cloneAttempt(s *session, a attemptItem, target string) error {
 	if _, err := s.fresh(c.Ctx, false); err != nil {
 		return err
 	}
-	return c.cloneRepo(originOf(s.instance), a.CloneURL, target)
+	if err := c.cloneRepo(originOf(s.instance), a.CloneURL, target); err != nil {
+		return err
+	}
+	if err := c.ensureExclude(target); err != nil { // review files never show in git status
+		c.warn("could not add /.katalog/ to the clone's git exclude file: %s", err)
+	}
+	return nil
 }
 
 // ---- resume ----
@@ -519,6 +552,9 @@ func runResume(c *ctx, args []string) error {
 		}
 		if err := c.configureHelper(target, originOf(s.instance)); err != nil {
 			return err
+		}
+		if err := c.ensureExclude(target); err != nil {
+			c.warn("could not add /.katalog/ to the clone's git exclude file: %s", err)
 		}
 		if err := c.gitStream(target, "pull", "--ff-only"); err != nil {
 			return err
@@ -602,20 +638,75 @@ func runSubmit(c *ctx, args []string) error {
 		}
 		return err
 	}
+	var sub submissionView
+	if err := json.Unmarshal(raw, &sub); err != nil {
+		return unreachableErr("unexpected submission answer: %s", err)
+	}
+	// One look at the new submission's platform review state (review-delivery Decision 5).
+	var stRaw json.RawMessage
+	var st *aiReviewState
+	if err := s.do(c.Ctx, http.MethodGet, "/api/v1/submissions/"+url.PathEscape(sub.ID)+"/ai-review", url.Values{"wait": {"0"}}, nil, &stRaw); err != nil {
+		c.warn("could not read the platform review state: %s", err)
+	} else if err := json.Unmarshal(stRaw, &st); err != nil {
+		c.warn("could not read the platform review state: %s", err)
+		st = nil
+	}
 	if c.json {
-		out, err := withFields(raw, map[string]any{"attempt": map[string]string{"id": a.ID, "name": a.Name}, "pushed": true})
+		var aiReview any // null when the state could not be read
+		if st != nil {
+			aiReview = stRaw
+		}
+		out, err := withFields(raw, map[string]any{"attempt": map[string]string{"id": a.ID, "name": a.Name}, "pushed": true, "aiReview": aiReview})
 		if err != nil {
 			return err
 		}
 		return c.printJSON(out)
 	}
-	var sub submissionView
-	if err := json.Unmarshal(raw, &sub); err != nil {
-		return unreachableErr("unexpected submission answer: %s", err)
-	}
 	fmt.Fprintf(c.Stdout, "Submitted %s as %s of %s (%s %s).\n", short(full), sub.Tag, a.Name, a.kataRef(), a.Version)
-	fmt.Fprintln(c.Stdout, "Next: review it against the kata's checks (katalog review post), or wait for a review.")
+	for _, line := range submitNext(st) {
+		fmt.Fprintln(c.Stdout, line)
+	}
 	return nil
+}
+
+// submitNext is what submit prints after "Submitted …", by the platform review state of the new
+// submission (Decision 5's table); st nil when it could not be read.
+func submitNext(st *aiReviewState) []string {
+	const ownReview = "Next: review it against the kata's checks (katalog review post), or wait for a review."
+	if st == nil {
+		return []string{ownReview}
+	}
+	daily := func() (string, bool) {
+		if q := st.Quota; q != nil && q.PerDay > 0 && q.UsedToday >= q.PerDay {
+			return fmt.Sprintf("%d of %d", q.UsedToday, q.PerDay), true
+		}
+		return "", false
+	}
+	switch st.Mode {
+	case "on_submit":
+		if st.pending() {
+			var lines []string
+			if st.Disclosure != nil && *st.Disclosure != "" {
+				lines = append(lines, *st.Disclosure)
+			}
+			return append(lines, "A platform review was queued. Wait for it: katalog review wait")
+		}
+		if st.State == "none" {
+			if used, ok := daily(); ok {
+				return []string{"No platform review was queued (quota " + used + " used today). Next: review it yourself (katalog review post)."}
+			}
+			return []string{"No platform review was queued. Next: review it yourself (katalog review post)."}
+		}
+	case "on_request":
+		if st.CanRequest {
+			return []string{"Next: request a platform review (katalog review request --ai --wait), or review it yourself (katalog review post)."}
+		}
+		if used, ok := daily(); ok {
+			return []string{"Next: review it yourself (katalog review post); no platform review left today (" + used + ")."}
+		}
+		return []string{"Next: review it yourself (katalog review post); no platform review can be requested for it now."}
+	}
+	return []string{ownReview}
 }
 
 func short(commit string) string {
@@ -659,6 +750,26 @@ func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) e
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return unreachableErr("unexpected attempt answer: %s", err)
 	}
+	// Review files of every submission's newest platform review, when cloned here (Decision 5).
+	reviewFiles := []string{}
+	newestMD, newestRecs := "", 0
+	if dir != "" {
+		for _, sub := range d.Submissions {
+			r := newestPlatformReview(sub)
+			if r == nil {
+				continue
+			}
+			for _, p := range c.writeReviewFiles(dir, d, sub, r.raw, *r) {
+				reviewFiles = append(reviewFiles, c.relPath(p))
+				if strings.HasSuffix(p, ".md") {
+					newestMD, newestRecs = c.relPath(p), 0
+					if r.Details != nil {
+						newestRecs = len(r.Details.Recommendations)
+					}
+				}
+			}
+		}
+	}
 	var ls *localState
 	if dir != "" {
 		l, err := c.localState(dir)
@@ -669,7 +780,7 @@ func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) e
 	}
 	if c.json {
 		if withPath {
-			out, err := withFields(raw, map[string]any{"path": dir})
+			out, err := withFields(raw, map[string]any{"path": dir, "reviewFiles": reviewFiles})
 			if err != nil {
 				return err
 			}
@@ -679,11 +790,15 @@ func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) e
 		if ls != nil {
 			local = map[string]any{"path": dir, "branch": ls.branch, "ahead": ls.ahead, "behind": ls.behind, "dirty": ls.dirty}
 		}
-		return c.printJSON(map[string]any{"attempt": raw, "local": local})
+		return c.printJSON(map[string]any{"attempt": raw, "local": local, "reviewFiles": reviewFiles})
 	}
 
 	w := c.Stdout
-	fmt.Fprintf(w, "%s: %s %s, %s, %d of %d objectives\n", d.Name, d.kataRef(), d.Version, d.Status, d.Progress.Met, d.Progress.Total)
+	status := d.Status
+	if d.Status == "passed" && d.PassedTrust != nil && *d.PassedTrust != "" {
+		status += " (" + trustLabel(*d.PassedTrust) + ")"
+	}
+	fmt.Fprintf(w, "%s: %s %s, %s, %d of %d objectives\n", d.Name, d.kataRef(), d.Version, status, d.Progress.Met, d.Progress.Total)
 	// Comments come from the review that decides the objectives: the deciding review of the
 	// highest-numbered submission that has one (as the api derives "met").
 	comments := map[string]string{}
@@ -715,6 +830,18 @@ func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) e
 		if r := decidingReview(sub); r != nil {
 			review = r.ReviewerKind + " " + r.Verdict + " (deciding)"
 		}
+		if ar := sub.AIReview; ar != nil {
+			switch {
+			case ar.State == "queued" || ar.State == "running":
+				review += ", platform review " + ar.State
+			case ar.State == "failed":
+				code := "internal"
+				if ar.Error != nil && ar.Error.Code != "" {
+					code = ar.Error.Code
+				}
+				review += ", platform review failed: " + code
+			}
+		}
 		rows = append(rows, []string{sub.Tag, short(sub.Commit), fmtTime(sub.SubmittedAt), review})
 	}
 	if len(rows) > 0 {
@@ -723,6 +850,9 @@ func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) e
 			fmt.Fprintln(tw, strings.Join(r, "\t"))
 		}
 		tw.Flush()
+	}
+	if newestMD != "" {
+		fmt.Fprintf(w, "platform review: %s (%s)\n", newestMD, plural(newestRecs, "recommendation"))
 	}
 	fmt.Fprintf(w, "local: %s\n", localText(ls))
 	return nil

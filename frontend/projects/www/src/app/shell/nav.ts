@@ -1,52 +1,32 @@
 import { Injectable, computed, inject } from '@angular/core';
-import { InstanceInfo, Session, type MenuItem, type NavSection } from '@katalog/shared';
+import { Session, type MenuItem } from '@katalog/shared';
+import { FollowAgent } from './follow-agent';
+import { NotificationsService } from './notifications';
 
-/** The www navigation (design.md Decision 5): the only app-specific shell code (Decision 0). */
+/** The www part of the shell (top-bar design.md Decisions 2, 5): no side nav; the user menu's own links. */
 @Injectable({ providedIn: 'root' })
 export class Nav {
   private readonly session = inject(Session);
-  private readonly info = inject(InstanceInfo);
+  /** The unread count for the top-bar inbox icon. */
+  readonly unread = inject(NotificationsService).unread;
+  private readonly follow = inject(FollowAgent);
 
-  /** Side nav sections; empty while signed out. */
-  readonly sections = computed<NavSection[]>(() => {
-    const me = this.session.me();
-    if (!me) return [];
-    const admin = me.role === 'admin' ? this.info.instance()?.urls?.admin : undefined;
-    return [
-      {
-        label: 'Learn',
-        entries: [
-          // exact: /katas/mine lies under /katas
-          { label: 'Katas', icon: 'search', link: '/katas', exact: true },
-          { label: 'Dashboard', icon: 'dashboard', link: '/dashboard' },
-          { label: 'Attempts', icon: 'attempt', link: '/attempts' },
-        ],
-      },
-      {
-        label: 'Build',
-        entries: [
-          { label: 'My katas', icon: 'my-katas', link: '/katas/mine' },
-          { label: 'Workspaces', icon: 'workspace', link: '/workspaces' },
-        ],
-      },
-      {
-        label: 'Account',
-        entries: [
-          { label: 'Profile', icon: 'user', link: `/${me.handle}` },
-          { label: 'Account', icon: 'account', link: '/account' },
-          ...(admin ? [{ label: 'Admin', icon: 'shield' as const, href: admin }] : []),
-        ],
-      },
-    ];
-  });
-
+  /**
+   * Profile, Account, for admins Admin, and Follow your agent (follow-agent design.md Decision 1); the shared user menu adds the Theme choices and Sign
+   * out. Admin is an `href`, not a router link: /admin is the other application (admin-path).
+   */
   readonly userMenu = computed<MenuItem[]>(() => {
     const me = this.session.me();
     if (!me) return [];
     return [
       { label: 'Profile', icon: 'user', link: `/${me.handle}` },
-      { label: 'Account', icon: 'account', link: '/account' },
-      { label: 'Sign out', icon: 'logout', run: () => void this.session.signOut() },
+      { label: 'Account', icon: 'settings', link: `/${me.handle}/settings` },
+      ...(me.role === 'admin' ? [{ label: 'Admin', icon: 'shield', href: '/admin' } satisfies MenuItem] : []),
+      {
+        label: this.follow.following() ? 'Stop following your agent' : 'Follow your agent',
+        icon: 'agent',
+        run: () => this.follow.toggle(),
+      },
     ];
   });
 }

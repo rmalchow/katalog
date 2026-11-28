@@ -12,8 +12,25 @@ export interface Instance {
   /** null without a published CLI build. */
   cliVersion: string | null;
   installScript: string | null;
-  /** admin is null when the api has no KATALOG_ADMIN_URL. */
-  urls: { public: string; admin: string | null };
+  /** admin is always `<public>/admin` (admin-path); the apps link to the local path `/admin`. */
+  urls: { public: string; admin: string };
+  /** Public aggregate (landing-story): `learners` null below the api's threshold; absent from an older api. */
+  stats?: { learners: number | null };
+  /** What the instance is configured to do with a language model (ai-provider Decision 18); absent from an older api. */
+  ai?: InstanceAi;
+}
+
+/** The `ai` block of GET /api/v1/instance (ai-provider design.md Decision 18). */
+export interface InstanceAi {
+  reviews: 'off' | 'on_request' | 'on_submit';
+  kataChecks: 'on' | 'off';
+  /** Display name ("OpenRouter"); null when off. */
+  provider: string | null;
+  /** First model per task, null per task when that task is off; null altogether when off. */
+  models: { review: string | null; kataCheck: string | null } | null;
+  dataPolicy: AiDataPolicy | null;
+  /** The model runs on the instance's own infrastructure. */
+  local: boolean;
 }
 
 /** Item of GET /api/v1/auth/providers → {providers: Provider[]}. */
@@ -37,6 +54,8 @@ export interface Me {
   id: string;
   handle: string;
   displayName: string;
+  /** One line of plain text, at most 80 characters; "" when none. */
+  tagline: string;
   email: string | null;
   emailVerified: boolean;
   role: Role;
@@ -45,6 +64,8 @@ export interface Me {
   /** null = the instance default applies. */
   profileVisibility: Visibility | null;
   profileVisibilityDefault: Visibility;
+  /** Whether others see the activity heatmap on the profile (profile-activity). */
+  showActivity: boolean;
   createdAt: string;
 }
 
@@ -52,7 +73,17 @@ export interface Me {
 export interface Profile {
   handle: string;
   displayName: string;
+  /** "" when none. */
+  tagline: string;
   createdAt: string;
+  /** Over the user's published, non-private katas; the same for every requester (profile-hub Decision 6). */
+  stats?: ProfileStats;
+}
+
+export interface ProfileStats {
+  katas: number;
+  stars: number;
+  attemptsStarted: number;
 }
 
 /** Item of GET /api/v1/me/tokens → {tokens}; POST answers one with `token` set (shown once). */
@@ -104,7 +135,13 @@ export interface KataSummary extends Partial<KataMeta> {
   owner: string;
   name: string;
   draft: boolean;
+  /** `private`: visible only to those who may write it (a draft, or a published kata made private). */
+  visibility?: 'signed_in' | 'private';
   latestVersion: LatestRef | null;
+  /** Number of users who starred the kata (kata-stars). */
+  stars?: number;
+  /** Attempt counts of the listing (kata-lists); `openReviewRequests` only where the api sends it. */
+  stats?: KataStats;
 }
 
 export interface Author {
@@ -132,14 +169,218 @@ export interface KataDetailMeta {
 export interface Kata extends KataSummary, Partial<KataDetailMeta> {
   cloneUrl: string;
   createdAt: string;
+  /** Eight-character stable id and its link, `<public URL>/k/<shortId>`. */
+  shortId: string;
+  shortUrl: string;
+  /** The signed-in user starred the kata; omitted when false or signed out. */
+  starred?: boolean;
+  /**
+   * The instance's automated kata check reviewed the latest version (kata-checks Decision 11): its newest
+   * finished check is ok, warnings, or a cleared flag. Neutral: no outcome, no findings. Absent from an older api.
+   */
+  checked?: boolean;
+}
+
+export type KataCheckTrigger = 'publish' | 'dry_run' | 'recheck' | 'deferred';
+export type KataCheckJobState = 'queued' | 'running' | 'done' | 'failed';
+export type KataCheckOutcome = 'ok' | 'advice' | 'flagged';
+export type KataCheckSeverity = 'flag' | 'advice' | 'info';
+/** Why a `pending_check` version waits (kata-checks Decision 11); computed per read. */
+export type KataCheckWaitReason = 'checking' | 'budget_exhausted' | 'provider_unavailable' | 'check_failed' | 'checks_off';
+export type KataVersionStateName = 'pending_check' | 'published' | 'held';
+export type KataCheckCounts = { flag: number; advice: number; info: number };
+
+/** A finding of a kata check: from the deterministic pre-checks or from the model (kata-checks Decisions 4, 6). */
+export interface KataCheckFinding {
+  source: 'precheck' | 'model';
+  /** Pre-check rule or model `kind` (`hidden_html_comment`, `reviewer_steering`); null when the model gave none. */
+  rule: string | null;
+  category: string;
+  severity: KataCheckSeverity;
+  path: string | null;
+  line: number | null;
+  /** An objective check reference (`clean-cancellation#2`). */
+  ref: string | null;
+  /** Model-written: rendered only through renderReviewMarkdown. */
+  message: string;
+  /** What to change; a string for `advice` and `flag`, null or a string for `info`. Model-written. */
+  recommendation: string | null;
+}
+
+/** A version's current state as CheckView and the admin detail carry it (Decision 7). */
+export interface KataVersionState {
+  state: KataVersionStateName;
+  waitReason: KataCheckWaitReason | null;
+  unchecked: boolean;
+  publishedAt: string | null;
+  /** `by.handle` null for a deleted account. */
+  released: { at: string; by: { handle: string | null } | null; note: string | null } | null;
+}
+
+/**
+ * A low-confidence answer re-run once with the task's escalation model (review-escalation Decision 7):
+ * `fromModel` is the configured model of the first answer, `model` the escalation model as configured.
+ */
+export interface AiEscalation {
+  fromModel: string;
+  fromConfidence: 'low' | 'medium' | 'high';
+  model: string;
+}
+
+/** CheckView: one kata check on every endpoint (kata-checks design.md Decision 7). */
+export interface KataCheck {
+  id: string;
+  kata: { id: string; owner: string; name: string };
+  target: { type: 'version' | 'main'; version: string | null; commit: string };
+  /** null for a check of `main`. */
+  versionState: KataVersionState | null;
+  trigger: KataCheckTrigger;
+  /** null for `publish` and `deferred`; `handle` null for a deleted account. */
+  requestedBy: { handle: string | null } | null;
+  state: KataCheckJobState;
+  /** Queued and waiting for the monthly AI budget. */
+  budgetWait: boolean;
+  outcome: KataCheckOutcome | null;
+  counts: KataCheckCounts | null;
+  confidence: 'low' | 'medium' | 'high' | null;
+  /** null until `done` and when not escalated; absent from an older api (review-escalation). */
+  escalation?: AiEscalation | null;
+  summary: string | null;
+  findings: KataCheckFinding[];
+  model: string | null;
+  modelLabel: string | null;
+  promptVersion: string;
+  batch: boolean;
+  input: { omitted: string[]; skipped: { path: string; reason: string }[] } | null;
+  /** Id of the check whose result this one reuses (same commit). */
+  reusedFrom: string | null;
+  error: { code: string; message: string } | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+/** Dry runs per author in a rolling 24 hours; null for an admin reading someone else's kata. */
+export interface KataCheckQuota {
+  perDay: number;
+  usedToday: number;
+}
+
+/** POST /api/v1/katas/{owner}/{name}/checks and GET …/checks/{id} (Decision 7). */
+export interface KataCheckState {
+  check: KataCheck;
+  kataChecks: 'on' | 'off';
+  disclosure: string | null;
+  quota: KataCheckQuota | null;
+}
+
+/** GET /api/v1/katas/{owner}/{name}/checks?version=&offset=&limit= (Decision 7). */
+export interface KataCheckList {
+  checks: KataCheck[];
+  total: number;
+  nextOffset: number | null;
+  kataChecks: 'on' | 'off';
+  disclosure: string | null;
+  quota: KataCheckQuota | null;
+}
+
+export type AdminAiItemKind = 'kata_check' | 'review';
+export type AdminAiItemStatus = 'pending' | 'held' | 'ok' | 'advice' | 'flagged' | 'failed' | 'needs_work' | 'passed';
+
+/** Item of GET /api/v1/admin/ai/submissions (Decisions 7, 22): a kata check or a platform review job. */
+export interface AdminAiItem {
+  kind: AdminAiItemKind;
+  /** The kata_checks id, or the ai_jobs id of a review. */
+  id: string;
+  subject: {
+    kata: { id: string; owner: string; name: string } | null;
+    version: string | null;
+    commit: string | null;
+    attempt: { id: string; name: string } | null;
+    submission: { id: string; number: number } | null;
+    learner: string | null;
+  };
+  status: AdminAiItemStatus;
+  flagged: boolean;
+  trigger: string | null;
+  /** Kata check: severity counts; review: objectives met of total. */
+  counts: Partial<KataCheckCounts> & { met?: number; total?: number } | null;
+  waitReason: KataCheckWaitReason | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+/** GET /api/v1/admin/ai/submissions/{kind}/{id}. */
+export interface AdminAiItemDetail extends AdminAiItem {
+  check?: KataCheck | null;
+  review?: Review | null;
+  versionState?: KataVersionState | null;
+}
+
+/** GET /api/v1/admin/ai/submissions → items, total, nextOffset, publishedKatas. */
+export interface AdminAiItemList {
+  items: AdminAiItem[];
+  total: number;
+  nextOffset: number | null;
+  /** Katas with a latest version: the re-check confirmation's number. */
+  publishedKatas: number;
+}
+
+/** GET /api/v1/admin/ai/overview (Decision 22). */
+export interface AdminAiOverview {
+  checksWaiting: { total: number; items: AdminAiItem[] };
+  spend: {
+    todayUsd: number;
+    monthUsd: number;
+    month: string;
+    capUsd: number | null;
+    percent: number | null;
+    warnPercent: number;
+    warning: boolean;
+    exhausted: boolean;
+    /** ai-usage-limits Decision 9: the daily cap and today's state against it; null/false without a daily cap. */
+    dailyCapUsd: number | null;
+    dailyPercent?: number | null;
+    dailyWarning?: boolean;
+    dailyExhausted?: boolean;
+  };
+  flagged: AdminAiItem[];
+  status: { state: 'off' | 'ready' | 'not_ready'; problems: AiProblem[]; breaker: { state: 'closed' | 'open'; openUntil: string | null } };
+}
+
+/** 202 of POST /api/v1/admin/kata-checks/recheck (Decision 16). */
+export interface AdminRecheckResult {
+  queued: number;
+  skipped: number;
+  /** The effective settings send them through the provider's batch interface. */
+  batch: boolean;
+}
+
+/** Answer of PUT/DELETE /api/v1/katas/{owner}/{name}/star. */
+export interface StarState {
+  stars: number;
+  starred: boolean;
+}
+
+export interface KataStats {
+  attemptsStarted: number;
+  attemptsPassed: number;
+  /** Waiting requests for a human review (review-requests); 0 for a draft. */
+  openReviewRequests?: number;
 }
 
 /** Item of GET /api/v1/katas/{owner}/{name}/versions → {versions}. */
 export interface KataVersionItem {
   version: string;
   commit: string;
-  publishedAt: string;
+  /** null while the version is not published (kata-checks Decision 7). */
+  publishedAt: string | null;
   title: string;
+  /** Absent from an older api: published. Others than writers and admins only receive published versions. */
+  state?: KataVersionStateName;
+  /** Published without a check. */
+  unchecked?: boolean;
+  /** Writers and admins: the version's newest check; null without one. */
+  check?: { id: string; state: KataCheckJobState; outcome: KataCheckOutcome | null; counts: KataCheckCounts | null; waitReason: KataCheckWaitReason | null } | null;
 }
 
 /** GET /api/v1/katas/{owner}/{name}/versions/{version|latest}. */
@@ -165,7 +406,17 @@ export interface SearchResponse {
   nextOffset: number | null;
 }
 
-export type SearchSort = 'newest' | 'title' | 'popular';
+export type SearchSort = 'newest' | 'title' | 'popular' | 'stars';
+
+/** GET /api/v1/katas: `total` and `nextOffset` only when `offset` was sent (kata-list-filters Decision 4). */
+export interface KataListPage {
+  katas: KataSummary[];
+  total?: number;
+  nextOffset?: number | null;
+}
+
+/** `sort` of GET /api/v1/attempts; `status` takes an `AttemptStatus`. */
+export type AttemptSort = 'activity' | 'started' | 'title';
 
 /** Item of GET /api/v1/search/katas/facets → {values: FacetValue[]}. */
 export interface FacetValue {
@@ -175,6 +426,12 @@ export interface FacetValue {
 
 export interface FacetsResponse {
   values: FacetValue[];
+}
+
+/** GET /api/v1/search?q=&limit=: the top-bar quick search (global-search). */
+export interface QuickSearch {
+  katas: KataSummary[];
+  users: { handle: string; displayName: string }[];
 }
 
 export type AttemptStatus = 'in_progress' | 'submitted' | 'needs_corrections' | 'passed';
@@ -187,7 +444,20 @@ export interface Attempt {
   id: string;
   learner: string;
   /** languages/tools: the attempted version's; optional because an api older than tech-icons omits them. */
-  kata: { owner: string; name: string; title: string; languages?: string[]; tools?: string[] };
+  kata: {
+    owner: string;
+    name: string;
+    title: string;
+    available?: boolean;
+    languages?: string[];
+    tools?: string[];
+    humanReviewers?: boolean;
+    /** From the attempted version's manifest (kata-lists). */
+    summary?: string;
+    topics?: string[];
+    difficulty?: string;
+    estimatedMinutes?: number;
+  };
   version: string;
   name: string;
   branch: string;
@@ -197,6 +467,8 @@ export interface Attempt {
   startedAt: string;
   lastActivityAt: string;
   passedAt: string | null;
+  /** How the pass was earned (platform-reviews Decision 14): null unless passed; absent from an older api. */
+  passedTrust?: Trust | null;
   submissionCount: number;
 }
 
@@ -226,6 +498,139 @@ export interface Review {
   summary: string;
   createdAt: string;
   deciding?: boolean;
+  /** Platform review details (`server_ai` only; null for `ai` and `human`): platform-reviews Decision 12. */
+  details?: ReviewDetails | null;
+}
+
+/** One citation of a check; `valid` is false when the server rejected it (file not sent, lines past the end). */
+export interface ReviewEvidence {
+  path: string;
+  lines: string;
+  valid: boolean;
+}
+
+export interface ReviewCheck {
+  index: number;
+  /** `<objective id>#<index>`. */
+  ref: string;
+  /** The check text from the manifest. */
+  text: string;
+  /** Counted by the server: claimed and with valid evidence. */
+  satisfied: boolean;
+  /** The model's own answer. */
+  claimed: boolean;
+  reasoning: string;
+  evidence: ReviewEvidence[];
+}
+
+export interface ReviewDetailObjective {
+  id: string;
+  met: boolean;
+  comment: string;
+  checks: ReviewCheck[];
+}
+
+export type ReviewPriority = 'high' | 'medium' | 'low';
+
+export interface ReviewRecommendation {
+  objective: string;
+  priority: ReviewPriority;
+  hint: string;
+  path: string | null;
+  lines: string | null;
+}
+
+/**
+ * `source` model: `possible_prompt_injection`, `cannot_judge`; server: `evidence_rejected`,
+ * `input_truncated`, `invisible_text_removed`. Unknown kinds are shown by their note.
+ */
+export interface ReviewFlag {
+  kind: string;
+  source: 'model' | 'server';
+  path?: string | null;
+  lines?: string | null;
+  note: string;
+}
+
+export interface ReviewInputFile {
+  path: string;
+  status: 'added' | 'modified' | 'unchanged' | (string & {});
+  sent: 'full' | 'omitted' | 'skipped' | (string & {});
+  reason?: string;
+}
+
+export interface ReviewDetails {
+  version: number;
+  promptVersion: string;
+  jobId: string;
+  model: string;
+  provider: string;
+  local: boolean;
+  /** "<model> via <provider>", or "<model> on this instance". */
+  modelLabel: string;
+  confidence: 'high' | 'medium' | 'low';
+  /** Set when the stored answer is the escalation model's; null or absent otherwise (review-escalation). */
+  escalation?: AiEscalation | null;
+  /** The injection notice alone (the review's summary carries it as a prefix too); null without one. */
+  notice: string | null;
+  /** All objectives in manifest order, each with all its checks. */
+  objectives: ReviewDetailObjective[];
+  /** Ordered high, medium, low. */
+  recommendations: ReviewRecommendation[];
+  flags: ReviewFlag[];
+  input: {
+    digest: string;
+    versionCommit: string;
+    submissionCommit: string;
+    tokens: number;
+    maxTokens: number;
+    files: ReviewInputFile[];
+    parts: { diff: boolean; learnerInstructions: boolean; teacherInstructions: boolean; previousReview: boolean };
+    invisible: { path: string; rune: string; count: number; lines: number[] }[];
+  };
+}
+
+export type AiReviewJobState = 'queued' | 'running' | 'done' | 'failed';
+
+/** `error` of a failed platform review job (Decision 15). */
+export interface AiReviewError {
+  code: string;
+  message: string;
+}
+
+/** `aiReview` of a submission in the attempt detail: its most recent platform review job. */
+export interface AiReviewState {
+  state: AiReviewJobState;
+  jobId: string;
+  error: AiReviewError | null;
+}
+
+export interface AiReviewQuota {
+  perDay: number;
+  usedToday: number;
+  perSubmission: number;
+  usedForSubmission: number;
+}
+
+/** GET|POST /api/v1/submissions/{id}/ai-review (platform-reviews Decision 5). */
+export interface AiReviewResponse {
+  submission: { id: string; number: number; attemptId: string };
+  state: 'none' | AiReviewJobState;
+  job: {
+    id: string;
+    state: AiReviewJobState;
+    trigger: 'request' | 'submit';
+    createdAt: string;
+    startedAt: string | null;
+    finishedAt: string | null;
+  } | null;
+  review: Review | null;
+  error: AiReviewError | null;
+  mode: AiReviewMode;
+  disclosure: string | null;
+  canRequest: boolean;
+  /** null for everyone but the learner. */
+  quota: AiReviewQuota | null;
 }
 
 export interface Submission {
@@ -235,9 +640,38 @@ export interface Submission {
   commit: string;
   submittedAt: string;
   reviews: Review[];
+  reviewRequest?: ReviewRequestState | null;
+  /** The submission's most recent platform review job; null without one, absent from an older api. */
+  aiReview?: AiReviewState | null;
+}
+
+export type ReviewRequestStatus = 'open' | 'answered' | 'withdrawn';
+
+/** A review request as the attempt detail carries it per submission. */
+export interface ReviewRequestState {
+  id: string;
+  state: ReviewRequestStatus;
+  message: string;
+  createdAt: string;
+  closedAt: string | null;
+}
+
+/** Item of GET /api/v1/katas/{o}/{n}/review-requests and POST /api/v1/submissions/{id}/review-requests. */
+export interface ReviewRequest extends ReviewRequestState {
+  learner: string;
+  attempt: { id: string; name: string };
+  submission: { id: string; number: number };
+  kata: { owner: string; name: string; title: string };
 }
 
 /** GET /api/v1/attempts/{id}, POST /api/v1/attempts. */
+/** GET /api/v1/attempts with `limit`: a page; `nextOffset` is null on the last. */
+export interface AttemptPage {
+  attempts: Attempt[];
+  total: number;
+  nextOffset: number | null;
+}
+
 export interface AttemptDetail extends Attempt {
   /** met is null before any review. */
   objectives: { id: string; title: string; met: boolean | null }[];
@@ -262,11 +696,13 @@ export interface PersonaDetail extends Persona {
 /** Item of GET /api/v1/agents → {agents}. */
 export type Agent = Persona;
 
-/** GET /api/v1/workspaces → {workspaces}, GET/POST …/workspaces/{id}, POST …/regenerate (with `changed`). */
+/** Item of GET /api/v1/workspaces (WorkspaceListPage), GET/POST …/workspaces/{id}, POST …/regenerate (with `changed`). */
 export interface Workspace {
   id: string;
   owner: string;
   name: string;
+  /** The owner's goal, one line of at most 280 characters; '' when none. */
+  objective: string;
   cloneUrl: string;
   persona: { owner: string; name: string; title: string };
   agent: { owner: string; name: string; title: string };
@@ -275,6 +711,13 @@ export interface Workspace {
   outdated: boolean;
   createdAt: string;
   changed?: boolean;
+}
+
+/** GET /api/v1/workspaces?q&outdated&offset&limit: `nextOffset` null on the last page. */
+export interface WorkspaceListPage {
+  workspaces: Workspace[];
+  total: number;
+  nextOffset: number | null;
 }
 
 export type UserStatus = 'pending' | 'active' | 'disabled';
@@ -292,6 +735,11 @@ export interface AdminUser {
   providers: string[];
   hasPassword: boolean;
   createdAt: string;
+  /** Latest use of a live session, OAuth grant or access token; null when none. */
+  lastSeenAt: string | null;
+  /** Katas the user owns, drafts included. */
+  katas: number;
+  attempts: number;
 }
 
 /** GET/PATCH /api/v1/admin/instance (identity/admin_instance.go). */
@@ -301,6 +749,233 @@ export interface AdminInstance {
   selfSignup: boolean;
   legal: { imprint: string; privacy: string };
   profileVisibility: Visibility;
+}
+
+export type AiProtocol = 'off' | 'openai' | 'anthropic';
+export type AiDataPolicy = 'none' | 'no_training' | 'zdr';
+export type AiReviewMode = 'off' | 'on_request' | 'on_submit';
+/** USD per million tokens, used only when the provider reports no cost. */
+export interface AiPrice {
+  input: number;
+  cachedInput: number;
+  output: number;
+  /** Batch prices (kata-checks Decision 12): both or neither; absent/null costs batched jobs at the regular price. */
+  batchInput?: number | null;
+  batchOutput?: number | null;
+}
+
+/** The effective AI settings (ai-provider design.md Decisions 3, 9). */
+export interface AdminAiSettings {
+  provider: AiProtocol;
+  providerName: string;
+  baseUrl: string;
+  /** Ordered: the first is used, the rest are fallbacks. */
+  models: { review: string[]; kataCheck: string[] };
+  /** Escalation model per task for low-confidence answers, `""` = off (review-escalation Decision 2); absent from an older api. */
+  escalation?: { review: string; kataCheck: string };
+  prices: Record<string, AiPrice>;
+  dataPolicy: AiDataPolicy;
+  timeoutSeconds: number;
+  maxInputTokens: number;
+  reviewMode: AiReviewMode;
+  kataChecks: boolean;
+  /** callsPerMinute / callsPerJob: ai-usage-limits Decision 11; absent from an older api. */
+  limits: { reviewsPerUserPerDay: number; reviewsPerSubmission: number; checksPerAuthorPerDay: number; callsPerMinute?: number; callsPerJob?: number };
+  /** monthlyUsd / dailyUsd null = no cap; warnPercent applies to both (ai-usage-limits Decision 10). */
+  budget: { monthlyUsd: number | null; dailyUsd?: number | null; warnPercent: number };
+  /** kata-checks Decision 12: `auto` uses a batch interface when the provider has one; absent from an older api. */
+  batch?: { kataCheck: 'auto' | 'off' };
+  /** kata-checks Decision 12: what happens to a new version when no check can run; absent from an older api. */
+  uncheckedPublish?: 'hold' | 'allow';
+}
+
+/** PATCH /api/v1/admin/ai and POST /api/v1/admin/ai/test: any subset; arrays and prices replace, limits and budget merge. */
+export type AdminAiPatch = Partial<Omit<AdminAiSettings, 'models' | 'limits' | 'budget' | 'batch' | 'escalation'>> & {
+  models?: Partial<AdminAiSettings['models']>;
+  escalation?: Partial<NonNullable<AdminAiSettings['escalation']>>;
+  batch?: Partial<NonNullable<AdminAiSettings['batch']>>;
+  limits?: Partial<AdminAiSettings['limits']>;
+  budget?: Partial<AdminAiSettings['budget']>;
+  /** A new key, write-only. */
+  apiKey?: string;
+};
+
+/** The write-only key's state (Decision 5): never the key itself. */
+export interface AiApiKey {
+  set: boolean;
+  source: 'stored' | 'environment' | null;
+  last4: string | null;
+  updatedAt: string | null;
+  /** Handle of the admin who stored it. */
+  updatedBy: string | null;
+  /** false when the stored ciphertext no longer opens under KATALOG_SECRETS_KEY. */
+  readable: boolean;
+}
+
+/** ai-usage-limits Decision 9 split `budget_exhausted` into the daily and the monthly cap; kept for an older api. */
+export type AiProblem =
+  | 'api_key_missing'
+  | 'api_key_unreadable'
+  | 'no_review_model'
+  | 'no_check_model'
+  | 'daily_budget_exhausted'
+  | 'monthly_budget_exhausted'
+  | 'budget_exhausted';
+
+export interface AiStatus {
+  state: 'off' | 'ready' | 'not_ready';
+  problems: AiProblem[];
+  spend: { month: string; usd: number; capUsd: number | null; percent: number | null };
+  /** ai-usage-limits Decision 9: today's (UTC) spend against the daily cap; absent from an older api. */
+  daySpend?: { day: string; usd: number; capUsd: number | null; percent: number | null };
+  jobs24h: { queued: number; running: number; done: number; failed: number };
+  breaker: { state: 'closed' | 'open'; openUntil: string | null };
+  lastError: { at: string; code: string; message: string } | null;
+}
+
+/** GET|PATCH /api/v1/admin/ai, DELETE /api/v1/admin/ai/key (Decision 9). */
+export interface AdminAi {
+  settings: AdminAiSettings;
+  derivedProviderName: string;
+  /** JSON paths set by environment ("baseUrl", "models.review", "apiKey", …). */
+  locked: string[];
+  apiKey: AiApiKey;
+  secretsKey: boolean;
+  version: number;
+  status: AiStatus;
+}
+
+export type AiTask = 'review' | 'kataCheck';
+
+/** POST /api/v1/admin/ai/test → {results: AiTestResult[]}. */
+export interface AiTestResult {
+  task: AiTask;
+  model: string;
+  ok: boolean;
+  usedModel: string | null;
+  latencyMs: number;
+  error: { code: string; message: string } | null;
+}
+
+/** Item of GET /api/v1/admin/ai/jobs → {jobs, total, nextOffset}, newest first. */
+export interface AiJob {
+  id: string;
+  kind: string;
+  state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+  subject: { type: string | null; id: string | null };
+  user: { id: string; handle: string } | null;
+  tries: number;
+  /** The kind asked for a batch (kata-checks Decision 13); absent from an older api. */
+  batch?: boolean;
+  model: string;
+  settingsVersion: number | null;
+  usage: { input: number; cachedInput: number; output: number };
+  costUsd: number;
+  costSource: 'none' | 'provider' | 'prices' | 'unknown';
+  /** Model calls of the job over its whole life (ai-usage-limits Decision 3); absent from an older api. */
+  calls?: number;
+  error: { code: string; message: string } | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+/** Why a model call was sent (ai-usage-limits Decision 3); `escalation` is reserved for review-escalation. */
+export type AiUsageTask = 'review' | 'kata_check' | 'dry_run' | 'test' | 'repair' | 'escalation';
+export type AiCallOutcome = 'ok' | 'invalid' | 'error' | 'refused';
+export type AiUsageRange = 'today' | '7d' | '30d' | 'month';
+
+/** Sums over model calls of a period or of one model × task (Decision 9). */
+export interface AiUsageTotals {
+  calls: number;
+  /** Outcome `error` or `refused`. */
+  failedCalls: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  /** Part of outputTokens. */
+  reasoningTokens: number;
+  costUsd: number;
+  unknownCostCalls: number;
+}
+
+export interface AiBudgetCap {
+  /** `day` on the daily cap, `month` on the monthly one. */
+  day?: string;
+  month?: string;
+  usd: number;
+  capUsd: number | null;
+  percent: number | null;
+  state: 'ok' | 'warning' | 'exhausted';
+  resetsAt: string;
+}
+
+export interface AiUsageBucket {
+  start: string;
+  byTask: Partial<Record<AiUsageTask, { calls: number; tokens: number; costUsd: number }>>;
+}
+
+export interface AiUsageBreakdownRow extends AiUsageTotals {
+  model: string;
+  task: AiUsageTask;
+  avgLatencyMs: number | null;
+}
+
+/** GET /api/v1/admin/ai/usage?range=&task=&model=&outcome= (Decision 9). */
+export interface AdminAiUsage {
+  range: AiUsageRange;
+  bucket: 'hour' | 'day';
+  /** Not filtered. */
+  totals: { today: AiUsageTotals; last7Days: AiUsageTotals; month: AiUsageTotals };
+  budget: { warnPercent: number; daily: AiBudgetCap; monthly: AiBudgetCap; exhausted: 'daily' | 'monthly' | null };
+  limits: { callsPerMinute: number; callsLastMinute: number; callsPerJob: number };
+  tasks: AiUsageTask[];
+  /** Oldest first; a bucket without calls has `byTask: {}`. */
+  series: AiUsageBucket[];
+  /** By costUsd descending, then model, then task. */
+  breakdown: AiUsageBreakdownRow[];
+}
+
+/** Item of GET /api/v1/admin/ai/calls → {calls, total, nextOffset}, newest first (Decision 9). */
+export interface AiCall {
+  id: string;
+  jobId: string | null;
+  jobKind: string | null;
+  task: AiUsageTask;
+  attempt: number;
+  provider: string | null;
+  protocol: string | null;
+  model: string;
+  providerModel: string | null;
+  batch: boolean;
+  startedAt: string;
+  /** null while the call is in flight. */
+  endedAt: string | null;
+  latencyMs: number | null;
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+  costUsd: number;
+  costSource: 'none' | 'provider' | 'prices' | 'unknown';
+  /** null while the call is in flight. */
+  outcome: AiCallOutcome | null;
+  error: { code: string; message: string } | null;
+}
+
+export interface AdminAiCallList {
+  calls: AiCall[];
+  total: number;
+  nextOffset: number | null;
+}
+
+/** Item of GET /api/v1/admin/instance/history → {entries, total, nextOffset} (Decision 8). */
+export interface SettingsHistoryEntry {
+  id: string;
+  at: string;
+  /** null for a deleted account (the contract carries no separate handle snapshot then). */
+  by: { id: string | null; handle: string } | null;
+  changes: { field: string; old: unknown; new: unknown }[];
 }
 
 /** Item of GET /api/v1/admin/oidc-providers → {providers} (identity/admin_oidc.go). */
@@ -336,4 +1011,193 @@ export interface DeviceAuthorization {
   requestedAt: string;
   expiresAt: string;
   status: 'pending' | 'approved' | 'denied';
+}
+
+export type ActivityKind = 'started' | 'submitted' | 'passed' | 'published' | 'reviewed';
+
+/** One day with activity; a type alias (not an interface) so it fits kt-heatmap's `HeatmapDay`. */
+export type ActivityDay = { date: string } & Record<ActivityKind, number>;
+
+export interface CoverageCount {
+  slug: string;
+  katas: number;
+}
+
+/** GET /api/v1/me/activity?tz=… (dashboard-insights design.md Decision 1). Only active days are listed. */
+export interface Activity {
+  timeZone: string;
+  from: string;
+  to: string;
+  days: ActivityDay[];
+  totals: {
+    katasPassed: number;
+    openAttempts: number;
+    submissions: number;
+    versionsPublished: number;
+    reviewsPosted: number;
+    practiceMinutes: number;
+  };
+  streaks: { current: number; longest: number };
+  coverage: {
+    languages: CoverageCount[];
+    tools: CoverageCount[];
+    topics: CoverageCount[];
+    difficulty: { beginner: number; intermediate: number; advanced: number };
+  };
+}
+
+/** GET /api/v1/users/{handle}/activity?tz=… (profile-activity): days and streaks only. */
+export interface SharedActivity {
+  timeZone: string;
+  from: string;
+  to: string;
+  days: ActivityDay[];
+  streaks: { current: number; longest: number };
+}
+
+/** A tree entry's kind: submodules are listed but cannot be read (kata-files design.md Decision 3). */
+export type RepoEntryKind = 'file' | 'symlink' | 'submodule';
+
+export interface RepoTreeEntry {
+  path: string;
+  size: number;
+  kind: RepoEntryKind;
+}
+
+/**
+ * GET /api/v1/katas/{owner}/{name}/tree?ref=… (kata-files design.md Decision 1): every entry with its
+ * full path, ordered by path. `commit` is null for an empty `main`; `truncated` past 5000 entries.
+ */
+export interface RepoTree {
+  ref: string;
+  commit: string | null;
+  entries: RepoTreeEntry[];
+  truncated?: boolean;
+}
+
+/**
+ * GET /api/v1/katas/{owner}/{name}/files/{path}?ref=…: `content` only for text up to 1 MiB, else
+ * `binary` or `tooLarge`. For a symlink, `content` is its target.
+ */
+export interface RepoFile {
+  path: string;
+  ref: string;
+  commit: string;
+  size: number;
+  kind: Exclude<RepoEntryKind, 'submodule'>;
+  content?: string;
+  binary?: boolean;
+  tooLarge?: boolean;
+}
+
+/** One inbox notification, rendered by the api (notifications design.md Decision 5); `href` is a www path. */
+export interface NotificationLink {
+  label: string;
+  href: string;
+}
+export interface Notification {
+  id: string;
+  type: string;
+  createdAt: string;
+  read: boolean;
+  title: string;
+  text: string;
+  link: NotificationLink;
+  links: NotificationLink[];
+}
+
+/** GET /api/v1/me/notifications (Decision 6): a page, newest first; `next` is the `after` of the next page. */
+export interface NotificationPage {
+  items: Notification[];
+  unread: number;
+  next: string | null;
+  /** With `offset` only (numbered-paging). */
+  total?: number;
+  nextOffset?: number | null;
+}
+
+/** One type in GET/PUT /api/v1/me/notification-preferences (Decision 3). */
+export interface NotificationPreference {
+  type: string;
+  label: string;
+  description: string;
+  inbox: boolean;
+  email: boolean;
+  defaults: { inbox: boolean; email: boolean };
+}
+
+/** questionnaires design.md Decision 4: `open`, then one final state. */
+export type QuestionnaireStatus = 'open' | 'submitted' | 'declined' | 'cancelled' | 'expired';
+
+export type QuestionType = 'single' | 'multiple' | 'text' | 'scale';
+
+/** A choice of a `single` or `multiple` question; `label` is plain text. */
+export interface QuestionOption {
+  id: string;
+  label: string;
+}
+
+/**
+ * One question as the api returns it, every default filled in (questionnaires design.md Decision 2).
+ * `prompt` is Markdown; `label` (optional) names the question in the stepper. Per type: `options` and
+ * `other` (single), `options`, `min`, `max` (multiple), `multiline`, `maxLength` (text), `min`, `max`,
+ * `minLabel`, `maxLabel` (scale).
+ */
+export interface Question {
+  id: string;
+  type: QuestionType;
+  prompt: string;
+  label?: string;
+  required: boolean;
+  options?: QuestionOption[];
+  other?: boolean;
+  min?: number;
+  max?: number;
+  multiline?: boolean;
+  maxLength?: number;
+  minLabel?: string;
+  maxLabel?: string;
+}
+
+/**
+ * An answer: an option id or `{other}` (single), option ids (multiple), a string (text), an integer
+ * (scale). Saved as a draft with `PUT …/answers/{q}` `{value}`; null, `""` or `[]` clears it.
+ */
+export type AnswerValue = string | { other: string } | string[] | number;
+
+/**
+ * GET /api/v1/questionnaires/{id} (questionnaires design.md Decision 1). `client` is null when created
+ * in the browser; `answers` and `answered` reach session requests always, bearer requests only once
+ * submitted (Decision 5). `attempt` is a UUID, `kata` the current `owner/name`.
+ */
+export interface Questionnaire {
+  id: string;
+  url: string;
+  title: string;
+  intro: string;
+  questions: Question[];
+  status: QuestionnaireStatus;
+  client: string | null;
+  attempt: string | null;
+  kata: string | null;
+  createdAt: string;
+  expiresAt: string;
+  endedAt?: string | null;
+  submittedAt?: string | null;
+  answers?: Record<string, AnswerValue>;
+  answered?: number;
+}
+
+/** GET /api/v1/questionnaires (Decision 16): items without answers, offset paging like the catalogue. */
+export interface QuestionnairePage {
+  items: Questionnaire[];
+  total: number;
+  nextOffset: number | null;
+}
+
+/** PUT /api/v1/questionnaires/{id}/answers/{q} (Decision 6); `value` null when cleared. */
+export interface SavedAnswer {
+  question: string;
+  value: AnswerValue | null;
+  updatedAt?: string;
 }

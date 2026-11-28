@@ -72,3 +72,20 @@ func ReadJSON(w http.ResponseWriter, r *http.Request, v any) error {
 	}
 	return err // decoder type/unknown-field messages carry no internals
 }
+
+// ErrorFields writes the error envelope with error.fields, the JSON paths of the offending fields:
+// {"error":{"code","message","fields":["baseUrl"]}}.
+func ErrorFields(w http.ResponseWriter, status int, code, message string, fields []string) {
+	if fields == nil {
+		fields = []string{}
+	}
+	var e struct {
+		Error struct {
+			Code    string   `json:"code"`
+			Message string   `json:"message"`
+			Fields  []string `json:"fields"`
+		} `json:"error"`
+	}
+	e.Error.Code, e.Error.Message, e.Error.Fields = code, message, fields
+	WriteJSON(w, status, e)
+}

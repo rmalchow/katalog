@@ -29,4 +29,8 @@ export interface MenuItem {
   tone?: 'danger';
   /** Disables the item and says why (tooltip). */
   disabledReason?: string;
+  /** Adjacent items with the same group are choices (`menuitemradio`) in a group of that name. */
+  group?: string;
+  /** The current choice of its group. */
+  checked?: boolean;
 }

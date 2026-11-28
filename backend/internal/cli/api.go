@@ -30,11 +30,18 @@ func newAPIClient(base string, token func(context.Context, bool) (string, error)
 // pass-through). Errors are *Error: api envelope (exit by status), unreachable, or the token
 // func's own error unchanged.
 func (a *apiClient) do(ctx context.Context, method, path string, query url.Values, body, out any) error {
+	_, err := a.doStatus(ctx, method, path, query, body, out)
+	return err
+}
+
+// doStatus is do that also returns the 2xx status (0 on failure), for answers whose meaning
+// depends on it (202 queued vs 200 already running).
+func (a *apiClient) doStatus(ctx context.Context, method, path string, query url.Values, body, out any) (int, error) {
 	var payload []byte
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
-			return failErr("encode", "encoding request: %s", err)
+			return 0, failErr("encode", "encoding request: %s", err)
 		}
 		payload = b
 	}
@@ -42,7 +49,7 @@ func (a *apiClient) do(ctx context.Context, method, path string, query url.Value
 	for {
 		status, data, err := a.once(ctx, method, path, query, payload, force)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if status == http.StatusUnauthorized && a.token != nil && !force {
 			force = true
@@ -50,21 +57,21 @@ func (a *apiClient) do(ctx context.Context, method, path string, query url.Value
 		}
 		if status >= 200 && status < 300 {
 			if out == nil {
-				return nil
+				return status, nil
 			}
 			if !json.Valid(data) {
-				return unreachableErr("%s %s: the answer is not JSON (is this a Katalog instance?)", method, path)
+				return 0, unreachableErr("%s %s: the answer is not JSON (is this a Katalog instance?)", method, path)
 			}
 			if raw, ok := out.(*json.RawMessage); ok {
 				*raw = append((*raw)[:0], data...)
-				return nil
+				return status, nil
 			}
 			if err := json.Unmarshal(data, out); err != nil {
-				return unreachableErr("%s %s: unexpected answer: %s", method, path, err)
+				return 0, unreachableErr("%s %s: unexpected answer: %s", method, path, err)
 			}
-			return nil
+			return status, nil
 		}
-		return apiError(status, data)
+		return 0, apiError(status, data)
 	}
 }
 

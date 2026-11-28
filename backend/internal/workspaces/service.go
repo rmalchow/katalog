@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -86,7 +88,7 @@ func (s *Service) data(r *row, instName string) Data {
 		Instance:  InstanceData{Name: instName, URL: u},
 		MCPURL:    u + "/mcp",
 		GitURL:    u + "/git",
-		Workspace: WorkspaceData{Owner: r.OwnerHandle, Name: r.Name, CloneURL: s.Repos.CloneURL(r.OwnerHandle, r.Name)},
+		Workspace: WorkspaceData{Owner: r.OwnerHandle, Name: r.Name, CloneURL: s.Repos.CloneURL(r.OwnerHandle, r.Name), Objective: r.Objective},
 		User:      UserData{Handle: r.OwnerHandle},
 		Persona: PersonaData{Ref: repos.PlatformOwner + "/" + r.PersonaName, Title: r.PersonaTitle,
 			Summary: r.PersonaSummary, Instructions: r.PersonaInstructions},
@@ -196,13 +198,30 @@ func resolveRefs(ctx context.Context, tx *gorm.DB, personaRef, agentRef string) 
 	return
 }
 
-// Create creates u's workspace name for personaRef and agentRef and generates its first commit.
-// Errors: ErrUnknownPersona, ErrUnknownAgent, *repos.InvalidError, repos.ErrExists,
-// repos.ErrGitUnavailable (repository creation or generation; the workspace then exists without a
-// generated commit), anything else is internal.
-// ponytail: no limit on workspaces per user and no delete; add both with the abuse protection the
-// foundation proposal lists.
-func (s *Service) Create(ctx context.Context, u *identity.User, name, personaRef, agentRef string) (*View, error) {
+// MaxObjective is the most characters (runes) an objective may have after trimming.
+const MaxObjective = 280
+
+// NormalizeObjective trims s and checks it is one line of at most MaxObjective characters without
+// control characters (workspace-objective-delete design.md Decision 1); ErrInvalidObjective otherwise.
+func NormalizeObjective(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if !utf8.ValidString(s) || utf8.RuneCountInString(s) > MaxObjective || strings.IndexFunc(s, unicode.IsControl) >= 0 {
+		return "", ErrInvalidObjective
+	}
+	return s, nil
+}
+
+// Create creates u's workspace name for personaRef and agentRef with objective and generates its
+// first commit. Errors: ErrInvalidObjective, ErrUnknownPersona, ErrUnknownAgent,
+// *repos.InvalidError, repos.ErrExists, repos.ErrGitUnavailable (repository creation or
+// generation; the workspace then exists without a generated commit), anything else is internal.
+// ponytail: no limit on workspaces per user; add one with the abuse protection the foundation
+// proposal lists.
+func (s *Service) Create(ctx context.Context, u *identity.User, name, personaRef, agentRef, objective string) (*View, error) {
+	objective, err := NormalizeObjective(objective)
+	if err != nil {
+		return nil, err
+	}
 	personaID, agentID, err := resolveRefs(ctx, s.DB, personaRef, agentRef)
 	if err != nil {
 		return nil, err
@@ -211,7 +230,7 @@ func (s *Service) Create(ctx context.Context, u *identity.User, name, personaRef
 	if err != nil {
 		return nil, err
 	}
-	ws := &Workspace{OwnerID: u.ID, PersonaID: personaID, AgentID: agentID, GeneratedPaths: []string{}}
+	ws := &Workspace{OwnerID: u.ID, PersonaID: personaID, AgentID: agentID, Objective: objective, GeneratedPaths: []string{}}
 	ws.ID = r.ID
 	if err := s.DB.WithContext(ctx).Create(ws).Error; err != nil {
 		return nil, err
@@ -232,11 +251,7 @@ func (s *Service) Create(ctx context.Context, u *identity.User, name, personaRef
 func (s *Service) Regenerate(ctx context.Context, u *identity.User, id uuid.UUID, personaRef, agentRef string) (*View, error) {
 	var changed bool
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var ws Workspace
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&ws, "id = ? AND owner_id = ?", id, u.ID).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrNotFound
-		}
+		ws, err := lockOwn(tx, u.ID, id)
 		if err != nil {
 			return err
 		}
@@ -252,7 +267,7 @@ func (s *Service) Regenerate(ctx context.Context, u *identity.User, id uuid.UUID
 			upd["agent_id"] = agentID
 		}
 		if len(upd) > 0 {
-			if err := tx.Model(&ws).Updates(upd).Error; err != nil {
+			if err := tx.Model(ws).Updates(upd).Error; err != nil {
 				return err
 			}
 		}
@@ -271,6 +286,63 @@ func (s *Service) Regenerate(ctx context.Context, u *identity.User, id uuid.UUID
 	}
 	v.Changed = changed
 	return v, nil
+}
+
+// lockOwn locks u's workspace id for update inside tx; ErrNotFound when it is missing or not u's.
+func lockOwn(tx *gorm.DB, ownerID, id uuid.UUID) (*Workspace, error) {
+	var ws Workspace
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&ws, "id = ? AND owner_id = ?", id, ownerID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &ws, nil
+}
+
+// SetObjective replaces the objective of u's workspace id (design.md Decision 4). It writes no
+// commit: the workspace becomes outdated until it is regenerated. The row lock serialises it with
+// Regenerate and Delete. Errors: ErrInvalidObjective, ErrNotFound, anything else is internal.
+func (s *Service) SetObjective(ctx context.Context, u *identity.User, id uuid.UUID, objective string) (*View, error) {
+	objective, err := NormalizeObjective(objective)
+	if err != nil {
+		return nil, err
+	}
+	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		ws, err := lockOwn(tx, u.ID, id)
+		if err != nil {
+			return err
+		}
+		if ws.Objective == objective {
+			return nil
+		}
+		if err := tx.Model(ws).Updates(map[string]any{"objective": objective, "updated_at": time.Now()}).Error; err != nil {
+			return err
+		}
+		return publishUpdated(ctx, tx, u.ID, id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Get(ctx, u, id)
+}
+
+// Delete deletes u's workspace id with its repository and storage (design.md Decision 5); nothing
+// else references a workspace. The owner's open pages get workspace.deleted on commit. Errors:
+// ErrNotFound (missing or not u's), repos.ErrGitUnavailable (storage not removed; the workspace
+// stays), anything else is internal.
+func (s *Service) Delete(ctx context.Context, u *identity.User, id uuid.UUID) error {
+	err := s.Repos.Delete(ctx, id, func(tx *gorm.DB) error {
+		if _, err := lockOwn(tx, u.ID, id); err != nil {
+			return err
+		}
+		return events.Publish(ctx, tx, events.Event{Type: "workspace.deleted", Users: []uuid.UUID{u.ID}, Data: map[string]any{"workspace": id}})
+	})
+	if errors.Is(err, repos.ErrNotFound) {
+		return ErrNotFound
+	}
+	return err
 }
 
 // publishUpdated tells the owner's open pages that workspace id changed.

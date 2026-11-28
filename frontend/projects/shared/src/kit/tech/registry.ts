@@ -36,6 +36,8 @@ export interface Art {
   source: string;
   /** Credit line shown on /legal/logos. */
   credit: string;
+  /** The brand colour the technology's accent derives from (colour-accents design.md Decision 3); the art keeps its own. */
+  hue?: string;
   licenses: readonly { type: string; url: string }[];
 }
 
@@ -67,6 +69,7 @@ const GO_GOPHER: Art = {
   svg: GO_GOPHER_SVG,
   source: 'https://github.com/devicons/devicon/blob/v2.16.0/icons/go/go-original.svg',
   credit: 'Go gopher by Renée French, CC BY 4.0; icon from devicon (MIT)',
+  hue: '00ADD8',
   licenses: [
     { type: 'CC-BY-4.0', url: 'https://go.dev/blog/gopher' },
     { type: 'MIT', url: 'https://github.com/devicons/devicon/blob/v2.16.0/LICENSE' },
@@ -80,6 +83,7 @@ const JAVA_DUKE: Art = {
   svg: JAVA_DUKE_SVG,
   source: 'https://github.com/openjdk/duke/blob/eacfa3a4ee49a5f1810238e8adb15430bf42688a/vector/Hips.svg',
   credit: 'Duke, the Java mascot, © Sun Microsystems / Oracle, open-sourced under the New BSD licence',
+  hue: 'E76F00',
   licenses: [{ type: 'BSD-3-Clause', url: 'https://wiki.openjdk.org/display/duke/Main' }],
 };
 

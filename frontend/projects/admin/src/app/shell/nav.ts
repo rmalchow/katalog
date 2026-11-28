@@ -10,7 +10,8 @@ export class AdminNav {
   private readonly pending = inject(PendingCount);
 
   readonly isAdmin = computed(() => this.session.me()?.role === 'admin');
-  readonly publicUrl = computed(() => this.info.instance()?.urls?.public ?? null);
+  /** The public app on this origin (admin-path): outside the base href, so plain hrefs, not router links. */
+  readonly publicUrl = '/';
   readonly instanceName = computed(() => this.info.instance()?.name ?? null);
 
   readonly sections = computed<NavSection[]>(() =>
@@ -36,19 +37,18 @@ export class AdminNav {
             label: 'Instance',
             entries: [
               { label: 'Settings', link: '/settings', icon: 'settings' },
+              // ai-provider design.md Decision 20: the kit has no `sparkle`, so the settings icon.
+              { label: 'AI', link: '/ai', icon: 'settings' },
               { label: 'OIDC providers', link: '/oidc', icon: 'oidc' },
             ],
           },
         ],
   );
 
+  /** The shared user menu adds the Theme choices and Sign out (top-bar design.md Decision 2). */
   readonly userMenu = computed<MenuItem[]>(() => {
     const me = this.session.me();
-    const url = this.publicUrl();
-    return [
-      ...(me && url ? [{ label: 'Public profile', icon: 'user' as const, href: `${url}/${me.handle}` }] : []),
-      { label: 'Sign out', icon: 'logout' as const, run: () => this.session.signOut() },
-    ];
+    return me ? [{ label: 'Public profile', icon: 'user', href: `/${me.handle}` }] : [];
   });
 
   constructor() {

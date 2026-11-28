@@ -257,3 +257,32 @@ func (d *dirFile) ReadDir(n int) ([]fs.DirEntry, error) {
 	d.entries = d.entries[n:]
 	return out, nil
 }
+
+// Entries lists every entry of the repository's tree at rev (a commit or tag object id) with its
+// blob id, and the commit id rev resolves to. Symbolic links and submodules are listed, never
+// followed; nothing is read but the listing (platform-reviews design.md Decision 7).
+func (s *Service) Entries(ctx context.Context, repoID uuid.UUID, rev string) (string, []Entry, error) {
+	if !s.Enabled() {
+		return "", nil, ErrGitUnavailable
+	}
+	commit, entries, err := s.git.tree(ctx, repoID, rev, "")
+	if err != nil {
+		return "", nil, err
+	}
+	out := make([]Entry, 0, len(entries))
+	for _, e := range entries {
+		if fs.ValidPath(e.Path) && e.Path != "." {
+			out = append(out, e)
+		}
+	}
+	return commit, out, nil
+}
+
+// Blob returns the content of the blob object of the repository, as bytes (at most 1 MiB + 1 byte,
+// what the git binary sends).
+func (s *Service) Blob(ctx context.Context, repoID uuid.UUID, object string) ([]byte, error) {
+	if !s.Enabled() {
+		return nil, ErrGitUnavailable
+	}
+	return s.git.blob(ctx, repoID, object, "")
+}

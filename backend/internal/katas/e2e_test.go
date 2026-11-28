@@ -206,6 +206,50 @@ func TestPublishWithGit(t *testing.T) {
 	if v := latest(); v != "v1.0.1" {
 		t.Fatalf("latest version %s, want v1.0.1", v)
 	}
+
+	// Files through the real git binary: work in progress on main, a link, a binary, a directory.
+	if err := os.Symlink("pool.go", filepath.Join(a, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(a, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(a, "docs", "x.bin"), []byte{1, 0, 2}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commitAll("wip")
+	ok("-C", "a", "push", "-q", "origin", "HEAD:refs/heads/main")
+	head := ok("-C", "a", "rev-parse", "HEAD")
+	get := func(path string, want int) map[string]any {
+		t.Helper()
+		var m map[string]any
+		if err := json.Unmarshal(call("GET", path, "bob-token", nil, want), &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	kp := "/api/v1/katas/alice/go-worker-pool/"
+	if m := get(kp+"tree?ref=main", http.StatusOK); m["commit"] != head || !strings.Contains(paths(m), "docs/x.bin:3:file") ||
+		!strings.Contains(paths(m), "link:7:symlink") {
+		t.Fatalf("main tree: %v", m)
+	}
+	if m := get(kp+"tree?ref=v1.0.0", http.StatusOK); strings.Contains(paths(m), "CHANGES.md") || !strings.Contains(paths(m), "pool.go") {
+		t.Fatalf("v1.0.0 tree: %v", m)
+	}
+	if m := get(kp+"files/link?ref=main", http.StatusOK); m["kind"] != "symlink" || m["content"] != "pool.go" {
+		t.Fatalf("link: %v", m)
+	}
+	if m := get(kp+"files/docs/x.bin?ref=main", http.StatusOK); m["binary"] != true || m["content"] != nil {
+		t.Fatalf("binary: %v", m)
+	}
+	get(kp+"files/docs?ref=main", http.StatusNotFound)
+	if m := get(kp+"files/pool.go", http.StatusOK); m["ref"] != "v1.0.1" || !strings.Contains(m["content"].(string), "package workerpool") {
+		t.Fatalf("pool.go: %v", m)
+	}
+	call("POST", "/api/v1/katas", "alice-token", map[string]string{"name": "empty"}, http.StatusCreated)
+	if got := string(call("GET", "/api/v1/katas/alice/empty/tree", "alice-token", nil, http.StatusOK)); got != `{"ref":"main","commit":null,"entries":[]}`+"\n" {
+		t.Fatalf("empty draft: %s", got)
+	}
 }
 
 // withUser stands in for the api's authentication: the bearer token's user, if any, signs the request in.

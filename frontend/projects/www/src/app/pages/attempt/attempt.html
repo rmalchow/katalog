@@ -5,13 +5,16 @@
   <kt-page
     [heading]="a?.kata?.title ?? 'Attempt'"
     [lede]="lede()"
-    [crumbs]="[{ label: 'Attempts', link: '/attempts' }, { label: a?.name ?? id() }]"
+    [crumbs]="[{ label: 'Attempts', link: '/katas/attempts' }, { label: a?.name ?? id() }]"
   >
     @if (a) {
       <kt-status badges [value]="a.status" [map]="ATTEMPT_STATUS" />
     }
-    @if (a) {
+    @if (a && a.kata.available !== false) {
       <a ktAction actions icon="kata" [routerLink]="['/katas', a.kata.owner, a.kata.name]">Kata page</a>
+    }
+    @if (a && a.kata.available === false) {
+      <p meta class="muted" data-testid="kata-private">{{ a.kata.owner }}/{{ a.kata.name }}: {{ a.kata.title }}. The author has made this kata private.</p>
     }
     @if (a) {
       <kt-progress meta class="progress" [value]="a.progress.met" [max]="a.progress.total" label="Objectives met" />
@@ -20,6 +23,31 @@
     <kt-error-alert [error]="error()" />
 
     @if (a) {
+      @if (passedShown()) {
+        <kt-passed
+          class="passed"
+          [heading]="a.kata.title"
+          [met]="a.progress.met"
+          [total]="a.progress.total"
+          [submissions]="a.submissionCount"
+          [minutes]="a.kata.estimatedMinutes"
+          [streak]="streak()"
+          [topics]="a.kata.topics ?? []"
+          [tech]="lead()"
+          [announce]="passedAnnounce()"
+          [(expanded)]="passedExpanded"
+        >
+          @if (canRequestLatest()) {
+            <button ktAction actions type="button" tone="primary" icon="agent" data-testid="passed-request" (click)="openRequest()">Request a review</button>
+          }
+          @if (nextKata(); as n) {
+            <a ktAction actions icon="kata" data-testid="passed-next" [routerLink]="['/katas', n.owner, n.name]">Next: {{ n.title || n.name }}</a>
+          } @else if (nextKata() === null) {
+            <a ktAction actions icon="kata" data-testid="passed-next" routerLink="/katas">Browse katas</a>
+          }
+        </kt-passed>
+      }
+
       <kt-props [items]="props()" [columns]="3" />
 
       @if (isLearner()) {
@@ -30,6 +58,20 @@
           <kt-copy-command [command]="'git clone ' + cloneUrl()" />
           <p>Submit from inside the clone:</p>
           <kt-copy-command command="katalog submit" />
+        </kt-section>
+      }
+
+      @if (isLearner() && questionnaires().length) {
+        <kt-section heading="Questionnaires" icon="agent">
+          <kt-list label="Questionnaires" [count]="questionnaires().length">
+            @for (q of questionnaires(); track q.id) {
+              <li ktRow [link]="['/q', q.id]">
+                {{ q.title }}
+                <kt-status end [value]="q.status" [map]="QUESTIONNAIRE_STATUS" />
+                <kt-time end [value]="q.createdAt" />
+              </li>
+            }
+          </kt-list>
         </kt-section>
       }
 
@@ -57,6 +99,11 @@
           </p>
           <kt-list label="Reviews" [count]="s.reviews.length" emptyText="No review yet.">
             @for (r of s.reviews; track r.id) {
+              @if (r.reviewerKind === 'server_ai') {
+                <li class="platform-review" data-testid="platform-review">
+                  <kt-platform-review [review]="r" [titles]="titles()" [humanRequest]="canRequest(s)" (requestHuman)="openRequest()" />
+                </li>
+              } @else {
               <li ktRow>
                 {{ kindLabels[r.reviewerKind] }} by &#64;{{ r.reviewer }}
                 <div class="review-body">
@@ -79,8 +126,54 @@
                   <kt-badge end tone="info">Deciding</kt-badge>
                 }
               </li>
+              }
             }
           </kt-list>
+          @if (s.aiReview; as ar) {
+            @switch (ar.state) {
+              @case ('queued') { <p class="ai-state" data-testid="ai-review-state" data-state="queued"><kt-icon name="clock" /> Platform review queued</p> }
+              @case ('running') { <p class="ai-state" data-testid="ai-review-state" data-state="running"><kt-icon name="loader" /> Platform review running…</p> }
+              @case ('failed') {
+                @if (isLearner()) {
+                  <kt-notice tone="warn" icon="warn" data-testid="ai-review-state" data-state="failed">{{ ar.error?.message || 'The platform reviewer is unavailable right now. This request was not counted against your quota.' }}</kt-notice>
+                }
+              }
+            }
+          }
+          @if (isLearner() && isLatest(s)) {
+            @if (aiOff()) {
+              <p class="muted" data-testid="ai-review-off">Platform AI reviews are not enabled on this instance.</p>
+            } @else if (canRequestAi(s)) {
+              <div class="ai-request">
+                @if (aiRefusal(); as m) { <kt-notice tone="bad" icon="alert" data-testid="ai-review-refusal">{{ m }}</kt-notice> }
+                <p><button ktAction type="button" icon="agent" data-testid="request-ai-review" [busy]="aiRequesting()" (click)="requestAi(s.id)">Request a platform review</button></p>
+                <p class="muted disclosure" data-testid="ai-review-disclosure">{{ disclosure() }} <a routerLink="/legal/ai">Details</a></p>
+              </div>
+            }
+          }
+          @if (s.reviewRequest; as rr) {
+            <p class="request" data-testid="review-request" [attr.data-state]="rr.state">
+              @switch (rr.state) {
+                @case ('open') { <strong>Review requested</strong> <kt-time [value]="rr.createdAt" /> }
+                @case ('answered') { <strong>Review request answered</strong> }
+                @default { <strong>Review request withdrawn</strong> }
+              }
+              @if (rr.state === 'open' && isLearner()) {
+                <kt-confirm label="Withdraw request" confirmLabel="Withdraw" kind="text" (confirmed)="withdraw(rr.id)" />
+              }
+            </p>
+            @if (rr.message && (rr.state === 'open' || isLearner() || mayReview())) { <p class="text request-message" data-testid="review-request-message">{{ rr.message }}</p> }
+          }
+          @if (canRequest(s)) {
+            <details data-testid="request-review">
+              <summary>Request a human review</summary>
+              <kt-error-alert [error]="requestError()" />
+              <kt-field label="Message (optional)" hint="Your request and message are visible to signed-in users.">
+                <textarea rows="3" maxlength="2000" name="message" [value]="message()" (input)="message.set($any($event.target).value)"></textarea>
+              </kt-field>
+              <p><button ktAction type="button" icon="agent" [busy]="requesting()" (click)="request(s.id)">Request review</button></p>
+            </details>
+          }
           @if (mayReview()) {
             <details>
               <summary>Write a human review</summary>

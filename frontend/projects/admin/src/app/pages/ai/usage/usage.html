@@ -1,0 +1,144 @@
+@if (error() && !data()) {
+  <kt-state kind="error" [error]="error()" (retry)="load()" />
+} @else if (!data()) {
+  <kt-state kind="loading" />
+} @else {
+  @let d = data()!;
+
+  <kt-section heading="Totals" icon="database">
+    <div class="tiles">
+      @for (p of periods(); track p.label) {
+        <kt-stat [attr.data-testid]="p.testid" [value]="p.cost" [label]="p.label" [secondary]="p.secondary" />
+      }
+    </div>
+    @if (unknownCostCalls() > 0) {
+      <p class="muted" data-testid="unknown-cost">{{ unknownCostCalls() }} {{ unknownCostCalls() === 1 ? 'call' : 'calls' }} without a price: their cost is counted as $0. Add prices on the <a routerLink="/ai/settings">Settings tab</a>.</p>
+    }
+  </kt-section>
+
+  <kt-section heading="Caps" icon="shield">
+    @if (noCap()) {
+      <p data-testid="no-cap">No cap is set: today {{ usd(d.budget.daily.usd) }}, this month {{ usd(d.budget.monthly.usd) }}. <a routerLink="/ai/settings">Set a cap</a></p>
+    } @else {
+      <div class="caps">
+        @for (c of caps(); track c.heading) {
+          <div class="cap" [attr.data-testid]="c.heading === 'Daily cap' ? 'cap-daily' : 'cap-monthly'" [attr.data-state]="c.state">
+            <h3>{{ c.heading }}</h3>
+            @if (c.set) {
+              <p><strong class="kit-num">{{ c.text }}</strong> <span class="muted">Warning at {{ d.budget.warnPercent }} %</span></p>
+              <kt-progress [value]="c.heading === 'Daily cap' ? d.budget.daily.usd : d.budget.monthly.usd"
+                           [max]="(c.heading === 'Daily cap' ? d.budget.daily.capUsd : d.budget.monthly.capUsd) ?? 0"
+                           [label]="c.heading + ': spend against the cap'" [tone]="c.tone" />
+              @if (c.note; as n) { <kt-notice tone="bad" icon="alert">{{ n }}</kt-notice> }
+              @else if (c.state === 'warning') { <kt-notice tone="warn" icon="warn">{{ d.budget.warnPercent }} % of the cap is used.</kt-notice> }
+            } @else {
+              <p>{{ c.text }}. {{ c.heading === 'Daily cap' ? 'No daily cap' : 'No monthly cap' }}. <a routerLink="/ai/settings">Settings</a></p>
+            }
+          </div>
+        }
+      </div>
+    }
+    <p class="muted" data-testid="rate">{{ d.limits.callsLastMinute }} of {{ d.limits.callsPerMinute }} calls in the last minute; at most {{ d.limits.callsPerJob }} calls per job.</p>
+  </kt-section>
+
+  <kt-filter-bar [active]="filtered()" (clear)="clear()">
+    <select aria-label="Range" data-testid="filter-range" [value]="currentRange()" (change)="setRange($any($event.target).value)">
+      @for (r of ranges; track r.value) { <option [value]="r.value">{{ r.label }}</option> }
+    </select>
+    <select aria-label="Task" data-testid="filter-task" [value]="task() ?? ''" (change)="navigate({ task: $any($event.target).value })">
+      <option value="">All tasks</option>
+      @for (t of tasks; track t) { <option [value]="t">{{ taskLabel[t] }}</option> }
+    </select>
+    <select aria-label="Model" data-testid="filter-model" [value]="model() ?? ''" (change)="navigate({ model: $any($event.target).value })">
+      <option value="">All models</option>
+      @for (m of models(); track m) { <option [value]="m">{{ m }}</option> }
+    </select>
+    <select aria-label="Outcome" data-testid="filter-outcome" [value]="outcome() ?? ''" (change)="navigate({ outcome: $any($event.target).value })">
+      <option value="">All outcomes</option>
+      @for (o of outcomes; track o) { <option [value]="o">{{ outcomeLabel[o] }}</option> }
+    </select>
+  </kt-filter-bar>
+
+  <div class="charts">
+    <figure data-testid="chart-cost">
+      <figcaption>Cost (USD) · {{ rangeLabel() }} · {{ d.bucket === 'hour' ? 'per hour' : 'per day' }}, UTC</figcaption>
+      <kt-stacked-bars label="Cost (USD)" [series]="series()" [groups]="costGroups()" [format]="usdTick" />
+    </figure>
+    <figure data-testid="chart-tokens">
+      <figcaption>Tokens · {{ rangeLabel() }} · {{ d.bucket === 'hour' ? 'per hour' : 'per day' }}, UTC</figcaption>
+      <kt-stacked-bars label="Tokens" [series]="series()" [groups]="tokenGroups()" [format]="tokensTick" />
+    </figure>
+  </div>
+
+  <kt-section heading="By model and task" icon="dashboard">
+    @if (d.breakdown.length) {
+      <div class="table-scroll" tabindex="0" role="group" aria-label="By model and task">
+        <table data-testid="breakdown">
+          <thead>
+            <tr>
+              <th scope="col">Model</th><th scope="col">Task</th><th scope="col" class="num">Calls</th><th scope="col" class="num">Failed</th>
+              <th scope="col" class="num">Input</th><th scope="col" class="num">Cached</th><th scope="col" class="num">Output</th>
+              <th scope="col" class="num">Reasoning</th><th scope="col" class="num">Cost</th><th scope="col" class="num">Avg latency</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of d.breakdown; track r.model + r.task) {
+              <tr>
+                <td class="model">{{ r.model }}</td><td>{{ taskLabel[r.task] ?? r.task }}</td>
+                <td class="num">{{ r.calls }}</td><td class="num">{{ r.failedCalls }}</td>
+                <td class="num">{{ r.inputTokens }}</td><td class="num">{{ r.cachedInputTokens }}</td><td class="num">{{ r.outputTokens }}</td>
+                <td class="num">{{ r.reasoningTokens }}</td>
+                <td class="num">{{ usdFine(r.costUsd) }}@if (r.unknownCostCalls) { <span class="muted"> ({{ r.unknownCostCalls }} unknown)</span> }</td>
+                <td class="num">{{ latency(r.avgLatencyMs) }}</td>
+              </tr>
+            }
+          </tbody>
+          <tfoot>
+            @let s = breakdownTotal();
+            <tr>
+              <th scope="row" colspan="2">Total</th>
+              <td class="num">{{ s.calls }}</td><td class="num">{{ s.failedCalls }}</td>
+              <td class="num">{{ s.inputTokens }}</td><td class="num">{{ s.cachedInputTokens }}</td><td class="num">{{ s.outputTokens }}</td>
+              <td class="num">{{ s.reasoningTokens }}</td><td class="num">{{ usdFine(s.costUsd) }}</td><td></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    } @else {
+      <p class="muted" data-testid="breakdown-empty">No calls in this range.</p>
+    }
+  </kt-section>
+}
+
+<kt-list label="Calls" style="--cols: 9.5rem 7rem 7rem minmax(10rem, 2fr) minmax(8rem, 1fr) 6rem 5rem minmax(7rem, 1fr)"
+         [state]="list.state()" [error]="list.error()" [busy]="list.busy()" [count]="calls().length"
+         emptyText="No calls yet." [filtered]="filtered()" (retry)="list.reload()" (clear)="clear()">
+  <div band class="calls-band">
+    <h2>Calls</h2>
+    <kt-pager top [page]="list.page()" [pages]="list.last()" [size]="list.size()" [total]="list.total()" [shown]="calls().length" (pageChange)="list.goTo($event)" />
+  </div>
+  <div head>
+    <span>Time (UTC)</span><span>Task</span><span>Kind</span><span>Model</span><span>Tokens (in / cached / out / reasoning)</span>
+    <span>Cost</span><span>Latency</span><span>Outcome</span>
+  </div>
+  @for (c of calls(); track c.id) {
+    <li ktRow class="cols" data-testid="call">
+      <span data-label="Time"><time class="kit-num" [attr.datetime]="c.startedAt">{{ utcTime(c.startedAt) }}</time></span>
+      <span data-label="Task">{{ taskLabel[c.task] ?? c.task }}</span>
+      <span data-label="Kind" class="muted">{{ c.jobKind ?? '—' }}</span>
+      <span data-label="Model" class="model">{{ c.model }}@if (c.providerModel && c.providerModel !== c.model) { <span class="muted"> → {{ c.providerModel }}</span> }</span>
+      <span data-label="Tokens" class="kit-num">{{ callTokens(c) }}</span>
+      <span data-label="Cost" class="kit-num">
+        @if (c.costSource === 'unknown') { unknown } @else { {{ usdFine(c.costUsd) }} }
+        @if (c.batch) { <kt-badge>batch</kt-badge> }
+      </span>
+      <span data-label="Latency" class="kit-num">{{ latency(c.latencyMs) }}</span>
+      <span data-label="Outcome" class="outcome">
+        @if (c.outcome; as o) { <kt-badge [tone]="outcomeTone[o]">{{ outcomeLabel[o] }}</kt-badge> } @else { <kt-badge>running</kt-badge> }
+        @if (c.error; as e) { <span class="muted"><code>{{ e.code }}</code> {{ e.message }}</span> }
+      </span>
+    </li>
+  }
+  <kt-pager foot [page]="list.page()" [pages]="list.last()" [size]="list.size()" [total]="list.total()" [shown]="calls().length"
+            [busy]="list.busy()" (pageChange)="list.goTo($event)" />
+</kt-list>

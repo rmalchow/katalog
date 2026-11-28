@@ -1,6 +1,7 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, viewChild } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Action, ApiClient, ApiError, Field, InstanceInfo, Notice, Page, Section, Toasts, type AdminInstance, messageFor, VISIBILITY_LABEL, type Visibility } from '@katalog/shared';
+import { SettingsHistory } from '../../history';
 
 // Texts for codes only this page produces (design.md Decision 5).
 const texts: Record<string, string> = {
@@ -15,7 +16,7 @@ function textFor(e: unknown): string {
 
 @Component({
   selector: 'kt-settings-page',
-  imports: [ReactiveFormsModule, Page, Section, Field, Action, Notice],
+  imports: [ReactiveFormsModule, Page, Section, Field, Action, Notice, SettingsHistory],
   template: `
     <kt-page heading="Settings">
       @if (loadError(); as m) { <kt-notice tone="bad" icon="alert">{{ m }}</kt-notice> }
@@ -55,6 +56,7 @@ function textFor(e: unknown): string {
         @if (queued() !== null) { <kt-notice tone="ok" icon="ok">{{ queued() }} katas queued.</kt-notice> }
         @if (reindexError(); as m) { <kt-notice tone="bad" icon="alert">{{ m }}</kt-notice> }
       </kt-section>
+      <kt-settings-history area="instance" />
     </kt-page>
   `,
 })
@@ -70,6 +72,7 @@ export class SettingsPage {
   protected readonly reindexing = signal(false);
   protected readonly queued = signal<number | null>(null);
   protected readonly reindexError = signal<string | null>(null);
+  private readonly history = viewChild(SettingsHistory);
   protected readonly form = new FormGroup({
     name: new FormControl('', { nonNullable: true }),
     passwordAuth: new FormControl(false, { nonNullable: true }),
@@ -129,6 +132,7 @@ export class SettingsPage {
     try {
       this.fill(await this.api.patch<AdminInstance>('/api/v1/admin/instance', body));
       this.toasts.success('Settings saved');
+      void this.history()?.load();
       await this.info.load();
     } catch (e) {
       this.error.set(textFor(e));

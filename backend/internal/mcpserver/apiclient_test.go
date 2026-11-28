@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAPIClientDo(t *testing.T) {
@@ -73,5 +74,37 @@ func TestAPIClientDo(t *testing.T) {
 	srv.Close()
 	if _, err = c.do(ctx, "x", "GET", "/ok", nil, nil); err != errUnavailable {
 		t.Fatalf("closed: %v", err)
+	}
+}
+
+func TestAPIClientTimeouts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(150 * time.Millisecond)
+		io.WriteString(w, `{}`)
+	}))
+	defer srv.Close()
+	c := newAPIClient(srv.URL)
+	if c.http.Timeout != 0 || c.timeout != 30*time.Second {
+		t.Fatalf("defaults: client timeout %v, per call %v", c.http.Timeout, c.timeout)
+	}
+	c.timeout = 50 * time.Millisecond
+	if _, err := c.do(context.Background(), "", "GET", "/", nil, nil); err != errUnavailable {
+		t.Fatalf("default limit: %v", err)
+	}
+	if _, err := c.doWithin(context.Background(), time.Second, "", "GET", "/", nil, nil); err != nil {
+		t.Fatalf("longer limit: %v", err)
+	}
+	// an earlier deadline of the caller wins over the longer limit
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := c.doWithin(ctx, time.Second, "", "GET", "/", nil, nil); err != errUnavailable {
+		t.Fatalf("caller deadline: %v", err)
+	}
+	// cancelling the caller aborts the call
+	ctx, cancel = context.WithCancel(context.Background())
+	time.AfterFunc(20*time.Millisecond, cancel)
+	start := time.Now()
+	if _, err := c.doWithin(ctx, time.Second, "", "GET", "/", nil, nil); err != errUnavailable || time.Since(start) > 120*time.Millisecond {
+		t.Fatalf("cancel: %v after %v", err, time.Since(start))
 	}
 }

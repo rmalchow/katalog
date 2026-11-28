@@ -48,6 +48,7 @@ type Workspace struct {
 	OwnerID         uuid.UUID `gorm:"type:uuid"`
 	PersonaID       uuid.UUID `gorm:"type:uuid"`
 	AgentID         uuid.UUID `gorm:"type:uuid"`
+	Objective       string    // the owner's goal, one line; '' means none
 	GeneratedCommit *string
 	GeneratedPaths  []string `gorm:"serializer:json;type:jsonb"`
 	InputsDigest    *string

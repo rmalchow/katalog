@@ -16,7 +16,9 @@ describe('RepositoriesPage', () => {
     const http = TestBed.inject(HttpTestingController);
     const req = http.expectOne((r) => r.url === '/api/v1/admin/repositories');
     expect(req.request.params.get('kind')).toBe('kata');
+    expect([req.request.params.get('offset'), req.request.params.get('limit')]).toEqual(['0', '10']);
     req.flush({
+      total: 1,
       repositories: [{ id: '1', owner: 'alice', name: 'k', kind: 'kata', visibility: 'public', cloneUrl: 'https://x/k.git', createdAt: '2026-11-24T00:00:00Z' }],
     });
     await new Promise((r) => setTimeout(r));

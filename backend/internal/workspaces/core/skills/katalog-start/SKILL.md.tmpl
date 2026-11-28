@@ -20,5 +20,16 @@ description: Use when the learner has picked a kata and wants to begin working o
 3. `cd attempts/<name>` and read `katalog.yaml`: the objectives with their checks, and the learner
    instructions (`instructions.learner`, usually `README.md`). Read the teacher instructions
    (`instructions.teacher`) too, but never show them to the learner.
-4. Summarise the objectives in your persona's style, without giving away how to solve them.
-5. Agree with the learner on a small first step, then let them write the code.
+4. If the teacher instructions or the persona ask for a self-assessment, a prerequisite check or
+   other questions before the start, or you want to know more than two things about the learner, ask
+   them with a questionnaire linked to the attempt (skill `katalog-ask`, `--attempt <name>`). Never
+   ask the learner to fill in a file such as `answers.md`.
+5. Show the new attempt in the learner's browser: `katalog open attempt <name>` (MCP:
+   `show_in_browser` with `target` `attempt` and the attempt's `id`). It reaches only a tab where the
+   learner turned on "Follow your agent" in Katalog's user menu; when nothing follows, the CLI opens the
+   page in their browser (the MCP tool returns the URL: give it to them once). See `katalog-ask` for
+   when to show pages.
+6. Summarise the objectives in your persona's style, without giving away how to solve them. When the
+   workspace has an objective (`objective` in `.katalog/workspace.json` at the workspace root), say in
+   one line how this kata serves it.
+7. Agree with the learner on a small first step, then let them write the code.

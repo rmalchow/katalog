@@ -90,3 +90,34 @@ func TestHookScriptsAndConfigEnv(t *testing.T) {
 		t.Fatal("hooks dir not removed")
 	}
 }
+
+func TestRemoveRepo(t *testing.T) {
+	s := newTestServer(t)
+	id := uuid.Must(uuid.NewV7())
+	del := func(id, secret string) int {
+		req := httptest.NewRequest(http.MethodDelete, "/internal/v1/repos/"+id, nil)
+		if secret != "" {
+			req.Header.Set("Authorization", "Bearer "+secret)
+		}
+		w := httptest.NewRecorder()
+		s.Mux().ServeHTTP(w, req)
+		return w.Code
+	}
+	if w := put(s, id.String(), testSecret); w.Code != 201 {
+		t.Fatalf("create: %d", w.Code)
+	}
+	if c := del(id.String(), ""); c != 401 {
+		t.Fatalf("no secret: %d", c)
+	}
+	if c := del("not-a-uuid", testSecret); c != 400 {
+		t.Fatalf("bad id: %d", c)
+	}
+	for i := range 2 { // repeated removal succeeds
+		if c := del(id.String(), testSecret); c != 204 {
+			t.Fatalf("delete %d: %d", i, c)
+		}
+	}
+	if _, err := os.Stat(s.repoPath(id)); !os.IsNotExist(err) {
+		t.Fatalf("repo still there: %v", err)
+	}
+}

@@ -45,7 +45,7 @@ func (f *fakeSessions) kill(s uuid.UUID) {
 func newStreamServer(t *testing.T, h *Hub, heartbeat time.Duration) (*httptest.Server, *fakeSessions) {
 	t.Helper()
 	f := &fakeSessions{dead: map[uuid.UUID]bool{}}
-	srv := httptest.NewServer(Handler(h, f, heartbeat))
+	srv := httptest.NewServer(Handler(h, f, nil, heartbeat))
 	t.Cleanup(srv.Close)
 	return srv, f
 }

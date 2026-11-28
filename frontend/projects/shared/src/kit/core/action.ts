@@ -3,7 +3,8 @@ import { Icon } from '../icon';
 import type { IconName } from '../icons';
 import { Tooltip } from '../tooltip';
 
-export type ActionTone = 'neutral' | 'primary' | 'danger';
+/** `ember`: the warm accent, for starting an attempt (colour-accents design.md Decision 5). */
+export type ActionTone = 'neutral' | 'primary' | 'ember' | 'danger';
 export type ActionKind = 'button' | 'text' | 'icon';
 
 /**
@@ -61,6 +62,9 @@ export type ActionKind = 'button' | 'text' | 'icon';
     }
     :host([data-tone='primary']) { color: var(--color-text-inverse); background: var(--color-primary); border-color: var(--color-primary); }
     :host([data-tone='primary']:hover) { background: var(--color-primary-hover); border-color: var(--color-primary-hover); }
+    :host([data-tone='ember']) { color: var(--color-on-ember); background: var(--color-ember); border-color: var(--color-ember); }
+    :host([data-tone='ember']:hover) { color: var(--color-on-ember); background: var(--color-ember-hover); border-color: var(--color-ember-hover); }
+    :host([data-tone='ember']:focus-visible) { border-color: var(--color-ember); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-ember) 35%, transparent); }
     :host([data-tone='danger']) { color: var(--color-text-inverse); background: var(--color-danger); border-color: var(--color-danger); }
     :host([data-tone='danger']:hover) { background: var(--color-danger-hover); border-color: var(--color-danger-hover); }
     :host([data-kind='text']) { padding: 0 var(--space-1); color: var(--color-link); background: transparent; border-color: transparent; }

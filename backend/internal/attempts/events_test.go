@@ -90,6 +90,9 @@ func TestEventsAttemptLifecycle(t *testing.T) {
 	at := map[string]any{"attempt": a.ID.String(), "kata": kata}
 	want(t, bob, "attempt.updated", at)
 	want(t, alice, "attempt.updated", at)
+	var note string
+	f.s.DB.Raw(`SELECT id FROM notifications WHERE attempt_id = ?`, a.ID).Scan(&note)
+	want(t, alice, "notification.created", map[string]any{"notification": note})
 
 	// A push to the attempt repository.
 	var repo repos.Repository

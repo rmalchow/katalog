@@ -332,7 +332,7 @@ func TestReviewValidation(t *testing.T) {
 	f.s.DB.Take(&stored, "id = ?", rev.ID)
 	ids := []string{stored.Objectives[0].ID, stored.Objectives[1].ID, stored.Objectives[2].ID}
 	if strings.Join(ids, ",") != "all-results,bounded-concurrency,clean-cancellation" || stored.ObjectivesMet != 2 ||
-		stored.ReviewerID != f.bob.ID || stored.ReviewerKind != ReviewerAI {
+		stored.ReviewerID == nil || *stored.ReviewerID != f.bob.ID || stored.ReviewerKind != ReviewerAI {
 		t.Errorf("stored %v met %d", ids, stored.ObjectivesMet)
 	}
 	f.wantState(t, sub.AttemptID, StatusNeedsCorrections, 2, false)

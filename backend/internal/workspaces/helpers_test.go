@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 
@@ -117,11 +118,19 @@ func (f *fakeGit) Commit(_ context.Context, id uuid.UUID, ref, msg string, files
 	return repos.CommitResult{Commit: f.tip(id), Parent: parent, Created: true}, nil
 }
 
+// gitDeleteStatus is what the fake git service answers to a storage removal; tests that need a
+// failure set it and restore http.StatusNoContent.
+var gitDeleteStatus = func() *atomic.Int32 { var v atomic.Int32; v.Store(http.StatusNoContent); return &v }()
+
 // newTestService wires repos (with a fake git binary that accepts repo creation) and workspaces on
 // a fresh schema, with git replaced by a fakeGit.
 func newTestService(t *testing.T) (*Service, *fakeGit) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete { // storage removal (workspace delete)
+			w.WriteHeader(int(gitDeleteStatus.Load()))
+			return
+		}
 		if r.Method != http.MethodPut {
 			http.Error(w, "unexpected", http.StatusTeapot)
 			return

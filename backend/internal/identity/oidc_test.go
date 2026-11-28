@@ -215,19 +215,45 @@ func TestSafeReturnToAdmin(t *testing.T) {
 	}
 }
 
-func TestOIDCReturnToAdmin(t *testing.T) {
+func TestSafeReturnToExtraOrigins(t *testing.T) {
+	origins := []string{"https://admin.katalog.acmealias.org", "https://www.katalog.localhost", "https://admin.katalog.localhost"}
+	for _, tc := range []struct{ in, want string }{
+		{"https://www.katalog.localhost/katas/mine", "https://www.katalog.localhost/katas/mine"},
+		{"https://ADMIN.katalog.localhost/users", "https://ADMIN.katalog.localhost/users"},
+		{"https://admin.katalog.acmealias.org/", "https://admin.katalog.acmealias.org/"},
+		{"http://www.katalog.localhost/", "/"},
+		{"https://www.katalog.localhost.evil.example/", "/"},
+		{"https://x@www.katalog.localhost/", "/"},
+		{"https://www.katalog.acmealias.org/", "/"},
+	} {
+		if got := safeReturnTo(tc.in, origins...); got != tc.want {
+			t.Errorf("safeReturnTo(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestOIDCReturnToAdminPath(t *testing.T) {
 	e := newOIDCEnv(t, "off")
-	e.s.Cfg.CookieDomain = "katalog.test"
-	e.s.Cfg.AdminURL = "https://admin.katalog.acmealias.org"
 	u := createUser(t, e.s, "known@example.com")
 	e.oidcLink(t, u, "sub-1")
-	if _, flow, _ := e.oidcStart(t, "", nil); flow == nil || flow.Domain != "" {
-		t.Fatalf("flow cookie must stay host-only: %+v", flow)
-	}
-	w := e.oidcLogin(t, "returnTo="+url.QueryEscape(e.s.Cfg.AdminURL+"/approvals"), map[string]any{"sub": "sub-1"}, nil)
-	oidcExpect(t, w, "https://admin.katalog.acmealias.org/approvals", true)
-	if c := responseCookie(w, sessionCookie); c.Domain != "katalog.test" {
-		t.Fatalf("session cookie domain %q", c.Domain)
+	// The admin app is a local path of the public site (admin-path); the former admin host is not
+	// a destination any more.
+	w := e.oidcLogin(t, "returnTo="+url.QueryEscape("/admin/approvals"), map[string]any{"sub": "sub-1"}, nil)
+	oidcExpect(t, w, "http://katalog.test/admin/approvals", true)
+	w = e.oidcLogin(t, "returnTo="+url.QueryEscape("https://admin.katalog.acmealias.org/approvals"), map[string]any{"sub": "sub-1"}, nil)
+	oidcExpect(t, w, "http://katalog.test/", true)
+}
+
+func TestOIDCReturnToExtraOrigin(t *testing.T) {
+	e := newOIDCEnv(t, "off")
+	e.s.Cfg.CookieDomain = "katalog.acmealias.org"
+	e.s.Cfg.ExtraOrigins = []string{"https://www.katalog.localhost"}
+	u := createUser(t, e.s, "known@example.com")
+	e.oidcLink(t, u, "sub-1")
+	w := e.oidcLogin(t, "returnTo="+url.QueryEscape("https://www.katalog.localhost/katas/mine"), map[string]any{"sub": "sub-1"}, nil)
+	oidcExpect(t, w, "https://www.katalog.localhost/katas/mine", true)
+	if c := responseCookie(w, sessionCookie); c.Domain != "" {
+		t.Fatalf("session cookie outside the cookie domain must be host-only, got %q", c.Domain)
 	}
 }
 

@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  InjectionToken,
   Injector,
   OnDestroy,
   afterNextRender,
@@ -21,9 +22,18 @@ export const CONFIRM_GUARD_MS = 400;
 export const CONFIRM_TIMEOUT_MS = 8000;
 
 /**
+ * Where the slot holding a kt-confirm aligns it. `end` (a right-aligned slot, e.g. kt-danger-op)
+ * puts Cancel first, so the armed pair grows away from the edge and the confirm button, not Cancel,
+ * lands where the first click was. Provided by the slot's component; `start` without one.
+ */
+export const CONFIRM_ALIGN = new InjectionToken<'start' | 'end'>('kt-confirm alignment');
+
+/**
  * <kt-confirm label="Delete" confirmLabel="Delete token laptop git" (confirmed)="remove()" />: an
  * in-place confirmation. The first click swaps the button for [✓ confirmLabel] [Cancel] with focus on
  * the confirm button; Escape, Cancel or 8 s revert. `confirmed` fires only on the second click.
+ * Clicks on either armed button within CONFIRM_GUARD_MS of arming are ignored, so a double click
+ * neither confirms nor cancels.
  */
 @Component({
   selector: 'kt-confirm',
@@ -32,8 +42,9 @@ export const CONFIRM_TIMEOUT_MS = 8000;
   template: `
     @if (armed()) {
       <span class="armed" (keydown.escape)="revert()">
+        @if (align === 'end') { <button ktAction type="button" [kind]="kind()" (click)="cancel()">Cancel</button> }
         <button #yes ktAction type="button" icon="check" [tone]="tone()" [kind]="kind()" (click)="confirm()">{{ confirmLabel() }}</button>
-        <button ktAction type="button" [kind]="kind()" (click)="revert()">Cancel</button>
+        @if (align !== 'end') { <button ktAction type="button" [kind]="kind()" (click)="cancel()">Cancel</button> }
       </span>
     } @else {
       <button #start ktAction type="button" [tone]="tone()" [kind]="kind()" [icon]="icon()" [busy]="busy()" (click)="arm()">{{ label() }}</button>
@@ -54,6 +65,7 @@ export class Confirm implements OnDestroy {
   readonly confirmed = output<void>();
 
   protected readonly armed = signal(false);
+  protected readonly align = inject(CONFIRM_ALIGN, { optional: true }) ?? 'start';
   private readonly start = viewChild('start', { read: ElementRef<HTMLElement> });
   private readonly yes = viewChild('yes', { read: ElementRef<HTMLElement> });
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -72,6 +84,11 @@ export class Confirm implements OnDestroy {
     if (Date.now() - this.armedAt < CONFIRM_GUARD_MS) return;
     this.revert();
     this.confirmed.emit();
+  }
+
+  protected cancel(): void {
+    if (Date.now() - this.armedAt < CONFIRM_GUARD_MS) return;
+    this.revert();
   }
 
   revert(): void {

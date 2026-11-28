@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, ViewEncapsulation, afterNextRender, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Action } from '../core/action';
+import { type IllustrationName } from '../core/illustration';
 import { State } from '../core/state';
 import { Icon } from '../icon';
 
@@ -10,7 +11,7 @@ export type ListState = 'loading' | 'error' | 'ready';
 /**
  * <kt-list label="Users" [state] [error] [busy] [count] [filtered] (retry) (clear)>: the frame of
  * every list. Slots: [band] (filter bar), [head] (column head), default (the li[ktRow]s, projected
- * into the <ul>), [empty] (empty text), [foot] (pager; hidden while there are no rows). Multi-column rows: style="--cols: …" on the
+ * into the <ul>), [empty] (empty text; `illustration` adds a line drawing above it and above the no-match text), [foot] (pager; hidden while there are no rows). Multi-column rows: style="--cols: …" on the
  * list and class="cols" on the rows; [head] uses the same template; data-label on a cell labels it once
  * the row collapses to one column.
  * Unencapsulated so it can lay out the projected [head]; every rule is scoped under kt-list.
@@ -30,13 +31,13 @@ export type ListState = 'loading' | 'error' | 'ready';
       @case ('error') { <kt-state class="kt-list-pad" kind="error" [error]="error()" (retry)="retry.emit()" /> }
     }
     @if (empty()) {
-      <div class="kt-list-pad kt-list-empty">
+      <kt-state class="kt-list-pad kt-list-empty" kind="empty" [illustration]="illustration()">
         @if (filtered()) {
-          No matches. <button ktAction kind="text" type="button" (click)="clear.emit()">Clear filters</button>
+          {{ noMatchText() }} <button ktAction kind="text" type="button" (click)="clear.emit()">Clear filters</button>
         } @else {
           <ng-content select="[empty]">{{ emptyText() }}</ng-content>
         }
-      </div>
+      </kt-state>
     }
     <div class="kt-list-head" [hidden]="!rows()"><ng-content select="[head]" /></div>
     <ul [attr.aria-label]="label()" [attr.aria-busy]="busy() ? 'true' : null" [hidden]="!rows()"><ng-content /></ul>
@@ -54,6 +55,8 @@ export type ListState = 'loading' | 'error' | 'ready';
       overflow: hidden;
     }
     kt-section kt-list { margin-inline: calc(-1 * var(--kit-bleed)); border-inline: 0; border-radius: 0; box-shadow: none; }
+    /* A list that ends its section closes the card: it runs to the card's bottom edge, no strip of padding below its footer. */
+    kt-section > kt-list:last-child { margin-bottom: calc(-1 * var(--kit-bleed)); border-bottom: 0; border-radius: 0 0 var(--radius-m) var(--radius-m); }
     kt-list [hidden], kt-list > div:empty { display: none !important; }
     .kt-list-band { padding: var(--space-2) var(--space-4); background: var(--color-band-bg); border-bottom: 1px solid var(--color-border); }
     .kt-list-busy { position: absolute; inset: 0 0 auto; height: 2px; background: var(--color-primary); z-index: 1; }
@@ -89,8 +92,11 @@ export class List implements OnDestroy {
   /** Number of rows; 0 with state ready shows the empty text. Leave unset to never show it. */
   readonly count = input<number | null>();
   readonly emptyText = input('Nothing here yet.');
-  /** Filters are active: the empty text becomes "No matches" with "Clear filters". */
+  /** Filters are active: the empty text becomes `noMatchText` with "Clear filters". */
   readonly filtered = input(false);
+  readonly noMatchText = input('No matches.');
+  /** A line drawing for the empty and no-match states (line-art-illustrations design.md Decision 4). */
+  readonly illustration = input<IllustrationName | null>(null);
   readonly retry = output<void>();
   readonly clear = output<void>();
 
@@ -186,6 +192,8 @@ export class List implements OnDestroy {
     /* An ellipsis must not hide links: secondary text with links wraps instead. */
     .secondary:has(a) { white-space: normal; }
     .end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+    /* A wrapper projected as [end] (badges + a button in one span) spaces its children like the slot does. */
+    .end > ::ng-deep :is(span, div)[end] { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
     .media:empty, .secondary:empty, .end:empty { display: none; }
     .chevron { flex: none; color: var(--color-text-muted); }
     :host(.cols) .body {

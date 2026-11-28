@@ -1,83 +1,53 @@
-<kt-page [heading]="'Welcome back, @' + handle" lede="Your open work at a glance">
-  <kt-section heading="Open attempts" icon="attempt" [empty]="open().data?.length === 0">
-    <a ktAction kind="text" actions routerLink="/attempts">All attempts</a>
-    <kt-list label="Open attempts" [state]="state(open())" [error]="open().error" [count]="open().data?.length ?? null" (retry)="loadOpen()">
+<kt-page [heading]="'Welcome back, @' + handle" lede="How and how much you practise">
+  <a ktAction actions tone="primary" icon="search" routerLink="/katas">Browse katas</a>
+  <kt-section heading="Activity" icon="dashboard">
+    @if (activity().data; as a) {
+      <div class="stats">
+        <kt-stat [value]="a.totals.katasPassed" label="Katas passed" accent="var(--chart-3)" />
+        <kt-stat [value]="a.totals.openAttempts" label="Open attempts" accent="var(--chart-1)" />
+        <kt-stat [value]="a.totals.submissions" label="Submissions" accent="var(--chart-2)" />
+        <kt-stat class="streak" tone="ember" icon="flame" [value]="a.streaks.current + (a.streaks.current === 1 ? ' day' : ' days')" label="Streak" [secondary]="a.streaks.longest + ' longest'">
+          <span class="week" role="img" [attr.aria-label]="weekLabel()">
+            @for (d of week(); track d.date) { <i [class.on]="d.active" [title]="d.date"></i> }
+          </span>
+        </kt-stat>
+        <kt-stat [value]="duration(a.totals.practiceMinutes)" label="Practice (estimated)" accent="var(--color-primary)" />
+        @if (a.totals.versionsPublished) { <kt-stat [value]="a.totals.versionsPublished" label="Versions published" accent="var(--chart-4)" /> }
+        @if (a.totals.reviewsPosted) { <kt-stat [value]="a.totals.reviewsPosted" label="Reviews posted" accent="var(--chart-5)" /> }
+      </div>
+      <h3>{{ yearTotal() }} {{ yearTotal() === 1 ? 'activity' : 'activities' }} in the last year</h3>
+      <kt-heatmap [from]="a.from" [to]="a.to" [days]="a.days" [kinds]="KINDS" />
+    } @else {
+      <kt-state [kind]="activity().error ? 'error' : 'loading'" [error]="activity().error" (retry)="loadActivity()" />
+    }
+  </kt-section>
+
+  @if (activity().data; as a) {
+    <div class="pair">
+      <kt-section heading="Last 12 weeks" icon="dashboard">
+        <kt-stacked-bars label="Activity per week, last 12 weeks" [series]="KINDS" [groups]="weeks()" />
+      </kt-section>
+
+      <kt-section heading="Covered" icon="ok">
+        @if (coverTags().length) {
+          <kt-tag-cloud [categories]="COVER_CATEGORIES" [tags]="coverTags()" />
+        } @else {
+          <kt-state kind="empty">Pass a kata to see what you covered. <a routerLink="/katas">Find a kata</a></kt-state>
+        }
+      </kt-section>
+    </div>
+  }
+
+  <kt-section heading="Continue" icon="attempt" [empty]="open().data?.length === 0">
+    <a ktAction kind="text" actions routerLink="/katas/attempts">All attempts</a>
+    <kt-list label="Continue" illustration="empty" [state]="state(open())" [error]="open().error" [count]="open().data?.length ?? null" (retry)="loadOpen()">
       <span empty>No open attempts. <a routerLink="/katas">Find a kata</a></span>
       @for (a of open().data; track a.id) {
-        <li ktRow [link]="['/attempts', a.id]">
-          @if (leadTech(a.kata); as t) { <kt-tech-icon media decorative [value]="t" /> } @else { <kt-icon media name="kata" /> }
-          {{ a.kata.title }}
-          <span secondary>{{ a.version }} · <kt-time [value]="a.lastActivityAt" /></span>
-          <kt-status end [value]="a.status" [map]="ATTEMPT_STATUS" />
-          <span end class="kit-num" aria-hidden="true">{{ a.progress.met }}/{{ a.progress.total }}</span>
-          <kt-progress end [value]="a.progress.met" [max]="a.progress.total" label="Objectives met" />
-        </li>
+        <li ktAttemptRow [attempt]="a"></li>
       }
-    </kt-list>
-  </kt-section>
-
-  <kt-section heading="Completed attempts" icon="ok" [empty]="completed().data?.length === 0">
-    <kt-list
-      label="Completed attempts"
-      [state]="state(completed())"
-      [error]="completed().error"
-      [count]="completed().data?.length ?? null"
-      emptyText="Nothing completed yet."
-      (retry)="loadCompleted()"
-    >
-      @for (a of completed().data; track a.id) {
-        <li ktRow [link]="['/attempts', a.id]">
-          @if (leadTech(a.kata); as t) { <kt-tech-icon media decorative [value]="t" /> } @else { <kt-icon media name="kata" /> }
-          {{ a.kata.title }}
-          <span secondary>
-            {{ a.version }}
-            @if (a.passedAt) { · passed <kt-time [value]="a.passedAt" /> }
-          </span>
-          <kt-status end [value]="a.status" [map]="ATTEMPT_STATUS" />
-        </li>
-      }
-    </kt-list>
-  </kt-section>
-
-  <kt-section heading="My katas" icon="my-katas" [empty]="katas().data?.length === 0">
-    <a ktAction kind="text" actions routerLink="/katas/mine">All my katas</a>
-    <kt-list label="My katas" [state]="state(katas())" [error]="katas().error" [count]="katas().data?.length ?? null" (retry)="loadKatas()">
-      <span empty>You have no katas yet. Create one with <span class="kit-mono">katalog kata init</span>.</span>
-      @for (k of katas().data; track k.id) {
-        <li ktRow [link]="k.latestVersion ? ['/katas', k.owner, k.name] : null">
-          @if (leadTech(k); as t) { <kt-tech-icon media decorative [value]="t" /> } @else { <kt-icon media name="kata" /> }
-          {{ k.title || k.name }}
-          <span secondary>{{ k.owner }}/{{ k.name }} · {{ k.latestVersion?.version ?? 'draft' }}</span>
-          @if (k.draft) {
-            <kt-badge end>Draft</kt-badge>
-          }
-          @if (count(k); as c) {
-            <span end class="kit-num">{{ c.started }} started · {{ c.passed }} passed</span>
-          }
-        </li>
-      }
-    </kt-list>
-  </kt-section>
-
-  <kt-section heading="Workspaces" icon="workspace" [empty]="workspaces().data?.length === 0">
-    <a ktAction kind="text" icon="add" actions routerLink="/workspaces/new">New workspace</a>
-    <kt-list
-      label="Workspaces"
-      [state]="state(workspaces())"
-      [error]="workspaces().error"
-      [count]="workspaces().data?.length ?? null"
-      (retry)="loadWorkspaces()"
-    >
-      <span empty>No workspaces. <a routerLink="/workspaces/new">Create a workspace</a></span>
-      @for (w of workspaces().data; track w.id) {
-        <li ktRow [link]="['/workspaces', w.id]">
-          {{ w.name }}
-          <span secondary>{{ w.persona.title }} · {{ w.agent.title }}</span>
-          @if (w.outdated) {
-            <kt-badge end tone="warn" icon="warn">Outdated</kt-badge>
-          }
-        </li>
-      }
+      <p foot class="continue-foot">
+        <span class="muted">Showing {{ open().data?.length ?? 0 }} of {{ openTotal() ?? open().data?.length ?? 0 }} open {{ (openTotal() ?? 0) === 1 ? 'attempt' : 'attempts' }}</span>
+      </p>
     </kt-list>
   </kt-section>
 </kt-page>

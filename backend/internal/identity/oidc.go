@@ -109,30 +109,33 @@ type oidcFlow struct {
 	Mode     string `json:"mode"`
 }
 
-// safeReturnTo keeps local paths and, when adminURL is set, absolute URLs on exactly the admin
-// origin (scheme and host with port, no userinfo); anything else (open redirects) becomes "/".
-// The web app mirrors this rule in frontend/projects/shared/src/return-to.ts.
-func safeReturnTo(s, adminURL string) string {
+// safeReturnTo keeps local paths and absolute URLs on exactly one of the given origins (the admin
+// URL and the extra origins: scheme and host with port, no userinfo); anything else (open
+// redirects) becomes "/". Empty origins are ignored. The web app mirrors this rule for the admin
+// URL in frontend/projects/shared/src/return-to.ts.
+func safeReturnTo(s string, origins ...string) string {
 	if strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//") && !strings.HasPrefix(s, `/\`) {
 		if u, err := url.Parse(s); err == nil && u.Scheme == "" && u.Host == "" {
 			return s
 		}
 		return "/"
 	}
-	if adminURL == "" {
-		return "/"
-	}
 	u, err := url.Parse(s)
-	if err != nil || u.User != nil || u.Opaque != "" || !strings.EqualFold(u.Scheme+"://"+u.Host, adminURL) {
+	if err != nil || u.User != nil || u.Opaque != "" {
 		return "/"
 	}
-	return s
+	for _, o := range origins {
+		if o != "" && strings.EqualFold(u.Scheme+"://"+u.Host, o) {
+			return s
+		}
+	}
+	return "/"
 }
 
-// returnURL is where the browser goes after sign-in: a local path on the public site, or an
-// admin-origin URL as it is.
+// returnURL is where the browser goes after sign-in: a local path on the public site (the admin
+// app included, at /admin/…), or a URL on an extra origin as it is.
 func (s *Service) returnURL(returnTo string) string {
-	rt := safeReturnTo(returnTo, s.Cfg.AdminURL)
+	rt := safeReturnTo(returnTo, s.Cfg.ExtraOrigins...)
 	if strings.HasPrefix(rt, "/") {
 		return s.Cfg.PublicURL + rt
 	}
@@ -174,7 +177,7 @@ func (o *OIDC) Start(w http.ResponseWriter, r *http.Request) {
 	state, _ := newToken()
 	nonce, _ := newToken()
 	f := oidcFlow{State: state, Nonce: nonce, Verifier: oauth2.GenerateVerifier(),
-		ReturnTo: safeReturnTo(q.Get("returnTo"), o.s.Cfg.AdminURL), Mode: mode}
+		ReturnTo: safeReturnTo(q.Get("returnTo"), o.s.Cfg.ExtraOrigins...), Mode: mode}
 	b, _ := json.Marshal(f)
 	o.setFlowCookie(w, base64.RawURLEncoding.EncodeToString(b), 600)
 	http.Redirect(w, r, oc.AuthCodeURL(state, oauth2.S256ChallengeOption(f.Verifier), oidc.Nonce(nonce)), http.StatusFound)

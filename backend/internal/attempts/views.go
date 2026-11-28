@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/attempts/aireview"
 )
 
 // The JSON views of design.md Decision 10: camelCase, lists never null.
@@ -11,10 +13,18 @@ import (
 type KataRef struct {
 	Owner string `json:"owner"`
 	Name  string `json:"name"`
-	Title string `json:"title"`
-	// Languages and Tools mirror the version's manifest; lists never null.
-	Languages []string `json:"languages"`
-	Tools     []string `json:"tools"`
+	// Title to EstimatedMinutes mirror the attempted version's manifest; lists never null.
+	Title            string   `json:"title"`
+	Summary          string   `json:"summary"`
+	Languages        []string `json:"languages"`
+	Tools            []string `json:"tools"`
+	Topics           []string `json:"topics"`
+	Difficulty       string   `json:"difficulty"`
+	EstimatedMinutes int      `json:"estimatedMinutes"`
+	// Available: the caller may read the kata (false once its author made it private).
+	Available bool `json:"available"`
+	// HumanReviewers: an active user other than the learner may write the kata; attempt detail only.
+	HumanReviewers *bool `json:"humanReviewers,omitempty"`
 }
 
 type Progress struct {
@@ -36,6 +46,7 @@ type Item struct {
 	StartedAt       time.Time  `json:"startedAt"`
 	LastActivityAt  time.Time  `json:"lastActivityAt"`
 	PassedAt        *time.Time `json:"passedAt"`
+	PassedTrust     *string    `json:"passedTrust"` // self_reported | trusted | reviewer; null unless passed
 	SubmissionCount int        `json:"submissionCount"`
 }
 
@@ -58,6 +69,62 @@ type SubmissionView struct {
 	Commit      string       `json:"commit"`
 	SubmittedAt time.Time    `json:"submittedAt"`
 	Reviews     []ReviewView `json:"reviews"`
+	// ReviewRequest is the submission's most recent review request; attempt detail only, else null.
+	ReviewRequest *RequestView `json:"reviewRequest"`
+	// AIReview is the state of the submission's most recent platform review job; attempt detail
+	// only, null when it has none.
+	AIReview *AIReviewSummary `json:"aiReview"`
+}
+
+// AIReviewSummary is a submission's platform review job as the attempt detail shows it.
+type AIReviewSummary struct {
+	State string         `json:"state"` // queued | running | done | failed
+	JobID uuid.UUID      `json:"jobId"`
+	Error *AIReviewError `json:"error"`
+}
+
+// AIReviewError is a failed job's code and the message the learner reads (design Decision 15).
+type AIReviewError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// RequestView is a review request as the attempt detail shows it.
+type RequestView struct {
+	ID        uuid.UUID  `json:"id"`
+	State     string     `json:"state"`
+	Message   string     `json:"message"`
+	CreatedAt time.Time  `json:"createdAt"`
+	ClosedAt  *time.Time `json:"closedAt"`
+}
+
+func newRequestView(r *ReviewRequest) *RequestView {
+	return &RequestView{ID: r.ID, State: r.State, Message: r.Message, CreatedAt: r.CreatedAt, ClosedAt: r.ClosedAt}
+}
+
+// RequestItem is a review request in a list or as the answer of POST and DELETE.
+type RequestItem struct {
+	RequestView
+	Learner    string            `json:"learner"`
+	Attempt    RequestAttempt    `json:"attempt"`
+	Submission RequestSubmission `json:"submission"`
+	Kata       RequestKata       `json:"kata"`
+}
+
+type RequestAttempt struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+type RequestSubmission struct {
+	ID     uuid.UUID `json:"id"`
+	Number int       `json:"number"`
+}
+
+type RequestKata struct {
+	Owner string `json:"owner"`
+	Name  string `json:"name"`
+	Title string `json:"title"`
 }
 
 type ReviewView struct {
@@ -73,6 +140,7 @@ type ReviewView struct {
 	Summary      string            `json:"summary"`
 	CreatedAt    time.Time         `json:"createdAt"`
 	Deciding     bool              `json:"deciding,omitempty"`
+	Details      *aireview.Details `json:"details"` // server_ai only, else null
 }
 
 func newReviewView(r *Review, reviewer string, total int) ReviewView {
@@ -82,7 +150,7 @@ func newReviewView(r *Review, reviewer string, total int) ReviewView {
 	}
 	return ReviewView{ID: r.ID, SubmissionID: r.SubmissionID, ReviewerKind: r.ReviewerKind, Reviewer: reviewer,
 		Trust: r.ReviewerKind.Trust(), Verdict: r.Verdict, Met: r.ObjectivesMet, Total: total,
-		Objectives: objs, Summary: r.Summary, CreatedAt: r.CreatedAt}
+		Objectives: objs, Summary: r.Summary, CreatedAt: r.CreatedAt, Details: r.Details}
 }
 
 func newSubmissionView(s *Submission, reviews []ReviewView) SubmissionView {

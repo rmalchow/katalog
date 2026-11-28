@@ -17,7 +17,7 @@ type Params struct {
 	Q, Language, Tool, Topic, Difficulty, Owner string
 	MaxMinutes, Limit, Offset                   int
 	ForMe                                       bool
-	Sort                                        string // newest, title or popular; only without Q
+	Sort                                        string // newest, title, popular or stars; only without Q
 }
 
 // maxOffset caps offset paging (design Decision 2): deeper pages re-read every skipped row.
@@ -74,10 +74,10 @@ func parseParams(v url.Values) (Params, error) {
 	}
 	if s := v.Get("sort"); s != "" {
 		switch s {
-		case "newest", "title", "popular":
+		case "newest", "title", "popular", "stars":
 			p.Sort = s
 		default:
-			return p, fmt.Errorf("sort must be newest, title or popular")
+			return p, fmt.Errorf("sort must be newest, title, popular or stars")
 		}
 		if p.Q != "" {
 			return p, fmt.Errorf("sort applies only without q")

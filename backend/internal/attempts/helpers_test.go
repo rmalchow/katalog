@@ -1,6 +1,8 @@
 package attempts
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -31,6 +33,25 @@ type fakeGit struct {
 	fetches    []map[string]string
 	refs       []map[string]string
 	refAnswers []answer
+	trees      map[string][]repos.Entry // rev → entries, for GET …/tree (platform reviews)
+	blobs      map[string][]byte        // object → content, for GET …/blobs/{object}
+}
+
+// setTree serves files (path → content) as the tree of rev, for every repository.
+func (f *fakeGit) setTree(rev string, files map[string]string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.trees == nil {
+		f.trees, f.blobs = map[string][]repos.Entry{}, map[string][]byte{}
+	}
+	var es []repos.Entry
+	for p, c := range files {
+		sum := sha1.Sum([]byte(p + "\x00" + c))
+		id := hex.EncodeToString(sum[:])
+		f.blobs[id] = []byte(c)
+		es = append(es, repos.Entry{Path: p, Mode: "100644", Object: id, Size: int64(len(c))})
+	}
+	f.trees[rev] = es
 }
 
 func (f *fakeGit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -38,6 +59,28 @@ func (f *fakeGit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	if r.Method == http.MethodPut {
 		w.WriteHeader(http.StatusCreated)
+		return
+	}
+	if r.Method == http.MethodGet {
+		switch parts := strings.Split(r.URL.Path, "/"); {
+		case strings.HasSuffix(r.URL.Path, "/tree"):
+			rev := r.URL.Query().Get("rev")
+			es, ok := f.trees[rev]
+			if !ok {
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"commit": rev, "entries": es})
+		case len(parts) > 1 && parts[len(parts)-2] == "blobs":
+			b, ok := f.blobs[parts[len(parts)-1]]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write(b)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
 		return
 	}
 	var body map[string]string

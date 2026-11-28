@@ -1,0 +1,70 @@
+/*
+ * Items separated by a dot in the gap. The dot sits left of its item, so when the line wraps the
+ * dot of the first item on a new line falls outside the left edge and is clipped; an idle save
+ * state (empty) gets no dot.
+ */
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  color: var(--color-text-muted);
+  clip-path: inset(-0.5rem -0.5rem -0.5rem 0);
+}
+.line > span { position: relative; }
+.line > span + span::before { content: '·'; position: absolute; left: calc(var(--space-4) / -2); transform: translateX(-50%); }
+.line > span + span.idle::before { content: none; }
+.save { display: inline-flex; align-items: center; gap: var(--space-1); }
+.tone-ok { color: var(--tone-ok); }
+.tone-bad { color: var(--tone-bad); }
+.req { color: var(--color-danger); }
+
+/* Stepper beside the step; below 48rem the stepper is a "Question 3 of 4" menu above it. */
+.layout { display: grid; grid-template-columns: minmax(0, 16rem) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+.stepper { position: sticky; top: calc(var(--topbar-height) + var(--space-4)); }
+@media (max-width: 48rem) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+  .stepper { position: static; }
+}
+
+.step { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; max-width: 48rem; }
+.step h2 { margin: 0; font-size: var(--font-size-l); }
+.step h2:focus { outline: none; }
+.step h2:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.intro { padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-border); }
+.prompt { margin: 0; }
+.answer { width: 100%; }
+textarea.answer { min-height: 8rem; }
+.count { margin: calc(-1 * var(--space-3)) 0 0; font-size: var(--font-size-s); color: var(--color-text-muted); text-align: right; }
+
+.nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.spacer { flex: 1; }
+.blocked { margin: 0; }
+
+.review { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: 1px solid var(--color-border); border-radius: var(--radius-m); }
+.review > li { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--space-4); }
+.review > li + li { border-top: 1px solid var(--color-border); }
+.review > li.missing { box-shadow: inset 3px 0 0 var(--tone-bad); }
+.review-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.review-label { font-weight: 600; overflow-wrap: anywhere; }
+.review-answer { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.problem { display: flex; align-items: center; gap: var(--space-1); margin: 0; font-size: var(--font-size-s); color: var(--tone-bad); }
+
+/* The fixed notice: the page's own words, never the agent's, on every step. */
+.secrets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-m);
+}
+.secrets p { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; font-weight: 500; }
+.secrets p kt-icon { flex: none; margin-top: 0.2em; color: var(--tone-warn); }
+.footer-action { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-3); }
+.hint { font-size: var(--font-size-s); }

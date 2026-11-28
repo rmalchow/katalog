@@ -54,7 +54,7 @@ func content(files []repos.File, p string) string {
 
 func create(t *testing.T, s *Service, u *identity.User, name string) *View {
 	t.Helper()
-	v, err := s.Create(t.Context(), u, name, "socratic-questioner", "claude-code")
+	v, err := s.Create(t.Context(), u, name, "socratic-questioner", "claude-code", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestWorkspaceCreateRejects(t *testing.T) {
 		{"w3", "socratic-questioner", "cursor", ErrUnknownAgent},
 		{"w4", "claude-code", "claude-code", ErrUnknownPersona},
 	} {
-		if _, err := s.Create(ctx, alice, tc.name, tc.persona, tc.agent); !errors.Is(err, tc.want) {
+		if _, err := s.Create(ctx, alice, tc.name, tc.persona, tc.agent, ""); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
 		}
 		var n int64
@@ -122,14 +122,14 @@ func TestWorkspaceCreateRejects(t *testing.T) {
 	if _, err := s.Repos.Create(ctx, alice, "go-worker-pool-1", repos.KindAttempt, repos.VisibilityPrivate); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Create(ctx, alice, "go-worker-pool-1", "socratic-questioner", "claude-code"); !errors.Is(err, repos.ErrExists) {
+	if _, err := s.Create(ctx, alice, "go-worker-pool-1", "socratic-questioner", "claude-code", ""); !errors.Is(err, repos.ErrExists) {
 		t.Errorf("taken name: %v", err)
 	}
 	var inv *repos.InvalidError
-	if _, err := s.Create(ctx, alice, "Bad_Name", "socratic-questioner", "claude-code"); !errors.As(err, &inv) {
+	if _, err := s.Create(ctx, alice, "Bad_Name", "socratic-questioner", "claude-code", ""); !errors.As(err, &inv) {
 		t.Errorf("invalid name: %v", err)
 	}
-	if _, err := s.Create(ctx, alice, "upper", "KATALOG/socratic-questioner", "katalog/claude-code"); err != nil {
+	if _, err := s.Create(ctx, alice, "upper", "KATALOG/socratic-questioner", "katalog/claude-code", ""); err != nil {
 		t.Errorf("explicit platform owner: %v", err)
 	}
 	if len(f.calls) != 1 {
@@ -140,7 +140,7 @@ func TestWorkspaceCreateRejects(t *testing.T) {
 func TestWorkspaceGenerationFailure(t *testing.T) {
 	s, f, alice := newWorkspaceEnv(t)
 	f.err = repos.ErrGitUnavailable
-	if _, err := s.Create(t.Context(), alice, "ws", "socratic-questioner", "claude-code"); !errors.Is(err, repos.ErrGitUnavailable) {
+	if _, err := s.Create(t.Context(), alice, "ws", "socratic-questioner", "claude-code", ""); !errors.Is(err, repos.ErrGitUnavailable) {
 		t.Fatalf("create: %v", err)
 	}
 	l, err := s.List(t.Context(), alice)

@@ -38,3 +38,45 @@ export function renderMarkdown(md: string, opts: MarkdownOptions = {}): string {
   }
   return marked.parser(tokens);
 }
+
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+// Platform review text (platform-reviews design.md Decision 18): written by a model that may have been
+// talked into it, so nothing in it may load or link anywhere. Images become their alt text (an image URL
+// can carry data out the moment it renders), links their text and target as text (no followable link on a
+// trusted-looking card), raw HTML is shown literally, headings shrink to a strong paragraph and code blocks
+// stay plain. Inline code and emphasis are kept: the reason this is Markdown at all.
+const reviewMarked = new Marked({
+  gfm: true,
+  async: false,
+  renderer: {
+    html(token) {
+      const text = escapeHtml(token.text);
+      return token.block ? `<p>${text}</p>\n` : text;
+    },
+    image(token) {
+      const alt = token.tokens?.length ? this.parser.parseInline(token.tokens, this.parser.textRenderer) : token.text;
+      return escapeHtml(alt);
+    },
+    link(token) {
+      const label = this.parser.parseInline(token.tokens);
+      const plain = this.parser.parseInline(token.tokens, this.parser.textRenderer);
+      return plain === token.href || token.href === `mailto:${plain}` ? label : `${label} (${escapeHtml(token.href)})`;
+    },
+    heading(token) {
+      return `<p><strong>${this.parser.parseInline(token.tokens)}</strong></p>\n`;
+    },
+    code(token) {
+      return `<pre><code>${escapeHtml(token.text)}</code></pre>\n`;
+    },
+  },
+});
+
+/**
+ * Platform review text (summary, comments, reasoning, hints, notes) as restricted Markdown: no images, no
+ * raw HTML, no followable links (see above). Bound only through [innerHTML], like renderMarkdown.
+ */
+export function renderReviewMarkdown(md: string): string {
+  return reviewMarked.parse(md ?? '') as string;
+}

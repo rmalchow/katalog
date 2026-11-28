@@ -54,3 +54,19 @@ func (s *Server) createRepo(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusCreated, createResp{id.String(), true})
 }
+
+// removeRepo handles DELETE /internal/v1/repos/{id}: idempotent removal of the bare repo, 204 also
+// when there is none.
+// ponytail: RemoveAll in place; a failure halfway leaves a broken repo that a repeated DELETE finishes.
+func (s *Server) removeRepo(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "bad_request", "id must be a UUID")
+		return
+	}
+	if err := os.RemoveAll(s.repoPath(id)); err != nil {
+		httpx.Internal(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

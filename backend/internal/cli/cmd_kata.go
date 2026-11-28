@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,6 +45,8 @@ var (
 
 func init() {
 	commands["kata init"] = command{run: runKataInit, usage: "[dir]\twrite a katalog.yaml and README.md to start a kata"}
+	commands["kata star"] = command{run: runKataStar, usage: "<owner>/<name>\tstar a kata and print its number of stars"}
+	commands["kata unstar"] = command{run: runKataStar, usage: "<owner>/<name>\tremove your star from a kata"}
 	commands["kata validate"] = command{run: runKataValidate, usage: "[dir]\tcheck the kata manifest in dir (default .) the way the server does"}
 }
 
@@ -180,5 +183,45 @@ func runKataValidate(c *ctx, args []string) error {
 		return c.printJSON(map[string]any{"valid": true, "file": m.File})
 	}
 	fmt.Fprintf(c.Stdout, "%s is valid: %s, %d objectives (working tree; commit everything before tagging)\n", m.File, m.Title, len(m.Objectives))
+	return nil
+}
+
+// runKataStar serves both kata star and kata unstar; the command name picks PUT or DELETE.
+func runKataStar(c *ctx, args []string) error {
+	cmd, method := "kata star", http.MethodPut
+	if c.name == "kata unstar" {
+		cmd, method = "kata unstar", http.MethodDelete
+	}
+	fs := newFlags(c, cmd)
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return usageErr("%s takes one kata reference <owner>/<name>", cmd)
+	}
+	owner, name, _, err := parseKataRef(pos[0])
+	if err != nil || strings.Contains(pos[0], "@") {
+		return usageErr("invalid kata reference %q: want <owner>/<name> (lowercase)", pos[0])
+	}
+	s, err := c.session(true)
+	if err != nil {
+		return err
+	}
+	var out struct {
+		Stars   int  `json:"stars"`
+		Starred bool `json:"starred"`
+	}
+	if err := s.do(c.Ctx, method, "/api/v1/katas/"+owner+"/"+name+"/star", nil, nil, &out); err != nil {
+		return err
+	}
+	if c.json {
+		return c.printJSON(out)
+	}
+	verb := "Starred"
+	if !out.Starred {
+		verb = "Unstarred"
+	}
+	fmt.Fprintf(c.Stdout, "%s %s/%s: %d %s\n", verb, owner, name, out.Stars, map[bool]string{true: "star", false: "stars"}[out.Stars == 1])
 	return nil
 }

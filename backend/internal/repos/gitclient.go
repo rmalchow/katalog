@@ -42,6 +42,25 @@ func (c *gitClient) create(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+// remove asks the git binary to delete the bare repo for id; removing a missing one succeeds there.
+func (c *gitClient) remove(ctx context.Context, id uuid.UUID) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.baseURL+repoPath(id, ""), nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.secret)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("git remove %s: status %d", id, resp.StatusCode)
+	}
+	return nil
+}
+
 // maxBlob is what the git binary sends at most: 1 MiB + 1 byte, enough for every consumer to see
 // that its own lower limit is exceeded.
 const maxBlob = 1<<20 + 1
@@ -105,13 +124,16 @@ func (c *gitClient) refs(ctx context.Context, id uuid.UUID, prefix string) ([]Re
 	return out, nil
 }
 
-// treeEntry is one line of `git ls-tree -r -l`: Mode as git prints it ("100644", "120000", …).
-type treeEntry struct {
+// Entry is one line of `git ls-tree -r -l`: Mode as git prints it ("100644", "120000", …), Object
+// the blob id (a submodule's commit id), Size in bytes.
+type Entry struct {
 	Path   string `json:"path"`
 	Mode   string `json:"mode"`
 	Object string `json:"object"`
 	Size   int64  `json:"size"`
 }
+
+type treeEntry = Entry
 
 func (c *gitClient) tree(ctx context.Context, id uuid.UUID, rev, quarantine string) (string, []treeEntry, error) {
 	resp, err := c.get(ctx, repoPath(id, "/tree"), quarantineQuery(url.Values{"rev": {rev}}, quarantine))

@@ -3,6 +3,7 @@ package katas
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"strings"
@@ -26,7 +27,10 @@ type Service struct {
 	DB    *gorm.DB
 	Repos *repos.Service
 	git   reader
+	files blobReader // nil: Repos
 	log   *slog.Logger
+
+	reviewItems ReviewItems // the review side of the admin AI submissions list; nil until UseReviewItems
 
 	versionsAdded []func(ctx context.Context, kataID uuid.UUID)
 }
@@ -40,6 +44,8 @@ func (s *Service) OnVersionsAdded(f func(ctx context.Context, kataID uuid.UUID))
 var (
 	ErrForbidden = errors.New("forbidden")
 	ErrNotFound  = errors.New("kata not found")
+	ErrDraft     = errors.New("a draft has no visibility to change; publish a version first")
+	ErrPublished = errors.New("a published kata cannot be deleted; make it private instead")
 )
 
 // New registers the kata publish rule, version-tag protection and the indexing observer on
@@ -92,15 +98,26 @@ func (s *Service) Create(ctx context.Context, actor *identity.User, ownerSegment
 	if err != nil {
 		return nil, err
 	}
-	if err := s.DB.WithContext(ctx).Create(&Kata{Model: db.Model{ID: r.ID}}).Error; err != nil {
+	if _, err := s.ensureKata(ctx, r.ID); err != nil {
 		return nil, err
 	}
 	return r, nil
 }
 
-// ensureKata inserts the katas row for repo id unless it exists; created reports an insert.
+// shortIDDraws bounds the short ids ensureKata tries before giving up (a collision is ~0 likely).
+const shortIDDraws = 5
+
+// ensureKata inserts the katas row for repo id unless it exists; created reports an insert. A short
+// id already taken is drawn again. The conflict target is the key only: a short-id collision must
+// fail, not silently skip the insert.
 func (s *Service) ensureKata(ctx context.Context, id uuid.UUID) (created bool, err error) {
-	res := s.DB.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).
-		Create(&Kata{Model: db.Model{ID: id}})
-	return res.RowsAffected > 0, res.Error
+	for range shortIDDraws {
+		res := s.DB.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoNothing: true}).
+			Create(&Kata{Model: db.Model{ID: id}})
+		if c, ok := db.UniqueViolation(res.Error); ok && c == "katas_short_id_key" {
+			continue
+		}
+		return res.RowsAffected > 0, res.Error
+	}
+	return false, fmt.Errorf("katas: no free short id in %d draws", shortIDDraws)
 }

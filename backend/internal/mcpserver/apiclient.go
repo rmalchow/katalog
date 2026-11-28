@@ -40,17 +40,32 @@ func (e *apiError) Error() string {
 	return s
 }
 
+// defaultTimeout is how long one api call may take unless a tool asks for longer.
+const defaultTimeout = 30 * time.Second
+
 type apiClient struct {
 	base string
-	http *http.Client
+	http *http.Client // no Client.Timeout: every call gets its deadline through its context
+	// timeout is the default per-call limit; waitUnit and waitGrace turn wait_for_questionnaire's and wait_for_review's
+	// `wait` seconds into its limit (wait*waitUnit + waitGrace). Fields so tests can shorten them.
+	timeout, waitUnit, waitGrace time.Duration
 }
 
 func newAPIClient(base string) *apiClient {
-	return &apiClient{base: base, http: &http.Client{Timeout: 30 * time.Second}}
+	return &apiClient{base: base, http: &http.Client{}, timeout: defaultTimeout, waitUnit: time.Second, waitGrace: 10 * time.Second}
 }
 
 // do calls the api with the caller's Authorization header value, verbatim, and returns the JSON object answered.
+// The call is limited to the default timeout.
 func (c *apiClient) do(ctx context.Context, authorization, method, path string, query url.Values, body any) (map[string]any, error) {
+	return c.doWithin(ctx, c.timeout, authorization, method, path, query, body)
+}
+
+// doWithin is do with limit d for this one call. A context that already carries an earlier deadline
+// wins, and the caller's cancellation still aborts the request.
+func (c *apiClient) doWithin(ctx context.Context, d time.Duration, authorization, method, path string, query url.Values, body any) (map[string]any, error) {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)

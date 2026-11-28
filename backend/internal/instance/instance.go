@@ -6,6 +6,8 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"sync"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -59,8 +61,8 @@ type legal struct {
 }
 
 type urls struct {
-	Public string  `json:"public"`
-	Admin  *string `json:"admin"` // null when the admin app is not configured
+	Public string `json:"public"`
+	Admin  string `json:"admin"` // the admin app: <public>/admin (admin-path design.md Decision 3)
 }
 
 type public struct {
@@ -73,15 +75,71 @@ type public struct {
 	CLIVersion    *string `json:"cliVersion"`
 	InstallScript *string `json:"installScript"`
 	URLs          urls    `json:"urls"`
+	Stats         stats   `json:"stats"`
+	// AI is the disclosure block of ai.Service.PublicBlock (ai-provider design.md Decision 18);
+	// omitted only when no hook is set (tests).
+	AI any `json:"ai,omitempty"`
+}
+
+// Option configures Handler.
+type Option func(*options)
+
+type options struct{ ai func(context.Context) any }
+
+// WithAI sets the hook that fills the public "ai" block.
+func WithAI(f func(context.Context) any) Option { return func(o *options) { o.ai = f } }
+
+// LearnerThreshold is the number of active accounts from which the public instance object reports
+// them (landing-story design.md Decision 6): a smaller count never leaves the server.
+const LearnerThreshold = 50
+
+// statsTTL is how long one count is served before it is taken again.
+const statsTTL = 5 * time.Minute
+
+// stats is the public aggregate of the instance: one integer, no per-user data.
+type stats struct {
+	Learners *int64 `json:"learners"` // active accounts; null below LearnerThreshold or when counting failed
+}
+
+// statsCache keeps the last count per process for statsTTL. A failed count is not kept.
+type statsCache struct {
+	mu  sync.Mutex
+	at  time.Time
+	v   stats
+	now func() time.Time
+}
+
+func (c *statsCache) get(ctx context.Context, gdb *gorm.DB) stats {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.at.IsZero() && c.now().Sub(c.at) < statsTTL {
+		return c.v
+	}
+	var n int64
+	if err := gdb.WithContext(ctx).Table("users").Where("status = ?", "active").Count(&n).Error; err != nil {
+		slog.Error("instance: counting learners", "err", err)
+		return stats{}
+	}
+	c.v = stats{}
+	if n >= LearnerThreshold {
+		c.v.Learners = &n
+	}
+	c.at = c.now()
+	return c.v
 }
 
 // Handler serves GET /api/v1/instance, the public part of the settings.
-func Handler(gdb *gorm.DB, cliInstall, publicURL, adminURL string, store downloads.Store) http.Handler {
-	script := publicURL + "/install.sh"
-	u := urls{Public: publicURL}
-	if adminURL != "" {
-		u.Admin = &adminURL
+func Handler(gdb *gorm.DB, cliInstall, publicURL string, store downloads.Store, opts ...Option) http.Handler {
+	return handler(gdb, cliInstall, publicURL, store, &statsCache{now: time.Now}, opts...)
+}
+
+func handler(gdb *gorm.DB, cliInstall, publicURL string, store downloads.Store, cache *statsCache, opts ...Option) http.Handler {
+	var o options
+	for _, f := range opts {
+		f(&o)
 	}
+	script := publicURL + "/install.sh"
+	u := urls{Public: publicURL, Admin: publicURL + "/admin"}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s, err := Get(r.Context(), gdb)
 		if err != nil {
@@ -92,6 +150,10 @@ func Handler(gdb *gorm.DB, cliInstall, publicURL, adminURL string, store downloa
 			Name: s.Name, PasswordAuth: s.PasswordAuth, SelfSignup: s.SelfSignup,
 			Legal:      legal{Imprint: s.ImprintURL, Privacy: s.PrivacyURL},
 			CLIInstall: cliInstall, URLs: u,
+			Stats: cache.get(r.Context(), gdb),
+		}
+		if o.ai != nil {
+			p.AI = o.ai(r.Context())
 		}
 		rel, err := store.Current()
 		if err != nil {

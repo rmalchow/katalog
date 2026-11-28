@@ -1,0 +1,13 @@
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
+h3 { margin: var(--space-3) 0 var(--space-2); font-size: var(--font-size-s); font-weight: 600; }
+// Two columns where both fit, stacked on phones.
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--space-4); }
+.pair > kt-section { min-width: 0; }
+// The streak tile: the last seven days as a row of small bars, active days in ember (colour-accents design.md Decision 7).
+.week { display: flex; gap: 4px; margin-top: var(--space-1); }
+.week i { width: 1.125rem; height: 6px; border-radius: 3px; background: var(--color-surface-hover); }
+.week i.on { background: var(--color-ember); }
+
+/* Continue footer, like kt-more's: "Showing 3 of 7 open attempts" (the link to all of them is the section's action). */
+.continue-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--control-height); margin: 0; }
+.continue-foot .muted { color: var(--color-text-muted); }

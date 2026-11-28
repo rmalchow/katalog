@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, input, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, booleanAttribute, computed, effect, input, signal, viewChild } from '@angular/core';
 import { Action } from '../kit/core/action';
 import { Dialog } from '../kit/data/dialog';
 import { TechIcon } from '../kit/tech/tech-icon';
@@ -63,6 +63,10 @@ const MAX_LINES = 30;
     /* Over MAX_LINES lines the page block scrolls inside a MAX_LINES-line window; the extra bottom padding
        lets the last line clear the fade at the end of the scroll. The lightbox (.box) has no cap. */
     .scroll { position: relative; }
+    /* Uncapped (a whole file): fill the height the parent gives, the code scrolls below the header. */
+    :host([uncapped]) { display: flex; flex-direction: column; min-height: 0; }
+    :host([uncapped]) .scroll { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    :host([uncapped]) pre { flex: 1; min-height: 0; }
     .capped pre { max-height: calc(var(--space-3) + 31.5lh); padding-bottom: 1.5lh; }
     .capped::after { content: ''; position: absolute; inset: auto 0 0; height: 1.5lh; font-size: var(--font-size-m); line-height: 1.5; background: linear-gradient(transparent, var(--color-surface-sunken)); pointer-events: none; }
     .more { display: flex; justify-content: center; padding: var(--space-1); border-top: 1px solid var(--color-border); font-size: var(--font-size-s); }
@@ -73,12 +77,14 @@ export class CodeBlock {
   readonly code = input.required<string>();
   /** The fence word as written (`golang`, `console`), null for an unlabelled fence. */
   readonly language = input<string | null>(null);
+  /** Show every line in the page (a whole file, kt-file-view), not the MAX_LINES window of a Markdown excerpt. */
+  readonly uncapped = input(false, { transform: booleanAttribute });
 
   protected readonly lang = computed(() => codeLanguage(this.language()));
   protected readonly plain = computed(() => splitPlain(this.code()));
   protected readonly html = signal<string[] | null>(null);
   protected readonly lineCount = computed(() => this.plain().length);
-  protected readonly capped = computed(() => this.lineCount() > MAX_LINES);
+  protected readonly capped = computed(() => !this.uncapped() && this.lineCount() > MAX_LINES);
   protected readonly digits = computed(() => String(this.lineCount()).length);
   protected readonly heading = computed(() => (this.lang().label ? `${this.lang().label} code` : 'Code'));
   protected readonly wrap = signal(false);

@@ -28,8 +28,8 @@ func ftOlderVersion(t *testing.T, gdb *gorm.DB, kataID uuid.UUID, f fixture) {
 	}
 	id := newID(t)
 	if err := gdb.Exec(`INSERT INTO kata_versions (id, kata_id, major, minor, patch, commit_sha, manifest,
-		learner_instructions, search_text, created_at, updated_at)
-		VALUES (?, ?, 0, 1, 0, ?, ?::jsonb, ?, ?, now(), now())`,
+		learner_instructions, search_text, created_at, updated_at, published_at)
+		VALUES (?, ?, 0, 1, 0, ?, ?::jsonb, ?, ?, now(), now(), now())`,
 		id, kataID, fmt.Sprintf("%x%08x", id[:], 1), string(mj), f.Readme, m.SearchText()).Error; err != nil {
 		t.Fatal(err)
 	}

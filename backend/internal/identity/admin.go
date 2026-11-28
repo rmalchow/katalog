@@ -32,6 +32,19 @@ type adminItem struct {
 	Providers     []string  `json:"providers"`
 	HasPassword   bool      `json:"hasPassword"`
 	CreatedAt     time.Time `json:"createdAt"`
+	// LastSeenAt: the latest use of a live session, OAuth grant or access token, to within an hour
+	// for sessions (refreshAfter) and a day for tokens; null when none (admin-path design.md Decision 5).
+	LastSeenAt *time.Time `json:"lastSeenAt"`
+	Katas      int        `json:"katas"`    // katas the user owns, drafts included
+	Attempts   int        `json:"attempts"` // the user's attempts
+}
+
+// userStats are the per-user numbers of the admin list, read in one grouped query per page.
+type userStats struct {
+	UserID     uuid.UUID
+	LastSeenAt *time.Time
+	Katas      int
+	Attempts   int
 }
 
 func (s *Service) adminItems(r *http.Request, users []User) ([]adminItem, error) {
@@ -49,23 +62,46 @@ func (s *Service) adminItems(r *http.Request, users []User) ([]adminItem, error)
 	for _, i := range idents {
 		prov[i.UserID] = append(prov[i.UserID], i.Provider)
 	}
+	stats := map[uuid.UUID]userStats{}
+	if len(ids) > 0 {
+		// One grouped scan per page (at most 100 ids); sessions, grants, tokens and repositories are
+		// indexed by user/owner.
+		var rows []userStats
+		err := s.DB.WithContext(r.Context()).Raw(`
+SELECT u.id AS user_id,
+       GREATEST(
+         (SELECT max(updated_at) FROM sessions WHERE user_id = u.id AND expires_at > now()),
+         (SELECT max(last_used_at) FROM oauth_grants WHERE user_id = u.id),
+         (SELECT max(last_used_at) FROM personal_access_tokens WHERE user_id = u.id)
+       ) AS last_seen_at,
+       (SELECT count(*) FROM katas k JOIN repositories r ON r.id = k.id WHERE r.owner_id = u.id) AS katas,
+       (SELECT count(*) FROM attempts a JOIN repositories r ON r.id = a.id WHERE r.owner_id = u.id) AS attempts
+FROM users u WHERE u.id IN ?`, ids).Scan(&rows).Error
+		if err != nil {
+			return nil, err
+		}
+		for _, st := range rows {
+			stats[st.UserID] = st
+		}
+	}
 	items := make([]adminItem, 0, len(users))
 	for _, u := range users {
 		p := prov[u.ID]
 		if p == nil {
 			p = []string{}
 		}
+		st := stats[u.ID]
 		items = append(items, adminItem{u.ID, u.Handle, u.Email, u.EmailVerifiedAt != nil, u.DisplayName,
-			u.Role, u.Status, p, u.PasswordHash != nil, u.CreatedAt})
+			u.Role, u.Status, p, u.PasswordHash != nil, u.CreatedAt, st.LastSeenAt, st.Katas, st.Attempts})
 	}
 	return items, nil
 }
 
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
-// ListUsers: GET /api/v1/admin/users?q=&status=&after=&limit=.
+// ListUsers: GET /api/v1/admin/users?q=&status=&role=&after=|offset=&limit=; with offset also total and nextOffset.
 func (s *Service) ListUsers(w http.ResponseWriter, r *http.Request) {
-	q := s.DB.WithContext(r.Context()).Order("id")
+	q := s.DB.WithContext(r.Context())
 	if term := r.URL.Query().Get("q"); term != "" {
 		if utf8.RuneCountInString(term) > 100 {
 			httpx.Error(w, http.StatusBadRequest, "bad_request", "q must be at most 100 characters")
@@ -82,10 +118,30 @@ func (s *Service) ListUsers(w http.ResponseWriter, r *http.Request) {
 		}
 		q = q.Where("status = ?", st)
 	}
+	if ro := r.URL.Query().Get("role"); ro != "" {
+		if Role(ro) != RoleUser && Role(ro) != RoleAdmin {
+			httpx.Error(w, http.StatusBadRequest, "bad_request", "role must be user or admin")
+			return
+		}
+		q = q.Where("role = ?", ro)
+	}
+	offset := -1 // no offset: cursor paging, no total
+	if o := r.URL.Query().Get("offset"); o != "" {
+		n, err := strconv.Atoi(o)
+		if err != nil || n < 0 {
+			httpx.Error(w, http.StatusBadRequest, "bad_request", "offset must be 0 or more")
+			return
+		}
+		offset = n
+	}
 	if a := r.URL.Query().Get("after"); a != "" {
 		id, err := uuid.Parse(a)
 		if err != nil {
 			httpx.Error(w, http.StatusBadRequest, "bad_request", "after must be a user id")
+			return
+		}
+		if offset >= 0 {
+			httpx.Error(w, http.StatusBadRequest, "bad_request", "after and offset exclude each other")
 			return
 		}
 		q = q.Where("id > ?", id)
@@ -99,8 +155,22 @@ func (s *Service) ListUsers(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
+	page := map[string]any{}
+	if offset >= 0 {
+		var total int64
+		if err := q.Session(&gorm.Session{}).Model(&User{}).Count(&total).Error; err != nil {
+			httpx.Internal(w, err)
+			return
+		}
+		var next *int
+		if offset+limit < int(total) {
+			next = new(offset + limit)
+		}
+		page["total"], page["nextOffset"] = total, next
+		q = q.Offset(offset)
+	}
 	var users []User
-	if err := q.Limit(limit).Find(&users).Error; err != nil {
+	if err := q.Order("id").Limit(limit).Find(&users).Error; err != nil {
 		httpx.Internal(w, err)
 		return
 	}
@@ -109,7 +179,8 @@ func (s *Service) ListUsers(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"users": items})
+	page["users"] = items
+	httpx.WriteJSON(w, http.StatusOK, page)
 }
 
 // GetUser: GET /api/v1/admin/users/{id}.

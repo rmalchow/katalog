@@ -58,7 +58,8 @@ func TestParseOffsetSort(t *testing.T) {
 		{url.Values{"sort": {"newest"}}, ""},
 		{url.Values{"sort": {"title"}}, ""},
 		{url.Values{"sort": {"popular"}}, ""},
-		{url.Values{"sort": {"rating"}}, "sort must be newest, title or popular"},
+		{url.Values{"sort": {"stars"}}, ""},
+		{url.Values{"sort": {"rating"}}, "sort must be newest, title, popular or stars"},
 		{url.Values{"sort": {"title"}, "q": {"channels"}}, "sort applies only without q"},
 		{url.Values{"sort": {"newest"}, "q": {"channels"}}, "sort applies only without q"},
 		{url.Values{"sort": {"title"}, "q": {"   "}}, ""}, // blank q is no q

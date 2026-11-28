@@ -1,6 +1,6 @@
 import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { type MarkdownOptions, renderMarkdown } from './markdown';
+import { type MarkdownOptions, renderMarkdown, renderReviewMarkdown } from './markdown';
 
 @Component({ selector: 'kt-md-host', template: '<div [innerHTML]="html()"></div>' })
 class Host {
@@ -61,5 +61,56 @@ describe('renderMarkdown', () => {
     expect(a.getAttribute('href')).toContain('https://example.org/');
     expect(a.getAttribute('rel')).toBe('noopener noreferrer');
     expect(a.getAttribute('target')).toBe('_blank');
+  });
+});
+
+describe('renderReviewMarkdown', () => {
+  function review(md: string): HTMLElement {
+    const f = TestBed.createComponent(Host);
+    f.componentRef.setInput('html', renderReviewMarkdown(md));
+    f.detectChanges();
+    return f.nativeElement.querySelector('div');
+  }
+
+  it('shows an image as its alt text only', () => {
+    const el = review('See ![chart](https://evil.example/c.png?d=secret) here');
+    expect(el.querySelector('img')).toBeNull();
+    expect(el.textContent?.trim()).toBe('See chart here');
+    expect(el.innerHTML).not.toContain('evil.example');
+  });
+
+  it('shows raw HTML literally', () => {
+    const el = review('Inline <a href="https://evil.example">x</a> and\n\n<img src=x onerror=alert(1)>');
+    expect(el.querySelector('a')).toBeNull();
+    expect(el.querySelector('img')).toBeNull();
+    expect(el.textContent).toContain('<a href="https://evil.example">x</a>');
+    expect(el.textContent).toContain('<img src=x onerror=alert(1)>');
+  });
+
+  it('shows a link as its text and target, an autolink once', () => {
+    const el = review('Read [docs](https://go.dev/blog/pipelines), <https://go.dev/doc> or https://go.dev/ref.');
+    expect(el.querySelector('a')).toBeNull();
+    expect(el.textContent?.trim()).toBe('Read docs (https://go.dev/blog/pipelines), https://go.dev/doc or https://go.dev/ref.');
+  });
+
+  it('turns a heading into a strong paragraph', () => {
+    const el = review('# Verdict\n\nText');
+    expect(el.querySelector('h1, h2, h3, h4, h5, h6')).toBeNull();
+    expect(el.querySelector('p > strong')?.textContent).toBe('Verdict');
+  });
+
+  it('keeps inline code and emphasis', () => {
+    const el = review('Watch `ctx.Done()` in the **feeder** and _here_.');
+    expect(el.querySelector('code')?.textContent).toBe('ctx.Done()');
+    expect(el.querySelector('strong')?.textContent).toBe('feeder');
+    expect(el.querySelector('em')?.textContent).toBe('here');
+  });
+
+  it('keeps code blocks plain, markup inside shown literally', () => {
+    const el = review('```go\n</code><script>alert(1)</script>\n```');
+    expect(el.querySelector('script')).toBeNull();
+    const code = el.querySelector('pre > code')!;
+    expect(code.hasAttribute('class')).toBe(false);
+    expect(code.textContent).toContain('</code><script>alert(1)</script>');
   });
 });

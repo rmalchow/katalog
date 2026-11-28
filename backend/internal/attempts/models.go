@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"gitlab.rand0m.me/share/katalog/backend/internal/attempts/aireview"
 	"gitlab.rand0m.me/share/katalog/backend/internal/db"
 )
 
@@ -43,6 +44,7 @@ type Attempt struct {
 	Status        Status
 	ObjectivesMet int
 	PassedAt      *time.Time
+	PassedTrust   *string // trust of the highest-ranked passing deciding review; nil unless passed
 }
 
 func (Attempt) TableName() string { return "attempts" }
@@ -67,13 +69,15 @@ type ObjectiveResult struct {
 // Review is one reviewer's judgement of one submission.
 type Review struct {
 	db.Model
-	SubmissionID  uuid.UUID `gorm:"type:uuid"`
-	ReviewerID    uuid.UUID `gorm:"type:uuid"`
+	SubmissionID  uuid.UUID  `gorm:"type:uuid"`
+	ReviewerID    *uuid.UUID `gorm:"type:uuid"` // nil for server_ai: the platform reviewed it
 	ReviewerKind  ReviewerKind
 	Verdict       Verdict
 	Objectives    []ObjectiveResult `gorm:"serializer:json;type:jsonb"`
 	ObjectivesMet int
 	Summary       string
+	Details       *aireview.Details `gorm:"serializer:json;type:jsonb"` // server_ai only
+	AIJobID       *uuid.UUID        `gorm:"column:ai_job_id;type:uuid"`
 }
 
 func (Review) TableName() string { return "reviews" }
@@ -92,6 +96,8 @@ func (k ReviewerKind) Trust() string {
 func (k ReviewerKind) rank() int {
 	switch k {
 	case ReviewerHuman:
+		return 3
+	case ReviewerServerAI:
 		return 2
 	case ReviewerAI:
 		return 1

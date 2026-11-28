@@ -61,7 +61,6 @@ export class SigninPage {
     password: ['', Validators.required],
   });
   protected readonly name = computed(() => this.info.instance()?.name ?? '');
-  private readonly adminUrl = computed(() => this.info.instance()?.urls?.admin ?? null);
   protected readonly passwordAuth = computed(() => this.info.instance()?.passwordAuth === true);
   protected readonly selfSignup = computed(() => this.info.instance()?.selfSignup === true);
   protected readonly providers = signal<Provider[]>([]);
@@ -72,7 +71,7 @@ export class SigninPage {
   constructor() {
     this.info.providers().then((p) => this.providers.set(p), () => undefined); // no providers on failure
     effect(() => {
-      if (this.session.me() && !this.error()) this.location.assign(safeReturnTo(this.returnTo(), this.adminUrl()));
+      if (this.session.me() && !this.error()) this.location.assign(safeReturnTo(this.returnTo()));
     });
   }
 
@@ -87,7 +86,7 @@ export class SigninPage {
     this.resent.set(false);
     try {
       await this.api.post('/api/v1/auth/login', this.form.getRawValue());
-      this.location.assign(safeReturnTo(this.returnTo(), this.adminUrl()));
+      this.location.assign(safeReturnTo(this.returnTo()));
     } catch (e) {
       this.failure.set(e instanceof ApiError ? e : new ApiError(0, 'unavailable', ''));
     } finally {

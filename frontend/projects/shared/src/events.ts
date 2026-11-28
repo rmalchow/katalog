@@ -10,6 +10,12 @@ export type LiveEvent = {
   version?: string;
   workspace?: string;
   user?: string;
+  notification?: string;
+  questionnaire?: string;
+  question?: string;
+  /** ai.job.updated of a kata check (kata-checks Decision 3): the kata's id, which survives a rename, and the check. */
+  kataId?: string;
+  check?: string;
 };
 
 /** The part of `EventSource` the service uses; tests provide a fake through `EVENT_SOURCE`. */
@@ -31,11 +37,15 @@ export const EVENT_SOURCE = new InjectionToken<(url: string) => EventSourceLike 
 });
 
 const STREAM_URL = '/api/v1/events';
+const FOLLOW_URL = '/api/v1/events?follow=1';
 const WINDOW = 300;
 const HINT_AFTER = 10_000;
 const BACKOFF_MIN = 1_000;
 const BACKOFF_MAX = 60_000;
 const CLOSED = 2; // EventSource.CLOSED
+
+/** A `navigate` event of a following stream (follow-agent design.md Decision 6). */
+export type NavigateEvent = { path: string; label: string; client: string | null };
 
 interface Sub {
   types: readonly string[];
@@ -59,6 +69,8 @@ export class Events {
   private readonly doc = inject(DOCUMENT);
   private readonly subs = new Set<Sub>();
   private readonly hint = signal(false);
+  private readonly following = signal(false);
+  private readonly navigateCbs = new Set<(e: NavigateEvent) => void>();
 
   private wanted = false;
   private source: EventSourceLike | null = null;
@@ -70,6 +82,9 @@ export class Events {
 
   /** True after 10 s without an open stream while one is wanted; drives the "Reconnecting…" hint. */
   readonly reconnecting = this.hint.asReadonly();
+
+  /** Whether the stream is (to be) opened with `?follow=1` (follow-agent design.md Decision 6). */
+  readonly follow = this.following.asReadonly();
 
   constructor() {
     effect(() => {
@@ -116,6 +131,30 @@ export class Events {
     };
   }
 
+  /**
+   * Switches between a normal and a following stream; reconnects at once when a stream is open or
+   * wanted. Sign-out does not reset it: `FollowAgent` (www) owns that (follow-agent design.md Decision 6).
+   */
+  setFollow(on: boolean): void {
+    if (this.following() === on) return;
+    this.following.set(on);
+    if (!this.wanted) return;
+    this.source?.close();
+    this.source = null;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    this.connect();
+  }
+
+  /**
+   * Calls `cb` for every `navigate` event: not coalesced, not deferred in hidden tabs, never for
+   * `hello`. The returned function ends it (follow-agent design.md Decision 6).
+   */
+  onNavigate(cb: (e: NavigateEvent) => void): () => void {
+    this.navigateCbs.add(cb);
+    return () => this.navigateCbs.delete(cb);
+  }
+
   private want(): void {
     if (this.wanted) return;
     this.wanted = true;
@@ -136,7 +175,7 @@ export class Events {
 
   private connect(): void {
     this.retryTimer = undefined;
-    const source = this.create(STREAM_URL);
+    const source = this.create(this.following() ? FOLLOW_URL : STREAM_URL);
     if (!source) {
       this.stop();
       return;
@@ -145,6 +184,7 @@ export class Events {
     this.listened = new Set();
     this.listen('hello');
     this.listen('session.ended');
+    this.listen('navigate');
     for (const s of this.subs) s.types.forEach((t) => this.listen(t));
     source.onerror = () => {
       if (this.source !== source) return;
@@ -179,6 +219,10 @@ export class Events {
       void this.session.load();
       return;
     }
+    if (type === 'navigate') {
+      this.navigate(data);
+      return;
+    }
     let e: LiveEvent;
     try {
       e = { ...JSON.parse(String(data)), type };
@@ -190,6 +234,28 @@ export class Events {
         if (s.types.includes(type) && s.match(e)) this.trigger(s);
       } catch {
         // a throwing match is the page's bug; it must not stop the other subscriptions
+      }
+    }
+  }
+
+  private navigate(data: unknown): void {
+    let d: { path?: unknown; label?: unknown; client?: unknown };
+    try {
+      d = JSON.parse(String(data));
+    } catch {
+      return;
+    }
+    if (typeof d?.path !== 'string') return;
+    const e: NavigateEvent = {
+      path: d.path,
+      label: typeof d.label === 'string' ? d.label : '',
+      client: typeof d.client === 'string' && d.client ? d.client : null,
+    };
+    for (const cb of this.navigateCbs) {
+      try {
+        cb(e);
+      } catch {
+        // a throwing callback must not stop the others
       }
     }
   }

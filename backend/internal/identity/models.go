@@ -45,10 +45,12 @@ type User struct {
 	Email             *string
 	EmailVerifiedAt   *time.Time
 	DisplayName       string
+	Tagline           string
 	PasswordHash      *string
 	Role              Role
 	Status            Status
 	ProfileVisibility *Visibility
+	ShowActivity      bool `gorm:"default:true"` // activity on the profile; the column defaults to true
 }
 
 func (User) TableName() string { return "users" }

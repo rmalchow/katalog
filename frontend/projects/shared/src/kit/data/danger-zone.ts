@@ -11,6 +11,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { Action } from '../core/action';
+import { CONFIRM_ALIGN } from '../core/confirm';
 import { Section } from '../core/section';
 
 /**
@@ -76,10 +77,15 @@ export class DangerZone {
   }
 }
 
-/** <kt-danger-op heading="Disable account" text="…"><kt-confirm …/></kt-danger-op>: one operation in a danger zone. */
+/**
+ * <kt-danger-op heading="Disable account" text="…"><kt-confirm …/></kt-danger-op>: one operation in a
+ * danger zone. Its controls sit at the right edge, so a kt-confirm in it arms as [Cancel] [✓ …]: the
+ * confirm button lands under the pointer, not Cancel.
+ */
 @Component({
   selector: 'kt-danger-op',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [{ provide: CONFIRM_ALIGN, useValue: 'end' }],
   template: `
     <div class="text">
       <h3>{{ heading() }}</h3>

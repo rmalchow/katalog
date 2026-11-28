@@ -6,12 +6,15 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/httpx"
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
+	"gitlab.rand0m.me/share/katalog/backend/internal/listing"
 	"gitlab.rand0m.me/share/katalog/backend/internal/repos"
 )
 
@@ -26,6 +29,8 @@ func fail(w http.ResponseWriter, err error) bool {
 	switch {
 	case err == nil:
 		return false
+	case errors.Is(err, ErrInvalidObjective):
+		badRequest(w, ErrInvalidObjective.Error())
 	case errors.Is(err, ErrUnknownPersona):
 		httpx.Error(w, http.StatusBadRequest, "unknown_persona", "unknown persona")
 	case errors.Is(err, ErrUnknownAgent):
@@ -92,9 +97,10 @@ func (h *Handlers) Persona(w http.ResponseWriter, r *http.Request) {
 // Create: POST /api/v1/workspaces.
 func (h *Handlers) Create(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name    string `json:"name"`
-		Persona string `json:"persona"`
-		Agent   string `json:"agent"`
+		Name      string `json:"name"`
+		Persona   string `json:"persona"`
+		Agent     string `json:"agent"`
+		Objective string `json:"objective"`
 	}
 	if err := httpx.ReadJSON(w, r, &req); err != nil {
 		badRequest(w, err.Error())
@@ -105,24 +111,76 @@ func (h *Handlers) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, _ := identity.UserFrom(r.Context())
-	v, err := h.S.Create(r.Context(), u, req.Name, req.Persona, req.Agent)
+	v, err := h.S.Create(r.Context(), u, req.Name, req.Persona, req.Agent, req.Objective)
 	if !fail(w, err) {
 		httpx.WriteJSON(w, http.StatusCreated, newWorkspaceJSON(v, false))
 	}
 }
 
-// List: GET /api/v1/workspaces.
+// List: GET /api/v1/workspaces, newest first, narrowed by ?q and ?outdated and paged by ?offset and
+// ?limit (unpaged without limit, so the CLI's plain request still gets every workspace).
+// ponytail: filters and pages in memory, because outdated is a Go digest and a user owns a handful of
+// workspaces; filtering the stored columns in SQL is the upgrade if lists ever grow large.
 func (h *Handlers) List(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	text, outdated := q.Get("q"), q.Get("outdated")
+	if utf8.RuneCountInString(text) > 500 {
+		badRequest(w, "q must be at most 500 characters")
+		return
+	}
+	if outdated != "" && outdated != "true" && outdated != "false" {
+		badRequest(w, "outdated must be true or false")
+		return
+	}
+	offset, limit := 0, -1
+	if s := q.Get("offset"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 0 {
+			badRequest(w, "offset must be 0 or more")
+			return
+		}
+		offset = n
+	}
+	if s := q.Get("limit"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 1 || n > 100 {
+			badRequest(w, "limit must be 1 to 100")
+			return
+		}
+		limit = n
+	}
 	u, _ := identity.UserFrom(r.Context())
 	vs, err := h.S.List(r.Context(), u)
 	if fail(w, err) {
 		return
 	}
+	words := listing.Words(text)
 	out := make([]workspaceJSON, 0, len(vs))
 	for i := range vs {
-		out = append(out, newWorkspaceJSON(&vs[i], false))
+		v := &vs[i]
+		hay := strings.ToLower(strings.Join([]string{v.Name, v.Objective, v.Persona.Name, v.Persona.Title, v.Agent.Name, v.Agent.Title}, " "))
+		if outdated != "" && (outdated == "true") != v.Outdated || !allIn(words, hay) {
+			continue
+		}
+		out = append(out, newWorkspaceJSON(v, false))
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"workspaces": out})
+	total := len(out)
+	out = out[min(offset, total):]
+	var next *int
+	if limit >= 0 && offset+limit < total {
+		out, next = out[:limit], new(offset+limit)
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"workspaces": out, "total": total, "nextOffset": next})
+}
+
+// allIn reports whether every word occurs case-insensitively in the lower-cased hay.
+func allIn(words []string, hay string) bool {
+	for _, w := range words {
+		if !strings.Contains(hay, strings.ToLower(w)) {
+			return false
+		}
+	}
+	return true
 }
 
 // Get: GET /api/v1/workspaces/{id}.
@@ -136,6 +194,45 @@ func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) {
 	v, err := h.S.Get(r.Context(), u, id)
 	if !fail(w, err) {
 		httpx.WriteJSON(w, http.StatusOK, newWorkspaceJSON(v, false))
+	}
+}
+
+// Update: PATCH /api/v1/workspaces/{id}; the body must carry objective, the only editable field
+// (design.md Decision 4).
+func (h *Handlers) Update(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		httpx.NotFound(w, r)
+		return
+	}
+	var req struct {
+		Objective *string `json:"objective"`
+	}
+	if err := httpx.ReadJSON(w, r, &req); err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	if req.Objective == nil {
+		badRequest(w, "objective is required")
+		return
+	}
+	u, _ := identity.UserFrom(r.Context())
+	v, err := h.S.SetObjective(r.Context(), u, id, *req.Objective)
+	if !fail(w, err) {
+		httpx.WriteJSON(w, http.StatusOK, newWorkspaceJSON(v, false))
+	}
+}
+
+// Delete: DELETE /api/v1/workspaces/{id}; 204 (design.md Decision 5).
+func (h *Handlers) Delete(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		httpx.NotFound(w, r)
+		return
+	}
+	u, _ := identity.UserFrom(r.Context())
+	if !fail(w, h.S.Delete(r.Context(), u, id)) {
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 

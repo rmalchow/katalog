@@ -14,7 +14,7 @@ var segmentRE = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 // route is a parsed smart HTTP request: /git/<owner>/<name>[.git]/<rest>.
 type route struct {
 	owner, name, rest string
-	write             bool
+	dotGit, write     bool // dotGit: the name carried the .git suffix
 }
 
 // parseRoute accepts exactly the four smart HTTP requests; anything else is not matched.
@@ -23,7 +23,7 @@ func parseRoute(method, path, service string) (route, bool) {
 	if !strings.HasPrefix(path, "/git/") || len(p) < 3 || len(p) > 4 {
 		return route{}, false
 	}
-	rt := route{owner: p[0], name: strings.TrimSuffix(p[1], ".git"), rest: strings.Join(p[2:], "/")}
+	rt := route{owner: p[0], name: strings.TrimSuffix(p[1], ".git"), rest: strings.Join(p[2:], "/"), dotGit: strings.HasSuffix(p[1], ".git")}
 	if len(rt.owner) < 2 || len(rt.owner) > 39 || !segmentRE.MatchString(rt.owner) ||
 		len(rt.name) > 100 || !segmentRE.MatchString(rt.name) {
 		return route{}, false
@@ -84,8 +84,28 @@ func (s *Server) gitHandler() http.Handler {
 			return
 		}
 		repoID, canWrite, err := s.api().access(ctx, userID, rt.owner, rt.name)
+		var rd *redirectError
+		outcome := "ok"
+		if errors.As(err, &rd) && r.Method == http.MethodPost {
+			// git applies a redirect only to a request's first attempt: when info/refs went out
+			// anonymously (401), was retried with credentials and then got our 302, git (2.56) sends
+			// the POST to the old name anyway. Serve it as for the current name, with the access
+			// (read, or write for receive-pack) checked again on that name.
+			repoID, canWrite, err = s.api().access(ctx, userID, rd.owner, rd.name)
+			rd, outcome = nil, "redirect-served"
+		}
 		switch {
-		case errors.Is(err, errNotFound):
+		case errors.As(err, &rd) && r.Method == http.MethodGet:
+			// git follows the 302 of info/refs on a first attempt and sends the POST to the new base
+			// URL, printing "warning: redirecting to …".
+			loc := "/git/" + rd.owner + "/" + rd.name
+			if rt.dotGit {
+				loc += ".git"
+			}
+			w.Header().Set("Location", loc+"/"+rt.rest+"?"+r.URL.RawQuery)
+			answer(http.StatusFound, "repository renamed", "redirect")
+			return
+		case errors.Is(err, errNotFound), rd != nil:
 			answer(http.StatusNotFound, "repository not found", "not found")
 			return
 		case err != nil:
@@ -96,7 +116,7 @@ func (s *Server) gitHandler() http.Handler {
 			answer(http.StatusForbidden, "you may not push to this repository", "no write permission")
 			return
 		}
-		answer(http.StatusOK, "", "ok")
+		answer(http.StatusOK, "", outcome)
 
 		r2 := r.Clone(ctx)
 		r2.URL.Path, r2.URL.RawPath = "/"+repoID.String()+".git/"+rt.rest, ""

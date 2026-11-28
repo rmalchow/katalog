@@ -8,6 +8,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** JSON paths of the offending fields (`error.fields`, e.g. invalid_settings); empty when none. */
+    readonly fields: readonly string[] = [],
   ) {
     super(message);
   }
@@ -15,9 +17,10 @@ export class ApiError extends Error {
 
 /** Every non-2xx response as ApiError; anything that is not the api's envelope is `unavailable`. */
 export function toApiError(res: HttpErrorResponse): ApiError {
-  const e = (res.error as { error?: { code?: unknown; message?: unknown } } | null)?.error;
+  const e = (res.error as { error?: { code?: unknown; message?: unknown; fields?: unknown } } | null)?.error;
   if (e && typeof e.code === 'string' && typeof e.message === 'string') {
-    return new ApiError(res.status, e.code, e.message);
+    const fields = Array.isArray(e.fields) ? e.fields.filter((f): f is string => typeof f === 'string') : [];
+    return new ApiError(res.status, e.code, e.message, fields);
   }
   return new ApiError(res.status, 'unavailable', 'The service is not reachable. Try again in a moment.');
 }
@@ -48,6 +51,10 @@ export class ApiClient {
 
   patch<T>(url: string, body: unknown): Promise<T> {
     return this.send(this.http.patch<T>(url, body));
+  }
+
+  put<T = null>(url: string, body: unknown = {}): Promise<T> {
+    return this.send(this.http.put<T>(url, body));
   }
 
   delete<T = null>(url: string): Promise<T> {
