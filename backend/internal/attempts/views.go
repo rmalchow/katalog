@@ -48,6 +48,7 @@ type Item struct {
 	PassedAt        *time.Time `json:"passedAt"`
 	PassedTrust     *string    `json:"passedTrust"` // self_reported | trusted | reviewer; null unless passed
 	SubmissionCount int        `json:"submissionCount"`
+	AbandonedAt     *time.Time `json:"abandonedAt"` // null unless the learner abandoned it
 }
 
 type ObjectiveStatus struct {

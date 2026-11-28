@@ -137,13 +137,13 @@ func (s *Service) remind(ctx context.Context) error {
 	}
 }
 
-// dueUsers is the next batch of users after `after` with an open attempt idle since cutoff and no
+// dueUsers is the next batch of users after `after` with an open, not abandoned attempt idle since cutoff and no
 // reminder with key yet, leaving out those who turned both channels of the type off.
 func (s *Service) dueUsers(ctx context.Context, after uuid.UUID, cutoff time.Time, key string) ([]uuid.UUID, error) {
 	var users []uuid.UUID
 	err := s.DB.WithContext(ctx).Raw(`SELECT ar.owner_id
 		FROM attempts a JOIN repositories ar ON ar.id = a.id JOIN users u ON u.id = ar.owner_id
-		WHERE a.status <> ? AND u.status = 'active' AND ar.owner_id > ?
+		WHERE a.status <> ? AND a.abandoned_at IS NULL AND u.status = 'active' AND ar.owner_id > ?
 		  AND GREATEST(a.updated_at, ar.pushed_at) <= ?
 		  AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = ar.owner_id AND n.idempotency_key = ?)
 		  AND NOT EXISTS (SELECT 1 FROM notification_preferences p
@@ -153,7 +153,7 @@ func (s *Service) dueUsers(ctx context.Context, after uuid.UUID, cutoff time.Tim
 	return users, err
 }
 
-// remindUser notifies user of their open attempts idle since cutoff, most recent activity first.
+// remindUser notifies user of their open, not abandoned attempts idle since cutoff, most recent activity first.
 func remindUser(ctx context.Context, tx *gorm.DB, user uuid.UUID, cutoff time.Time, key string) error {
 	var rows []struct {
 		ID           uuid.UUID
@@ -165,7 +165,7 @@ func remindUser(ctx context.Context, tx *gorm.DB, user uuid.UUID, cutoff time.Ti
 	if err := tx.WithContext(ctx).Raw(`SELECT a.id, ar.name, a.status, a.objectives_met AS met, v.manifest,
 			GREATEST(a.updated_at, ar.pushed_at) AS last_activity
 		FROM attempts a JOIN repositories ar ON ar.id = a.id JOIN kata_versions v ON v.id = a.kata_version_id
-		WHERE ar.owner_id = ? AND a.status <> ? AND GREATEST(a.updated_at, ar.pushed_at) <= ?
+		WHERE ar.owner_id = ? AND a.status <> ? AND a.abandoned_at IS NULL AND GREATEST(a.updated_at, ar.pushed_at) <= ?
 		ORDER BY last_activity DESC, a.id DESC`, user, StatusPassed, cutoff).Scan(&rows).Error; err != nil {
 		return err
 	}

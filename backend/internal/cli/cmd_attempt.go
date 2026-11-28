@@ -19,7 +19,7 @@ import (
 
 func init() {
 	commands["search"] = command{run: runSearch, usage: "[words...]\tsearch the kata catalogue"}
-	commands["attempts"] = command{run: runAttempts, usage: "\tlist your attempts (open ones by default)"}
+	commands["attempts"] = command{run: runAttempts, usage: "\tlist your attempts (open ones by default; --abandoned: the abandoned ones)"}
 	commands["start"] = command{run: runStart, usage: "<owner>/<kata>[@<version>]\tstart an attempt and clone it"}
 	commands["resume"] = command{run: runResume, usage: "<attempt>\tclone or update one of your attempts and show its status"}
 	commands["submit"] = command{run: runSubmit, usage: "\tpush the attempt's branch and submit HEAD (run inside the attempt folder)"}
@@ -45,8 +45,10 @@ type attemptItem struct {
 		Met   int `json:"met"`
 		Total int `json:"total"`
 	} `json:"progress"`
-	LastActivityAt time.Time `json:"lastActivityAt"`
-	PassedTrust    *string   `json:"passedTrust"` // self_reported | trusted | reviewer; null unless passed
+	LastActivityAt  time.Time  `json:"lastActivityAt"`
+	PassedTrust     *string    `json:"passedTrust"` // self_reported | trusted | reviewer; null unless passed
+	SubmissionCount int        `json:"submissionCount"`
+	AbandonedAt     *time.Time `json:"abandonedAt"` // null unless abandoned (hidden from the default listing)
 }
 
 type attemptDetail struct {
@@ -230,6 +232,7 @@ func runAttempts(c *ctx, args []string) error {
 	fs := newFlags(c, "attempts")
 	all := fs.Bool("all", false, "list open and completed attempts")
 	completed := fs.Bool("completed", false, "list passed attempts only")
+	abandoned := fs.Bool("abandoned", false, "list abandoned attempts only (restore one with katalog attempt restore <name>)")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -240,8 +243,12 @@ func runAttempts(c *ctx, args []string) error {
 	if *all && *completed {
 		return usageErr("--all and --completed exclude each other")
 	}
-	state, empty := "open", "no open attempts"
+	state, empty, which := "open", "no open attempts", ""
 	switch {
+	case *abandoned && (*all || *completed):
+		return usageErr("--abandoned lists every abandoned attempt; leave out --all and --completed")
+	case *abandoned:
+		state, empty, which = "", "no abandoned attempts", "only"
 	case *all:
 		state, empty = "", "no attempts"
 	case *completed:
@@ -251,7 +258,7 @@ func runAttempts(c *ctx, args []string) error {
 	if err != nil {
 		return err
 	}
-	raw, items, err := listAttempts(s, state)
+	raw, items, err := listAttempts(s, state, which)
 	if err != nil {
 		return err
 	}
@@ -285,11 +292,15 @@ func runAttempts(c *ctx, args []string) error {
 	return nil
 }
 
-// listAttempts is GET /api/v1/attempts; state "" lists all.
-func listAttempts(s *session, state string) (json.RawMessage, []attemptItem, error) {
-	var q url.Values
+// listAttempts is GET /api/v1/attempts; state "" lists all; abandoned is the api's parameter ("":
+// abandoned attempts left out, "include", "only").
+func listAttempts(s *session, state, abandoned string) (json.RawMessage, []attemptItem, error) {
+	q := url.Values{}
 	if state != "" {
-		q = url.Values{"state": {state}}
+		q.Set("state", state)
+	}
+	if abandoned != "" {
+		q.Set("abandoned", abandoned)
 	}
 	var raw json.RawMessage
 	if err := s.do(s.c.Ctx, http.MethodGet, "/api/v1/attempts", q, nil, &raw); err != nil {
@@ -304,9 +315,9 @@ func listAttempts(s *session, state string) (json.RawMessage, []attemptItem, err
 	return raw, res.Attempts, nil
 }
 
-// findAttempt is the caller's attempt by repository name or id.
+// findAttempt is the caller's attempt by repository name or id, abandoned ones included.
 func (c *ctx) findAttempt(s *session, ref string) (attemptItem, error) {
-	_, items, err := listAttempts(s, "")
+	_, items, err := listAttempts(s, "", "include")
 	if err != nil {
 		return attemptItem{}, err
 	}
@@ -365,7 +376,7 @@ func (c *ctx) attemptHere(s *session) (attemptItem, string, error) {
 	if owner != s.entry.Handle {
 		return attemptItem{}, "", failErr("not_in_attempt", "this is %s's attempt; only the learner can submit", owner)
 	}
-	_, items, err := listAttempts(s, "")
+	_, items, err := listAttempts(s, "", "include")
 	if err != nil {
 		return attemptItem{}, "", err
 	}

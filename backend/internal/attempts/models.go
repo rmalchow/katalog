@@ -44,7 +44,8 @@ type Attempt struct {
 	Status        Status
 	ObjectivesMet int
 	PassedAt      *time.Time
-	PassedTrust   *string // trust of the highest-ranked passing deciding review; nil unless passed
+	PassedTrust   *string    // trust of the highest-ranked passing deciding review; nil unless passed
+	AbandonedAt   *time.Time // set while the learner has abandoned (hidden) the attempt
 }
 
 func (Attempt) TableName() string { return "attempts" }

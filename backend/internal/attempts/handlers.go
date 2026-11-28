@@ -87,6 +87,7 @@ type itemRow struct {
 	PassedAt                     *time.Time
 	PassedTrust                  *string
 	SubmissionCount              int
+	AbandonedAt                  *time.Time
 }
 
 // rows lists attempts matching where (over a, ar, kr), newest activity first unless order is set.
@@ -95,7 +96,7 @@ func (h *Handlers) rows(r *http.Request, where, order string, limit any, offset 
 	var out []itemRow
 	err := h.S.DB.WithContext(r.Context()).Raw(`SELECT a.id, ar.owner_id AS learner_id, lu.handle AS learner, COALESCE(ku.handle, ?) AS kata_owner,
 			kr.name AS kata_name, kr.owner_id AS kata_owner_id, kr.visibility AS kata_visibility, v.major, v.minor, v.patch, v.manifest, ar.name, a.status, a.objectives_met,
-			a.created_at AS started_at, GREATEST(a.updated_at, ar.pushed_at) AS last_activity_at, a.passed_at, a.passed_trust,
+			a.created_at AS started_at, GREATEST(a.updated_at, ar.pushed_at) AS last_activity_at, a.passed_at, a.passed_trust, a.abandoned_at,
 			(SELECT count(*) FROM submissions s WHERE s.attempt_id = a.id) AS submission_count`+attemptsFrom+`
 		JOIN users lu ON lu.id = ar.owner_id
 		WHERE `+where+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(append([]any{repos.PlatformOwner}, args...), limit, offset)...).
@@ -122,11 +123,21 @@ var attemptOrders = map[string]string{
 }
 
 // attemptFilter is the WHERE clause (without the keyword) over attemptsFrom of the attempts of
-// learnerID that GET /api/v1/attempts lists for the filters in qp: state, status, the attempted
-// version's language, tool, topic, difficulty and maxMinutes, the kata's owner and q.
+// learnerID that GET /api/v1/attempts lists for the filters in qp: abandoned, state, status, the
+// attempted version's language, tool, topic, difficulty and maxMinutes, the kata's owner and q.
 func attemptFilter(learnerID uuid.UUID, qp url.Values) (string, []any, error) {
 	where, args := "ar.owner_id = ?", []any{learnerID}
 	add := func(cond string, a any) { where += " AND " + cond; args = append(args, a) }
+	// Abandoned attempts are left out unless asked for (attempt-abandon design.md Decision 3).
+	switch qp.Get("abandoned") {
+	case "", "exclude":
+		where += " AND a.abandoned_at IS NULL"
+	case "include":
+	case "only":
+		where += " AND a.abandoned_at IS NOT NULL"
+	default:
+		return "", nil, errors.New("abandoned must be exclude, include or only")
+	}
 	switch qp.Get("state") {
 	case "":
 	case "open":
@@ -188,7 +199,7 @@ func (h *Handlers) item(r *http.Request, row *itemRow, m *manifest.Manifest) Ite
 		Name:    row.Name, Branch: "main", CloneURL: h.S.Repos.CloneURL(row.Learner, row.Name),
 		Status: Status(row.Status), Progress: Progress{row.ObjectivesMet, len(m.Objectives)},
 		StartedAt: row.StartedAt, LastActivityAt: row.LastActivityAt, PassedAt: row.PassedAt,
-		PassedTrust: row.PassedTrust, SubmissionCount: row.SubmissionCount}
+		PassedTrust: row.PassedTrust, SubmissionCount: row.SubmissionCount, AbandonedAt: row.AbandonedAt}
 }
 
 func (h *Handlers) items(r *http.Request, rows []itemRow) ([]Item, error) {

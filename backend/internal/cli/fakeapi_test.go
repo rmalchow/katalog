@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -46,6 +47,7 @@ type fakeAPI struct {
 	kataReqs    []string         // "PATCH smoke/x {...}" and "DELETE smoke/x" as received
 	published   map[string]bool  // "<owner>/<name>" of katas DELETE refuses with kata_published
 	wsReqs      []string         // "POST {...}", "PATCH <id> {...}" and "DELETE <id>" on /api/v1/workspaces, as received
+	attemptReqs []string         // "DELETE <id>", "PUT <id>/abandoned" and "DELETE <id>/abandoned", as received
 
 	// Platform reviews (review-delivery): POST and GET /api/v1/submissions/{id}/ai-review answer
 	// aiStates one by one (the last one repeats; none at all: state none, mode off).
@@ -74,6 +76,7 @@ type fakeAttempt struct {
 	id, name, status string
 	passedTrust      string // "" is null
 	subs             []*fakeSub
+	abandoned        bool // abandonedAt set; GET /api/v1/attempts leaves it out unless abandoned=include|only
 }
 
 type fakeSub struct {
@@ -165,6 +168,17 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		}
 		list := []any{}
 		for _, a := range f.attempts {
+			switch r.URL.Query().Get("abandoned") {
+			case "include":
+			case "only":
+				if !a.abandoned {
+					continue
+				}
+			default:
+				if a.abandoned {
+					continue
+				}
+			}
 			list = append(list, f.view(a, false))
 		}
 		writeJSON(w, 200, map[string]any{"attempts": list})
@@ -174,6 +188,28 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 			writeJSON(w, 200, f.view(a, true))
 		}
 	}))
+	mux.HandleFunc("DELETE /api/v1/attempts/{id}", f.authed(func(w http.ResponseWriter, r *http.Request) {
+		f.attemptReqs = append(f.attemptReqs, "DELETE "+r.PathValue("id"))
+		a := f.attempt(w, r.PathValue("id"))
+		if a == nil {
+			return
+		}
+		if len(a.subs) > 0 {
+			fakeErr(w, 409, "attempt_submitted", "the attempt has submissions and cannot be deleted")
+			return
+		}
+		f.attempts = slices.DeleteFunc(f.attempts, func(x *fakeAttempt) bool { return x == a })
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	abandon := func(w http.ResponseWriter, r *http.Request) {
+		f.attemptReqs = append(f.attemptReqs, r.Method+" "+r.PathValue("id")+"/abandoned")
+		if a := f.attempt(w, r.PathValue("id")); a != nil {
+			a.abandoned = r.Method == http.MethodPut
+			writeJSON(w, 200, f.view(a, true))
+		}
+	}
+	mux.HandleFunc("PUT /api/v1/attempts/{id}/abandoned", f.authed(abandon))
+	mux.HandleFunc("DELETE /api/v1/attempts/{id}/abandoned", f.authed(abandon))
 	mux.HandleFunc("POST /api/v1/attempts/{id}/submissions", f.authed(f.submit))
 	mux.HandleFunc("POST /api/v1/submissions/{id}/reviews", f.authed(f.review))
 	mux.HandleFunc("POST /api/v1/submissions/{id}/ai-review", f.authed(f.requestAIReview))
@@ -346,7 +382,10 @@ func (f *fakeAPI) view(a *fakeAttempt, detail bool) map[string]any {
 	v := map[string]any{"id": a.id, "learner": "bob", "name": a.name, "branch": "main", "version": "v1.0.0",
 		"kata":     map[string]any{"owner": "katalog", "name": "go-worker-pool", "title": "Worker pool with channels"},
 		"cloneUrl": f.URL + "/git/bob/" + a.name + ".git", "status": a.status, "progress": map[string]int{"met": 0, "total": 2},
-		"startedAt": time.Now().UTC(), "lastActivityAt": time.Now().UTC(), "passedAt": nil, "submissionCount": len(a.subs), "passedTrust": nil}
+		"startedAt": time.Now().UTC(), "lastActivityAt": time.Now().UTC(), "passedAt": nil, "submissionCount": len(a.subs), "passedTrust": nil, "abandonedAt": nil}
+	if a.abandoned {
+		v["abandonedAt"] = time.Now().UTC()
+	}
 	if a.passedTrust != "" {
 		v["passedTrust"] = a.passedTrust
 	}

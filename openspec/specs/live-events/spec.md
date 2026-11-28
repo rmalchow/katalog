@@ -26,7 +26,7 @@ An event SHALL consist of a type and data naming the changed resources by identi
 - **THEN** `bob`'s stream carries `event: review.posted` with data `{"attempt":"0b6f2c1e-…","submission":"e2a1…","kata":"alice/go-worker-pool"}` and nothing about the review's verdict or the other recipients
 
 ### Requirement: Event types and recipients
-The api SHALL publish the following events whatever client made the change: `attempt.updated` when an attempt is started or a push to its repository is recorded, `submission.created` when a submission is recorded and `review.posted` when a review is posted, each to the attempt's learner and the users who may write its kata; `kata.version.published` when a version of a kata becomes published, and `kata.updated` when a push to a kata's repository is recorded, each to the users who may write the kata; `kata.version.updated` with the kata and the version when a version is indexed, changes state or its kata check is stored, to the users who may write the kata and every active admin; `workspace.updated` when a workspace is created, regenerated or its objective changes, and `workspace.deleted` when a workspace is deleted, each to its owner; `admin.users.changed` when a user is created, approved or rejected or changes role or status, to every active admin; and `session.ended` when sessions are deleted by sign-out, password change, password reset or disabling, to the streams of those sessions only. A stream SHALL carry only events addressed to its user.
+The api SHALL publish the following events whatever client made the change: `attempt.updated` when an attempt is started, abandoned or restored or a push to its repository is recorded, `attempt.deleted` when an attempt is deleted, `submission.created` when a submission is recorded and `review.posted` when a review is posted, each to the attempt's learner and the users who may write its kata; `kata.version.published` when a version of a kata becomes published, and `kata.updated` when a push to a kata's repository is recorded, each to the users who may write the kata; `kata.version.updated` with the kata and the version when a version is indexed, changes state or its kata check is stored, to the users who may write the kata and every active admin; `workspace.updated` when a workspace is created, regenerated or its objective changes, and `workspace.deleted` when a workspace is deleted, each to its owner; `admin.users.changed` when a user is created, approved or rejected or changes role or status, to every active admin; and `session.ended` when sessions are deleted by sign-out, password change, password reset or disabling, to the streams of those sessions only. A stream SHALL carry only events addressed to its user.
 
 #### Scenario: Kata owner informed
 - **WHEN** `bob` submits his attempt at `alice/go-worker-pool`
@@ -59,6 +59,10 @@ The api SHALL publish the following events whatever client made the change: `att
 #### Scenario: Check finished
 - **WHEN** the check of `alice/go-worker-pool` `v1.1.0` is stored and the version is published
 - **THEN** streams of `alice` and of every active admin carry `kata.version.updated` naming the kata and `v1.1.0`, and streams of `alice` carry `kata.version.published`
+
+#### Scenario: Attempt deleted
+- **WHEN** `bob` deletes his attempt at `alice/go-worker-pool` with the CLI
+- **THEN** streams of `bob` and of `alice` carry `attempt.deleted` with the attempt's id
 
 ### Requirement: Delivery across processes
 Events SHALL be published in the transaction that makes the change, SHALL be delivered only after that transaction commits and never when it rolls back, and SHALL reach the user's streams on every api process sharing the database. Delivery to one stream SHALL NOT wait for another stream.
@@ -120,7 +124,7 @@ When an api process drains for shutdown, it SHALL end its open streams so that t
 - **THEN** the streams end at once and the process exits without waiting for its shutdown grace period
 
 ### Requirement: Notification events
-The api SHALL publish `notification.created` to the recipient when a notification is delivered to their inbox, with data naming the notification, and `notification.read` to the user when the read state of their notifications changes, with data naming the notification or, when all were marked, the user.
+The api SHALL publish `notification.created` to the recipient when a notification is delivered to their inbox, with data naming the notification, and `notification.read` to the user when the read state of their notifications changes or unread inbox notifications of theirs are deleted with their attempt, with data naming the notification or, when all were marked or notifications were deleted, the user.
 
 #### Scenario: Notification arrives
 - **WHEN** `bob` starts an attempt at `alice/go-worker-pool` while `alice` has a stream open
@@ -133,6 +137,10 @@ The api SHALL publish `notification.created` to the recipient when a notificatio
 #### Scenario: Email only
 - **WHEN** a notification is created for `alice` with inbox off and email on
 - **THEN** no `notification.created` is published
+
+#### Scenario: Attempt deleted before it was seen
+- **WHEN** `bob` deletes his attempt while `alice` has not read its `attempt_started` notification and has a stream open
+- **THEN** `alice`'s stream carries `notification.read` with data `{"user":"<alice's id>"}`
 
 ### Requirement: Review request events
 The api SHALL publish `review.requested` when a review request is opened and `review.request.withdrawn` when one is withdrawn, to the attempt's learner and the users who may write its kata, with data naming the request, the attempt, the submission and the kata. A request becoming answered SHALL be announced by the `review.posted` of the answering review.

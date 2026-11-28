@@ -128,6 +128,32 @@ func DeleteKey(ctx context.Context, tx *gorm.DB, user uuid.UUID, key string) err
 	return nil
 }
 
+// DeleteAttempt deletes every notification about attempt (its attempt_id) when the attempt itself is
+// deleted, and publishes notification.read {"user": id} to each user who had an unread one in the
+// inbox, so open pages refetch their unread count. Everything rolls back with tx.
+func DeleteAttempt(ctx context.Context, tx *gorm.DB, attempt uuid.UUID) error {
+	var rows []struct {
+		UserID uuid.UUID
+		Unread bool
+	}
+	if err := tx.WithContext(ctx).Raw(`DELETE FROM notifications WHERE attempt_id = ?
+		RETURNING user_id, (inbox AND read_at IS NULL) AS unread`, attempt).Scan(&rows).Error; err != nil {
+		return fmt.Errorf("notifications: delete for attempt %s: %w", attempt, err)
+	}
+	seen := map[uuid.UUID]bool{}
+	for _, r := range rows {
+		if !r.Unread || seen[r.UserID] {
+			continue
+		}
+		seen[r.UserID] = true
+		if err := events.Publish(ctx, tx, events.Event{Type: "notification.read", Users: []uuid.UUID{r.UserID},
+			Data: map[string]any{"user": r.UserID}}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func nilIfZero(id uuid.UUID) *uuid.UUID {
 	if id == uuid.Nil {
 		return nil

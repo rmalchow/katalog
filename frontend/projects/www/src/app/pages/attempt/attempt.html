@@ -1,4 +1,11 @@
-@if (notFound()) {
+@if (deleted()) {
+  <!-- attempt-abandon design.md Decision 4: deleted elsewhere (CLI, another tab) while open. -->
+  <kt-page heading="Attempt deleted" [crumbs]="[{ label: 'Attempts', link: '/katas/attempts' }, { label: attempt()?.name ?? id() }]">
+    <kt-notice tone="info" icon="info" data-testid="attempt-deleted">
+      This attempt was deleted. <a routerLink="/katas/attempts">Your attempts</a>
+    </kt-notice>
+  </kt-page>
+} @else if (notFound()) {
   <kt-not-found><a ktAction icon="kata" routerLink="/katas">Browse katas</a></kt-not-found>
 } @else {
   @let a = attempt();
@@ -7,11 +14,21 @@
     [heading]="heading()"
     [crumbs]="[{ label: 'Attempts', link: '/katas/attempts' }, { label: a?.name ?? id() }]"
   >
+    @if (a?.abandonedAt) {
+      <kt-badge badges data-testid="abandoned">Abandoned</kt-badge>
+    }
     @if (a) {
       <kt-status badges [value]="a.status" [map]="ATTEMPT_STATUS" />
     }
 
     <kt-error-alert [error]="error()" />
+
+    @if (a && a.abandonedAt && isLearner()) {
+      <kt-notice tone="info" icon="eye-off" data-testid="abandoned-notice">
+        You abandoned this attempt: it is hidden from your attempts, the dashboard and the weekly reminder. Its submissions, reviews and activity are kept.
+        <button ktAction type="button" kind="text" icon="refresh" data-testid="restore" [busy]="abandoning()" (click)="restore(a)">Restore</button>
+      </kt-notice>
+    }
 
     @if (a) {
       @if (passedShown()) {
@@ -173,6 +190,23 @@
         <kt-section heading="Submissions" icon="commit" empty>
           <p>Nothing submitted yet.</p>
         </kt-section>
+      }
+
+      <!-- attempt-abandon design.md Decision 1: no submissions, deleted for good; with submissions, only hidden. -->
+      @if (isLearner() && !a.abandonedAt) {
+        @if (a.submissionCount === 0) {
+          <kt-danger-zone [name]="a.name" entity="attempt" data-testid="abandon-delete">
+            <kt-danger-op heading="Abandon and delete"
+                          text="Nothing was submitted, so abandoning deletes this attempt and its repository for good. Clones on your computers are not touched.">
+              <kt-confirm label="Abandon and delete" [confirmLabel]="'Delete ' + a.name" [busy]="abandoning()" (confirmed)="abandon(a)" />
+            </kt-danger-op>
+          </kt-danger-zone>
+        } @else {
+          <kt-section heading="Abandon attempt" icon="eye-off" data-testid="abandon-hide">
+            <p class="muted">This attempt has submissions, so it cannot be deleted. Abandoning hides it from your attempts, the dashboard and the weekly reminder; its submissions, reviews and activity are kept, and you can restore it any time.</p>
+            <p><kt-confirm label="Abandon" [confirmLabel]="'Abandon ' + a.name" tone="neutral" icon="eye-off" [busy]="abandoning()" (confirmed)="abandon(a)" /></p>
+          </kt-section>
+        }
       }
     }
   </kt-page>

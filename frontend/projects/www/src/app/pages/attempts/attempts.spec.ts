@@ -205,4 +205,30 @@ describe('AttemptsPage', () => {
     expect(el.querySelector('a[href="/attempts/a1"]')).toBeTruthy();
     expect(el.querySelector('[role=alert]')).toBeNull();
   });
+  it('Show abandoned asks for abandoned attempts too, badges them and restores one', async () => {
+    const { http, settle, el } = await open({ abandoned: 'true' });
+    const req = http.expectOne(listing);
+    expect(req.request.params.get('abandoned')).toBe('include');
+    req.flush(page([{ ...attempt, name: 'go-worker-pool-1', abandonedAt: new Date().toISOString() }, { ...attempt, id: 'a2' }]));
+    await settle();
+    expect(el.querySelector('button[data-testid="show-abandoned"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(el.querySelectorAll('[data-testid="abandoned"]').length).toBe(1);
+    const restore = el.querySelectorAll<HTMLButtonElement>('button[data-testid="restore"]');
+    expect(restore.length).toBe(1);
+    restore[0].click();
+    http.expectOne((r) => r.method === 'DELETE' && r.url === '/api/v1/attempts/a1/abandoned').flush({});
+    await settle();
+    http.expectOne(listing).flush(page([{ ...attempt }, { ...attempt, id: 'a2' }]));
+    await settle();
+    expect(el.querySelector('[data-testid="abandoned"]')).toBeNull();
+  });
+
+  it('leaves abandoned attempts to the api by default and toggles them on through the address', async () => {
+    const { http, settle, el } = await open();
+    expect(http.expectOne(listing).request.params.has('abandoned')).toBe(false);
+    await settle();
+    const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    el.querySelector<HTMLButtonElement>('button[data-testid="show-abandoned"]')!.click();
+    expect(nav).toHaveBeenCalledWith([expect.any(String)], { queryParams: { abandoned: 'true' } });
+  });
 });

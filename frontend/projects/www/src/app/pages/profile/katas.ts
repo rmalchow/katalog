@@ -20,7 +20,7 @@ import { ListFilters } from '../../lists/list-filters';
 import { ProfileLayout } from './profile';
 
 const textKeys = ['q', 'language', 'tool', 'topic', 'difficulty', 'maxMinutes'] as const;
-const KATA_EVENTS = ['attempt.updated', 'submission.created', 'review.posted', 'review.requested', 'review.request.withdrawn'];
+const KATA_EVENTS = ['attempt.updated', 'attempt.deleted', 'submission.created', 'review.posted', 'review.requested', 'review.request.withdrawn'];
 
 /**
  * `/:handle/katas`, the Katas tab: the owner's katas in a section card with the filters and orders of

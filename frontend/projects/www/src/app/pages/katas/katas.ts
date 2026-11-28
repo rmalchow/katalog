@@ -29,7 +29,7 @@ import { ListFilters } from '../../lists/list-filters';
 const textKeys = ['q', 'language', 'tool', 'topic', 'difficulty', 'maxMinutes', 'owner'] as const;
 /** The search's largest offset: no page beyond it (numbered-paging design.md Decision 8). */
 const MAX_OFFSET = 500;
-const LIVE_EVENTS = ['kata.version.published', 'attempt.updated', 'review.posted'];
+const LIVE_EVENTS = ['kata.version.published', 'attempt.updated', 'attempt.deleted', 'review.posted'];
 
 /**
  * `/katas`, the All tab: the URL query is the search state; the form only navigates. `sort` is the

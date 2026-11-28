@@ -134,7 +134,7 @@ export class DashboardPage {
     this.loadActivity();
     this.loadOpen();
     // Decision 8: every activity kind reaches the user as one of these; refetch both quietly.
-    inject(Events).on(['attempt.updated', 'submission.created', 'review.posted', 'kata.version.published'], () => true, () =>
+    inject(Events).on(['attempt.updated', 'attempt.deleted', 'submission.created', 'review.posted', 'kata.version.published'], () => true, () =>
       Promise.all([this.loadActivity(true), this.loadOpen(true)]),
     );
   }

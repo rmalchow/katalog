@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import {
@@ -11,6 +11,9 @@ import {
   Pager,
   SearchInput,
   Segmented,
+  Toasts,
+  Toggle,
+  messageFor,
   type Attempt,
   type AttemptPage,
   type AttemptSort,
@@ -24,9 +27,11 @@ const textKeys = ['q', 'language', 'tool', 'topic', 'difficulty', 'maxMinutes', 
 
 /**
  * The URL's `state` as api parameters (kata-list-filters design.md Decision 7): needs corrections is a
- * `status`, open and completed pass through, anything else means all.
+ * `status`, open and completed pass through, anything else means all. `abandoned=true` (Show abandoned) asks
+ * for abandoned attempts too; without it the api leaves them out (attempt-abandon design.md Decision 5).
  */
-function stateParams({ state, ...p }: QueryParams): QueryParams {
+function stateParams({ state, abandoned, ...p }: QueryParams): QueryParams {
+  if (abandoned === 'true') p = { ...p, abandoned: 'include' };
   if (state === 'needs_corrections') return { ...p, status: state };
   return state === 'open' || state === 'completed' ? { ...p, state } : p;
 }
@@ -37,7 +42,7 @@ function stateParams({ state, ...p }: QueryParams): QueryParams {
  */
 @Component({
   selector: 'kt-attempts-page',
-  imports: [ReactiveFormsModule, RouterLink, AttemptRow, Combobox, FilterBar, List, Pager, SearchInput, Segmented],
+  imports: [ReactiveFormsModule, RouterLink, AttemptRow, Combobox, FilterBar, List, Pager, SearchInput, Segmented, Toggle],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <kt-list label="My attempts" illustration="empty" [state]="list.state()" [error]="list.error()" [busy]="list.busy()"
@@ -54,12 +59,14 @@ function stateParams({ state, ...p }: QueryParams): QueryParams {
         <kt-combobox label="Max minutes" inputMode="numeric" formControlName="maxMinutes" [source]="filters.presets" [normalize]="filters.minutes" [display]="filters.atMost" (committed)="filters.submit()" />
         <kt-combobox label="Owner" prefix="@" formControlName="owner" [source]="filters.owners" [normalize]="filters.ownerName" (committed)="filters.submit()" />
         <kt-segmented label="Show" [options]="choices" [value]="choice()" (valueChange)="filters.set('state', $event ?? null)" />
+        <button ktToggle data-testid="show-abandoned" [pressed]="abandoned() === 'true'"
+                (pressedChange)="filters.set('abandoned', $event ? 'true' : null)">Show abandoned</button>
         <kt-segmented label="Sort" [options]="filters.orders" [value]="filters.order()" (valueChange)="filters.sortBy($event)" />
         <kt-pager top [page]="list.page()" [pages]="list.last()" [size]="list.size()" [total]="list.total()" [shown]="list.rows().length" (pageChange)="list.goTo($event)" />
       </kt-filter-bar>
       <span empty>No attempts yet. <a routerLink="/katas">Find a kata</a></span>
       @for (a of list.rows(); track a.id) {
-        <li ktAttemptRow [attempt]="a"></li>
+        <li ktAttemptRow [attempt]="a" restorable [busy]="restoring() === a.id" (restore)="restore(a)"></li>
       }
       <kt-pager foot [page]="list.page()" [pages]="list.last()" [size]="list.size()" [total]="list.total()" [shown]="list.rows().length"
                   [busy]="list.busy()" (pageChange)="list.goTo($event)" />
@@ -79,12 +86,17 @@ export class AttemptsPage {
   readonly owner = input<string>();
   /** `open`, `needs_corrections` or `completed`; anything else means all. */
   readonly state = input<string>();
+  /** `true`: abandoned attempts are listed too, with their badge and Restore. */
+  readonly abandoned = input<string>();
   readonly sort = input<string>();
   readonly page = input<string>();
   readonly size = input<string>();
 
   private readonly api = inject(ApiClient);
   private readonly router = inject(Router);
+  private readonly toasts = inject(Toasts);
+  /** The id of the attempt being restored. */
+  protected readonly restoring = signal<string | null>(null);
   /** The route this list is mounted on: `/katas/attempts` or `/<me>/attempts`. */
   private readonly path = () => this.router.url.split(/[?#]/)[0];
 
@@ -101,7 +113,7 @@ export class AttemptsPage {
     form: textKeys,
     inputs: {
       q: this.q, language: this.language, tool: this.tool, topic: this.topic, difficulty: this.difficulty,
-      maxMinutes: this.maxMinutes, owner: this.owner, state: this.state,
+      maxMinutes: this.maxMinutes, owner: this.owner, state: this.state, abandoned: this.abandoned,
     },
     sort: this.sort,
     orders: [
@@ -132,7 +144,21 @@ export class AttemptsPage {
   });
 
   constructor() {
-    inject(Events).on(['attempt.updated', 'submission.created', 'review.posted'], () => true, () => this.list.refresh());
+    inject(Events).on(['attempt.updated', 'attempt.deleted', 'submission.created', 'review.posted'], () => true, () => this.list.refresh());
+  }
+
+  /** Restore of an abandoned row: DELETE …/abandoned, then the list refetches (also live, through attempt.updated). */
+  protected async restore(a: Attempt): Promise<void> {
+    this.restoring.set(a.id);
+    try {
+      await this.api.delete(`/api/v1/attempts/${encodeURIComponent(a.id)}/abandoned`);
+      this.toasts.success(`Restored ${a.name}.`);
+      await this.list.refresh();
+    } catch (e) {
+      this.toasts.error(messageFor(e));
+    } finally {
+      this.restoring.set(null);
+    }
   }
 
   protected load(): Promise<void> {

@@ -26,7 +26,7 @@ type answer struct {
 	code   string
 }
 
-// fakeGit is the git binary: PUT creates, POST …/fetch seeds, POST …/refs answers from refAnswers
+// fakeGit is the git binary: PUT creates, DELETE removes, POST …/fetch seeds, POST …/refs answers from refAnswers
 // in order (201 once they run out). It records the bodies of fetch and refs calls.
 type fakeGit struct {
 	mu         sync.Mutex
@@ -59,6 +59,10 @@ func (f *fakeGit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	if r.Method == http.MethodPut {
 		w.WriteHeader(http.StatusCreated)
+		return
+	}
+	if r.Method == http.MethodDelete { // repos.Service.Delete removing the storage
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if r.Method == http.MethodGet {

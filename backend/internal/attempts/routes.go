@@ -14,6 +14,9 @@ func Mount(api *http.ServeMux, s *Service) {
 	user("GET /api/v1/attempts", h.List)
 	user("GET /api/v1/attempts/facets", h.Facets) // a literal segment wins over {id}
 	user("GET /api/v1/attempts/{id}", h.Get)
+	user("DELETE /api/v1/attempts/{id}", h.DeleteHandler)
+	user("PUT /api/v1/attempts/{id}/abandoned", h.AbandonHandler)
+	user("DELETE /api/v1/attempts/{id}/abandoned", h.RestoreHandler)
 	user("POST /api/v1/attempts/{id}/submissions", h.SubmitHandler)
 	user("POST /api/v1/submissions/{id}/reviews", h.ReviewHandler)
 	user("POST /api/v1/submissions/{id}/ai-review", h.AIReviewRequestHandler)

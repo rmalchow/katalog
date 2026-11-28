@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import {
   ATTEMPT_STATUS,
   Action,
@@ -8,6 +8,8 @@ import {
   Badge,
   Confirm,
   CopyCommand,
+  DangerOp,
+  DangerZone,
   Field,
   ErrorAlert,
   Events,
@@ -24,6 +26,7 @@ import {
   Session,
   Status,
   Time,
+  Toasts,
   leadTech,
   messageFor,
   type AttemptDetail,
@@ -69,7 +72,7 @@ const REVIEW_POLL_MS = 15 * 1000;
 @Component({
   selector: 'kt-attempt-page',
   imports: [
-    RouterLink, Action, AttemptSummary, Badge, Confirm, CopyCommand, Field, ErrorAlert, Icon, Identifier, List, NotFound, Notice, Page, Passed, Row, Section,
+    RouterLink, Action, AttemptSummary, Badge, Confirm, CopyCommand, DangerOp, DangerZone, Field, ErrorAlert, Icon, Identifier, List, NotFound, Notice, Page, Passed, Row, Section,
     Status, Time, ReviewForm, PlatformReview, ReviewWaiting,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -87,6 +90,12 @@ export class AttemptPage {
   protected readonly attempt = signal<AttemptDetail | null>(null);
   protected readonly error = signal<unknown>(null);
   protected readonly notFound = signal(false);
+  /** Set by attempt.deleted for this attempt, confirmed by a 404 (attempt-abandon design.md Decision 4). */
+  protected readonly deleted = signal(false);
+  /** An abandon, delete or restore request is running. */
+  protected readonly abandoning = signal(false);
+  private readonly router = inject(Router);
+  private readonly toasts = inject(Toasts);
   protected readonly ATTEMPT_STATUS = ATTEMPT_STATUS;
   protected readonly trust = trust;
   protected readonly kindLabels = kindLabels;
@@ -284,6 +293,8 @@ export class AttemptPage {
       (e) => e.attempt === this.id(),
       () => this.refresh(),
     );
+    // on() also runs the callback after a stream reconnect, so only a 404 counts as deleted (as for workspaces).
+    inject(Events).on(['attempt.deleted'], (e) => e.attempt === this.id(), () => this.confirmDeleted());
     // A platform review's job moving queued → running → done/failed (ai-provider's event; `attempt` from the payload).
     inject(Events).on(['ai.job.updated'], (e) => e.attempt === this.id(), () => this.refresh());
     // While the latest submission's review is pending: tick the elapsed time and refetch now and then, in case
@@ -411,6 +422,52 @@ export class AttemptPage {
       await this.refresh();
     } catch (e) {
       this.error.set(e);
+    }
+  }
+
+  private async confirmDeleted(): Promise<void> {
+    try {
+      await this.api.get<AttemptDetail>(`/api/v1/attempts/${encodeURIComponent(this.id())}`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) this.deleted.set(true);
+    }
+  }
+
+  /**
+   * Abandon (attempt-abandon design.md Decision 1): an attempt without submissions is deleted for good and the
+   * page goes to the learner's attempts; one with submissions is hidden (PUT …/abandoned) and stays shown with
+   * its badge and Restore.
+   */
+  protected async abandon(a: AttemptDetail): Promise<void> {
+    this.error.set(null);
+    this.abandoning.set(true);
+    const url = `/api/v1/attempts/${encodeURIComponent(a.id)}`;
+    try {
+      if (a.submissionCount === 0) {
+        await this.api.delete(url);
+        this.toasts.success(`Deleted ${a.name}.`);
+        await this.router.navigate(['/katas/attempts'], { replaceUrl: true });
+        return;
+      }
+      this.attempt.set(await this.api.put<AttemptDetail>(`${url}/abandoned`, {}));
+      this.toasts.success(`Abandoned ${a.name}. It is hidden from your lists until you restore it.`);
+    } catch (e) {
+      this.error.set(e);
+    } finally {
+      this.abandoning.set(false);
+    }
+  }
+
+  protected async restore(a: AttemptDetail): Promise<void> {
+    this.error.set(null);
+    this.abandoning.set(true);
+    try {
+      this.attempt.set(await this.api.delete<AttemptDetail>(`/api/v1/attempts/${encodeURIComponent(a.id)}/abandoned`));
+      this.toasts.success(`Restored ${a.name}.`);
+    } catch (e) {
+      this.error.set(e);
+    } finally {
+      this.abandoning.set(false);
     }
   }
 

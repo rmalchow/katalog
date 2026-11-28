@@ -21,7 +21,7 @@ import { KataRow } from '../../lists/kata-row';
 import { ListFilters } from '../../lists/list-filters';
 
 const textKeys = ['q', 'language', 'tool', 'topic', 'difficulty', 'maxMinutes'] as const;
-const KATA_EVENTS = ['attempt.updated', 'submission.created', 'review.posted', 'review.requested', 'review.request.withdrawn'];
+const KATA_EVENTS = ['attempt.updated', 'attempt.deleted', 'submission.created', 'review.posted', 'review.requested', 'review.request.withdrawn'];
 
 /**
  * `/katas/mine`, the My katas tab: the user's katas including drafts; counts and open review requests

@@ -747,4 +747,61 @@ describe('AttemptPage platform reviews', () => {
       expect(card.textContent).toContain('Trusted (platform review)');
     });
   });
+  describe('abandon (attempt-abandon)', () => {
+    async function openWith(handle: string, a: AttemptDetail) {
+      const o = await open(handle);
+      o.http.verify();
+      void o.fixture.componentInstance.refresh();
+      o.http.expectOne('/api/v1/attempts/a1').flush(a);
+      await settle(o.fixture);
+      return o;
+    }
+    const button = (el: HTMLElement, label: string) =>
+      [...el.querySelectorAll('button')].find((b) => b.textContent?.trim().startsWith(label)) as HTMLButtonElement | undefined;
+
+    it('with submissions: only Abandon, saying why it cannot be deleted; it hides the attempt and offers Restore', async () => {
+      const { fixture, http, el } = await openWith('bob', attempt());
+      expect(el.querySelector('[data-testid=abandon-delete]')).toBeNull();
+      expect(el.querySelector('[data-testid=abandon-hide]')?.textContent).toContain('has submissions, so it cannot be deleted');
+      button(el, 'Abandon')!.click();
+      await settle(fixture);
+      await new Promise((r) => setTimeout(r, 400)); // the confirm ignores clicks right after arming
+      button(el, 'Abandon go-worker-pool-1')!.click();
+      http.expectOne({ method: 'PUT', url: '/api/v1/attempts/a1/abandoned' }).flush({ ...attempt(), abandonedAt: '2026-11-28T10:00:00Z' });
+      await settle(fixture);
+      expect(el.querySelector('[data-testid=abandoned]')?.textContent).toContain('Abandoned');
+      expect(el.querySelector('[data-testid=abandon-hide]')).toBeNull();
+      el.querySelector<HTMLButtonElement>('[data-testid=abandoned-notice] button[data-testid=restore]')!.click();
+      http.expectOne({ method: 'DELETE', url: '/api/v1/attempts/a1/abandoned' }).flush(attempt());
+      await settle(fixture);
+      expect(el.querySelector('[data-testid=abandoned]')).toBeNull();
+    });
+
+    it('without submissions: Abandon and delete in the danger zone, explaining that it disappears completely', async () => {
+      const { el } = await openWith('bob', { ...attempt(), submissionCount: 0, submissions: [] });
+      expect(el.querySelector('[data-testid=abandon-hide]')).toBeNull();
+      expect(el.querySelector('[data-testid=abandon-delete]')?.textContent).toContain('Danger zone');
+      const input = el.querySelector<HTMLInputElement>('[data-testid=abandon-delete] input')!;
+      input.value = 'go-worker-pool-1';
+      input.dispatchEvent(new Event('input'));
+      await new Promise((r) => setTimeout(r));
+      expect(el.querySelector('[data-testid=abandon-delete]')?.textContent).toContain('Nothing was submitted, so abandoning deletes this attempt');
+      expect(button(el, 'Abandon and delete')).toBeTruthy();
+    });
+
+    it('offers nothing to another user', async () => {
+      const { el } = await openWith('alice', attempt());
+      expect(el.querySelector('[data-testid=abandon-hide]')).toBeNull();
+      expect(el.querySelector('[data-testid=abandon-delete]')).toBeNull();
+    });
+
+    it('shows that the attempt was deleted when attempt.deleted arrives and the attempt is gone', async () => {
+      const { fixture, http, el, events } = await openWith('bob', attempt());
+      const live = events.fire({ type: 'attempt.deleted', attempt: 'a1' });
+      http.expectOne('/api/v1/attempts/a1').flush({ error: { code: 'not_found' } }, { status: 404, statusText: 'Not Found' });
+      await live;
+      await settle(fixture);
+      expect(el.querySelector('[data-testid=attempt-deleted]')?.textContent).toContain('This attempt was deleted');
+    });
+  });
 });
