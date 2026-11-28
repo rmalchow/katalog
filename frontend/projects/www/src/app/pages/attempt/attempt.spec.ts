@@ -712,13 +712,14 @@ describe('AttemptPage platform reviews', () => {
       expect(link.textContent).toContain('alice/go-worker-pool');
       expect(link.textContent).toContain('v1.0.0');
       expect(card.querySelector('kt-tech-tile')?.getAttribute('data-tech')).toBe('go');
+      expect(card.querySelector('kt-tech-tile')?.getAttribute('data-size')).toBe('m');
       const terms = [...card.querySelectorAll('dl dt')].map((d) => d.textContent?.trim());
       expect(terms).toEqual(['Submissions', 'Started', 'Last activity']);
       expect(card.querySelector('dl dd')?.textContent?.trim()).toBe('1');
       expect(card.querySelectorAll('dl dd time[datetime]').length).toBe(2);
     });
 
-    it('draws the progress as a labelled ring, in the warm accent for the learner only', async () => {
+    it('draws the progress as a small labelled ring, in the warm accent for the learner only', async () => {
       const { el } = await openAi('bob', onRequest);
       const ring = el.querySelector('[data-testid="attempt-summary"] kt-objectives-progress')!;
       expect(ring.getAttribute('data-size')).toBe('lg');
