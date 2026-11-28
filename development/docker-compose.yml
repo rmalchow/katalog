@@ -165,7 +165,7 @@ services:
       KATALOG_EMBEDDINGS_DOCUMENT_PREFIX: "search_document: "
       KATALOG_QDRANT_URL: http://qdrant:6333
       KATALOG_CLI_INSTALL: ${KATALOG_CLI_INSTALL:-}
-      # The CLI builds of `dev downloads`, served at /install.sh and /downloads/.
+      # The CLI builds of `dev downloads`, served at /install.sh and /downloads/ (and /uninstall.sh).
       KATALOG_DOWNLOADS_DIR: /var/lib/katalog/downloads
       # The admin app is served at /admin of the same host, so the host-only
       # session cookie reaches it; no KATALOG_COOKIE_DOMAIN (admin-path).
@@ -194,8 +194,8 @@ services:
       - "traefik.http.routers.katalog-oauth.rule=(Host(`www.${BASE_DOMAIN}`) || Host(`www.katalog.localhost`)) && (PathPrefix(`/oauth/`) || Path(`/.well-known/oauth-authorization-server`) || PathPrefix(`/.well-known/oauth-protected-resource/`))"
       - "traefik.http.routers.katalog-oauth.tls=true"
       - "traefik.http.routers.katalog-oauth.service=katalog-api"
-      # The installer and the CLI binaries are served by the api, not the ui.
-      - "traefik.http.routers.katalog-downloads.rule=(Host(`www.${BASE_DOMAIN}`) || Host(`www.katalog.localhost`)) && (Path(`/install.sh`) || PathPrefix(`/downloads/`))"
+      # The installer, the uninstaller and the CLI binaries are served by the api, not the ui.
+      - "traefik.http.routers.katalog-downloads.rule=(Host(`www.${BASE_DOMAIN}`) || Host(`www.katalog.localhost`)) && (Path(`/install.sh`) || Path(`/uninstall.sh`) || PathPrefix(`/downloads/`))"
       - "traefik.http.routers.katalog-downloads.tls=true"
       - "traefik.http.routers.katalog-downloads.service=katalog-api"
       # Short kata links /k/<id> redirect to the kata page; the api resolves them.

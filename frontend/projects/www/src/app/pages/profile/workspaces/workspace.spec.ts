@@ -106,6 +106,7 @@ describe('workspace pages', () => {
     await tick(f);
     const text = (f.nativeElement as HTMLElement).textContent!;
     expect(text).toContain('curl -fsSL https://x/install.sh | sh -s -- bob/my-ws');
+    expect(text).toContain('curl -fsSL https://x/uninstall.sh | sh');
     expect(text).toContain('Set it up step by step instead');
     expect(text).not.toContain('go install');
   });

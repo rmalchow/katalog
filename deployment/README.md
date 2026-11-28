@@ -61,7 +61,7 @@ those addresses too, not `127.0.0.1`. Traefik routes `www.ktlg.dev` by path:
 
 | Path | Service |
 |---|---|
-| `/api…`, `/oauth/…`, `/.well-known/oauth-*`, `/k/…`, `/install.sh`, `/downloads/…` | api |
+| `/api…`, `/oauth/…`, `/.well-known/oauth-*`, `/k/…`, `/install.sh`, `/uninstall.sh`, `/downloads/…` | api |
 | `/mcp` | mcp |
 | `/git/…` | git |
 | everything else, including `/admin/` | web |
@@ -262,6 +262,7 @@ Production is never built on the laptop and never deployed by CI. To deploy:
    docker compose logs --since 5m api | grep -iE 'error|migrat'
    curl -fsS https://www.ktlg.dev/api/v1/instance >/dev/null && echo api ok
    curl -fsS https://www.ktlg.dev/install.sh | grep -m1 08aa192c   # CLI of this build
+   curl -fsS https://www.ktlg.dev/uninstall.sh | head -1           # uninstaller: #!/bin/sh
    curl -fsSI https://www.ktlg.dev/ | head -1     # web: 200
    curl -fsSI https://www.ktlg.dev/admin/ | head -1
    ```

@@ -385,6 +385,24 @@ func (c *ctx) printUsage(w io.Writer, prefix string) {
 	tw.Flush()
 	fmt.Fprintln(w, "\nFlags go after the command. Every command takes --json (one JSON value on stdout)")
 	fmt.Fprintln(w, "and --instance <url>. Run katalog help <command> for its flags.")
+	if prefix == "" {
+		fmt.Fprintf(w, "\nTo uninstall (logins, git settings and this binary): curl -fsSL %s/uninstall.sh | sh\n", c.knownInstance())
+	}
+}
+
+// knownInstance is the instance the CLI would use, or "<instance>" when none is known or it
+// cannot be resolved; for help texts only, so it never fails and never warns.
+func (c *ctx) knownInstance() string {
+	current := ""
+	if dir, err := configDir(c.Getenv); err == nil {
+		if creds, err := loadCredentials(dir, nil); err == nil {
+			current = creds.Current
+		}
+	}
+	if inst, err := c.instance(current); err == nil {
+		return inst
+	}
+	return "<instance>"
 }
 
 // printJSON writes v as one JSON value and a newline to stdout. A command that prints its

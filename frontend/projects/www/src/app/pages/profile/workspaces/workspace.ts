@@ -78,6 +78,12 @@ const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
                 <summary>Set it up step by step instead</summary>
                 <ng-container *ngTemplateOutlet="stepList; context: { w: w }" />
               </details>
+              @if (uninstall(); as u) {
+                <div class="uninstall">
+                  <span class="muted">Uninstall the CLI, its login and git settings (your folders stay):</span>
+                  <kt-copy-command [command]="u" />
+                </div>
+              }
             } @else {
               <ng-container *ngTemplateOutlet="stepList; context: { w: w }" />
             }
@@ -141,7 +147,8 @@ const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
     .title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
     h2 { margin: 0; overflow-wrap: anywhere; }
     .objective { margin: 0; overflow-wrap: anywhere; }
-    .steps { margin: 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }`,
+    .steps { margin: 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
+    .uninstall { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); font-size: var(--font-size-s); }`,
 })
 export class WorkspacePage {
   private readonly api = inject(ApiClient);
@@ -152,6 +159,11 @@ export class WorkspacePage {
   protected readonly instance = inject(InstanceInfo);
   protected readonly ref = ref;
   protected readonly origin = location.origin;
+  /** The uninstall command, shown with the one-line setup: the api serves /uninstall.sh next to /install.sh. */
+  protected readonly uninstall = computed(() => {
+    const i = this.instance.instance();
+    return i?.installScript ? `curl -fsSL ${i.urls.public}/uninstall.sh | sh` : null;
+  });
 
   readonly id = input.required<string>();
 

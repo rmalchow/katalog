@@ -126,3 +126,21 @@ func TestDispatch(t *testing.T) {
 		t.Errorf("envelope: code %d %q %v", code, stdout, err)
 	}
 }
+
+// The command listing ends with the uninstall command of the instance the CLI would use.
+func TestHelpUninstall(t *testing.T) {
+	env := Env{Getenv: func(k string) string {
+		return map[string]string{"KATALOG_INSTANCE": "https://www.katalog.acmealias.org"}[k]
+	}}
+	stdout, _, code := run(t, env, "help")
+	if code != 0 || !strings.Contains(stdout, "curl -fsSL https://www.katalog.acmealias.org/uninstall.sh | sh") {
+		t.Fatalf("code %d: %s", code, stdout)
+	}
+	stdout, _, _ = run(t, Env{Getenv: func(string) string { return "" }}, "help")
+	if !strings.Contains(stdout, "curl -fsSL <instance>/uninstall.sh | sh") {
+		t.Fatalf("no instance: %s", stdout)
+	}
+	if stdout, stderr, _ := run(t, env, "kata"); !strings.Contains(stdout+stderr, "kata init") || strings.Contains(stdout+stderr, "uninstall") {
+		t.Fatalf("group listing: %s%s", stdout, stderr)
+	}
+}

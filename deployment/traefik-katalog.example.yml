@@ -13,15 +13,15 @@
 # for ktlg.dev and change certResolver below.
 #
 # Routing on www (no admin. host: the admin app is served under /admin by `web`):
-#   /api, /oauth/, /.well-known/oauth-*, /k/, /install.sh, /downloads/  -> api
-#   /mcp                                                                -> mcp
-#   /git/                                                               -> git
-#   everything else (incl. /admin/)                                     -> web
+#   /api, /oauth/, /.well-known/oauth-*, /k/, /install.sh, /uninstall.sh, /downloads/  -> api
+#   /mcp                                                                              -> mcp
+#   /git/                                                                             -> git
+#   everything else (incl. /admin/)                                                   -> web
 # The apex redirects to www.
 http:
   routers:
     katalog-api:
-      rule: Host(`www.ktlg.dev`) && (PathPrefix(`/api`) || PathPrefix(`/oauth/`) || Path(`/.well-known/oauth-authorization-server`) || PathPrefix(`/.well-known/oauth-protected-resource/`) || PathPrefix(`/k/`) || Path(`/install.sh`) || PathPrefix(`/downloads/`))
+      rule: Host(`www.ktlg.dev`) && (PathPrefix(`/api`) || PathPrefix(`/oauth/`) || Path(`/.well-known/oauth-authorization-server`) || PathPrefix(`/.well-known/oauth-protected-resource/`) || PathPrefix(`/k/`) || Path(`/install.sh`) || Path(`/uninstall.sh`) || PathPrefix(`/downloads/`))
       entrypoints: https
       tls: &katalog-tls
         certResolver: letsEncrypt

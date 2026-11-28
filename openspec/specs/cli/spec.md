@@ -692,3 +692,14 @@ The client SHALL write each platform review it reads for an attempt cloned at it
 - **WHEN** `alice` runs `katalog kata check` and the check ends `flagged` with hold reason `quality`
 - **THEN** the output says that `main` would be held because it does not meet our quality criteria, lists the findings with recommendations, and the exit code is 1 with code `kata_check_flagged`
 
+### Requirement: Uninstall hint
+The client's command listing SHALL end with the uninstall command `curl -fsSL <instance>/uninstall.sh | sh`, naming the instance the client would use, or the placeholder `<instance>` when none is known. Determining it SHALL never fail the listing nor print a warning.
+
+#### Scenario: Known instance
+- **WHEN** `KATALOG_INSTANCE` is `https://www.katalog.acmealias.org` and a user runs `katalog help`
+- **THEN** the output ends with `curl -fsSL https://www.katalog.acmealias.org/uninstall.sh | sh`
+
+#### Scenario: No instance
+- **WHEN** no instance is configured and a user runs `katalog help`
+- **THEN** the output names `curl -fsSL <instance>/uninstall.sh | sh`
+

@@ -18,12 +18,19 @@ var scriptSrc string
 
 var script = template.Must(template.New("install.sh").Option("missingkey=error").Parse(scriptSrc))
 
+//go:embed uninstall.sh.tmpl
+var uninstallSrc string
+
+var uninstallScript = template.Must(template.New("uninstall.sh").Option("missingkey=error").Parse(uninstallSrc))
+
 // instanceRe admits only characters that cannot end the single-quoted shell string they are put in.
 var instanceRe = regexp.MustCompile(`^https?://[A-Za-z0-9._~:/\[\]-]+$`)
 
-// Mount registers GET /install.sh and GET /downloads/katalog/{version}/{file} on the root mux.
+// Mount registers GET /install.sh, GET /uninstall.sh and GET /downloads/katalog/{version}/{file}
+// on the root mux.
 func Mount(mux *http.ServeMux, s Store, publicURL string) {
 	mux.HandleFunc("GET /install.sh", func(w http.ResponseWriter, r *http.Request) { serveScript(w, s, publicURL) })
+	mux.HandleFunc("GET /uninstall.sh", func(w http.ResponseWriter, r *http.Request) { serveUninstall(w, publicURL) })
 	mux.HandleFunc("GET /downloads/katalog/{version}/{file}", func(w http.ResponseWriter, r *http.Request) {
 		serveFile(w, r, s, r.PathValue("version"), r.PathValue("file"))
 	})
@@ -47,6 +54,16 @@ func Render(publicURL string, rel *Release) ([]byte, error) {
 	return buf.Bytes(), err
 }
 
+// RenderUninstall returns the uninstall script. It needs no build: it removes whatever is installed.
+func RenderUninstall(publicURL string) ([]byte, error) {
+	if !instanceRe.MatchString(publicURL) {
+		return nil, fmt.Errorf("downloads: public URL %q cannot go into the uninstall script", publicURL)
+	}
+	var buf bytes.Buffer
+	err := uninstallScript.Execute(&buf, map[string]any{"Instance": publicURL})
+	return buf.Bytes(), err
+}
+
 func plain(w http.ResponseWriter, code int, msg string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -66,6 +83,19 @@ func serveScript(w http.ResponseWriter, s Store, publicURL string) {
 	}
 	if err != nil || rel == nil {
 		plain(w, http.StatusServiceUnavailable, "No CLI build is published on this instance yet; the operator must publish one.")
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Write(body)
+}
+
+func serveUninstall(w http.ResponseWriter, publicURL string) {
+	body, err := RenderUninstall(publicURL)
+	if err != nil {
+		slog.Error("uninstall.sh", "err", err)
+		plain(w, http.StatusInternalServerError, "The uninstall script cannot be rendered on this instance.")
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")

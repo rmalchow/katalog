@@ -277,7 +277,8 @@ downloads)
 	# Keep the three newest builds (older ones may still be fetched by scripts in flight).
 	ls -1d "$out"/dev-* | sort -r | tail -n +4 | xargs -r rm -rf
 	echo "built $v"
-	echo "install  curl -fsSL https://www.$(setting BASE_DOMAIN katalog.acmealias.org)/install.sh | sh"
+	echo "install    curl -fsSL https://www.$(setting BASE_DOMAIN katalog.acmealias.org)/install.sh | sh"
+	echo "uninstall  curl -fsSL https://www.$(setting BASE_DOMAIN katalog.acmealias.org)/uninstall.sh | sh   (-s -- --dry-run to preview)"
 	;;
 help | -h | --help)
 	usage
