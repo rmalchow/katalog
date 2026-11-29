@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -84,10 +85,10 @@ func defaultEditor(cands []string) string {
 }
 
 // openEditor starts a GUI editor on ws, detached: output discarded, not waited for. A terminal
-// editor or none starts nothing; a failure is a warning.
-func (c *ctx) openEditor(e, ws string) {
+// editor or none starts nothing; a failure is a warning. It reports whether it started one.
+func (c *ctx) openEditor(e, ws string) bool {
 	if e == "" || e == editorNone || !isGUIEditor(e) {
-		return
+		return false
 	}
 	var cmd *exec.Cmd
 	if app, ok := strings.CutPrefix(e, "open -a "); ok {
@@ -98,7 +99,44 @@ func (c *ctx) openEditor(e, ws string) {
 	cmd.Dir = ws
 	if err := cmd.Start(); err != nil {
 		c.warn("could not open %s: %s", editorTitle(e), err)
-		return
+		return false
 	}
 	go cmd.Wait() //nolint:errcheck // reap it if the CLI is still running; its result does not matter
+	return true
+}
+
+// openWork opens the editor remembered for the instance on dir, the folder start, resume or kata
+// create just cloned or updated (editor-opens-work design.md): a GUI editor detached, also without
+// a terminal; a terminal editor only named; nothing without one, with none or with --no-editor
+// (no). It never guesses an editor. It reports editorOpened.
+func (c *ctx) openWork(s *session, dir string, no bool) bool {
+	if no {
+		return false
+	}
+	mem, err := instanceSettings(s.dir, s.instance)
+	if err != nil {
+		c.warn("editor not opened: %s", err)
+		return false
+	}
+	e := mem.Editor
+	if e == "" || e == editorNone {
+		return false
+	}
+	if !isGUIEditor(e) {
+		if !c.json {
+			fmt.Fprintf(c.Stdout, "Open it yourself with: %s %s\n", e, dir)
+		}
+		return false
+	}
+	if !c.openEditor(e, dir) {
+		return false
+	}
+	if !c.json {
+		rel := c.relPath(dir)
+		if rel == "." {
+			rel = dir
+		}
+		fmt.Fprintf(c.Stdout, "Opening %s on %s.\n", editorTitle(e), rel)
+	}
+	return true
 }

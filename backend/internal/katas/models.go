@@ -73,6 +73,9 @@ type KataVersion struct {
 	LearnerInstructions string
 	TeacherInstructions *string
 	SearchText          string
+	// Quizzes are the version's kata quizzes, parsed from their files at indexing, in manifest order
+	// (questionnaires-in-git Decision 6); empty for format version 1.
+	Quizzes []StoredQuiz `gorm:"serializer:json;type:jsonb"`
 	// State is pending_check, published or held (kata-checks design.md Decision 11); only published
 	// versions are listed, searched, startable and eligible as the latest.
 	State       string
@@ -86,6 +89,44 @@ type KataVersion struct {
 	AcknowledgedAt  *time.Time
 	AcknowledgedBy  *uuid.UUID `gorm:"type:uuid"`
 	AcknowledgeNote *string
+}
+
+// StoredQuiz is one kata quiz of a version as stored and served: its manifest entry and its
+// normalised questionnaire body, flattened.
+type StoredQuiz struct {
+	ID   string        `json:"id"`
+	When manifest.When `json:"when"`
+	File string        `json:"file"`
+	manifest.QuizBody
+}
+
+// Quiz returns the quiz with id, or nil.
+func (v *KataVersion) Quiz(id string) *StoredQuiz {
+	for i := range v.Quizzes {
+		if v.Quizzes[i].ID == id {
+			return &v.Quizzes[i]
+		}
+	}
+	return nil
+}
+
+// ManifestQuiz is q as manifest.Quiz with its body, for the answer file functions.
+func (q StoredQuiz) ManifestQuiz() manifest.Quiz {
+	body := q.QuizBody
+	return manifest.Quiz{ID: q.ID, File: q.File, When: q.When, Body: &body}
+}
+
+// storedQuizzes are the quizzes of a loaded manifest as stored.
+func storedQuizzes(m *manifest.Manifest) []StoredQuiz {
+	out := []StoredQuiz{}
+	for _, q := range m.Quizzes {
+		s := StoredQuiz{ID: q.ID, When: q.When, File: q.File}
+		if q.Body != nil {
+			s.QuizBody = *q.Body
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 // Version states.
@@ -104,6 +145,9 @@ func (v *KataVersion) BeforeCreate(tx *gorm.DB) error {
 		now := time.Now()
 		v.State, v.PublishedAt = StatePublished, &now
 	}
+	if v.Quizzes == nil {
+		v.Quizzes = []StoredQuiz{} // the column is NOT NULL; a nil slice would be stored as NULL
+	}
 	return v.Model.BeforeCreate(tx)
 }
 
@@ -119,6 +163,15 @@ func (v *KataVersion) Loaded() *manifest.Manifest {
 			t.Content = *v.TeacherInstructions
 		}
 		m.Instructions.Teacher = &t
+	}
+	if len(m.Quizzes) > 0 {
+		m.Quizzes = append([]manifest.Quiz(nil), m.Quizzes...)
+		for i := range m.Quizzes {
+			if q := v.Quiz(m.Quizzes[i].ID); q != nil {
+				body := q.QuizBody
+				m.Quizzes[i].Body = &body
+			}
+		}
 	}
 	return &m
 }

@@ -146,9 +146,11 @@ func (p *jsonParser) node(tok json.Token) (*yaml.Node, error) {
 // decoder is the strict walk over the node tree: it fills a Manifest by reflection, applies the
 // rules table, and records the line of every path it sees for later errors.
 type decoder struct {
-	rules map[string]rule // kataRules, personaRules or agentRules
-	lines map[string]int
-	errs  Errors
+	rules   map[string]rule // kataRules, kataRulesV2, personaRules or agentRules
+	lines   map[string]int
+	errs    Errors
+	version int            // the file's format version
+	since   map[string]int // top-level field → first format version that has it
 }
 
 func (d *decoder) add(line int, path, format string, args ...any) {
@@ -241,6 +243,9 @@ func (d *decoder) decodeStruct(n *yaml.Node, v reflect.Value, path, key string, 
 		}
 		seen[kn.Value] = kn.Line
 		idx, ok := fields[kn.Value]
+		if v, newer := d.since[kn.Value]; path == "" && newer && d.version < v {
+			ok = false
+		}
 		if !ok {
 			d.add(kn.Line, childPath, "unknown field")
 			continue
@@ -248,6 +253,9 @@ func (d *decoder) decodeStruct(n *yaml.Node, v reflect.Value, path, key string, 
 		d.decode(vn, v.Field(idx), childPath, childKey, kn.Line)
 	}
 	for name := range fields {
+		if v, newer := d.since[name]; path == "" && newer && d.version < v {
+			continue
+		}
 		if _, ok := seen[name]; ok {
 			continue
 		}

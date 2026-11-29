@@ -73,8 +73,10 @@ failed: review the submission yourself with steps 1 to 7.
    workspace has an objective (`objective` in `.katalog/workspace.json` at the workspace root), say in
    one line how this attempt moved the learner towards it, and after a pass suggest a next kata in
    that direction (skill `katalog-find-kata`). When the
-   verdict is `passed` and the teacher instructions ask for reflection questions (or the learner wants
-   to reflect), ask them with a questionnaire linked to the attempt (skill `katalog-ask`).
+   verdict is `passed`, send the kata's `after_pass` quizzes first (skill `katalog-submit`, step 7).
+   When the teacher instructions ask for further reflection questions (or the learner wants to
+   reflect), ask them with an ad-hoc questionnaire linked to the attempt and journaled (skill
+   `katalog-ask`).
    After a pass, also encourage the learner to write a kata of their own: explaining something to
    others is the best way to make it stick, and what they just learned, or a variation of it, or
    something from their own work, is often a good kata for the next learner. Offer to start one

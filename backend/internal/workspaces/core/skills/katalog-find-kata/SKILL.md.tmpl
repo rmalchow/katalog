@@ -10,7 +10,10 @@ description: Use when the learner wants a new kata, asks what to practise next, 
    don't ask what to practise; prefer katas that serve the objective unless the learner asks for
    something else now. If the goal or level is still unclear, ask the learner what they want to
    practise and how experienced they are (one or two short questions in chat). If you need more to pick well (experience, goals,
-   a quick quiz), use a questionnaire (skill `katalog-ask`) instead of a list of questions in chat.
+   a quick quiz), use a questionnaire (skill `katalog-ask`, journaled with `--journal` and a topic)
+   instead of a list of questions in chat. Before asking, read the learner's earlier journal entries
+   (`journal/` at the workspace root, newest first, e.g. `grep -l 'go-concurrency' journal/*.yaml`):
+   how they rated themselves on the topic before often answers what you would ask.
 2. Search with words and filters, leaving out katas the learner has already passed:
 
    ```

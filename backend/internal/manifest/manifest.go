@@ -3,8 +3,9 @@
 // its instructions and lists its objectives with their checks. Load reads it from any fs.FS (a
 // directory or a git tree) and reports every problem with file, line and path.
 //
-// The same format is published as a JSON Schema for editors and AI tools, served by the api at
-// GET /api/v1/schemas/kata-manifest/v1.json.
+// The same format is published as a JSON Schema per format version for editors and AI tools, served
+// by the api at GET /api/v1/schemas/kata-manifest/v<n>.json. Format version 2 is version 1 plus
+// quizzes (quiz.go); answers.go holds the answer files the CLI writes for them.
 package manifest
 
 // FileNames are the accepted manifest names, in the order used in messages.
@@ -18,7 +19,7 @@ const (
 	Advanced     Difficulty = "advanced"
 )
 
-// Manifest is a kata manifest in format version 1. The json tags are the field names of the
+// Manifest is a kata manifest in format version 1 or 2. The json tags are the field names of the
 // format; json.Marshal of a loaded Manifest is a valid katalog.json.
 type Manifest struct {
 	Schema           string       `json:"$schema,omitempty"`
@@ -36,6 +37,7 @@ type Manifest struct {
 	Instructions     Instructions `json:"instructions"`
 	Objectives       []Objective  `json:"objectives"`
 	SuggestedPersona string       `json:"suggestedPersona,omitempty"`
+	Quizzes          []Quiz       `json:"quizzes,omitempty"` // format version 2 only
 
 	File string `json:"-"` // which manifest was loaded, e.g. "katalog.yaml"
 }
@@ -63,3 +65,28 @@ type Objective struct {
 	Description string   `json:"description,omitempty"`
 	Checks      []string `json:"checks"`
 }
+
+// When is the moment a kata quiz is asked; the learner's agent sends it then, nothing on the server
+// schedules it.
+type When string
+
+const (
+	BeforeWork   When = "before_work"   // right after the attempt starts, before any task code
+	BeforeSubmit When = "before_submit" // before the attempt's first submission
+	AfterPass    When = "after_pass"    // after the attempt passed
+)
+
+// Quiz is one entry of quizzes: a questionnaire defined in the kata repository. Body is the quiz
+// file, parsed and normalised by Load; it is not part of the manifest's JSON.
+type Quiz struct {
+	ID   string    `json:"id"`
+	File string    `json:"file"`
+	When When      `json:"when"`
+	Body *QuizBody `json:"-"`
+}
+
+// AnswerPath is the answer file the learner's CLI writes for the quiz in an attempt.
+func (q Quiz) AnswerPath() string { return AnswerPath(q.ID) }
+
+// AnswerPath is "answers/<quiz id>.yaml".
+func AnswerPath(quizID string) string { return "answers/" + quizID + ".yaml" }

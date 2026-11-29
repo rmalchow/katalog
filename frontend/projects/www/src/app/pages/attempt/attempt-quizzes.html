@@ -1,0 +1,48 @@
+<kt-section heading="Quizzes" icon="question" data-testid="quizzes">
+  @if (unknown()) {
+    <kt-notice tone="info" icon="info" data-testid="quizzes-unknown">The answers cannot be shown right now. Try again later.</kt-notice>
+  }
+  <ul class="quizzes">
+    @for (q of quizzes(); track q.id) {
+      <li class="quiz" data-testid="quiz" [attr.data-quiz]="q.id" [attr.data-state]="q.state">
+        <div class="quiz-head">
+          <h3>{{ q.title || q.id }}</h3>
+          <kt-status [value]="q.state" [map]="QUIZ_STATE" />
+        </div>
+        <p class="meta">
+          {{ QUIZ_WHEN[q.when] ?? q.when }} · <span class="kit-mono">{{ q.path }}</span>
+          @if (q.submittedAt) { · answered <kt-time [value]="q.submittedAt" /> }
+        </p>
+
+        @if (shown().get(q.id); as answers) {
+          <ol class="answers">
+            @for (x of answers; track x.id) {
+              <li data-testid="quiz-answer" [attr.data-question]="x.id">
+                <span class="q-label">{{ x.label }}</span>
+                @if (x.prompt) { <div class="prose prompt" [ktProse]="x.prompt"></div> }
+                @if (x.answer !== null) {
+                  <p class="answer" data-testid="answer">{{ x.answer }}</p>
+                } @else {
+                  <p class="answer muted">Not answered</p>
+                }
+              </li>
+            }
+          </ol>
+        }
+
+        @if (q.problems.length) {
+          <ul class="problems" data-testid="quiz-problems">
+            @for (p of q.problems; track $index) {
+              <li><kt-icon name="alert" /> <span class="kit-mono">{{ problemText(p) }}</span></li>
+            }
+          </ul>
+        }
+
+        @if (learner() && open(q)) {
+          <p class="hint muted" data-testid="quiz-how">Your agent sends this quiz when it is due. To answer it now, ask your agent, or run in your clone:</p>
+          <kt-copy-command [command]="'katalog questionnaire create --from ' + q.path" />
+        }
+      </li>
+    }
+  </ul>
+</kt-section>

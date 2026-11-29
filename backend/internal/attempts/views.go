@@ -61,6 +61,9 @@ type Detail struct {
 	Item
 	Objectives  []ObjectiveStatus `json:"objectives"`
 	Submissions []SubmissionView  `json:"submissions"`
+	// Quizzes are the attempted version's kata quizzes with their answer files read from main ([]
+	// for a version without quizzes).
+	Quizzes []QuizStatus `json:"quizzes"`
 }
 
 type SubmissionView struct {

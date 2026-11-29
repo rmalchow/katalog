@@ -8,6 +8,9 @@
     }
     @if (qn) {
       <p meta class="line" data-testid="header-line">
+        @if (quiz(); as z) {
+          <span data-testid="quiz-line">Quiz <span class="kit-mono">{{ z.id }}</span>{{ z.of }}</span>
+        }
         <span>{{ from() }}</span>
         <span>{{ when() }}</span>
         <span>{{ answeredCount() }} of {{ questions().length }} answered</span>
@@ -31,7 +34,11 @@
     @if (qn) {
       @if (qn.status !== 'open') {
         <kt-notice [tone]="FINAL_NOTICE[qn.status].tone" [icon]="qn.status === 'submitted' ? 'ok' : 'info'" data-testid="final-notice">
-          {{ FINAL_NOTICE[qn.status].text }}
+          @if (qn.status === 'submitted' && quiz()) {
+            Sent to your agent, which writes the answers into <span class="kit-mono">{{ quiz()!.path }}</span> of your attempt. You can go back to your terminal.
+          } @else {
+            {{ FINAL_NOTICE[qn.status].text }}
+          }
         </kt-notice>
       }
 
@@ -125,7 +132,18 @@
       </div>
 
       <footer class="secrets" data-testid="secrets">
-        <p><kt-icon name="shield" /> <span>Written by your agent. Never enter passwords, tokens or other secrets here.</span></p>
+        <div class="notices">
+          <p><kt-icon name="shield" /> <span>{{ quiz() ? "Written by the kata's author." : 'Written by your agent.' }} Never enter passwords, tokens or other secrets here.</span></p>
+          <!-- questionnaires-in-git Decision 9: where the answers go, and when Katalog deletes its copy. -->
+          <p class="answers-notice" data-testid="answers-notice">
+            <kt-icon [name]="quiz() ? 'commit' : 'lock'" />
+            @if (quiz(); as z) {
+              <span>Your agent commits your answers to <span class="kit-mono">{{ z.path }}</span> of your attempt, which every signed-in user and every reviewer can read. Katalog deletes its own copy 7 days after your agent fetched it.</span>
+            } @else {
+              <span>Your agent receives your answers and may keep them in your private workspace. Katalog deletes its own copy 7 days after your agent fetched it.</span>
+            }
+          </p>
+        </div>
         @if (open()) {
           <span class="footer-action">
             <span class="muted hint">Your agent will be told you declined. Your drafts are kept for 30 days.</span>

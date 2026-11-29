@@ -43,6 +43,7 @@ import {
 } from '@katalog/shared';
 import { PageTitle } from '../../title-strategy';
 import { QUESTIONNAIRE_STATUS } from '../profile/questionnaires/status';
+import { AttemptQuizzes } from './attempt-quizzes';
 import { AttemptSummary } from './attempt-summary';
 import { markPassedSeen, onDay, passedSeen } from './passed-moment';
 import { PlatformReview } from './platform-review';
@@ -72,7 +73,7 @@ const REVIEW_POLL_MS = 15 * 1000;
 @Component({
   selector: 'kt-attempt-page',
   imports: [
-    RouterLink, Action, AttemptSummary, Badge, Confirm, CopyCommand, DangerOp, DangerZone, Field, ErrorAlert, Icon, Identifier, List, NotFound, Notice, Page, Passed, Row, Section,
+    RouterLink, Action, AttemptQuizzes, AttemptSummary, Badge, Confirm, CopyCommand, DangerOp, DangerZone, Field, ErrorAlert, Icon, Identifier, List, NotFound, Notice, Page, Passed, Row, Section,
     Status, Time, ReviewForm, PlatformReview, ReviewWaiting,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,

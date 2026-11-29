@@ -239,6 +239,10 @@ func BuildFiles(m Material, files []File) (*Input, error) {
 	meta := b.fence(roles.Manifest+"#metadata", b.strip(roles.Manifest+"#metadata", metadataText(m.Manifest)))
 	objs := b.fence(roles.Manifest+"#objectives", b.strip(roles.Manifest+"#objectives", objectivesText(m.Manifest)))
 	fmt.Fprintf(&stable, "## Metadata\n%s\n\n## Objectives and checks\n%s\n", meta, objs)
+	if len(m.Manifest.Quizzes) > 0 {
+		qs := b.fence(roles.Manifest+"#quizzes", b.strip(roles.Manifest+"#quizzes", quizzesText(m.Manifest)))
+		fmt.Fprintf(&stable, "\n## Quizzes\n%s\n%s\n", qs, QuizzesNote)
+	}
 	sentPaths := map[string]bool{}
 	if f, ok := byPath[roles.Manifest]; ok && f.Skip == "" {
 		s := b.file(f)
@@ -408,6 +412,21 @@ func metadataText(m *manifest.Manifest) string {
 		strings.Join(m.Languages, ", "), strings.Join(m.Tools, ", "), strings.Join(m.Topics, ", "), m.Difficulty, m.EstimatedMinutes)
 	if len(m.Prerequisites) > 0 {
 		fmt.Fprintf(&sb, "Prerequisites: %s\n", strings.Join(m.Prerequisites, "; "))
+	}
+	return sb.String()
+}
+
+// QuizzesNote follows the quizzes of a kata check input (questionnaires-in-git Decision 13).
+const QuizzesNote = "The learner's agent sends each quiz at its moment as a questionnaire; the learner's answers " +
+	"arrive in the quiz's answer file in the learner's attempt, written and committed when the learner answers. " +
+	"Platform reviews read answer files like other submission files and see the commits of a submission (short id, " +
+	"time, subject, changed paths), so a check may name an answer file and when it was committed."
+
+// quizzesText lists each quiz with its moment, its quiz file and its answer path.
+func quizzesText(m *manifest.Manifest) string {
+	var sb strings.Builder
+	for _, q := range m.Quizzes {
+		fmt.Fprintf(&sb, "%s: asked %s, quiz file %s, answers in %s\n", q.ID, q.When, q.File, q.AnswerPath())
 	}
 	return sb.String()
 }

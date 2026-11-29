@@ -1,4 +1,8 @@
-package questionnaires
+// Package form parses and checks questionnaire bodies and answer values without touching a
+// database: the create body of POST /api/v1/questionnaires, a kata's quiz files (internal/manifest)
+// and the answer files the CLI writes (internal/manifest, internal/cli) share these rules. It is a
+// leaf package so that manifest can import it without an import cycle through questionnaires.
+package form
 
 import (
 	"bytes"
@@ -76,10 +80,13 @@ func (e *IncompleteError) Error() string {
 type CreateRequest struct {
 	Title     string        // trimmed
 	Intro     string        // "" when absent
-	ExpiresIn time.Duration // DefaultExpiresIn when absent
+	ExpiresIn time.Duration // DefaultExpiresIn when absent; 0 when absent from a quiz request
 	Attempt   *uuid.UUID    // attempt id, or nil
 	Kata      string        // "<owner>/<name>", or ""
 	Questions []Question    // every default filled in
+	// Quiz names a kata quiz of the attempted version (kata quiz questionnaires): the body then has
+	// Attempt and no Title, Intro, Questions or Kata, which the service takes from the stored quiz.
+	Quiz string
 }
 
 var (
@@ -110,8 +117,11 @@ func ParseCreate(body []byte) (*CreateRequest, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := knownFields(top, "", []string{"title", "intro", "expiresIn", "attempt", "kata", "questions"}, ""); err != nil {
+	if err := knownFields(top, "", []string{"title", "intro", "expiresIn", "attempt", "kata", "questions", "quiz"}, ""); err != nil {
 		return nil, err
+	}
+	if _, ok := top["quiz"]; ok {
+		return parseQuizRequest(top)
 	}
 	req := &CreateRequest{ExpiresIn: DefaultExpiresIn}
 
@@ -193,6 +203,46 @@ func ParseCreate(body []byte) (*CreateRequest, error) {
 	}
 	return req, nil
 }
+
+// parseQuizRequest reads a body with "quiz": the quiz id and the attempt, and optionally expiresIn
+// (0 when absent, so the service can fall back to the quiz's own).
+func parseQuizRequest(top map[string]json.RawMessage) (*CreateRequest, error) {
+	quiz, _, err := str(top, "", "quiz")
+	if err != nil {
+		return nil, err
+	}
+	if !idPattern.MatchString(quiz) {
+		return nil, fieldErr("quiz", "1 to 40 of a-z, 0-9 and -")
+	}
+	for _, k := range []string{"title", "intro", "questions", "kata"} {
+		if _, ok := top[k]; ok {
+			return nil, fieldErr(k, "not allowed with quiz: a kata quiz brings its own")
+		}
+	}
+	attempt, ok, err := str(top, "", "attempt")
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fieldErr("attempt", "required with quiz")
+	}
+	id, err := uuid.Parse(attempt)
+	if err != nil {
+		return nil, fieldErr("attempt", "must be an attempt id")
+	}
+	req := &CreateRequest{Quiz: quiz, Attempt: &id}
+	if s, ok, err := str(top, "", "expiresIn"); err != nil {
+		return nil, err
+	} else if ok {
+		if req.ExpiresIn, err = parseExpiresIn(s); err != nil {
+			return nil, err
+		}
+	}
+	return req, nil
+}
+
+// ParseExpiresIn reads "30m", "24h", "7d" as the create body's expiresIn does.
+func ParseExpiresIn(s string) (time.Duration, error) { return parseExpiresIn(s) }
 
 // parseExpiresIn reads "30m", "24h", "7d" and checks MinExpiresIn ≤ d ≤ MaxExpiresIn.
 func parseExpiresIn(s string) (time.Duration, error) {
@@ -519,7 +569,7 @@ func CheckDraft(q Question, value json.RawMessage) (json.RawMessage, error) {
 	case TypeSingle:
 		switch x := v.(type) {
 		case string:
-			if !q.hasOption(x) {
+			if !q.HasOption(x) {
 				return nil, fieldErr("value", "unknown option %q", x)
 			}
 			return json.Marshal(x)
@@ -554,7 +604,7 @@ func CheckDraft(q Question, value json.RawMessage) (json.RawMessage, error) {
 			if !ok {
 				return nil, fieldErr("value", "must be a list of option ids")
 			}
-			if !q.hasOption(id) {
+			if !q.HasOption(id) {
 				return nil, fieldErr("value", "unknown option %q", id)
 			}
 			if slices.Contains(ids, id) {
@@ -614,4 +664,94 @@ func CheckComplete(questions []Question, answers map[string]json.RawMessage) err
 		return &IncompleteError{Questions: missing}
 	}
 	return nil
+}
+
+// QuestionType is the kind of control a question is answered with.
+type QuestionType string
+
+const (
+	TypeSingle   QuestionType = "single"   // one option id, or {"other": text} when Other
+	TypeMultiple QuestionType = "multiple" // a list of distinct option ids
+	TypeText     QuestionType = "text"     // a string
+	TypeScale    QuestionType = "scale"    // an integer from Min to Max
+)
+
+// Option is one choice of a single or multiple question. Label is plain text, never Markdown.
+type Option struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// Question is one normalised question: after ParseCreate every field of its type carries its value
+// or default, and the fields of other types are zero. Its JSON (MarshalJSON) carries the common
+// fields and only the fields of its own type, as the api spells them:
+//
+//	single:   options, other
+//	multiple: options, min, max
+//	text:     multiline, maxLength
+//	scale:    min, max, minLabel, maxLabel (labels omitted when empty)
+//
+// Stored questions decode with the default json.Unmarshal.
+type Question struct {
+	ID       string       `json:"id"`
+	Type     QuestionType `json:"type"`
+	Label    string       `json:"label,omitempty"` // stepper name, plain text; "" shows "Question n"
+	Prompt   string       `json:"prompt"`          // Markdown
+	Required bool         `json:"required"`
+
+	Options []Option `json:"options,omitempty"` // single, multiple
+	Other   bool     `json:"other,omitempty"`   // single: offer a free-text "Other"
+
+	Min int `json:"min,omitempty"` // multiple: fewest choices on submit; scale: lowest value
+	Max int `json:"max,omitempty"` // multiple: most choices; scale: highest value
+
+	MinLabel string `json:"minLabel,omitempty"` // scale
+	MaxLabel string `json:"maxLabel,omitempty"` // scale
+
+	Multiline bool `json:"multiline,omitempty"` // text
+	MaxLength int  `json:"maxLength,omitempty"` // text: in characters (runes)
+}
+
+// questionJSON is the wire shape: pointers so each type emits exactly its own fields, zero values
+// included (min 0, other false).
+type questionJSON struct {
+	ID        string       `json:"id"`
+	Type      QuestionType `json:"type"`
+	Label     string       `json:"label,omitempty"`
+	Prompt    string       `json:"prompt"`
+	Required  bool         `json:"required"`
+	Options   []Option     `json:"options,omitempty"`
+	Other     *bool        `json:"other,omitempty"`
+	Min       *int         `json:"min,omitempty"`
+	Max       *int         `json:"max,omitempty"`
+	MinLabel  string       `json:"minLabel,omitempty"`
+	MaxLabel  string       `json:"maxLabel,omitempty"`
+	Multiline *bool        `json:"multiline,omitempty"`
+	MaxLength *int         `json:"maxLength,omitempty"`
+}
+
+// MarshalJSON emits the common fields and the fields of q's type with their values.
+func (q Question) MarshalJSON() ([]byte, error) {
+	w := questionJSON{ID: q.ID, Type: q.Type, Label: q.Label, Prompt: q.Prompt, Required: q.Required}
+	switch q.Type {
+	case TypeSingle:
+		w.Options, w.Other = q.Options, &q.Other
+	case TypeMultiple:
+		w.Options, w.Min, w.Max = q.Options, &q.Min, &q.Max
+	case TypeText:
+		w.Multiline, w.MaxLength = &q.Multiline, &q.MaxLength
+	case TypeScale:
+		w.Min, w.Max, w.MinLabel, w.MaxLabel = &q.Min, &q.Max, q.MinLabel, q.MaxLabel
+	}
+	return json.Marshal(w)
+}
+
+// HasOption reports whether id is one of q's option ids.
+func (q Question) HasOption(id string) bool {
+	for _, o := range q.Options {
+		if o.ID == id {
+			return true
+		}
+	}
+	return false
 }

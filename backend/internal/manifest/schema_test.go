@@ -3,6 +3,7 @@ package manifest
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -19,11 +20,20 @@ var compared = []string{"minLength", "maxLength", "pattern", "minItems", "maxIte
 var allowed = append([]string{"$schema", "title", "$defs", "description", "type", "properties",
 	"additionalProperties", "required", "items", "$ref", "oneOf", "anyOf", "format"}, compared...)
 
-// TestSchemaInSync walks the schema and the Manifest type side by side (decision 13). It ignores
+// TestSchemaInSync walks the schema of each format version and the Manifest type side by side
+// (decision 13), leaving out the top-level fields a version does not have yet. It ignores
 // oneOf/anyOf (checked by review) and format (an annotation).
 func TestSchemaInSync(t *testing.T) {
+	for version, rules := range kataVersions {
+		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
+			schemaInSync(t, Schemas[version], rules, version)
+		})
+	}
+}
+
+func schemaInSync(t *testing.T, schema []byte, kataRules map[string]rule, version int) {
 	var root map[string]any
-	if err := json.Unmarshal(SchemaJSON, &root); err != nil {
+	if err := json.Unmarshal(schema, &root); err != nil {
 		t.Fatal(err)
 	}
 	defs, _ := root["$defs"].(map[string]any)
@@ -89,6 +99,9 @@ func TestSchemaInSync(t *testing.T) {
 			for f := range typ.Fields() {
 				name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 				if name == "-" || name == "" {
+					continue
+				}
+				if v, newer := kataSince[name]; key == "" && newer && version < v {
 					continue
 				}
 				child := name
@@ -189,18 +202,35 @@ func sortedKeys(m map[string]any) []string {
 func sorted(s []string) []string { s = slices.Clone(s); slices.Sort(s); return s }
 
 func TestServeSchema(t *testing.T) {
-	rec := httptest.NewRecorder()
-	ServeSchema(rec, httptest.NewRequest(http.MethodGet, "/api/v1/schemas/kata-manifest/v1.json", nil))
-	if rec.Code != http.StatusOK {
-		t.Errorf("status %d", rec.Code)
-	}
-	if got := rec.Header().Get("Content-Type"); got != "application/schema+json" {
-		t.Errorf("Content-Type %q", got)
-	}
-	if got := rec.Header().Get("Cache-Control"); got != "public, max-age=3600" {
-		t.Errorf("Cache-Control %q", got)
-	}
-	if !bytes.Equal(rec.Body.Bytes(), SchemaJSON) {
-		t.Error("body differs from SchemaJSON")
+	for _, tc := range []struct {
+		serve      http.HandlerFunc
+		want       []byte
+		path       string
+		hasQuizzes bool
+	}{
+		{ServeSchema, SchemaJSON, "/api/v1/schemas/kata-manifest/v1.json", false},
+		{ServeSchemaV2, SchemaV2JSON, "/api/v1/schemas/kata-manifest/v2.json", true},
+	} {
+		rec := httptest.NewRecorder()
+		tc.serve(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: status %d", tc.path, rec.Code)
+		}
+		if got := rec.Header().Get("Content-Type"); got != "application/schema+json" {
+			t.Errorf("%s: Content-Type %q", tc.path, got)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "public, max-age=3600" {
+			t.Errorf("%s: Cache-Control %q", tc.path, got)
+		}
+		if !bytes.Equal(rec.Body.Bytes(), tc.want) {
+			t.Errorf("%s: body differs from the schema", tc.path)
+		}
+		var schema struct{ Properties map[string]any }
+		if err := json.Unmarshal(rec.Body.Bytes(), &schema); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := schema.Properties["quizzes"]; ok != tc.hasQuizzes {
+			t.Errorf("%s: describes quizzes %v, want %v", tc.path, ok, tc.hasQuizzes)
+		}
 	}
 }

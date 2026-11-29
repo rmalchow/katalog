@@ -57,7 +57,7 @@ func (s *Service) Sync(ctx context.Context, repo *repos.Repository) error {
 		}
 		kv := &KataVersion{KataID: repo.ID, Major: v.Major, Minor: v.Minor, Patch: v.Patch, CommitSHA: commit,
 			Manifest: *m, LearnerInstructions: m.Instructions.Learner.Content, SearchText: m.SearchText(),
-			State: StatePendingCheck} // queueVersionChecks gives it its state
+			Quizzes: storedQuizzes(m), State: StatePendingCheck} // queueVersionChecks gives it its state
 
 		if t := m.Instructions.Teacher; t != nil {
 			kv.TeacherInstructions = &t.Content

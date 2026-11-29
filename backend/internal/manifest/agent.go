@@ -46,7 +46,7 @@ const msgGeneratedPath = "must stay inside the repository, without . or .. eleme
 // reads every template. On failure it returns nil and an Errors value.
 func LoadAgent(fsys fs.FS) (*Agent, error) {
 	var a Agent
-	err := load(fsys, AgentFileNames, agentRules, &a, func(d *decoder, file string) {
+	err := load(fsys, AgentFileNames, map[int]map[string]rule{1: agentRules}, nil, &a, func(d *decoder, file string) {
 		bad := d.reported()
 		if a.SkillsDir != "" && !bad("skillsDir") && !validGeneratedPath(a.SkillsDir) {
 			d.addAt("skillsDir", msgGeneratedPath)

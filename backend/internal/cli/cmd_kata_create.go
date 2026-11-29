@@ -17,6 +17,7 @@ func runKataCreate(c *ctx, args []string) error {
 	fs := newFlags(c, "kata create")
 	owner := fs.String("owner", "", "create the kata for this `owner` (admins: katalog) instead of yourself")
 	here := fs.Bool("here", false, "add the kata as origin of the git repository in the current directory instead of cloning")
+	noEditor := fs.Bool("no-editor", false, "do not open the remembered editor on the clone")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -103,7 +104,14 @@ func runKataCreate(c *ctx, args []string) error {
 		}
 	}
 	if c.json {
-		return c.printJSON(raw)
+		out, err := withFields(raw, map[string]any{"editorOpened": !*here && c.openWork(s, target, *noEditor)})
+		if err != nil {
+			return err
+		}
+		return c.printJSON(out)
+	}
+	if !*here {
+		c.openWork(s, target, *noEditor)
 	}
 	first := "cd " + c.relPath(target) + " && katalog kata init"
 	if *here {

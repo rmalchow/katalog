@@ -94,8 +94,8 @@ func TestLoad(t *testing.T) {
 			"katalog.json:1: syntax error: invalid character 'o' in literal false (expecting 'a')"},
 
 		// Format version
-		{"unsupported version", repo("katalog.yaml", edit(t, base, "formatVersion: 1", "formatVersion: 2\nfancy: true")),
-			"katalog.yaml:1: formatVersion: unsupported format version 2 (supported: 1)"},
+		{"unsupported version", repo("katalog.yaml", edit(t, base, "formatVersion: 1", "formatVersion: 3\nfancy: true")),
+			"katalog.yaml:1: formatVersion: unsupported format version 3 (supported: 1, 2)"},
 		{"missing version", repo("katalog.yaml", edit(t, base, "formatVersion: 1\n", "")),
 			"katalog.yaml:1: formatVersion: required"},
 		{"version not an integer", repo("katalog.yaml", edit(t, base, "formatVersion: 1", `formatVersion: "1"`)),

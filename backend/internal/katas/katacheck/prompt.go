@@ -7,7 +7,8 @@ import (
 
 // PromptVersion names the prompt layout; it goes into the input digest and every kata_checks row.
 // kata_check/2 added the quality flags (kata-check-quality-gate).
-const PromptVersion = "kata_check/2"
+// kata_check/3 added the kata's quizzes and their answer files (questionnaires-in-git).
+const PromptVersion = "kata_check/3"
 
 // SchemaName is the name of the answer schema.
 const SchemaName = "katalog_kata_check"
@@ -32,6 +33,8 @@ Judge five things and report each problem as a finding:
 - checkability: every check of every objective must be one statement a reviewer can decide by reading the
   learner's code. "Runs in under 1 second", "the tests pass" or "the code is clean" cannot be decided that way.
   Objectives must be clear and must not overlap. Give the check's ref ("clean-cancellation#0") in "ref".
+  A check may name the answer file of one of the kata's quizzes ("answers/prediction.yaml") and when it was
+  committed: those files and the commit order are part of what a reviewer reads (see "Quizzes").
 - coherence: the learner instructions ask for what the objectives check, the teacher notes fit both, the
   starter files support the task, and the manifest's languages and topics match them.
 - plausibility: difficulty and estimated minutes fit the scope.

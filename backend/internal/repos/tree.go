@@ -286,3 +286,12 @@ func (s *Service) Blob(ctx context.Context, repoID uuid.UUID, object string) ([]
 	}
 	return s.git.blob(ctx, repoID, object, "")
 }
+
+// Log lists the commits reachable from to and not from from (commit ids), oldest first: the newest
+// max of them (1 to 100), and how many there are in all. Only commit metadata is read.
+func (s *Service) Log(ctx context.Context, repoID uuid.UUID, from, to string, max int) ([]Commit, int, error) {
+	if !s.Enabled() {
+		return nil, 0, ErrGitUnavailable
+	}
+	return s.git.log(ctx, repoID, from, to, max)
+}

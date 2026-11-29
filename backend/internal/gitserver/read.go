@@ -188,3 +188,92 @@ func (s *Server) blob(w http.ResponseWriter, r *http.Request) {
 	cancel() // kills git if the blob is larger than the cap
 	cmd.Wait()
 }
+
+// Limits of the log endpoint: commits listed (the newest maxLogCommits by default and at most),
+// paths listed per commit.
+const (
+	maxLogCommits = 100
+	maxLogPaths   = 20
+)
+
+// logCommit is one commit of the log endpoint.
+type logCommit struct {
+	Short   string    `json:"short"`
+	Time    time.Time `json:"time"` // author time, UTC
+	Subject string    `json:"subject"`
+	Paths   []string  `json:"paths"` // changed paths, at most maxLogPaths
+	More    int       `json:"more"`  // changed paths not listed
+}
+
+// log handles GET /internal/v1/repos/{id}/log?from=<object id>&to=<object id>[&max=<n>]: the commits
+// reachable from to and not from from, oldest first, the newest max of them (default and limit 100),
+// each with short id, author time, subject and changed paths, and the total count. It reads only
+// commit metadata (questionnaires-in-git Decision 12).
+func (s *Server) log(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	from, to := q.Get("from"), q.Get("to")
+	if !hexObject.MatchString(from) || !hexObject.MatchString(to) {
+		httpx.Error(w, http.StatusBadRequest, errBadReq, "from and to must be full lowercase hex object ids")
+		return
+	}
+	limit := maxLogCommits
+	if m := q.Get("max"); m != "" {
+		n, err := strconv.Atoi(m)
+		if err != nil || n < 1 || n > maxLogCommits {
+			httpx.Error(w, http.StatusBadRequest, errBadReq, "max must be from 1 to 100")
+			return
+		}
+		limit = n
+	}
+	env, ok := s.readRepo(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), readTimeout)
+	defer cancel()
+	for _, rev := range []string{from, to} {
+		if err := s.gitCmd(ctx, env, "rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{commit}").Run(); err != nil {
+			httpx.Error(w, http.StatusUnprocessableEntity, errNotComm, "not a commit")
+			return
+		}
+	}
+	rng := from + ".." + to
+	out, err := s.gitCmd(ctx, env, "rev-list", "--count", rng).Output()
+	if err != nil {
+		httpx.Internal(w, err)
+		return
+	}
+	total, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+	// -n limits before --reverse orders, so this is the newest limit commits, oldest first.
+	out, err = s.gitCmd(ctx, env, "-c", "core.quotePath=false", "log", "-n", strconv.Itoa(limit), "--reverse",
+		"--no-renames", "--name-only", "--format=%x1e%h%x1f%aI%x1f%s", rng).Output()
+	if err != nil {
+		httpx.Internal(w, err)
+		return
+	}
+	commits := []logCommit{}
+	for _, rec := range strings.Split(string(out), "\x1e") {
+		if rec == "" {
+			continue
+		}
+		head, rest, _ := strings.Cut(rec, "\n")
+		f := strings.SplitN(head, "\x1f", 3)
+		if len(f) != 3 {
+			httpx.Internal(w, io.ErrUnexpectedEOF)
+			return
+		}
+		at, _ := time.Parse(time.RFC3339, f[1])
+		c := logCommit{Short: f[0], Time: at.UTC(), Subject: f[2], Paths: []string{}}
+		for _, p := range strings.Split(rest, "\n") {
+			switch {
+			case p == "":
+			case len(c.Paths) < maxLogPaths:
+				c.Paths = append(c.Paths, p)
+			default:
+				c.More++
+			}
+		}
+		commits = append(commits, c)
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"commits": commits, "total": total})
+}

@@ -464,6 +464,8 @@ export interface KataVersion extends KataMeta, KataDetailMeta {
   commit: string;
   publishedAt: string;
   instructions: { learner: string; teacher?: string };
+  /** The version's quizzes (questionnaires-in-git); absent from an older api. */
+  quizzes?: KataQuiz[];
 }
 
 export interface SearchResult {
@@ -662,7 +664,8 @@ export interface ReviewDetails {
     tokens: number;
     maxTokens: number;
     files: ReviewInputFile[];
-    parts: { diff: boolean; learnerInstructions: boolean; teacherInstructions: boolean; previousReview: boolean };
+    /** `commits`: the submission's commit list was sent (questionnaires-in-git Decision 12). */
+    parts: { diff: boolean; learnerInstructions: boolean; teacherInstructions: boolean; previousReview: boolean; commits: boolean };
     invisible: { path: string; rune: string; count: number; lines: number[] }[];
   };
 }
@@ -783,6 +786,50 @@ export interface AttemptDetail extends Attempt {
   /** met is null before any review. */
   objectives: { id: string; title: string; met: boolean | null }[];
   submissions: Submission[];
+  /** One per quiz of the attempted version, read from the tip of `main`; [] without quizzes, absent from an older api. */
+  quizzes?: QuizStatus[];
+}
+
+/** When a kata quiz is asked (questionnaires-in-git Decision 1). */
+export type QuizWhen = 'before_work' | 'before_submit' | 'after_pass';
+
+/**
+ * A quiz's answer file at the tip of the attempt's `main` (questionnaires-in-git Decision 11): `missing` (no
+ * file), `unanswered`, `partial` (a required answer missing), `answered`, or `unknown` (the read failed).
+ */
+export type QuizState = 'missing' | 'unanswered' | 'partial' | 'answered' | 'unknown';
+
+/** What the check of an answer file found (Decision 10). */
+export interface QuizProblem {
+  file: string;
+  line?: number;
+  question?: string;
+  message: string;
+}
+
+/** Item of AttemptDetail.quizzes: no prompts; those come with the version's quizzes. */
+export interface QuizStatus {
+  id: string;
+  title: string;
+  when: QuizWhen;
+  /** `answers/<id>.yaml`. */
+  path: string;
+  state: QuizState;
+  submittedAt: string | null;
+  answers: Record<string, AnswerValue> | null;
+  problems: QuizProblem[];
+}
+
+/** Item of KataVersion.quizzes: a quiz as the version declares it (Decision 1). */
+export interface KataQuiz {
+  id: string;
+  when: QuizWhen;
+  file: string;
+  answerPath: string;
+  title: string;
+  intro?: string;
+  expiresIn?: string;
+  questions: Question[];
 }
 
 /** Item of GET /api/v1/personas → {personas}. */
@@ -1298,6 +1345,11 @@ export interface Questionnaire {
   submittedAt?: string | null;
   answers?: Record<string, AnswerValue>;
   answered?: number;
+  /** For a kata quiz (questionnaires-in-git Decision 6): the quiz id and the attempted version; null otherwise. */
+  quiz?: string | null;
+  version?: string | null;
+  /** When an agent first fetched the submitted answers (Decision 9); null before. */
+  fetchedAt?: string | null;
 }
 
 /** GET /api/v1/questionnaires (Decision 16): items without answers, offset paging like the catalogue. */

@@ -288,6 +288,57 @@ describe('questionnaire page', () => {
     }
   });
 
+  const kataQuiz = (over: Partial<Questionnaire> = {}) =>
+    questionnaire({
+      title: 'Before you change anything',
+      quiz: 'prediction',
+      kata: 'katalog/go-dejava-zero-values',
+      version: 'v1.1.0',
+      attempt: '7c1e0000-0000-4000-8000-000000000002',
+      ...over,
+    });
+  const squash = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
+
+  it('Kata quiz notice: the header names the quiz, kata and version; every step says where the answers go', async () => {
+    await open(kataQuiz());
+    const line = squash(el().querySelector('[data-testid="header-line"]')?.textContent);
+    expect(line).toContain('Quiz prediction of katalog/go-dejava-zero-values v1.1.0');
+    expect(line).toContain('From Claude Code');
+    for (let i = 0; i <= 4; i++) {
+      page().go(i);
+      await settle();
+      const footer = squash(el().querySelector('[data-testid="secrets"]')?.textContent);
+      expect(footer).toContain("Written by the kata's author.");
+      expect(footer).toContain('Never enter passwords, tokens or other secrets here.');
+      const notice = squash(el().querySelector('[data-testid="answers-notice"]')?.textContent);
+      expect(notice).toContain('commits your answers to answers/prediction.yaml of your attempt');
+      expect(notice).toContain('every signed-in user and every reviewer can read');
+      expect(notice).toContain('Katalog deletes its own copy 7 days after your agent fetched it.');
+    }
+  });
+
+  it('Ad-hoc notice: every step says the agent may keep the answers in the private workspace', async () => {
+    await open(questionnaire({ quiz: null, version: null }));
+    expect(el().querySelector('[data-testid="quiz-line"]')).toBeNull();
+    for (let i = 0; i <= 4; i++) {
+      page().go(i);
+      await settle();
+      const footer = squash(el().querySelector('[data-testid="secrets"]')?.textContent);
+      expect(footer).toContain('Written by your agent.');
+      const notice = squash(el().querySelector('[data-testid="answers-notice"]')?.textContent);
+      expect(notice).toContain('may keep them in your private workspace');
+      expect(notice).toContain('Katalog deletes its own copy 7 days after your agent fetched it.');
+      expect(notice).not.toContain('answers/');
+    }
+  });
+
+  it('a submitted kata quiz says the agent writes the answers into answers/<quiz>.yaml', async () => {
+    await open(kataQuiz({ status: 'submitted', answers: { goroutines: 2 }, submittedAt: '2026-11-26T10:19:41Z', endedAt: '2026-11-26T10:19:41Z' }));
+    expect(squash(el().querySelector('[data-testid="final-notice"]')?.textContent)).toContain(
+      'Sent to your agent, which writes the answers into answers/prediction.yaml of your attempt.',
+    );
+  });
+
   it('Not now declines after confirmation', async () => {
     await open(questionnaire());
     expect(text()).toContain('Not now');

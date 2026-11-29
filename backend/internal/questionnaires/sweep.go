@@ -14,10 +14,11 @@ import (
 
 const (
 	sweepJitter = 5 * time.Second
-	retention   = "30 days" // declined, cancelled and expired questionnaires after they ended
+	retention   = "30 days" // declined, cancelled and expired questionnaires after they ended; submitted ones never fetched
+	afterFetch  = "7 days"  // submitted questionnaires after an agent first fetched the answers
 )
 
-// RunSweep expires overdue questionnaires and deletes old unsubmitted ones: at once, then every
+// RunSweep expires overdue questionnaires and deletes old ones (submitted ones by fetchedAt, Decision 9): at once, then every
 // minute (plus a few seconds of jitter) until ctx is done. Each pass works from table state, so
 // several api processes sweeping at once are harmless: row locks hand each row to one of them.
 func (s *Service) RunSweep(ctx context.Context) {
@@ -48,7 +49,9 @@ func (s *Service) sweep(ctx context.Context) error {
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var rows []struct{ ID, UserID uuid.UUID }
 		if err := tx.Raw(`DELETE FROM questionnaires
-			WHERE status IN ('declined', 'cancelled', 'expired') AND ended_at < now() - interval '` + retention + `'
+			WHERE (status IN ('declined', 'cancelled', 'expired') AND ended_at < now() - interval '` + retention + `')
+			   OR (status = 'submitted' AND fetched_at < now() - interval '` + afterFetch + `')
+			   OR (status = 'submitted' AND fetched_at IS NULL AND ended_at < now() - interval '` + retention + `')
 			RETURNING id, user_id`).Scan(&rows).Error; err != nil {
 			return err
 		}

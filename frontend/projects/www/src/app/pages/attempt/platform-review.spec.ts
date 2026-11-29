@@ -67,7 +67,7 @@ const details = (over: Partial<ReviewDetails> = {}): ReviewDetails => ({
       { path: 'pool.go', status: 'modified', sent: 'full' },
       { path: 'internal/doc.go', status: 'unchanged', sent: 'omitted' },
     ],
-    parts: { diff: true, learnerInstructions: true, teacherInstructions: true, previousReview: false },
+    parts: { diff: true, learnerInstructions: true, teacherInstructions: true, previousReview: false, commits: true },
     invisible: [],
   },
   ...over,

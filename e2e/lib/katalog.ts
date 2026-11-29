@@ -231,6 +231,28 @@ export function pushKata(token: string, owner: string, name: string, opts: PushO
   }
 }
 
+/**
+ * Clones owner/name, writes the files (path → content), commits them on main and pushes, as the CLI does
+ * in an attempt clone (for example the quiz answer files under answers/).
+ */
+export function commitFiles(token: string, owner: string, name: string, files: Record<string, string>, message = 'e2e files'): void {
+  const work = mkdtempSync(join(tmpdir(), 'katalog-e2e-'));
+  try {
+    const url = `${baseURL}/git/${owner}/${name}.git`;
+    git(work, token, 'clone', '-q', url, 'repo');
+    const repo = join(work, 'repo');
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), content);
+    }
+    git(repo, token, 'add', '-A');
+    git(repo, token, '-c', 'user.name=Katalog e2e', '-c', 'user.email=e2e@e2e.katalog.test', 'commit', '-q', '-m', message);
+    git(repo, token, 'push', '-q', 'origin', 'HEAD:main');
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
 /** Extra files that make the Files tab scroll: a long Go file and many small ones in a folder. */
 export function scrollFixtures(): Record<string, string> {
   const files: Record<string, string> = {};

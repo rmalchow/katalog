@@ -178,6 +178,17 @@ func TestRenderDefaults(t *testing.T) {
 						t.Errorf("%s does not name katalog open and show_in_browser", p)
 					}
 				}
+				// Editor guidance (editor-opens-work).
+				for _, flow := range []string{"katalog-start", "katalog-resume", "katalog-create-kata"} {
+					if !strings.HasSuffix(p, flow+"/SKILL.md") {
+						continue
+					}
+					for _, w := range []string{"editorOpened", "Open it yourself with:", "Never open an editor yourself"} {
+						if !strings.Contains(strings.Join(strings.Fields(content), " "), w) {
+							t.Errorf("%s lacks %q", p, w)
+						}
+					}
+				}
 				if strings.HasSuffix(p, "katalog-ask/SKILL.md") && !strings.Contains(content, "Follow your agent") {
 					t.Errorf("%s does not say how the learner turns following on", p)
 				}
@@ -225,8 +236,7 @@ func TestRenderDefaults(t *testing.T) {
 						t.Errorf("%s: front matter does not start with name %s:\n%.120s", p, name, content)
 					} else if desc, _, _ := strings.Cut(strings.TrimPrefix(content, "---\nname: "+name+"\ndescription: "), "\n"); desc == "" || len(desc) > 1024 || !strings.HasPrefix(content[len("---\nname: "+name+"\ndescription: ")+len(desc):], "\n---\n") {
 						t.Errorf("%s: description empty, over 1024 chars or not a single line", p)
-					} else if name != "katalog-ask" && !strings.Contains(m["AGENTS.md"], "`"+name+"`") {
-						// katalog-ask is exempt until the owner adds its line to AGENTS.md.tmpl (tasks.md 13.4).
+					} else if !strings.Contains(m["AGENTS.md"], "`"+name+"`") {
 						t.Errorf("AGENTS.md does not name skill %s", name)
 					}
 				}
@@ -252,6 +262,94 @@ func TestRenderDefaults(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestQuestionnaireGuidance: the scenarios of "Questionnaire guidance" (questionnaires-in-git
+// specs/workspaces): kata quizzes through answers/<quiz>.yaml, ad-hoc questionnaires in journal/,
+// quiz timing in the flows, authoring quizzes, and the two folders in AGENTS.md.
+func TestQuestionnaireGuidance(t *testing.T) {
+	t.Parallel()
+	m := renderDefault(t, "claude-code")
+	flat := func(p string) string {
+		t.Helper()
+		c, ok := m[p]
+		if !ok {
+			t.Fatalf("%s not rendered", p)
+		}
+		return strings.Join(strings.Fields(c), " ")
+	}
+	skill := func(name string) string { return flat(".claude/skills/" + name + "/SKILL.md") }
+	has := func(where, text string, wants ...string) {
+		t.Helper()
+		for _, w := range wants {
+			if !strings.Contains(text, w) {
+				t.Errorf("%s lacks %q", where, w)
+			}
+		}
+	}
+	before := func(where, text, first, second string) {
+		t.Helper()
+		i, j := strings.Index(text, first), strings.Index(text, second)
+		if i < 0 || j < 0 || i > j {
+			t.Errorf("%s: %q (at %d) does not come before %q (at %d)", where, first, i, second, j)
+		}
+	}
+
+	// Skill rendered.
+	ask := skill("katalog-ask")
+	if !strings.HasPrefix(m[".claude/skills/katalog-ask/SKILL.md"], "---\nname: katalog-ask\n") {
+		t.Error("katalog-ask: front matter lacks name: katalog-ask")
+	}
+	has("katalog-ask", ask, "katalog questionnaire create", "create_questionnaire", "wait_for_questionnaire")
+
+	// Quiz guidance in katalog-ask.
+	has("katalog-ask", ask,
+		"katalog questionnaire create --from answers/<quiz>.yaml", "katalog questionnaire wait --from answers/<quiz>.yaml",
+		"katalog questionnaire get <id> --write answers/<quiz>.yaml", "`quiz`", "before any further work",
+		"Answer quiz <quiz>", "git commit --only -- answers/<quiz>.yaml",
+		"formatVersion: 1", "questionnaire:", "submittedAt:", "answer:",
+		"--journal", "--topic", "journal/", "not_in_workspace", "Never in an attempt",
+		"Never copy answers into other files", "katalog status", "Editor fallback", "ANSWERS.md",
+		"Accept a decline", "Never ask for passwords, tokens", "never ask them to type answers into a file")
+	if strings.Contains(ask, "Never copy questionnaire answers into files or commits") {
+		t.Error("katalog-ask still forbids writing answers into any file or commit")
+	}
+
+	// Flows route to the skill; start and resume send before_work quizzes before task code.
+	for _, flow := range []string{"katalog-start", "katalog-resume", "katalog-find-kata", "katalog-review", "katalog-submit"} {
+		has(flow, skill(flow), "katalog-ask")
+	}
+	start, resume := skill("katalog-start"), skill("katalog-resume")
+	has("katalog-start", start, "ask the learner to fill in a file", "before_work", "Add quiz answer files",
+		"only after its answers are committed", "--from answers/<quiz>.yaml", "--journal")
+	before("katalog-start", start, "before_work", "Agree with the learner on a small first step")
+	has("katalog-resume", resume, "before_work", "only after its answers are committed", "--from answers/<quiz>.yaml",
+		"answers/*.yaml")
+	before("katalog-resume", resume, "before_work", "agree with the learner on what to work on next")
+
+	// Journal read by the flows that pitch a kata or its hints.
+	for _, flow := range []string{"katalog-find-kata", "katalog-start", "katalog-resume"} {
+		has(flow, skill(flow), "journal/")
+	}
+
+	// Submit: before_submit before submitting, warnings read, after_pass after a pass.
+	submit := skill("katalog-submit")
+	has("katalog-submit", submit, "before_submit", "after_pass", "quiz warnings", "submits anyway")
+	before("katalog-submit", submit, "before_submit", "`katalog submit`. It submits")
+	has("katalog-review", skill("katalog-review"), "after_pass")
+
+	// Authoring guidance.
+	has("katalog-create-kata", skill("katalog-create-kata"), "quizzes:", "formatVersion: 2", "answers/",
+		"`answers/prediction.yaml`", "TEACHER.md", "Never ship an `answers/` folder", "kata-manifest/v2.json",
+		"katalog questionnaire create quizzes/prediction.yaml", "before_work", "before_submit", "after_pass",
+		"never ask learners to fill in a file such as `ANSWERS.md` by hand", "katalog-ask")
+
+	// Folders explained; the workspace is pushed after a rebase.
+	agents := flat("AGENTS.md")
+	has("AGENTS.md", agents, "`answers/` in an attempt", "every signed-in user", "`journal/` in this workspace",
+		"private to this workspace", "git pull --rebase", "git push",
+		"katalog questionnaire create --from answers/<quiz>.yaml", "--journal")
+	has("katalog-update", skill("katalog-update"), "git pull --rebase", "git push", "journal/", "end of a session")
 }
 
 func TestRenderJSONEscaping(t *testing.T) {

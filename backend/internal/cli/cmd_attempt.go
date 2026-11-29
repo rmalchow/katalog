@@ -446,6 +446,7 @@ func (c *ctx) relPath(p string) string {
 func runStart(c *ctx, args []string) error {
 	fs := newFlags(c, "start")
 	noClone := fs.Bool("no-clone", false, "start the attempt without cloning it (katalog resume clones it later)")
+	noEditor := fs.Bool("no-editor", false, "do not open the remembered editor on the clone")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -500,7 +501,9 @@ func runStart(c *ctx, args []string) error {
 	}
 	var kataLine string
 	var kataPath any // null without a reference
+	var quizzes []manifest.Quiz
 	if target != "" {
+		quizzes = c.writeAnswerFiles(s, a.attemptItem, target)
 		if kataLine, err = c.afterAttemptClone(s, a.attemptItem); err != nil {
 			return err
 		}
@@ -509,7 +512,8 @@ func runStart(c *ctx, args []string) error {
 		}
 	}
 	if c.json {
-		out, err := withFields(raw, map[string]any{"path": path, "kataDir": kataPath})
+		opened := target != "" && c.openWork(s, target, *noEditor)
+		out, err := withFields(raw, map[string]any{"path": path, "kataDir": kataPath, "editorOpened": opened})
 		if err != nil {
 			return err
 		}
@@ -538,6 +542,14 @@ func runStart(c *ctx, args []string) error {
 			fmt.Fprintf(c.Stdout, "Learner instructions: inline in %s\n", m.File)
 		}
 	}
+	if due := dueQuizLines(quizzes, a.attemptItem, target); len(due) > 0 {
+		fmt.Fprintln(c.Stdout)
+		for _, l := range due {
+			fmt.Fprintln(c.Stdout, l)
+		}
+		fmt.Fprintf(c.Stdout, "(run it in %s)\n", rel)
+	}
+	c.openWork(s, target, *noEditor)
 	fmt.Fprintf(c.Stdout, "\nNext: cd %s\n", rel)
 	return nil
 }
@@ -563,6 +575,7 @@ func (c *ctx) cloneAttempt(s *session, a attemptItem, target string) error {
 
 func runResume(c *ctx, args []string) error {
 	fs := newFlags(c, "resume")
+	noEditor := fs.Bool("no-editor", false, "do not open the remembered editor on the clone")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -610,10 +623,12 @@ func runResume(c *ctx, args []string) error {
 	} else if err := c.cloneAttempt(s, a, target); err != nil {
 		return err
 	}
+	c.writeAnswerFiles(s, a, target)
 	if _, err := c.afterAttemptClone(s, a); err != nil {
 		return err
 	}
-	return c.showStatus(s, a, target, true)
+	opened := c.openWork(s, target, *noEditor)
+	return c.showStatus(s, a, target, map[string]any{"editorOpened": opened})
 }
 
 // afterAttemptClone links the workspace the command runs in and keeps the kata reference, when a
@@ -673,6 +688,11 @@ func runSubmit(c *ctx, args []string) error {
 		return err
 	} else if strings.TrimSpace(out) != "" {
 		c.warn("uncommitted changes are not part of this submission")
+	}
+	// Quiz answer files are checked, never a gate (questionnaires-in-git Decision 10).
+	quizChecks := c.checkQuizzes(s, a, dir)
+	for _, l := range quizLines(quizChecks) {
+		c.warn("%s", l)
 	}
 	if _, err := s.fresh(c.Ctx, false); err != nil {
 		return err
@@ -751,7 +771,11 @@ func runSubmit(c *ctx, args []string) error {
 		if st != nil {
 			aiReview = stRaw
 		}
-		extra := map[string]any{"attempt": map[string]string{"id": a.ID, "name": a.Name}, "pushed": true, "aiReview": aiReview}
+		var quizzes any // null when the quizzes could not be read
+		if quizChecks != nil {
+			quizzes = quizChecks
+		}
+		extra := map[string]any{"attempt": map[string]string{"id": a.ID, "name": a.Name}, "pushed": true, "aiReview": aiReview, "quizzes": quizzes}
 		if reviewFiles != nil {
 			extra["reviewFiles"] = reviewFiles
 		}
@@ -840,12 +864,13 @@ func runStatus(c *ctx, args []string) error {
 	if err != nil {
 		return err
 	}
-	return c.showStatus(s, a, dir, false)
+	return c.showStatus(s, a, dir, nil)
 }
 
 // showStatus prints the attempt's detail and the clone at dir ("" = not cloned here). For resume
-// (withPath) the JSON is the attempt plus "path"; for status {"attempt","local"}.
-func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) error {
+// (resume: its extra fields, non-nil) the JSON is the attempt plus "path" and resume; for status
+// {"attempt","local"}.
+func (c *ctx) showStatus(s *session, a attemptItem, dir string, resume map[string]any) error {
 	var raw json.RawMessage
 	if err := s.do(c.Ctx, http.MethodGet, "/api/v1/attempts/"+url.PathEscape(a.ID), nil, nil, &raw); err != nil {
 		return err
@@ -886,9 +911,20 @@ func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) e
 	if k := c.kataRefHere(s, a); k != "" {
 		kataPath = k
 	}
+	// The answer files of the clone, checked against the version's quizzes (Decision 10); the
+	// attempt's own status decides which quizzes are due.
+	var quizChecks []quizCheck
+	if dir != "" {
+		cur := d.attemptItem
+		quizChecks = c.checkQuizzes(s, cur, dir)
+	}
 	if c.json {
-		if withPath {
-			out, err := withFields(raw, map[string]any{"path": dir, "reviewFiles": reviewFiles, "kataDir": kataPath})
+		if resume != nil {
+			fields := map[string]any{"path": dir, "reviewFiles": reviewFiles, "kataDir": kataPath}
+			for k, v := range resume {
+				fields[k] = v
+			}
+			out, err := withFields(raw, fields)
 			if err != nil {
 				return err
 			}
@@ -898,7 +934,11 @@ func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) e
 		if ls != nil {
 			local = map[string]any{"path": dir, "branch": ls.branch, "ahead": ls.ahead, "behind": ls.behind, "dirty": ls.dirty}
 		}
-		return c.printJSON(map[string]any{"attempt": raw, "local": local, "reviewFiles": reviewFiles, "kataDir": kataPath})
+		var quizzes any // null when not cloned here or unreadable
+		if quizChecks != nil {
+			quizzes = quizChecks
+		}
+		return c.printJSON(map[string]any{"attempt": raw, "local": local, "reviewFiles": reviewFiles, "kataDir": kataPath, "quizzes": quizzes})
 	}
 
 	w := c.Stdout
@@ -965,6 +1005,12 @@ func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) e
 	fmt.Fprintf(w, "local: %s\n", localText(ls))
 	if kataPath != nil {
 		fmt.Fprintf(w, "Kata reference: %s\n", kataPath)
+	}
+	if lines := quizLines(quizChecks); len(lines) > 0 {
+		fmt.Fprintln(w, "quizzes:")
+		for _, l := range lines {
+			fmt.Fprintf(w, "  %s\n", l)
+		}
 	}
 	return nil
 }

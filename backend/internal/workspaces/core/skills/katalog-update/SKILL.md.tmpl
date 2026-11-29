@@ -16,8 +16,10 @@ workspace page ({{.Instance.URL}}/workspaces) and run `git pull` themselves.
    (generated files replaced; the user's own files are kept).
 3. Bring it in: `git status` first. Uncommitted changes to generated files (`AGENTS.md`, the
    skills, the agent's configuration) are overwritten by the generation; ask the user before
-   discarding them, and move notes into a file of their own. Then `git pull --ff-only`. If that
-   fails because the user has own commits, ask, then `git pull --rebase`.
+   discarding them, and move notes into a file of their own. Then `git pull --rebase`: the user's
+   own commits (journal entries the CLI committed in `journal/`, notes) are replayed on top of the
+   regeneration. On a conflict, stop and show the user. Then `git push`, so the journal is saved on
+   the server. Do the same `git pull --rebase` and `git push` at the end of a session.
 4. Generated files changed, including this skill: re-read `AGENTS.md`.
 
 To change persona or agent: `katalog workspace regenerate --persona <ref>` / `--agent <ref>`.

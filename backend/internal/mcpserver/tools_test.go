@@ -151,6 +151,14 @@ func TestToolCalls(t *testing.T) {
 				`{"id":"go","type":"scale","prompt":"Go?","min":1,"max":5,"minLabel":"new"},` +
 				`{"id":"pick","type":"single","prompt":"Pick","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"other":true}]}`,
 			`{"id":"` + questionnaireID + `","url":"` + testPublicURL + `/q/` + questionnaireID + `","status":"open"}`},
+		// Send a kata quiz
+		{"create_questionnaire", map[string]any{"attempt": attemptID, "quiz": "prediction", "show": false},
+			"POST", "/api/v1/questionnaires", "", `{"attempt":"` + attemptID + `","quiz":"prediction"}`,
+			`{"id":"` + questionnaireID + `","status":"open","quiz":"prediction","kata":"katalog/go-dejava-zero-values","version":"v1.1.0"}`},
+		// Quizzes in the attempt
+		{"get_attempt", map[string]any{"attemptId": attemptID},
+			"GET", "/api/v1/attempts/" + attemptID, "", "",
+			`{"id":"` + attemptID + `","quizzes":[{"id":"prediction","state":"answered"},{"id":"reflection","state":"unanswered"}]}`},
 		{"get_questionnaire", map[string]any{"id": strings.ToUpper(questionnaireID)},
 			"GET", "/api/v1/questionnaires/" + questionnaireID, "", "",
 			`{"id":"` + questionnaireID + `","status":"submitted","answers":{"go":4}}`},
@@ -651,5 +659,18 @@ func TestSubmitWaitsForReview(t *testing.T) {
 				t.Fatalf("structured %v", out)
 			}
 		})
+	}
+}
+
+// The descriptions name where answers to kata quizzes and ad-hoc questionnaires go, and where
+// get_attempt's quizzes come from (questionnaires-in-git Decision 15).
+func TestQuizDescriptions(t *testing.T) {
+	for _, want := range []string{"answers/<quiz>.yaml", "commit only that file", "journal", "quiz"} {
+		if !strings.Contains(descCreateQuestionnaire, want) {
+			t.Errorf("create_questionnaire description lacks %q", want)
+		}
+	}
+	if !strings.Contains(descGetAttempt, "quizzes") || !strings.Contains(descGetAttempt, "answers/<quiz>.yaml") {
+		t.Error("get_attempt description does not say where quizzes come from")
 	}
 }

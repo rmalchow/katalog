@@ -1,6 +1,6 @@
 ---
 name: katalog-ask
-description: Use whenever you need answers from the learner to three or more questions at once, a question with code in it, a self-assessment, a quiz, reflection questions after a pass, or questions a kata's teacher instructions tell you to ask, and whenever you are about to ask the learner to fill in a file. Creates a Katalog questionnaire the learner answers in the browser and waits for the answers.
+description: Use whenever you need answers from the learner to three or more questions at once, a question with code in it, a self-assessment, a quiz, reflection questions after a pass, a kata's quiz (answers/<quiz>.yaml in an attempt), or questions a kata's teacher instructions tell you to ask, and whenever you are about to ask the learner to fill in a file. Creates a Katalog questionnaire the learner answers in the browser, waits, and has the answers committed.
 ---
 
 # Ask the learner with a questionnaire
@@ -12,16 +12,101 @@ Chat or questionnaire:
 - Questionnaire: three or more questions at once, anything with code, self-assessments, quizzes,
   reflections, and whatever the kata's teacher instructions ask you to collect.
 - Never write a file such as `answers.md` for the learner to fill in, and never ask them to type
-  answers into a file. Use a questionnaire.
-- Never copy questionnaire answers into files or commits either. A questionnaire created with
-  `--attempt` belongs to that attempt: Katalog keeps the answers with their time and reviews see
-  them there. When a kata asks for answers in a file (e.g. a prediction in `ANSWERS.md`), ask with a
-  questionnaire linked to the attempt and tell the learner the answers are recorded there.
+  answers into a file instead of a questionnaire. The one exception: a learner who prefers their
+  editor may fill in a kata quiz's `answers/<quiz>.yaml` (see "Editor fallback").
+
+Where the answers go:
+
+- **Kata quiz**: a quiz the kata defines (`quizzes` in the attempt's `katalog.yaml`). Its answer file
+  is `answers/<quiz>.yaml` in the attempt, e.g. `attempts/go-dejava-zero-values-1/answers/prediction.yaml`,
+  written by `katalog start`/`katalog resume`. The answers are written into that file and committed
+  **before any further work**: the commit's place in history is what the kata's checks judge.
+  Attempts are readable by every signed-in user, and reviewers read this file.
+- **Anything else** (self-assessment, prerequisite check, find-a-kata quiz, reflection you choose to
+  ask): an ad-hoc questionnaire, journaled in the workspace's `journal/`, which is private. Never in
+  an attempt, also when it is linked to one.
+- Never copy answers into other files (notes, `README.md`, a commit message, an attempt's files).
+
+## A kata quiz
+
+Send it when it is due: `before_work` right after the start, before you show any task code;
+`before_submit` before the first submission; `after_pass` after the attempt passed (skills
+`katalog-start`, `katalog-resume`, `katalog-submit`). `katalog status` names due quizzes that are
+unanswered.
+
+1. In the attempt clone (`cd attempts/<attempt>`):
+   `katalog questionnaire create --from answers/<quiz>.yaml --wait`. It sends only the quiz's id;
+   the questions are the kata version's own, so never edit them. It records the questionnaire's id
+   in the file's `questionnaire:` field, shows the questionnaire, waits (quietly, as in "An ad-hoc
+   questionnaire", steps 3 and 4), and when the learner submits it writes the answers into `answers/<quiz>.yaml` and commits only that
+   file as `Answer quiz <quiz>`. It does not push; `katalog submit` does. Leave out `--no-commit`
+   (it leaves the commit to you).
+2. The wait ended while the questionnaire is still open: `katalog questionnaire wait --from
+   answers/<quiz>.yaml`, as often as needed. The CLI stopped after the learner submitted (crash,
+   closed terminal): `katalog questionnaire get <id> --write answers/<quiz>.yaml`.
+3. Declined, cancelled or expired: the file stays unanswered. Accept a decline; do not ask the same
+   questions in chat. `katalog status` and `katalog submit` keep naming the quiz; the learner can
+   answer later or in the editor.
+4. If the CLI refuses because the file already has answers (the learner typed some meanwhile), show
+   the learner both and let them choose.
+5. Grade it only as the teacher instructions say (`TEACHER.md` holds the expected answers and may
+   say when to tell the learner, e.g. only after the tests ran).
+
+**Without the CLI** (MCP only): `create_questionnaire` with `attempt` (the attempt's id) and `quiz`
+(no `title` or `questions`), then `wait_for_questionnaire`. When it is submitted, write
+`answers/<quiz>.yaml` in the attempt: keep every line, set `questionnaire:` to the id, `submittedAt:`
+to the questionnaire's `submittedAt`, and each question's `answer:` (`single`: one option id, or
+`{other: "…"}`; `multiple`: a list of option ids; `scale`: a number; `text`: text, `|` for several
+lines). Then commit only that file:
+`git commit --only -- answers/<quiz>.yaml -m "Answer quiz <quiz>"`. If the file is missing, create it
+in this format, with the questions `get_questionnaire` returns (kata, version and `when` from `get_attempt`):
+
+```yaml
+# Quiz "prediction" of katalog/go-dejava-zero-values v1.1.0, asked before work.
+# Your agent sends it as a questionnaire, or fill in each `answer:` here. Keep the questions as they are.
+# single: one option id; multiple: a list of option ids; scale: a number; text: text.
+formatVersion: 1
+quiz: prediction
+kata: katalog/go-dejava-zero-values
+version: v1.1.0
+when: before_work
+questionnaire: 9a3f0c1e-5b7d-4e2a-9c11-0f6a2b8d4e71
+submittedAt: 2026-11-29T10:42:07Z
+title: Before you change anything
+questions:
+  - id: panics
+    type: single
+    required: true
+    prompt: |
+      `go test ./...` fails. Which statement in `Count` panics?
+    options:
+      - {id: a, label: "m[k]++ on a nil map"}
+      - {id: b, label: "len(m) on a nil map"}
+    answer: a
+  - id: confidence
+    type: scale
+    min: 1
+    max: 5
+    prompt: How sure are you?
+    answer: 4
+```
+
+**Editor fallback.** If the learner prefers their editor, they fill in each `answer:` of
+`answers/<quiz>.yaml` themselves, keeping the questions and leaving `questionnaire` and
+`submittedAt` `null`. `katalog status` checks the file and lists problems with file, line and
+question; help them fix those, then commit the file before further work. Never fill in answers
+for them.
+
+**Older versions.** An attempt at an older version whose instructions ask for a file such as
+`ANSWERS.md` follows that version: the learner writes that file, as its README says. Mention once
+that a newer version of the kata asks the same as a quiz.
+
+## An ad-hoc questionnaire
 
 1. Write the questions: types `single`, `multiple`, `text` and `scale`, at most 30, each with a short
    `label`. Ids are lowercase letters, digits and dashes. Prompts are Markdown, so code goes in a
-   fenced block. Save this as `questions.yaml` outside the attempt's folder (or pipe it to the CLI
-   with `-`), never inside a repository you will commit:
+   fenced block. Save it in the workspace as `.katalog/local/questions.yaml` (ignored by git), or
+   pipe it to the CLI with `-`; never inside an attempt:
 
    ```yaml
    title: Before we start: Go concurrency
@@ -67,42 +152,55 @@ Chat or questionnaire:
        prompt: Anything else I should know?
    ```
 
-2. Create it. With a shell: `katalog questionnaire create questions.yaml` (add
-   `--attempt <attempt>`, the attempt's name such as `go-worker-pool-1`, when it belongs to an
-   attempt, e.g. a self-assessment or reflection; add `--wait` to wait in the same command; it opens
-   the learner's browser unless `--no-open`). Without a shell: the `katalog` MCP server's
-   `create_questionnaire` tool with the same fields (`attempt`: the attempt's id). Both show the new
-   questionnaire in a browser tab that follows the agent (the tool's `show`, true by default; the
-   CLI unless `--no-open`), and the tool's result says `shown`. Tell the learner the URL only when it
-   was not shown (the CLI then opens their browser itself); it also appears in their Katalog inbox.
-3. Wait quietly. After telling the learner once where the questionnaire is, say nothing more until
+2. Create it from the workspace root (the CLI refuses with `not_in_workspace` elsewhere):
+   `katalog questionnaire create .katalog/local/questions.yaml --journal --topic go-concurrency --wait`.
+   Topics are up to 5 slugs you choose (`go-maps`, `go-concurrency`), the same ones each time for the
+   same subject. Add `--attempt <attempt>` (the attempt's name, e.g. `go-worker-pool-1`) when it
+   belongs to an attempt, e.g. a self-assessment or reflection; the answers still go to the journal,
+   not the attempt. When the learner submits, the CLI writes
+   `journal/<date>-<id>-<title>.yaml` in the workspace and commits it as `Journal: <title>`; it does
+   not push (push at the session end, after `git pull --rebase`). Without a shell: the `katalog` MCP
+   server's `create_questionnaire` tool with the same fields (`attempt`: the attempt's id); keep what
+   matters from the answers in the conversation, there is no journal file.
+3. Both show the new questionnaire in a browser tab that follows the agent (the tool's `show`, true
+   by default; the CLI unless `--no-open`), and the tool's result says `shown`. Tell the learner the
+   URL only when it was not shown (the CLI then opens their browser itself); it also appears in their
+   Katalog inbox.
+4. Wait quietly. After telling the learner once where the questionnaire is, say nothing more until
    the answers are in: no "still open" or "submit when you're done" messages. Wait with
-   `katalog questionnaire wait <id>` (or `--wait` on create) or `wait_for_questionnaire`; each wait
-   ends after about 100 s, so your tool's command timeout is not hit. "Not answered yet" is normal:
-   wait again straight away, as often as needed, without a message to the learner. If your tool can
-   run a command in the background and tell you when it ends, `katalog questionnaire wait <id>
-   --timeout 0` waits until the learner submits, declines or the questionnaire expires; start it
-   once, not again and again. If the learner writes to you meanwhile, answer them, then keep
-   waiting. Check without waiting: `katalog questionnaire get <id>` / `get_questionnaire`. You see answers only after the learner submits; their drafts stay private.
-   With `--json` (or as the tool result) a submitted questionnaire looks like this, answers keyed by
-   question id (`single`: the option id, or `{"other": "…"}`; `multiple`: a list of option ids;
-   `text`: a string; `scale`: a number):
+   `katalog questionnaire wait <id> --journal` (or `--wait` on create) or `wait_for_questionnaire`;
+   each wait ends after about 100 s, so your tool's command timeout is not hit. "Not answered yet" is
+   normal: wait again straight away, as often as needed, without a message to the learner. If your
+   tool can run a command in the background and tell you when it ends, add `--timeout 0` to wait
+   until the learner submits, declines or the questionnaire expires; start it once, not again and
+   again. If the learner writes to you meanwhile, answer them, then keep waiting. Check without
+   waiting: `katalog questionnaire get <id>` (`--journal` writes the entry) / `get_questionnaire`.
+   You see answers only after the learner submits; their drafts stay private. With `--json` (or as
+   the tool result) a submitted questionnaire looks like this, answers keyed by question id:
 
    ```json
    {"id":"9a3f0c…","status":"submitted","submittedAt":"2026-11-26T10:19:41Z",
     "answers":{"goroutines":2,"focus":["channels","ctx"],"closed":"a","notes":"I mostly write Python."}}
    ```
 
-4. `"status":"declined"` means the learner does not want to answer now. Accept it; do not ask the
-   same questions in chat. `cancelled` and `expired` also come without answers. If you no longer
-   need the answers, cancel it (`katalog questionnaire cancel <id>` / `cancel_questionnaire`).
-5. Earlier answers: `katalog questionnaire list --attempt <attempt> --status submitted` /
-   `list_questionnaires`, then `get` each. All of the learner's questionnaires are at
-   {{.Instance.URL}}/{{.User.Handle}}/questionnaires.
+5. `"status":"declined"` means the learner does not want to answer now. Accept it; do not ask the
+   same questions in chat. `cancelled` and `expired` also come without answers; none of them is
+   journaled. If you no longer need the answers, cancel it (`katalog questionnaire cancel <id>` /
+   `cancel_questionnaire`).
 
-Never ask for passwords, tokens, keys or other secrets. A questionnaire has no "correct answer"
-field: grade quiz questions yourself after the answers arrive, and tell the learner how they did
-in your persona's style.
+## Earlier answers
+
+- Kata quizzes: `answers/*.yaml` in the attempt.
+- Ad-hoc: `journal/*.yaml` in the workspace, newest first; find a subject with
+  `grep -l 'go-maps' journal/*.yaml` (topics, kata or attempt). Read them to see how the learner
+  rated themselves before and pitch hints accordingly.
+- Katalog keeps a submitted questionnaire only about a week after an agent fetched it:
+  `katalog questionnaire list --attempt <attempt> --status submitted` / `list_questionnaires`, then
+  `get` each. All of the learner's questionnaires are at {{.Instance.URL}}/{{.User.Handle}}/questionnaires.
+
+Never ask for passwords, tokens, keys or other secrets. An ad-hoc questionnaire has no "correct
+answer" field: grade quiz questions yourself after the answers arrive, and tell the learner how
+they did in your persona's style.
 
 ## Showing pages in the learner's browser
 
