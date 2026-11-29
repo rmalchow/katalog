@@ -59,6 +59,9 @@ func (d *decoder) validate(fsys fs.FS, manifestFile string, m *Manifest) {
 			d.resolveInstruction(fsys, manifestFile, path, in)
 		}
 	}
+	if d.version >= 2 {
+		d.validateQuizzes(fsys, manifestFile, m)
+	}
 }
 
 // reported returns a func telling whether the walk so far reported path or anything below it. The

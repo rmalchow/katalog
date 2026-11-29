@@ -17,8 +17,8 @@
 //   - Katalog judges nothing. It validates shapes, keeps drafts and returns answers; there is no
 //     correct-answer field and no scoring.
 //
-// This file holds the GORM models and the question shapes; validate.go turns a create body into a
-// normalised []Question and checks answer values against them.
+// This file holds the GORM models; the question shapes, the create body's parser and the answer
+// checks live in the leaf package form (aliased in form.go).
 package questionnaires
 
 import (
@@ -72,93 +72,3 @@ type Answer struct {
 }
 
 func (Answer) TableName() string { return "questionnaire_answers" }
-
-// QuestionType is the kind of control a question is answered with.
-type QuestionType string
-
-const (
-	TypeSingle   QuestionType = "single"   // one option id, or {"other": text} when Other
-	TypeMultiple QuestionType = "multiple" // a list of distinct option ids
-	TypeText     QuestionType = "text"     // a string
-	TypeScale    QuestionType = "scale"    // an integer from Min to Max
-)
-
-// Option is one choice of a single or multiple question. Label is plain text, never Markdown.
-type Option struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-}
-
-// Question is one normalised question: after ParseCreate every field of its type carries its value
-// or default, and the fields of other types are zero. Its JSON (MarshalJSON) carries the common
-// fields and only the fields of its own type, as the api spells them:
-//
-//	single:   options, other
-//	multiple: options, min, max
-//	text:     multiline, maxLength
-//	scale:    min, max, minLabel, maxLabel (labels omitted when empty)
-//
-// Stored questions decode with the default json.Unmarshal.
-type Question struct {
-	ID       string       `json:"id"`
-	Type     QuestionType `json:"type"`
-	Label    string       `json:"label,omitempty"` // stepper name, plain text; "" shows "Question n"
-	Prompt   string       `json:"prompt"`          // Markdown
-	Required bool         `json:"required"`
-
-	Options []Option `json:"options,omitempty"` // single, multiple
-	Other   bool     `json:"other,omitempty"`   // single: offer a free-text "Other"
-
-	Min int `json:"min,omitempty"` // multiple: fewest choices on submit; scale: lowest value
-	Max int `json:"max,omitempty"` // multiple: most choices; scale: highest value
-
-	MinLabel string `json:"minLabel,omitempty"` // scale
-	MaxLabel string `json:"maxLabel,omitempty"` // scale
-
-	Multiline bool `json:"multiline,omitempty"` // text
-	MaxLength int  `json:"maxLength,omitempty"` // text: in characters (runes)
-}
-
-// questionJSON is the wire shape: pointers so each type emits exactly its own fields, zero values
-// included (min 0, other false).
-type questionJSON struct {
-	ID        string       `json:"id"`
-	Type      QuestionType `json:"type"`
-	Label     string       `json:"label,omitempty"`
-	Prompt    string       `json:"prompt"`
-	Required  bool         `json:"required"`
-	Options   []Option     `json:"options,omitempty"`
-	Other     *bool        `json:"other,omitempty"`
-	Min       *int         `json:"min,omitempty"`
-	Max       *int         `json:"max,omitempty"`
-	MinLabel  string       `json:"minLabel,omitempty"`
-	MaxLabel  string       `json:"maxLabel,omitempty"`
-	Multiline *bool        `json:"multiline,omitempty"`
-	MaxLength *int         `json:"maxLength,omitempty"`
-}
-
-// MarshalJSON emits the common fields and the fields of q's type with their values.
-func (q Question) MarshalJSON() ([]byte, error) {
-	w := questionJSON{ID: q.ID, Type: q.Type, Label: q.Label, Prompt: q.Prompt, Required: q.Required}
-	switch q.Type {
-	case TypeSingle:
-		w.Options, w.Other = q.Options, &q.Other
-	case TypeMultiple:
-		w.Options, w.Min, w.Max = q.Options, &q.Min, &q.Max
-	case TypeText:
-		w.Multiline, w.MaxLength = &q.Multiline, &q.MaxLength
-	case TypeScale:
-		w.Min, w.Max, w.MinLabel, w.MaxLabel = &q.Min, &q.Max, q.MinLabel, q.MaxLabel
-	}
-	return json.Marshal(w)
-}
-
-// hasOption reports whether id is one of q's option ids.
-func (q Question) hasOption(id string) bool {
-	for _, o := range q.Options {
-		if o.ID == id {
-			return true
-		}
-	}
-	return false
-}

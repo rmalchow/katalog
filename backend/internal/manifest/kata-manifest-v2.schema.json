@@ -1,0 +1,265 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Katalog kata manifest, format version 2",
+  "description": "The manifest of a Katalog kata: katalog.yaml, katalog.yml or katalog.json at the root of the kata's repository. Format version 2 is version 1 plus quizzes. It names the kata, classifies it for search, points to the instructions and lists the objectives a review reports on. Unknown fields are errors.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["formatVersion", "title", "summary", "authors", "license", "topics", "difficulty", "estimatedMinutes", "instructions", "objectives"],
+  "anyOf": [
+    { "required": ["languages"], "properties": { "languages": { "type": "array", "minItems": 1 } } },
+    { "required": ["tools"], "properties": { "tools": { "type": "array", "minItems": 1 } } }
+  ],
+  "properties": {
+    "$schema": {
+      "description": "Optional URL of this schema, so JSON editors can offer completion and checks. Ignored by Katalog. In YAML use the comment `# yaml-language-server: $schema=<url>` instead.",
+      "type": "string",
+      "pattern": "^[^\\t\\n\\r ](?:[^\\n\\r]*[^\\t\\n\\r ])?$"
+    },
+    "formatVersion": {
+      "description": "Version of the manifest format this file is written in: 2 for this schema, which adds quizzes to version 1. A published format version never changes; new fields come with a new version.",
+      "type": "integer",
+      "const": 2
+    },
+    "title": {
+      "description": "The kata's name as shown in the catalogue, one line of at most 80 characters, e.g. \"Worker pool with channels\".",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[^\\t\\n\\r ](?:[^\\n\\r]*[^\\t\\n\\r ])?$"
+    },
+    "summary": {
+      "description": "One line (at most 280 characters) telling a learner what they will build or practise. Shown on the kata's card in the catalogue.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 280,
+      "pattern": "^[^\\t\\n\\r ](?:[^\\n\\r]*[^\\t\\n\\r ])?$"
+    },
+    "authors": {
+      "description": "Who wrote the kata: 1 to 10 people, each with a name and optionally an email address and a URL.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "items": { "$ref": "#/$defs/author" }
+    },
+    "license": {
+      "description": "The license of the kata as one SPDX license id in its exact spelling, e.g. MIT, Apache-2.0 or CC-BY-SA-4.0 (see https://spdx.org/licenses/). Deprecated ids and license expressions such as \"MIT AND CC-BY-SA-4.0\" are not accepted.",
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9.+-]*$"
+    },
+    "languages": {
+      "description": "Programming languages the learner writes in, as lowercase slugs such as go, python, c++ or hcl (up to 5, no repeats). A kata needs at least one entry in languages or tools.",
+      "type": "array",
+      "maxItems": 5,
+      "uniqueItems": true,
+      "items": {
+        "description": "One language: lowercase letters, digits and + # . -, starting with a letter or digit, at most 40 characters.",
+        "type": "string",
+        "maxLength": 40,
+        "pattern": "^[a-z0-9][a-z0-9+#.-]*$"
+      }
+    },
+    "tools": {
+      "description": "Tools the kata practises, as lowercase slugs such as git, docker or terraform (up to 10, no repeats). A kata needs at least one entry in languages or tools; a git kata may have tools only.",
+      "type": "array",
+      "maxItems": 10,
+      "uniqueItems": true,
+      "items": {
+        "description": "One tool: lowercase letters, digits and + # . -, starting with a letter or digit, at most 40 characters.",
+        "type": "string",
+        "maxLength": 40,
+        "pattern": "^[a-z0-9][a-z0-9+#.-]*$"
+      }
+    },
+    "topics": {
+      "description": "What the kata is about, as 1 to 10 slugs such as concurrency or error-handling (no repeats). Used by search and by the agent suggesting what to learn next.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "uniqueItems": true,
+      "items": {
+        "description": "One topic: lowercase letters and digits with single hyphens between words, at most 40 characters.",
+        "type": "string",
+        "maxLength": 40,
+        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+      }
+    },
+    "difficulty": {
+      "description": "How hard the kata is for someone who has the prerequisites: beginner, intermediate or advanced.",
+      "type": "string",
+      "enum": ["beginner", "intermediate", "advanced"]
+    },
+    "estimatedMinutes": {
+      "description": "Roughly how long a learner needs, in whole minutes, from 1 to 480 (one working day). Write 90, not \"1h30\".",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 480
+    },
+    "prerequisites": {
+      "description": "What a learner should already be able to do, as up to 10 one-line sentences (no repeats), e.g. \"Start a goroutine and send and receive on a channel\". Sentences, not references to other katas.",
+      "type": "array",
+      "maxItems": 10,
+      "uniqueItems": true,
+      "items": {
+        "description": "One prerequisite: a single line of at most 200 characters.",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "pattern": "^[^\\t\\n\\r ](?:[^\\n\\r]*[^\\t\\n\\r ])?$"
+      }
+    },
+    "instructions": {
+      "description": "The instructions of the kata: for the learner (required) and for the teacher (optional).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["learner"],
+      "properties": {
+        "learner": {
+          "description": "What the learner reads to start: the task, the contract to implement and how to try it. Give either a file in the repository (often README.md) or inline Markdown text.",
+          "$ref": "#/$defs/instruction"
+        },
+        "teacher": {
+          "description": "Notes for the AI acting as teacher, or a human mentor: common mistakes, questions to ask instead of answers, what not to give away. Not secret: they are in the repository and visible to learners. Give either a file (often TEACHER.md) or inline Markdown text.",
+          "$ref": "#/$defs/instruction"
+        }
+      }
+    },
+    "objectives": {
+      "description": "The parts of the kata a review reports on, 1 to 20. They are an unordered set: the learner chooses the order, and progress is how many are met. Each needs a unique id.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": { "$ref": "#/$defs/objective" }
+    },
+    "suggestedPersona": {
+      "description": "Optional teaching persona the learner's AI should take on, as a slug such as socratic-questioner, or owner/slug for a persona published by someone (alice/strict-reviewer). At most 80 characters.",
+      "type": "string",
+      "maxLength": 80,
+      "pattern": "^(?:[a-z0-9]+(?:-[a-z0-9]+)*/)?[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "quizzes": {
+      "description": "Questionnaires the kata asks at fixed moments, up to 10. Each quiz file holds a questionnaire in the shape `katalog questionnaire create` accepts (title, intro, questions, optional expiresIn; no correct answers: those belong in the teacher instructions). The learner's answers arrive in answers/<id>.yaml of the attempt, written and committed by the learner's CLI; a kata must not contain an answers/ folder itself.",
+      "type": "array",
+      "maxItems": 10,
+      "items": { "$ref": "#/$defs/quiz" }
+    }
+  },
+  "$defs": {
+    "author": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "description": "The author's name as it should be credited, one line of at most 100 characters.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[^\\t\\n\\r ](?:[^\\n\\r]*[^\\t\\n\\r ])?$"
+        },
+        "email": {
+          "description": "Optional email address, bare (alice@example.com, not \"Alice <alice@example.com>\"), at most 254 characters.",
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "pattern": "^[^\\t\\n\\r ](?:[^\\n\\r]*[^\\t\\n\\r ])?$"
+        },
+        "url": {
+          "description": "Optional web page of the author: an absolute http or https URL of at most 2048 characters.",
+          "type": "string",
+          "format": "uri",
+          "maxLength": 2048,
+          "pattern": "^[^\\t\\n\\r ](?:[^\\n\\r]*[^\\t\\n\\r ])?$"
+        }
+      }
+    },
+    "instruction": {
+      "type": "object",
+      "additionalProperties": false,
+      "oneOf": [
+        { "required": ["file"] },
+        { "required": ["text"] }
+      ],
+      "properties": {
+        "file": {
+          "description": "Path of a Markdown file in the repository, relative to the root and with / as separator, e.g. README.md or docs/task.md. It must be a regular UTF-8 file of at most 256 KiB, not a symbolic link and not the manifest. Use either file or text, not both.",
+          "type": "string",
+          "maxLength": 255,
+          "pattern": "^[^/\\\\]+(?:/[^/\\\\]+)*$"
+        },
+        "text": {
+          "description": "The instructions as inline Markdown, any number of lines but not blank, at most 65536 characters. In YAML a block scalar (text: |) works well. Use either file or text, not both.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536,
+          "pattern": "[^\\t\\n\\r ]"
+        }
+      }
+    },
+    "objective": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "checks"],
+      "properties": {
+        "id": {
+          "description": "Identifies the objective across versions of the kata, as a slug of at most 40 characters such as clean-cancellation. Keep it when you reword the objective; change it only when it becomes a different objective. Unique within the manifest.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "title": {
+          "description": "What the objective is, one line of at most 100 characters, e.g. \"Every job produces exactly one result\".",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[^\\t\\n\\r ](?:[^\\n\\r]*[^\\t\\n\\r ])?$"
+        },
+        "description": {
+          "description": "Optional explanation of the objective in Markdown, any number of lines, at most 4000 characters.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "pattern": "[^\\t\\n\\r ]"
+        },
+        "checks": {
+          "description": "How a reviewer decides the objective is met: 1 to 10 different sentences, each one statement a reviewer can judge as satisfied or not. The objective is met when all of them are satisfied. Words only: nothing here is run.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "uniqueItems": true,
+          "items": {
+            "description": "One check: one statement a reviewer can judge, a single line of at most 500 characters. In YAML write it as a plain scalar or with >- (not >, which adds a line break).",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "^[^\\t\\n\\r ](?:[^\\n\\r]*[^\\t\\n\\r ])?$"
+          }
+        }
+      }
+    },
+    "quiz": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "file", "when"],
+      "properties": {
+        "id": {
+          "description": "The quiz's id, unique in the manifest and kept across versions like an objective id: 1 to 40 of a-z, 0-9 and -. It names the answer file answers/<id>.yaml.",
+          "type": "string",
+          "pattern": "^[a-z0-9-]{1,40}$"
+        },
+        "file": {
+          "description": "The quiz file in the repository, YAML (.yaml, .yml) or JSON (.json), e.g. quizzes/prediction.yaml. The same rules as instruction files apply: inside the repository, a regular file, not a symbolic link, UTF-8, at most 256 KiB.",
+          "type": "string",
+          "maxLength": 255,
+          "pattern": "^[^/\\\\]+(?:/[^/\\\\]+)*$"
+        },
+        "when": {
+          "description": "When the learner's agent asks it: before_work (right after the attempt starts, before any task code is shown), before_submit (before the first submission) or after_pass (after the attempt passed).",
+          "type": "string",
+          "enum": ["before_work", "before_submit", "after_pass"]
+        }
+      }
+    }
+  }
+}

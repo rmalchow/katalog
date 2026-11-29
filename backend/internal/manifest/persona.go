@@ -21,7 +21,7 @@ type Persona struct {
 // resolves the instructions. On failure it returns nil and an Errors value.
 func LoadPersona(fsys fs.FS) (*Persona, error) {
 	var p Persona
-	err := load(fsys, PersonaFileNames, personaRules, &p, func(d *decoder, file string) {
+	err := load(fsys, PersonaFileNames, map[int]map[string]rule{1: personaRules}, nil, &p, func(d *decoder, file string) {
 		if !d.reported()("instructions") {
 			d.resolveInstruction(fsys, file, "instructions", &p.Instructions)
 		}

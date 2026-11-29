@@ -17,13 +17,13 @@ wave 5:  10 verification; 11 owner tasks
 
 ## 1. Manifest: format version 2, quiz files, answer files — `backend/internal/manifest/`, `backend/internal/questionnaires/form/`
 
-- [ ] 1.1 Move the parsing half of `questionnaires/validate.go` (request types, `ParseCreate`, draft-answer checks) into the leaf package `internal/questionnaires/form`; `questionnaires` imports it; no behaviour change (existing tests pass unchanged)
-- [ ] 1.2 `formatVersion` dispatch: versions 1 and 2; version 1 keeps refusing `quizzes` as an unknown field; the unsupported-version error names both versions
-- [ ] 1.3 `quizzes` (≤ 10; id pattern, unique; `file` with the instruction-file rules; `when` enum) and quiz-file loading: strict decode by extension, `form.ParseCreate`, refuse `attempt`/`kata`/`quiz`; errors as `katalog.yaml:<line>: quizzes[i].file: <file>:<line>: <path>: <message>`
-- [ ] 1.4 Refuse any repository path `answers` or under `answers/` (Decision 3)
-- [ ] 1.5 `kata-manifest-v2.schema.json` and the schema/validator agreement test for both versions; serve `/api/v1/schemas/kata-manifest/v2.json`
-- [ ] 1.6 Answer file and journal entry types, a renderer (comment header, field order, `answer:` last per question, as in design.md Decision 4) and the checker of the "Answer files" requirement returning problems with line and question; round-trip test: render → parse → render is byte-identical
-- [ ] 1.7 Tests: every scenario of `specs/kata-manifest/spec.md`; search text excludes quiz files; `examples/katas/go-worker-pool` still validates
+- [x] 1.1 Move the parsing half of `questionnaires/validate.go` (request types, `ParseCreate`, draft-answer checks) into the leaf package `internal/questionnaires/form`; `questionnaires` imports it; no behaviour change (existing tests pass unchanged)
+- [x] 1.2 `formatVersion` dispatch: versions 1 and 2; version 1 keeps refusing `quizzes` as an unknown field; the unsupported-version error names both versions
+- [x] 1.3 `quizzes` (≤ 10; id pattern, unique; `file` with the instruction-file rules; `when` enum) and quiz-file loading: strict decode by extension, `form.ParseCreate`, refuse `attempt`/`kata`/`quiz`; errors as `katalog.yaml:<line>: quizzes[i].file: <file>:<line>: <path>: <message>`
+- [x] 1.4 Refuse any repository path `answers` or under `answers/` (Decision 3)
+- [x] 1.5 `kata-manifest-v2.schema.json` and the schema/validator agreement test for both versions; serve `/api/v1/schemas/kata-manifest/v2.json`
+- [x] 1.6 Answer file and journal entry types, a renderer (comment header, field order, `answer:` last per question, as in design.md Decision 4) and the checker of the "Answer files" requirement returning problems with line and question; round-trip test: render → parse → render is byte-identical
+- [x] 1.7 Tests: every scenario of `specs/kata-manifest/spec.md`; search text excludes quiz files; `examples/katas/go-worker-pool` still validates
 
 ## 2. Katas: stored quizzes — `backend/internal/katas/{sync.go,models.go,views.go}`, migration
 

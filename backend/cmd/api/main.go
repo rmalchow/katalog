@@ -164,6 +164,7 @@ func run(cfg config.API) error {
 	api.Handle("GET /api/v1/events", events.Handler(hub, svc, events.DBPresence{DB: gdb}, events.Heartbeat))
 	navigate.Mount(api, navigate.New(gdb, reposSvc, cfg.PublicURL))
 	api.HandleFunc("GET /api/v1/schemas/kata-manifest/v1.json", manifest.ServeSchema)
+	api.HandleFunc("GET /api/v1/schemas/kata-manifest/v2.json", manifest.ServeSchemaV2)
 	api.HandleFunc("/api/v1/", httpx.NotFound)
 
 	mux := http.NewServeMux()

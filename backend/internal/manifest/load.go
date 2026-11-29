@@ -19,7 +19,7 @@ const maxManifestFile = 1 << 20
 // files. On failure it returns nil and an Errors value.
 func Load(fsys fs.FS) (*Manifest, error) {
 	var m Manifest
-	err := load(fsys, FileNames, kataRules, &m, func(d *decoder, file string) {
+	err := load(fsys, FileNames, kataVersions, kataSince, &m, func(d *decoder, file string) {
 		d.validate(fsys, file, &m)
 		m.File = file
 	})
@@ -29,10 +29,11 @@ func Load(fsys fs.FS) (*Manifest, error) {
 	return &m, nil
 }
 
-// load finds one of names at the root of fsys, checks its format version, decodes it strictly into
-// v (a pointer to a struct) under rules and runs validate, the semantic pass, which gets the
-// manifest's file name. The returned error is an Errors value.
-func load(fsys fs.FS, names []string, rules map[string]rule, v any, validate func(d *decoder, file string)) error {
+// load finds one of names at the root of fsys, checks its format version against versions (format
+// version → rules table), decodes it strictly into v (a pointer to a struct) under that version's
+// rules and runs validate, the semantic pass, which gets the manifest's file name. since names
+// top-level fields unknown before a format version. The returned error is an Errors value.
+func load(fsys fs.FS, names []string, versions map[int]map[string]rule, since map[string]int, v any, validate func(d *decoder, file string)) error {
 	name, err := findManifest(fsys, names)
 	if err != nil {
 		return err
@@ -77,11 +78,18 @@ func load(fsys fs.FS, names []string, rules map[string]rule, v any, validate fun
 	case version.Kind != yaml.ScalarNode || version.ShortTag() != "!!int":
 		return fail(version.Line, "formatVersion", "must be an integer")
 	}
-	if n, err := strconv.ParseInt(version.Value, 0, 64); err != nil || n != 1 {
-		return fail(version.Line, "formatVersion", "unsupported format version "+version.Value+" (supported: 1)")
+	n, err := strconv.ParseInt(version.Value, 0, 64)
+	rules, ok := versions[int(n)]
+	if err != nil || !ok {
+		var supported []string
+		for k := range versions {
+			supported = append(supported, strconv.Itoa(k))
+		}
+		slices.Sort(supported)
+		return fail(version.Line, "formatVersion", "unsupported format version "+version.Value+" (supported: "+strings.Join(supported, ", ")+")")
 	}
 
-	d := decoder{rules: rules, lines: map[string]int{}}
+	d := decoder{rules: rules, lines: map[string]int{}, version: int(n), since: since}
 	d.decode(root, reflect.ValueOf(v).Elem(), "", "", root.Line)
 	validate(&d, name)
 	if len(d.errs) > 0 {
