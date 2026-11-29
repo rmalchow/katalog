@@ -1,7 +1,0 @@
-# The web image needs only frontend/ (sources and lockfile) and its nginx config.
-*
-!frontend/
-!deployment/web/
-frontend/node_modules/
-frontend/dist/
-frontend/.angular/

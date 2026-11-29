@@ -1,0 +1,8 @@
+# The images need only the Go module, the Angular workspace and the nginx config.
+*
+!backend/
+!frontend/
+!deployment/web/
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/

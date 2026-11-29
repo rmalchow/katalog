@@ -6,7 +6,8 @@
 #   check    every pipeline: the same scripts `development/dev check` / `dev test`
 #            run locally (backend/scripts/*.sh, frontend/scripts/check.sh), plus
 #            `openspec validate --strict --all`.
-#   publish  after every check passed, deployment/build.sh builds the images; it pushes
+#   publish  after every check passed, deployment/build.sh builds the images (targets of
+#            deployment/Dockerfile, on the ci-tools image); it pushes
 #            them only on main and for release tags vX.Y.Z (MRs build without pushing). All build
 #            logic lives in that script; this job only supplies tag and push flags.
 #
@@ -108,13 +109,13 @@ openspec:validate:
   script:
     - npx -y @fission-ai/openspec@1.5.0 validate --all --strict
 
-# The four images, through the one build definition. build.sh compiles every Go
-# binary once with this image's toolchain and drives the host daemon through the
-# docker CLI. It refuses to push from a dirty tree, so nothing may write into the
-# checkout outside gitignored paths before it runs.
+# The four images, through the one build definition: deployment/build.sh builds the
+# targets of deployment/Dockerfile, which compiles in its own build stages. So this job
+# needs only docker, buildx and git, which the shared ci-tools image ships (as in the
+# sibling projects). build.sh refuses to push from a dirty tree.
 images:
   stage: publish
-  image: golang:1.26-alpine
+  image: harbor.rand0m.me/public/ci-tools
   needs: [backend:check, backend:test, frontend:check, openspec:validate]
   rules:
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
@@ -128,17 +129,8 @@ images:
     REGISTRY: harbor.rand0m.me/public
     PUSH: "1"
     LATEST: "0"
-    DOCKER_BUILDKIT: "1"
     # TAG stays unset: build.sh takes CI_COMMIT_SHORT_SHA.
-  cache:
-    key: go-mod
-    paths: [deployment/out/.gocache/mod]
-    policy: pull
   before_script:
-    # buildx too: DOCKER_BUILDKIT=1 makes `docker build` dispatch to the buildx
-    # plugin, and the bare docker-cli package does not ship it. git for build.sh's
-    # clean-tree check.
-    - apk add --no-cache git docker-cli docker-cli-buildx
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
     - mkdir -p ~/.docker
     # The Harbor login is only needed to push (main and tags); MR pipelines may not see a protected CONFIG_JSON.
