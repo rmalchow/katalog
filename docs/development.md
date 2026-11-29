@@ -401,7 +401,7 @@ Signing a release (the future release pipeline, per tag `vX.Y.Z`): build the fou
 `go run ./cmd/katalog-dist manifest <dir>` (keyless), then
 
 ```sh
-sig=$(openssl pkeyutl -sign -rawin -inkey "$KATALOG_RELEASE_KEY_FILE" -in manifest.json | base64 -w0)
+sig=$(openssl pkeyutl -sign -rawin -inkey "$SIG" -in manifest.json | base64 -w0)
 printf 'katalog-release-1 %s\n' "$sig" > manifest.json.sig
 # check it against the committed public key before publishing:
 printf '%s' "$sig" | base64 -d > sig.bin
@@ -410,8 +410,10 @@ openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey pub.der -in manifest.j
 ```
 
 (`302a…2100` is that 12-byte DER header, put back in front of the committed key.) The private
-key is available only to tag pipelines on the protected default branch, or the signing is done by
-hand offline and only `manifest.json.sig` is uploaded.
+key of `katalog-release-1` is the GitLab CI/CD variable `SIG`, of type *File* (so `$SIG` is the path
+to a temporary file holding the PEM). It must stay *protected*, so that only pipelines on protected
+refs (the default branch and `v*` tags) can read it, and *hidden*.
+The alternative is signing by hand offline and uploading only `manifest.json.sig`.
 
 **Rotation** is two ordinary releases, so no installed CLI is stranded:
 
