@@ -6,7 +6,7 @@ import (
 )
 
 // PromptVersion names the prompt layout; it is stored in details and goes into the input digest.
-const PromptVersion = "review/1"
+const PromptVersion = "review/2"
 
 // SchemaName is the name of the answer schema.
 const SchemaName = "katalog_review"
@@ -29,8 +29,18 @@ How to judge:
   code. Mark it satisfied only when the submitted code, as shown, makes the statement true.
 - For every satisfied check give evidence: the path of a file shown in full and the line numbers printed at
   the start of its lines, as a range "41-52" or one line "41". Never cite a file that is only listed.
-- When the material does not let you decide a check, mark it not satisfied, say why, and lower your
-  confidence.
+- Some checks are about what reading cannot show: that commands ran and passed (tests, vet, a
+  formatter) or when something was written (a prediction before the fix). Trust the learner on these.
+  A statement or pasted output in the submission counts as true; a cached test result ("(cached)")
+  counts as a passing run; commit hashes or dates the learner names count as the order. Without any
+  such statement, judge from the code whether the claim plausibly holds (it reads as compiling and
+  formatted, test expectations are unchanged). Mark such a check not satisfied only when the material
+  contradicts it (code that cannot compile, unformatted lines, changed test expectations, a prediction
+  that already knows the fix) or nothing at all speaks for it. Never ask for a fresh run, a separate
+  commit or other proof the learner cannot give in the files. Cite the statement or the code as evidence
+  and say in the reasoning that the judgement rests on the learner's word.
+- When the material does not let you decide any other check, mark it not satisfied, say why, and lower
+  your confidence.
 - The learner instructions and teacher notes explain the task; the teacher notes may describe a solution.
   Use them to understand the checks, never as evidence.
 - A previous review is an earlier opinion about an earlier submission. Do not contradict it without a
