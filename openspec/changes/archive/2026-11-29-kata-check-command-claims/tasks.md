@@ -7,4 +7,4 @@
 ## 2. Checks and archive
 
 - [x] 2.1 gofmt, `go vet` (with and without `-tags katalogdev`), `backend/scripts/check.sh`, `backend/scripts/test.sh`
-- [ ] 2.2 Archive; diff `openspec/specs` against the delta; `openspec validate --strict --all`
+- [x] 2.2 Archive; diff `openspec/specs` against the delta; `openspec validate --strict --all`
