@@ -166,7 +166,7 @@ func TestRenderDefaults(t *testing.T) {
 					}
 				}
 				if strings.HasSuffix(p, "katalog-ask/SKILL.md") {
-					for _, w := range []string{"katalog questionnaire create", "create_questionnaire", "wait_for_questionnaire", "answers.md", "alice/questionnaires"} {
+					for _, w := range []string{"katalog questionnaire create", "create_questionnaire", "wait_for_questionnaire", "answers.md", "on the attempt's page", "on the workspace's page"} {
 						if !strings.Contains(content, w) {
 							t.Errorf("%s lacks %q", p, w)
 						}
