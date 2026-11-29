@@ -446,6 +446,7 @@ func (c *ctx) relPath(p string) string {
 func runStart(c *ctx, args []string) error {
 	fs := newFlags(c, "start")
 	noClone := fs.Bool("no-clone", false, "start the attempt without cloning it (katalog resume clones it later)")
+	noEditor := fs.Bool("no-editor", false, "do not open the remembered editor on the clone")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -511,7 +512,8 @@ func runStart(c *ctx, args []string) error {
 		}
 	}
 	if c.json {
-		out, err := withFields(raw, map[string]any{"path": path, "kataDir": kataPath})
+		opened := target != "" && c.openWork(s, target, *noEditor)
+		out, err := withFields(raw, map[string]any{"path": path, "kataDir": kataPath, "editorOpened": opened})
 		if err != nil {
 			return err
 		}
@@ -547,6 +549,7 @@ func runStart(c *ctx, args []string) error {
 		}
 		fmt.Fprintf(c.Stdout, "(run it in %s)\n", rel)
 	}
+	c.openWork(s, target, *noEditor)
 	fmt.Fprintf(c.Stdout, "\nNext: cd %s\n", rel)
 	return nil
 }
@@ -572,6 +575,7 @@ func (c *ctx) cloneAttempt(s *session, a attemptItem, target string) error {
 
 func runResume(c *ctx, args []string) error {
 	fs := newFlags(c, "resume")
+	noEditor := fs.Bool("no-editor", false, "do not open the remembered editor on the clone")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -623,7 +627,8 @@ func runResume(c *ctx, args []string) error {
 	if _, err := c.afterAttemptClone(s, a); err != nil {
 		return err
 	}
-	return c.showStatus(s, a, target, true)
+	opened := c.openWork(s, target, *noEditor)
+	return c.showStatus(s, a, target, map[string]any{"editorOpened": opened})
 }
 
 // afterAttemptClone links the workspace the command runs in and keeps the kata reference, when a
@@ -859,12 +864,13 @@ func runStatus(c *ctx, args []string) error {
 	if err != nil {
 		return err
 	}
-	return c.showStatus(s, a, dir, false)
+	return c.showStatus(s, a, dir, nil)
 }
 
 // showStatus prints the attempt's detail and the clone at dir ("" = not cloned here). For resume
-// (withPath) the JSON is the attempt plus "path"; for status {"attempt","local"}.
-func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) error {
+// (resume: its extra fields, non-nil) the JSON is the attempt plus "path" and resume; for status
+// {"attempt","local"}.
+func (c *ctx) showStatus(s *session, a attemptItem, dir string, resume map[string]any) error {
 	var raw json.RawMessage
 	if err := s.do(c.Ctx, http.MethodGet, "/api/v1/attempts/"+url.PathEscape(a.ID), nil, nil, &raw); err != nil {
 		return err
@@ -913,8 +919,12 @@ func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) e
 		quizChecks = c.checkQuizzes(s, cur, dir)
 	}
 	if c.json {
-		if withPath {
-			out, err := withFields(raw, map[string]any{"path": dir, "reviewFiles": reviewFiles, "kataDir": kataPath})
+		if resume != nil {
+			fields := map[string]any{"path": dir, "reviewFiles": reviewFiles, "kataDir": kataPath}
+			for k, v := range resume {
+				fields[k] = v
+			}
+			out, err := withFields(raw, fields)
 			if err != nil {
 				return err
 			}

@@ -12,7 +12,10 @@ description: Use when the learner wants to continue a Katalog attempt, possibly 
    use the `katalog` MCP server's `list_my_attempts` tool and clone the attempt's `cloneUrl` into
    `attempts/<attempt>/` with git (or `git pull` there). The CLI also writes `answers/<quiz>.yaml`
    for every quiz of the version that has no answer file yet (commit `Add quiz answer files`) and
-   prints the quizzes that are due.
+   prints the quizzes that are due. The CLI opens the learner's editor on the attempt folder by
+   itself when they chose one at setup (`editorOpened` with `--json`); an editor already open on it
+   comes to the front. Never open an editor yourself (no `code`, `open` or `xdg-open`). If it
+   printed `Open it yourself with: …` (a terminal editor), pass that line on to the learner.
 3. `cd attempts/<attempt>` and run `katalog status` (MCP: `get_attempt`): which objectives are met,
    the latest submissions and the comments of their reviews. `katalog status` also writes the attempt's
    platform reviews to `.katalog/reviews/` in the attempt folder; read the newest file (it names it)

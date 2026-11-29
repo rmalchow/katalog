@@ -178,6 +178,17 @@ func TestRenderDefaults(t *testing.T) {
 						t.Errorf("%s does not name katalog open and show_in_browser", p)
 					}
 				}
+				// Editor guidance (editor-opens-work).
+				for _, flow := range []string{"katalog-start", "katalog-resume", "katalog-create-kata"} {
+					if !strings.HasSuffix(p, flow+"/SKILL.md") {
+						continue
+					}
+					for _, w := range []string{"editorOpened", "Open it yourself with:", "Never open an editor yourself"} {
+						if !strings.Contains(strings.Join(strings.Fields(content), " "), w) {
+							t.Errorf("%s lacks %q", p, w)
+						}
+					}
+				}
 				if strings.HasSuffix(p, "katalog-ask/SKILL.md") && !strings.Contains(content, "Follow your agent") {
 					t.Errorf("%s does not say how the learner turns following on", p)
 				}

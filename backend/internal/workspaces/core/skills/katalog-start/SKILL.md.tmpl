@@ -17,6 +17,10 @@ description: Use when the learner has picked a kata and wants to begin working o
    version. The CLI creates the attempt and clones it into `attempts/<name>/`, e.g.
    `attempts/go-worker-pool-1/`. Without a shell, use the `katalog` MCP server's `start_attempt`
    tool and clone its `cloneUrl` into `attempts/<name>/` with git.
+
+   The CLI opens the learner's editor on the attempt folder by itself when they chose one at setup
+   (`editorOpened` with `--json`). Never open an editor yourself (no `code`, `open` or `xdg-open`).
+   If it printed `Open it yourself with: …` (a terminal editor), pass that line on to the learner.
 3. `cd attempts/<name>` and read `katalog.yaml`: the objectives with their checks, the learner
    instructions (`instructions.learner`, usually `README.md`) and its `quizzes`. Read the teacher
    instructions (`instructions.teacher`) too, but never show them to the learner. Read the learner's

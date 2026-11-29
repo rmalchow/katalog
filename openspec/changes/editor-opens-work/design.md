@@ -55,11 +55,15 @@ Go worker pool: 3 objectives
   results   Run returns one result per job
   cancel    Cancelling the context stops the workers
 Kata reference: /home/bob/Katalog/ktlg.dev/katalog/katas/go-worker-pool (v1.2.0, read-only).
-Learner instructions: attempts/go-worker-pool-1/README.md
-Opening VS Code (code) on attempts/go-worker-pool-1.
+Learner instructions: /home/bob/Katalog/ktlg.dev/bob/attempts/go-worker-pool-1/README.md
+Opening VS Code (code) on /home/bob/Katalog/ktlg.dev/bob/attempts/go-worker-pool-1.
 
-Next: cd attempts/go-worker-pool-1
+Next: cd /home/bob/Katalog/ktlg.dev/bob/attempts/go-worker-pool-1
 ```
+
+(The paths are absolute because the attempt lies outside the workspace the command runs in; the
+workspace only links to it. Inside the current directory the CLI prints them relative, as it
+already does for `Next: cd`.)
 
 and a VS Code window opens on the attempt, with `README.md` and `main.go` in its explorer. Before
 this change the second-to-last line did not exist and nothing opened.
