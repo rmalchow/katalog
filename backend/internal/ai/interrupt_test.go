@@ -22,7 +22,14 @@ func TestInterruptedOnShutdown(t *testing.T) {
 	j := enqueue(t, s, kindFail, &user.ID, "x")
 	f.Push(provider.FakeStep{Delay: time.Minute, Response: provider.Response{}})
 	ctx, cancel := context.WithCancel(t.Context())
-	go func() { time.Sleep(100 * time.Millisecond); cancel() }()
+	// Cancel once the model call is under way, not after a fixed time: on a slow machine a timer
+	// can fire while the job is still being claimed, which cancels the claim instead.
+	go func() {
+		for len(f.Requests()) == 0 && ctx.Err() == nil {
+			time.Sleep(10 * time.Millisecond)
+		}
+		cancel()
+	}()
 	if _, err := s.pass(ctx); err != nil {
 		t.Fatal(err)
 	}
