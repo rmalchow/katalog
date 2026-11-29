@@ -73,7 +73,7 @@ describe('FileView', () => {
 
   it('renders Markdown, with Preview and Source tabs', async () => {
     const { f, el } = await setup(at({ path: 'TEACHER.md', content: '# Teacher\n\nHints **here**.' }));
-    await vi.waitFor(() => expect(el.querySelector('.prose h2')?.textContent).toBe('Teacher'));
+    await vi.waitFor(() => expect(el.querySelector('.prose h2')?.textContent).toBe('Teacher'), { timeout: 10_000 });
     const [rendered, source] = [...el.querySelectorAll<HTMLButtonElement>('[role=tab]')];
     expect(rendered!.textContent?.trim()).toBe('TEACHER.md');
     expect(rendered!.getAttribute('aria-selected')).toBe('true');

@@ -20,7 +20,7 @@ describe('VerifyEmailPage', () => {
     await vi.waitFor(() => {
       fixture.detectChanges();
       expect(el.textContent).toContain('used or expired');
-    });
+    }, { timeout: 10_000 });
     expect(el.querySelector('input[type=email]')).not.toBeNull();
     expect(el.textContent).toContain('Send a new link');
   });

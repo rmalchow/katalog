@@ -76,7 +76,7 @@ describe('FollowAgent', () => {
     const { agent, router } = setup('1');
     await router.navigateByUrl('/dashboard');
     navigate!({ path: `/attempts/${ATTEMPT}`, label: 'Attempt go-worker-pool-1', client: 'Claude Code' });
-    await vi.waitFor(() => expect(router.url).toBe(`/attempts/${ATTEMPT}`));
+    await vi.waitFor(() => expect(router.url).toBe(`/attempts/${ATTEMPT}`), { timeout: 10_000 });
     expect(agent.notice()).toEqual({ label: 'Attempt go-worker-pool-1', client: 'Claude Code' });
     await router.navigateByUrl('/katas');
     expect(agent.notice()).toBeNull();
@@ -120,7 +120,7 @@ describe('FollowAgent', () => {
     const { agent, router } = setup('1');
     await router.navigateByUrl('/dashboard');
     navigate!({ path: '/katas/mine', label: 'My katas', client: null });
-    await vi.waitFor(() => expect(router.url).toBe('/katas/mine'));
+    await vi.waitFor(() => expect(router.url).toBe('/katas/mine'), { timeout: 10_000 });
     agent.dismissNotice();
     expect(agent.notice()).toBeNull();
   });

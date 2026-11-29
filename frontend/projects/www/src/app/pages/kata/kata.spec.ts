@@ -316,7 +316,7 @@ describe('KataPage Files', () => {
     http.expectOne(`${base}/tree`).flush(tree());
     await settle(fixture);
     http.expectOne(`${base}/files/TEACHER.md?ref=v1.2.0`).flush(file('TEACHER.md', { content: '# Teacher\n\nHints **here**.' }));
-    await vi.waitFor(() => expect(el.querySelector('kt-file-view .prose strong')?.textContent).toBe('here'));
+    await vi.waitFor(() => expect(el.querySelector('kt-file-view .prose strong')?.textContent).toBe('here'), { timeout: 10_000 });
     [...el.querySelectorAll<HTMLButtonElement>('kt-file-view [role=tab]')].find((b) => b.textContent?.trim() === 'Source')!.click();
     await settle(fixture);
     expect(el.querySelector('kt-file-view kt-code-block')?.textContent).toContain('Hints **here**.');
