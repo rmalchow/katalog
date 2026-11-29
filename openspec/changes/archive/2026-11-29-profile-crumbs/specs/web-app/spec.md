@@ -237,7 +237,7 @@ The own questionnaires SHALL be listed where they belong, newest first, each wit
 - **THEN** no questionnaires are requested or shown
 
 #### Scenario: None to show
-- **WHEN** `carol` opens `/carol` and has no questionnaire linked to neither an attempt nor a workspace
+- **WHEN** `carol` opens `/carol` and each of her questionnaires is linked to an attempt or a workspace
 - **THEN** the Overview shows no questionnaire section
 
 #### Scenario: Old address

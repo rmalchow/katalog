@@ -136,7 +136,7 @@ A bearer-authenticated read of a questionnaire SHALL include its answers only wh
 - **THEN** it receives status 400 with code `bad_request`
 
 ### Requirement: Listing questionnaires
-`GET /api/v1/questionnaires` SHALL list the authenticated user's questionnaires, newest first, without answers, filtered by `status` and by `attempt` when given, with offset paging answering `items`, `total` and `nextOffset`.
+`GET /api/v1/questionnaires` SHALL list the authenticated user's questionnaires, newest first, without answers, filtered, when given, by `status` and by `attempt` and `workspace`, each an id or `none` for the questionnaires without that link, with offset paging answering `items`, `total` and `nextOffset`.
 
 #### Scenario: Open ones
 - **WHEN** `bob` requests `GET /api/v1/questionnaires?status=open`
@@ -145,6 +145,14 @@ A bearer-authenticated read of a questionnaire SHALL include its answers only wh
 #### Scenario: By attempt
 - **WHEN** `bob` requests `GET /api/v1/questionnaires?attempt=0b6f2c1e-…`
 - **THEN** he receives the questionnaires linked to that attempt
+
+#### Scenario: By workspace
+- **WHEN** `bob` requests `GET /api/v1/questionnaires?workspace=<id of go-practice>`
+- **THEN** he receives the questionnaires linked to `go-practice`
+
+#### Scenario: Held by neither
+- **WHEN** `bob` requests `GET /api/v1/questionnaires?attempt=none&workspace=none`
+- **THEN** he receives his questionnaires linked to a kata or to nothing
 
 ### Requirement: Questionnaire links
 A questionnaire MAY be linked to one attempt of its owner, given by id, to one kata visible to its owner, or to one workspace of its owner, each given as `<owner>/<name>`, to at most one of them; two links SHALL be refused with status 400 and code `bad_request`. A linked kata or workspace SHALL be answered with its current `<owner>/<name>`, a workspace also with `workspaceId`; an attempt of another user or an unknown attempt SHALL be refused with status 400 and code `unknown_attempt`, an unknown or invisible kata with code `unknown_kata`, and a workspace that does not exist or is not the owner's with code `unknown_workspace`. Deleting the workspace SHALL remove the link. A link SHALL NOT give anyone else access, and the api SHALL NOT write answers into any repository; writing them is left to the owner's clients.
