@@ -19,12 +19,12 @@ import {
   InstanceInfo,
   Notice,
   Persona,
-  Props,
+  Icon,
+  Time,
   Section,
   Session,
   Toasts,
   UnsavedInput,
-  formatDate,
   Workspace,
 } from '@katalog/shared';
 import { NotFoundPage } from '../../not-found/not-found';
@@ -33,7 +33,7 @@ const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
 
 @Component({
   selector: 'kt-workspace-page',
-  imports: [NgTemplateOutlet, ReactiveFormsModule, RouterLink, CopyCommand, ErrorAlert, NotFoundPage, Section, Props, Badge, Field, Action, Notice, Confirm, DangerOp, DangerZone],
+  imports: [NgTemplateOutlet, ReactiveFormsModule, RouterLink, CopyCommand, ErrorAlert, NotFoundPage, Section, Icon, Time, Badge, Field, Action, Notice, Confirm, DangerOp, DangerZone],
   template: `
     @if (deleted()) {
       <h2>{{ ws()?.name ?? 'Workspace' }}</h2>
@@ -43,17 +43,36 @@ const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
     } @else if (notFound()) {
       <kt-not-found-page />
     } @else {
-      <div class="title">
-        <h2>{{ ws()?.name ?? 'Workspace' }}</h2>
-        @if (ws()?.outdated) { <kt-badge tone="warn">Outdated</kt-badge> }
-      </div>
-      @if (ws()?.objective; as o) { <p class="objective muted">{{ o }}</p> }
+      <!-- Summary card like the attempt page's kt-attempt-summary, with a neutral edge instead of a technology accent. -->
+      <section class="summary" aria-labelledby="workspace-title" data-testid="workspace-summary">
+        <div class="ident">
+          <span class="tile" aria-hidden="true"><kt-icon name="workspace" /></span>
+          <div class="names">
+            <div class="title">
+              <h2 id="workspace-title">{{ ws()?.name ?? 'Workspace' }}</h2>
+              @if (ws()?.outdated) { <kt-badge tone="warn">Outdated</kt-badge> }
+            </div>
+            @if (ws(); as w) { <span class="slug kit-mono">{{ w.owner }}/{{ w.name }}</span> }
+            @if (ws()?.objective; as o) { <p class="objective">{{ o }}</p> }
+          </div>
+        </div>
+        @if (ws(); as w) {
+          <dl class="facts">
+            <div class="fact"><dt><kt-icon name="persona" />Persona</dt><dd>{{ w.persona.title }}</dd></div>
+            <div class="fact"><dt><kt-icon name="agent" />Agent</dt><dd>{{ w.agent.title }}</dd></div>
+            <div class="fact">
+              <dt><kt-icon name="clock" />Generated</dt>
+              <dd>@if (w.generatedAt) { <kt-time [value]="w.generatedAt" /> } @else { not yet }</dd>
+            </div>
+            <div class="fact"><dt><kt-icon name="commit" />Commit</dt><dd class="kit-mono">{{ w.generatedCommit ? w.generatedCommit.slice(0, 7) : '-' }}</dd></div>
+          </dl>
+        }
+      </section>
         <kt-error-alert [error]="error()" />
         @if (ws(); as w) {
           @if (w.outdated) {
             <kt-notice tone="warn" icon="refresh">Newer templates are available. Regenerate to update this workspace.</kt-notice>
           }
-          <kt-props [items]="props()" />
 
           <kt-section heading="Set up on your computer" icon="terminal">
             @if (instance.instance()?.installScript; as script) {
@@ -144,9 +163,37 @@ const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
   `,
   styles: `
     :host { display: flex; flex-direction: column; gap: var(--space-4); }
-    .title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
-    h2 { margin: 0; overflow-wrap: anywhere; }
-    .objective { margin: 0; overflow-wrap: anywhere; }
+    .summary {
+      container: workspace-summary / inline-size;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-3) var(--space-5);
+      padding: var(--space-3) var(--space-4);
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-left: 3px solid var(--color-border-strong);
+      border-radius: var(--radius-m);
+    }
+    .ident { flex: 1 1 18rem; display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; }
+    .tile {
+      flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem;
+      color: var(--color-text-muted); background: var(--color-surface-sunken);
+      border: 1px solid var(--color-border); border-radius: var(--radius-m);
+    }
+    .names { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
+    .title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+    h2 { margin: 0; font-size: var(--font-size-m); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+    .slug { font-size: var(--font-size-xs); color: var(--color-text-muted); }
+    .objective { margin: var(--space-1) 0 0; font-size: var(--font-size-s); color: var(--color-text-muted); overflow-wrap: anywhere; }
+    .facts {
+      flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4);
+      margin: 0 0 0 auto; font-size: var(--font-size-xs); color: var(--color-text-muted);
+    }
+    .fact { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+    dt { display: inline-flex; align-items: center; gap: var(--space-1); }
+    dd { margin: 0; font-weight: 600; color: var(--color-text); }
+    @container workspace-summary (max-width: 36rem) { .facts { margin: 0; } }
     .steps { margin: 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
     .uninstall { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); font-size: var(--font-size-s); }`,
 })
@@ -177,16 +224,6 @@ export class WorkspacePage {
   readonly deleting = signal(false);
   readonly savingObjective = signal(false);
   readonly upToDate = signal(false);
-  protected readonly props = computed(() => {
-    const w = this.ws();
-    if (!w) return [];
-    return [
-      { label: 'Persona', value: w.persona.title },
-      { label: 'Agent', value: w.agent.title },
-      { label: 'Generated', value: w.generatedAt ? formatDate(new Date(w.generatedAt), true) : 'not generated yet' },
-      { label: 'Commit', value: w.generatedCommit ? w.generatedCommit.slice(0, 7) : '-', mono: true },
-    ];
-  });
   readonly busy = signal(false);
 
   readonly form = new FormGroup({
