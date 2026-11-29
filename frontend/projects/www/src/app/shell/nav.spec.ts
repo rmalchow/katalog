@@ -155,6 +155,11 @@ describe('www top bar', () => {
 });
 
 /** The user menu is rendered in `@defer (on idle)`: wait until it is there. */
-async function until(check: () => unknown): Promise<void> {
-  for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
+/** Waits for `check` to hold, up to 4 s; fails loudly instead of returning silently. */
+async function until(check: () => unknown, ms = 4_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error('until: condition not met within ' + ms + ' ms');
+    await new Promise((r) => setTimeout(r, 10));
+  }
 }
