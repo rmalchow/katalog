@@ -3,7 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Events, Session, type Activity, type ActivityDay, type LiveEvent, type Me } from '@katalog/shared';
+import { Events, InstanceInfo, Session, type Activity, type ActivityDay, type LiveEvent, type Me } from '@katalog/shared';
 import { DashboardPage, duration, lastSevenDays, lastWeeks } from './dashboard';
 
 const day = (date: string, d: Partial<ActivityDay>): ActivityDay => ({ date, started: 0, submitted: 0, passed: 0, published: 0, reviewed: 0, ...d });
@@ -253,6 +253,26 @@ describe('DashboardPage', () => {
     await done;
     await settle(fixture);
     http.verify();
+  });
+
+  it('installation: the last section, with install, login, git setup, a workspace link and uninstall', async () => {
+    const { fixture, el, load } = setup();
+    TestBed.inject(InstanceInfo).instance.set({
+      cliInstall: 'curl -fsSL https://k.test/install.sh | sh', cliVersion: 'v0.1.0', installScript: 'https://k.test/install.sh',
+      urls: { public: 'https://k.test', admin: 'https://k.test/admin' },
+    } as never);
+    await load();
+    fixture.detectChanges();
+    const sections = [...el.querySelectorAll<HTMLElement>('kt-section')];
+    const install = sections.at(-1)!;
+    expect(install.querySelector('h2')?.textContent?.trim()).toBe('Installation');
+    const commands = [...install.querySelectorAll('kt-copy-command')].map((c) => c.textContent ?? '');
+    expect(commands[0]).toContain('https://k.test/install.sh | sh');
+    expect(commands[1]).toContain('katalog login --instance');
+    expect(commands[2]).toContain('katalog setup-git');
+    expect(commands[3]).toContain('curl -fsSL https://k.test/uninstall.sh | sh');
+    expect(install.textContent).toContain('(v0.1.0)');
+    expect(install.querySelector('a[href="/workspaces/new"]')).toBeTruthy();
   });
 
   it("time zone: asks for the browser's zone", async () => {

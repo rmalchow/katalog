@@ -4,8 +4,10 @@ import {
   Action,
   ApiClient,
   ApiError,
+  CopyCommand,
   Events,
   Heatmap,
+  InstanceInfo,
   List,
   Page,
   Section,
@@ -96,7 +98,7 @@ export function duration(minutes: number): string {
 /** `/dashboard`: dashboard-insights design.md Decision 6. */
 @Component({
   selector: 'kt-dashboard-page',
-  imports: [RouterLink, Action, AttemptRow, Heatmap, List, Page, Section, StackedBars, Stat, State, TagCloud],
+  imports: [RouterLink, Action, AttemptRow, CopyCommand, Heatmap, List, Page, Section, StackedBars, Stat, State, TagCloud],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.scss',
@@ -107,6 +109,13 @@ export class DashboardPage {
   protected readonly KINDS = KINDS;
   private readonly api = inject(ApiClient);
   protected readonly handle = inject(Session).me()?.handle ?? '';
+  /** The Installation section: the CLI install line, login, git setup and uninstall for this site. */
+  protected readonly instance = inject(InstanceInfo);
+  protected readonly origin = location.origin;
+  protected readonly uninstall = computed(() => {
+    const i = this.instance.instance();
+    return i?.installScript ? `${i.urls.public}/uninstall.sh` : null;
+  });
 
   protected readonly activity = signal<Load<Activity>>({ data: undefined, error: null });
   protected readonly open = signal<Load<Attempt[]>>({ data: undefined, error: null });
