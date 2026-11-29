@@ -17,4 +17,4 @@ test that remembers an editor uses `setupFixture`'s PATH (only `katalog`, `git` 
 ## 3. Checks and archive
 
 - [x] 3.1 gofmt, `go vet` with and without `-tags katalogdev`, `scripts/check.sh`, `scripts/test.sh`
-- [ ] 3.2 Archive; spec diff shows only the two added requirements
+- [x] 3.2 Archive; spec diff shows only the two added requirements
