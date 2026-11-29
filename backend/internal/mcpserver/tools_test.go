@@ -533,8 +533,9 @@ func TestWaitForReviewNotes(t *testing.T) {
 // A slow platform review answer still arrives within wait*unit + grace, past the default limit.
 func TestWaitForReviewOutlivesDefaultTimeout(t *testing.T) {
 	fake, _ := newFake(t)
-	// limits shortened 100x: default 300 ms, wait 50 s -> 500 ms + 100 ms; the answer takes 550 ms (55 s)
-	cs := connect(t, newMCPWith(t, fake, Options{timeout: 300 * time.Millisecond, waitUnit: 10 * time.Millisecond, waitGrace: 100 * time.Millisecond}).URL, testToken)
+	// limits shortened: default 300 ms, wait 50 s -> 500 ms + 300 ms grace; the answer takes 550 ms.
+	// Every limit is 250 ms away from the answer, so a slow CI runner does not tip either side.
+	cs := connect(t, newMCPWith(t, fake, Options{timeout: 300 * time.Millisecond, waitUnit: 10 * time.Millisecond, waitGrace: 300 * time.Millisecond}).URL, testToken)
 	fake.aiReview("GET", submissionID, http.StatusOK, aiReviewState("done", "on_request",
 		map[string]any{"review": map[string]any{"verdict": "passed", "met": 3, "total": 3}}))
 	fake.delay("GET /api/v1/submissions/"+submissionID+"/ai-review", 550*time.Millisecond)
@@ -542,7 +543,7 @@ func TestWaitForReviewOutlivesDefaultTimeout(t *testing.T) {
 	if res.IsError || !strings.Contains(resultText(res), `"done"`) {
 		t.Fatalf("isError %v, %q", res.IsError, resultText(res))
 	}
-	// wait 0 allows only the grace (100 ms)
+	// wait 0 allows only the grace (300 ms)
 	res = callTool(t, cs, "wait_for_review", map[string]any{"submission": submissionID, "wait": 0})
 	if !res.IsError || !strings.HasPrefix(resultText(res), "api_unavailable:") {
 		t.Fatalf("wait 0: isError %v, %q", res.IsError, resultText(res))
