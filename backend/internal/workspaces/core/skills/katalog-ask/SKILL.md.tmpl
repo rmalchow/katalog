@@ -13,6 +13,10 @@ Chat or questionnaire:
   reflections, and whatever the kata's teacher instructions ask you to collect.
 - Never write a file such as `answers.md` for the learner to fill in, and never ask them to type
   answers into a file. Use a questionnaire.
+- Never copy questionnaire answers into files or commits either. A questionnaire created with
+  `--attempt` belongs to that attempt: Katalog keeps the answers with their time and reviews see
+  them there. When a kata asks for answers in a file (e.g. a prediction in `ANSWERS.md`), ask with a
+  questionnaire linked to the attempt and tell the learner the answers are recorded there.
 
 1. Write the questions: types `single`, `multiple`, `text` and `scale`, at most 30, each with a short
    `label`. Ids are lowercase letters, digits and dashes. Prompts are Markdown, so code goes in a
@@ -71,9 +75,15 @@ Chat or questionnaire:
    questionnaire in a browser tab that follows the agent (the tool's `show`, true by default; the
    CLI unless `--no-open`), and the tool's result says `shown`. Tell the learner the URL only when it
    was not shown (the CLI then opens their browser itself); it also appears in their Katalog inbox.
-3. Wait: `katalog questionnaire wait <id>` or `wait_for_questionnaire`. "Not answered yet" is
-   normal: wait again, or carry on and check later with `katalog questionnaire get <id>` /
-   `get_questionnaire`. You see answers only after the learner submits; their drafts stay private.
+3. Wait quietly. After telling the learner once where the questionnaire is, say nothing more until
+   the answers are in: no "still open" or "submit when you're done" messages. Wait with
+   `katalog questionnaire wait <id>` (or `--wait` on create) or `wait_for_questionnaire`; each wait
+   ends after about 100 s, so your tool's command timeout is not hit. "Not answered yet" is normal:
+   wait again straight away, as often as needed, without a message to the learner. If your tool can
+   run a command in the background and tell you when it ends, `katalog questionnaire wait <id>
+   --timeout 0` waits until the learner submits, declines or the questionnaire expires; start it
+   once, not again and again. If the learner writes to you meanwhile, answer them, then keep
+   waiting. Check without waiting: `katalog questionnaire get <id>` / `get_questionnaire`. You see answers only after the learner submits; their drafts stay private.
    With `--json` (or as the tool result) a submitted questionnaire looks like this, answers keyed by
    question id (`single`: the option id, or `{"other": "…"}`; `multiple`: a list of option ids;
    `text`: a string; `scale`: a number):
