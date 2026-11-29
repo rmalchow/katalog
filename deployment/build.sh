@@ -22,13 +22,12 @@
 #
 # Targets: api mcp git web ("all", the default, = every one).
 #
-# The Go binaries are compiled ONCE into deployment/out/ (static, CGO off) and the
-# api/mcp/git images only COPY them in. The api image also carries the CLI build of
-# this same commit (four platforms + SHA256SUMS) as its KATALOG_DOWNLOADS_DIR, so a
-# deployment serves /install.sh with no extra volume. The web image builds both
-# Angular apps in its own node stage and serves them with nginx.
-# Compilation uses the local go toolchain when present, otherwise a golang
-# container bind-mounting the source, so a machine with only docker works.
+# Every image is a target of deployment/Dockerfile (context: the repository root);
+# the compiling happens in its build stages, so the only tools needed here are git
+# (for the clean-tree check) and docker with BuildKit. The api, mcp and git targets
+# share one Go build stage, so BuildKit compiles once. The api image carries the CLI
+# build of this same commit (four platforms + SHA256SUMS), stamped with TAG, as its
+# KATALOG_DOWNLOADS_DIR, so a deployment serves /install.sh with no extra volume.
 set -eu
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -74,11 +73,9 @@ case " $targets " in
 *" all "*) targets="api mcp git web" ;;
 esac
 
-needs_go=0
 for t in $targets; do
 	case $t in
-	api | mcp | git) needs_go=1 ;;
-	web) ;;
+	api | mcp | git | web) ;;
 	*)
 		echo "unknown target: $t" >&2
 		exit 2
@@ -99,61 +96,17 @@ if [ "$DRY_RUN" = 1 ]; then
 	exit 0
 fi
 
-out=deployment/out
-if [ "$needs_go" = 1 ]; then
-	rm -rf "$out/bin" "$out/downloads"
-	mkdir -p "$out/bin" "$out/downloads/katalog/$TAG"
-	# The server binaries for linux/amd64, then the CLI for the four platforms the
-	# installer supports, stamped with TAG as its version.
-	build_go='
-		set -eu
-		for c in api mcp git; do
-			GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$OUT/bin/$c" "./cmd/$c"
-		done
-		for os in linux darwin; do
-			for arch in amd64 arm64; do
-				GOOS=$os GOARCH=$arch go build -trimpath \
-					-ldflags="-s -w -X gitlab.rand0m.me/share/katalog/backend/internal/cli.version=$TAG" \
-					-o "$OUT/downloads/katalog/$TAG/katalog-$os-$arch" ./cmd/katalog
-			done
-		done
-	'
-	if command -v go >/dev/null 2>&1; then
-		echo "==> compiling Go binaries (local toolchain)"
-		(cd backend && OUT="$repo_root/$out" TAG="$TAG" CGO_ENABLED=0 GOFLAGS=-buildvcs=false sh -c "$build_go")
-	else
-		echo "==> compiling Go binaries (golang container)"
-		mkdir -p "$out/.gocache"
-		docker run --rm --user "$(id -u):$(id -g)" \
-			-v "$repo_root/backend:/backend" -v "$repo_root/$out:/out" -v "$repo_root/$out/.gocache:/cache" \
-			-w /backend -e HOME=/tmp -e OUT=/out -e TAG="$TAG" -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-			-e GOCACHE=/cache/go-build -e GOMODCACHE=/cache/go-mod -e GOPATH=/cache/gopath \
-			golang:1.26-alpine sh -c "$build_go"
-	fi
-	(cd "$out/downloads/katalog/$TAG" && sha256sum katalog-* >SHA256SUMS)
-	echo "$TAG" >"$out/downloads/katalog/current"
-fi
-
-# build_image <name> <dockerfile> <context>
-build_image() {
-	img="$REGISTRY/katalog-$1"
+for t in $targets; do
+	img="$REGISTRY/katalog-$t"
 	tags=""
-	for t in $all_tags; do tags="$tags -t $img:$t"; done
+	for tag in $all_tags; do tags="$tags -t $img:$tag"; done
 	echo "==> $img:$TAG"
 	# shellcheck disable=SC2086 # tags is an intentional word list
-	docker build --pull -f "$2" $tags "$3"
+	DOCKER_BUILDKIT=1 docker build --pull -f deployment/Dockerfile --target "$t" \
+		--build-arg VERSION="$TAG" $tags .
 	if [ "$PUSH" = 1 ]; then
-		for t in $all_tags; do docker push "$img:$t"; done
+		for tag in $all_tags; do docker push "$img:$tag"; done
 	fi
-}
-
-for t in $targets; do
-	case $t in
-	# Context deployment/out: only the compiled binaries (and the CLI builds).
-	api | mcp | git) build_image "$t" "deployment/$t.Dockerfile" "$out" ;;
-	# Context the repository root, narrowed by web.Dockerfile.dockerignore.
-	web) build_image web deployment/web.Dockerfile . ;;
-	esac
 done
 
 echo "done: [$targets] @ $all_tags (push=$PUSH)"

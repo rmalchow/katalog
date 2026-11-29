@@ -36,10 +36,11 @@ and prints a warning; such an image keeps its `-dirty-` tag unless `TAG` says ot
 | `katalog-git` | `cmd/git` plus `git` and `git-daemon` (`git http-backend`) |
 | `katalog-web` | nginx serving the `www` app at `/` and the `admin` app at `/admin/` (its base href `/admin/` comes from `angular.json`) |
 
-The Go binaries are compiled once into `deployment/out/` (static, `CGO_ENABLED=0`) with the local
-toolchain, or a `golang:1.26-alpine` container when there is none; the Go images only `COPY` them.
-The web image builds both Angular apps in its own node stage; `web.Dockerfile.dockerignore` keeps
-the context to `frontend/` without `node_modules`.
+All four are targets of `deployment/Dockerfile`, built with the repository root as context
+(narrowed by `Dockerfile.dockerignore` to `backend/`, `frontend/` and `deployment/web/`). Its
+`gobuild` stage compiles the Go binaries once (static, `CGO_ENABLED=0`) for the three Go targets;
+`webbuild` builds both Angular apps. So building needs only docker with BuildKit and git, no
+Go or Node toolchain; CI runs it on the `harbor.rand0m.me/public/ci-tools` image.
 
 ## Run
 
