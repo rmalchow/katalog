@@ -555,6 +555,48 @@ bodies, the leaf `form` package, the three `when` stages and the idempotent crea
 - Workspaces generated before the new templates are reported `outdated` as usual.
 - Rollback: the columns are additive; an older api would refuse format version 2 tags at push and ignore `quiz`.
 
+## Deviations found during implementation
+
+Where the code made the design above impractical, the implementation follows the code; each case and its reason:
+
+1. **`answers/` is refused only in format version 2** (Decision 3). The `kata-manifest` spec says a published format
+   version never changes meaning; refusing `answers/` in a version 1 kata would make a tag that validated yesterday fail
+   today, and the kata checks re-load old versions' trees. Version 1 katas have no quizzes, so the CLI never writes
+   `answers/` into their attempts and nothing conflicts. The `kata-manifest` delta says "a format version 2 kata
+   repository".
+2. **`kata_versions.quizzes` is an ordered list**, `[{id, when, file, title, intro, expiresIn, questions}]` with default
+   `'[]'`, not an object keyed by id (Decision 6, Migration Plan). A JSON object loses the manifest's order, which the
+   version view, the attempt page and the answer-file commit all show.
+3. **Answer file layout** (Decision 4): each question renders `id`, `type`, `label`, `required` (only when true),
+   `prompt`, then its type's fields with defaults left out (`other: false`, `multiline: false`, `maxLength: 2000`, a
+   `multiple`'s `min: 0` and `max` equal to the option count), then `answer:`. The design's example was illustrative and
+   dropped `label`; the renderer keeps every field the quiz has so the check "questions equal the quiz's" can compare
+   them after parsing. Render → parse → render is byte-identical.
+4. **`answered` also needs no problems.** A file whose required answers are all present but whose questions were edited
+   is `partial`, not `answered`. A file that does not parse is `unanswered` with one problem naming the line.
+5. **The attempt detail reads `refs/heads/main` first** (Decision 11): the tree endpoint takes a full object id, so the
+   read is one refs read, one tree read and one blob per answer file present, bounded by 3 seconds.
+6. **The git log endpoint lists at most 20 changed paths per commit** and says "and N more" (Decision 12), so one huge
+   commit cannot crowd out the commit list in the review input. The review input notes "the newest 100 of N commits"
+   when it left older ones out.
+7. **Prompt versions**: the platform review prompt is `review/3` (commit list, answer files), the kata check prompt
+   `kata_check/3` (quizzes with answer paths). Existing stored reviews and checks keep their versions.
+8. **CLI output**: `status` lists quiz problems and due quizzes under `quizzes:` on stdout; `submit` prints them as
+   warnings on stderr before pushing. `status --json` carries `quizzes` at the top level; `resume --json` keeps the
+   api's `quizzes` from the attempt detail (read from the server's `main`). Commands that write an answer file or a
+   journal entry add `written: {file, commit}` to their `--json` object. `get <id> --write` takes `--no-commit` too.
+   The CLI prints error messages, not codes, so the `not_in_workspace` message starts with the code to name it.
+   Before_submit quizzes are due while the attempt has no submission, so `start` names them too.
+9. **CLI tests** run against the CLI's fake api with real git in temp dirs; the attempt detail tests use the attempts
+   package's fake git service (as its platform review tests do), not a real git server.
+10. **Web**: the learner's "how to answer" line shows for `unanswered`, `partial` and `missing` quizzes (all "not
+    answered"); the kata quiz line on the questionnaire page sits beside "From <client>" rather than replacing it.
+11. **`katalog-update` always pulls with `--rebase`** before pushing the workspace: journal commits are the learner's
+    own, so `--ff-only` would now fail routinely; rebasing discards nothing.
+12. **Verification on the stack (tasks 10.1-10.3) was not run by the implementer**: the local stack runs the main
+    checkout's code and must not be switched from a worktree. The flows are covered by the CLI tests with real git and
+    by the owner's walk-through (task 11.2).
+
 ## Open Questions
 
 Decided here with a recommendation; only the first needed the owner, and he has decided it:

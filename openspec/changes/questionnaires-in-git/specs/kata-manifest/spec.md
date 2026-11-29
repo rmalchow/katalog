@@ -37,7 +37,7 @@ The system SHALL maintain a JSON Schema for each supported format version that f
 ## ADDED Requirements
 
 ### Requirement: Kata quizzes
-A format version 2 manifest MAY list under `quizzes` at most 10 quizzes, each with an `id` matching `^[a-z0-9-]{1,40}$` and unique within the manifest, a `file` following the rules for instruction files, and `when`: `before_work`, `before_submit` or `after_pass`. A quiz file SHALL hold a questionnaire in the shape of the questionnaire creation body, in YAML or JSON by its extension, with `title`, optional `intro`, `questions` and optional `expiresIn`, decoded strictly and satisfying the questionnaire rules; link fields and `quiz` SHALL be refused. Errors in a quiz file SHALL be reported at the quiz's `file` path, naming the quiz file, its line and the path inside it. A kata repository SHALL NOT contain a path `answers` or a path below `answers/`. Quizzes SHALL NOT be part of the search text.
+A format version 2 manifest MAY list under `quizzes` at most 10 quizzes, each with an `id` matching `^[a-z0-9-]{1,40}$` and unique within the manifest, a `file` following the rules for instruction files, and `when`: `before_work`, `before_submit` or `after_pass`. A quiz file SHALL hold a questionnaire in the shape of the questionnaire creation body, in YAML or JSON by its extension, with `title`, optional `intro`, `questions` and optional `expiresIn`, decoded strictly and satisfying the questionnaire rules; link fields and `quiz` SHALL be refused. Errors in a quiz file SHALL be reported at the quiz's `file` path, naming the quiz file, its line and the path inside it. The repository of a format version 2 kata SHALL NOT contain a path `answers` or a path below `answers/`. Quizzes SHALL NOT be part of the search text.
 
 #### Scenario: Quiz defined
 - **WHEN** a manifest with `formatVersion: 2` has `quizzes: [{id: prediction, file: quizzes/prediction.yaml, when: before_work}]` and `quizzes/prediction.yaml` holds a title and three questions
@@ -56,7 +56,7 @@ A format version 2 manifest MAY list under `quizzes` at most 10 quizzes, each wi
 - **THEN** validation fails with an error at path `quizzes[0].when` listing the allowed values
 
 #### Scenario: Answers shipped with the kata
-- **WHEN** a kata repository contains `answers/prediction.yaml`
+- **WHEN** the repository of a format version 2 kata contains `answers/prediction.yaml`
 - **THEN** validation fails with an error naming `answers/prediction.yaml`
 
 #### Scenario: Quiz text not searchable

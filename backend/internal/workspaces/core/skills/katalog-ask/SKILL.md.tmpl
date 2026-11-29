@@ -59,7 +59,7 @@ to the questionnaire's `submittedAt`, and each question's `answer:` (`single`: o
 `{other: "…"}`; `multiple`: a list of option ids; `scale`: a number; `text`: text, `|` for several
 lines). Then commit only that file:
 `git commit --only -- answers/<quiz>.yaml -m "Answer quiz <quiz>"`. If the file is missing, create it
-in this format, with the questionnaire's questions (kata, version and `when` from `get_attempt`):
+in this format, with the questions `get_questionnaire` returns (kata, version and `when` from `get_attempt`):
 
 ```yaml
 # Quiz "prediction" of katalog/go-dejava-zero-values v1.1.0, asked before work.

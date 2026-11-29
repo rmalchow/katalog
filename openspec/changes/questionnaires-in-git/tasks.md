@@ -85,7 +85,7 @@ wave 5:  10 verification; 11 owner tasks
 - [ ] 10.1 `development/dev up`; create a format version 2 smoke kata with two quizzes, publish, start an attempt with the dev CLI, check the answer files and their commit
 - [ ] 10.2 Send the prediction quiz with `--from … --wait`, answer in the browser, check the answer commit touches only the file; commit a fix; submit; check the platform review cites `answers/prediction.yaml` and its input carries the commit list
 - [ ] 10.3 Journal a self-assessment from the workspace clone; check the file and commit
-- [ ] 10.4 `npx -y @fission-ai/openspec@1.5.0 validate --strict --all`
+- [x] 10.4 `npx -y @fission-ai/openspec@1.5.0 validate --strict --all`
 
 ## 11. Owner tasks (manual)
 
