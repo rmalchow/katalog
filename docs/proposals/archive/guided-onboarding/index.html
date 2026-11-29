@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guided Onboarding</title>
-<link rel="stylesheet" href="../proposal.css">
+<link rel="stylesheet" href="../../proposal.css">
 </head>
 <body>
 <main>
-<p class="back"><a href="../index.html">← Proposals in shaping</a></p>
+<p class="back"><a href="../../index.html">← Proposals in shaping</a></p>
 <h1>Guided onboarding</h1>
-<p class="status">Transitioned · started 2026-11-29 · owner answers 2026-11-29 · carried by <code>local-layout</code>, <code>guided-setup</code>, <code>installer-hands-over</code> (<a href="changes.html">split</a>); § 10.3 waits for the <code>cli-self-update</code> amendment</p>
+<p class="status">Transitioned · started 2026-11-29 · owner answers 2026-11-29 · carried by <code>local-layout</code>, <code>guided-setup</code>, <code>installer-hands-over</code> (<a href="changes.html">split</a>); § 10.3 by <code>cli-self-update</code> (amended) · archived 2026-11-29</p>
 <div class="banner">
   Shaping proposal. It has no authority. Keep it brief: only <em>Proposed solution</em> may grow.
   Once the shape is clear, split it into OpenSpec changes, then move it to
@@ -300,7 +300,7 @@ Opening VS Code... Starting Claude Code...
     trusts only dev keys. Proposed: dev builds (build tag <code>katalogdev</code>) install as
     <code>katalog-dev</code>, and the git helper for the dev origin names <code>katalog-dev</code>;
     credentials and config are shared (they are keyed by instance). Best folded into
-    <code>cli-self-update</code>, which introduces the build tag (owner decision 9; that change still has to be amended).</li>
+    <code>cli-self-update</code>, which introduces the build tag (owner decision 9; carried by that change's Decision 21, with its own config dir instead of shared config).</li>
   <li><strong>Installer runs the login</strong> (parked idea): carried by § 7, through
     <code>katalog setup</code>, not by the shell script itself (it never handles tokens).</li>
 </ol>
@@ -335,7 +335,7 @@ Opening VS Code... Starting Claude Code...
   <li>Changed: write Claude Code's folder trust into <code>~/.claude.json</code>, minimal; git commands wherever entries are written. → <code>guided-setup</code></li>
   <li><code>git commit</code> and <code>git push origin main</code> included. → <code>guided-setup</code></li>
   <li>Fixed first message. → <code>guided-setup</code></li>
-  <li><code>katalog-dev</code> folded into <code>cli-self-update</code>. → <strong>still open:</strong> that change is not amended yet</li>
+  <li><code>katalog-dev</code> folded into <code>cli-self-update</code>. → <code>cli-self-update</code> (Decision 21)</li>
   <li>Changed: daily command <code>katalog learn</code>, synonym <code>katalog work</code>. → <code>guided-setup</code></li>
 </ol>
 </div>

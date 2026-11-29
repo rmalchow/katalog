@@ -189,9 +189,12 @@ development/data/downloads/katalog/dev-20261201T140512-a1b2c3d/
 
 The four binaries were built with `-tags katalogdev` and
 `-X gitlab.rand0m.me/share/katalog/backend/internal/cli.devKey=dev-3f9a1c2e:<base64>`. They trust
-exactly one key, `dev-3f9a1c2e`, and none of the live keys. Alice installs one with the one-liner,
-changes some CLI code, runs `development/dev downloads` again (→ `dev-20261201T153300-a1b2c3d-dirty`)
-and then `katalog update` from her installed dev binary: it verifies with her dev key and updates.
+exactly one key, `dev-3f9a1c2e`, and none of the live keys, and they call themselves `katalog-dev`
+(Decision 21). Alice installs one with the one-liner, which writes `~/.local/bin/katalog-dev` next
+to her production `~/.local/bin/katalog`, changes some CLI code, runs `development/dev downloads`
+again (→ `dev-20261201T153300-a1b2c3d-dirty`) and then `katalog-dev update`: it verifies with her
+dev key and updates `~/.local/bin/katalog-dev`. Her production `katalog` and its logins are
+untouched throughout.
 
 What she cannot do, by construction:
 
@@ -430,8 +433,9 @@ image), run in the `tools` container from `/app/backend`:
 use, prints the ldflags value) → build the four binaries with `-tags katalogdev` and
 `-ldflags "-s -w -X …cli.version=$v -X …cli.devKey=$key"` → `sha256sum` (unchanged) → `manifest` →
 `devsign` → switch `current` (unchanged) → prune (unchanged). `development/dev cli` builds with the
-same tag and key (version stays unstamped `dev`), so the quick-build binary can `katalog update` from
-the local stack too.
+same tag and key (version stays unstamped `dev`) into `development/data/bin/katalog-dev` (it was
+`…/bin/katalog`; Decision 21), so the quick-build binary can `katalog-dev update` from the local
+stack too.
 
 Losing `development/data/keys/` (e.g. `rm -rf development/data`) just creates a new dev key on the next
 run; already installed dev binaries then reject newer dev builds (`signature_invalid`, hint: reinstall
@@ -746,15 +750,16 @@ backend/internal/release/
 backend/internal/cli/
   trustedkeys/live/README.md      (later: katalog-release-1.pub, committed by the owner)
   keys.go              var trusted []release.PublicKey; trustedIDs()
-  keys_live.go         //go:build !katalogdev  — embed + parse
-  keys_dev.go          //go:build katalogdev   — var devKey; parse
+  keys_live.go         //go:build !katalogdev  — embed + parse; progName "katalog"
+  keys_dev.go          //go:build katalogdev   — var devKey; parse; progName "katalog-dev" (Decision 21)
   keys_live_test.go    //go:build !katalogdev
   keys_dev_test.go     //go:build katalogdev
   cmd_update.go        katalog update [--check]; replaceBinary
   update_test.go
   cli.go               error code list, versionNote
   cmd_setup.go         (only through versionNote)
-backend/internal/downloads/handler.go, handler_test.go      two more file names
+backend/internal/downloads/handler.go, handler_test.go      two more file names; Name for the scripts
+backend/internal/downloads/install.sh.tmpl, uninstall.sh.tmpl   client name katalog / katalog-dev (Decision 21)
 backend/cmd/katalog-dist/main.go, main_test.go              devkey, manifest, devsign
 backend/scripts/check.sh, test.sh
 development/dev                                             downloads, cli
@@ -823,6 +828,105 @@ requirement, so it does not interfere.
   advice for a *human* who has decided to trust the instance again (Decision 14); the skill is where
   agent behaviour is set.
 
+### 21. Dev builds are a separate client, `katalog-dev` (owner decision)
+
+**Where this comes from.** The shaping proposal `guided-onboarding` (§ 10.3, open question 9) found
+that the local stack and production fight over one file: both instances' installers write
+`~/.local/bin/katalog`, and both binaries keep their logins in one *configuration directory*
+(`~/.config/katalog/` on Linux, `~/Library/Application Support/katalog/` on macOS; the folder that
+holds `credentials.json`, see `configDir()` in `backend/internal/cli/credentials.go`). The owner
+decided on 2026-11-29 to fold the fix into this change, because this change introduces the
+`katalogdev` build tag it hangs on.
+
+**The problem, as a two-instance walkthrough.** Ruben works on Katalog and also uses it:
+
+1. He installs from production: `curl -fsSL https://www.ktlg.dev/install.sh | sh` →
+   `~/.local/bin/katalog` is the official `v0.4.0`, trusting `katalog-release-1`.
+2. He starts the dev stack and runs its one-liner: `curl -fsSL
+   https://www.katalog.acmealias.org/install.sh | sh`. Today that **overwrites**
+   `~/.local/bin/katalog` with `dev-20261201T140512-a1b2c3d`.
+3. He runs `katalog login --instance https://www.katalog.acmealias.org`. `credentials.json` now
+   names the dev stack as *current* (the instance used when neither `--instance`,
+   `KATALOG_INSTANCE` nor a workspace file says otherwise), so a plain `katalog whoami` in his home
+   directory now answers for the dev stack.
+4. With this change's key split it gets worse: the dev binary trusts only his dev key, so
+   `katalog update` against production fails with `signature_invalid` (Decision 6), and to get back
+   he must rerun production's `install.sh`, which in turn breaks updates from the stack.
+
+**The decision.** The build tag that selects the key set also selects the *program name*, one
+constant `progName` declared next to the keys in `keys_live.go` / `keys_dev.go`:
+
+| | Official build (no tag) | Dev build (`-tags katalogdev`) |
+|---|---|---|
+| installed as | `~/.local/bin/katalog` | `~/.local/bin/katalog-dev` |
+| `version` prints | `katalog v0.4.0` | `katalog-dev dev-20261201T140512-a1b2c3d` |
+| configuration directory | `~/.config/katalog/` | `~/.config/katalog-dev/` |
+| git credential helper written by `setup-git`/`setup` and into clones | `!katalog git-credential` | `!katalog-dev git-credential` |
+| usage text | `usage: katalog <command> …` | `usage: katalog-dev <command> …` |
+| trusted keys | `trustedkeys/live/*.pub` | the injected dev key |
+| smoke run of `update` expects | `katalog v0.5.0` | `katalog-dev dev-…` |
+
+After step 2 Ruben has both binaries, each with its own logins:
+
+```
+$ katalog whoami                    → ruben on https://www.ktlg.dev
+$ katalog-dev whoami                → ruben on https://www.katalog.acmealias.org
+$ git config --global --get-regexp 'credential\..*\.helper'
+credential.https://www.ktlg.dev.helper
+credential.https://www.ktlg.dev.helper !katalog git-credential
+credential.https://www.katalog.acmealias.org.helper
+credential.https://www.katalog.acmealias.org.helper !katalog-dev git-credential
+```
+
+git picks the helper by origin, so a clone from the dev stack asks `katalog-dev` for its token and
+a clone from production asks `katalog`; neither binary ever sees the other's logins.
+
+**`KATALOG_CONFIG_DIR` still overrides both.** It is an explicit choice (tests, a throwaway login,
+the uninstaller's `KATALOG_CONFIG_DIR=$cfg katalog logout`), so it wins over the per-name default in
+either build. **Rejected:** a second variable `KATALOG_DEV_CONFIG_DIR`: one more name to know, and
+a developer who sets `KATALOG_CONFIG_DIR` by hand has said what they want.
+
+**The scripts learn the name from the build the instance serves.** The api renders `install.sh` and
+`uninstall.sh` (`backend/internal/downloads/handler.go`) with a value `Name`: `katalog-dev` when the
+current version is a dev version (`release.KindOf(v) == release.KindDev`, i.e. it looks like
+`dev-20261201T140512-a1b2c3d`), else `katalog`. The binaries on the server keep their names
+(`katalog-linux-amd64`, …) and the manifest is unchanged; only the installed file name differs.
+
+- `install.sh` installs to `$bindir/$name`, treats an existing binary as up to date only when it
+  prints `$name $version`, warns about another `$name` earlier on `PATH`, and hands over to
+  `$bin setup`. A production `katalog` in the same directory is not touched.
+- `uninstall.sh` logs out with, removes the helper entries of (`!$name git-credential`), deletes the
+  configuration directory of, and removes the binary of **its own name only**. An instance without
+  a current build renders `katalog`. The installer's `PATH` line is shared (both binaries live in
+  the same directory and the line is byte-identical, so the installer never writes it twice); the
+  uninstaller keeps it while the other name is still installed in that directory, and says so.
+
+**Messages.** Texts that tell the reader what to type *for this binary* use `progName`: the version
+line, the usage text, the `update` result and hints, and `setup`'s "not on your PATH" warning.
+Other messages ("run: katalog login --instance …", the `katalog:` prefix of errors) keep the
+product name `katalog`. **Rejected:** threading `progName` through every one of the ~150 message
+strings: much churn for a reader (a developer) who knows which binary they ran.
+
+**Workspace texts stay `katalog`.** A workspace generated on the dev stack still tells its agent to
+run `katalog start …`. A developer who drives a dev workspace with an agent links `katalog-dev` as
+`katalog` inside that environment or tells the agent. **Rejected for now:** rendering the client
+name into the core templates (`backend/internal/workspaces/core/`): dozens of places, every
+workspace outdated once, and the server would have to know which client a learner runs, which it
+does not.
+
+**Rejected:**
+- *Shared configuration, separate binaries* (the proposal's first sketch: "credentials and config
+  are shared, they are keyed by instance"). Logins are keyed by instance, but the *current*
+  instance is one value per file, so step 3 above would still happen; and the uninstaller of the
+  dev stack would have to pick only dev entries out of a shared file. The owner chose a directory
+  per name.
+- *Choosing the name at run time from `argv[0]`* (a binary renamed `katalog-dev` behaves as dev):
+  then renaming a file changes which logins and helper it uses, while the trusted keys stay fixed;
+  name and trust must come from the same build-time switch.
+- *A flag or variable for the installer* (`KATALOG_INSTALL_NAME=katalog-dev`): the developer would
+  have to remember it, and forgetting it reintroduces the overwrite. The api already knows what it
+  serves.
+
 ## Risks / Trade-offs
 
 - [Stolen live key] → rotation release; CLIs that never update stay exposed; no online revocation
@@ -850,9 +954,14 @@ line, and one run of it brings them onto a self-updating version. Rollback: reve
 in the downloads directory are ignored by older apis (they serve only the five names).
 The template edits of Decision 20 make every workspace report `outdated` once after deploy; owners
 regenerate when they choose. Archive after `workspace-guides` (Decision 20).
+Developers who installed a CLI from the dev stack before this change have a dev binary at
+`~/.local/bin/katalog`; the next one-liner from the stack installs `~/.local/bin/katalog-dev` beside
+it (Decision 21). They remove the old one (or rerun production's `install.sh` over it) and log in
+once with `katalog-dev login`, whose logins live in `~/.config/katalog-dev/`.
 
 ## Open Questions
 
 None. The signer question was decided by the owner on 2026-11-26: the Katalog project signs, instances
 only host (Decision 1; per-instance signing rejected). The owner's requirement that live keys stay
-out of the development environment is Decision 6.
+out of the development environment is Decision 6. The owner folded `guided-onboarding`'s open question 9 (separate dev
+and production CLIs) into this change on 2026-11-29: Decision 21.

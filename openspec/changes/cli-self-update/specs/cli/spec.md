@@ -65,10 +65,21 @@ The client SHALL order versions of the form `v<major>.<minor>.<patch>[-<pre-rele
 - **WHEN** a `v0.3.0` binary runs `katalog update --check --json` against an instance serving a valid `v0.4.0`
 - **THEN** stdout is one JSON value with `version` `v0.3.0`, `available` `v0.4.0`, the signing key id and `updated` false, the exit code is 0, and no binary is requested
 
+### Requirement: Development client
+A development build SHALL be the client `katalog-dev`, distinct from the official client `katalog`: it SHALL report its version as `katalog-dev <version>`, name itself so in its usage, keep its logins in its own configuration directory `katalog-dev` under the user's configuration directory unless `KATALOG_CONFIG_DIR` is set, and register and configure `katalog-dev git-credential` as git's credential helper. The official client SHALL never read the development client's configuration directory, and neither client SHALL change the other's binary, logins or helper entries.
+
+#### Scenario: Both clients installed
+- **WHEN** a user has the official `katalog` logged in to `https://www.ktlg.dev` and `katalog-dev` logged in to `https://www.katalog.acmealias.org`
+- **THEN** `katalog whoami` answers for `https://www.ktlg.dev`, `katalog-dev whoami` for `https://www.katalog.acmealias.org`, and the global git config names `katalog git-credential` for the first origin and `katalog-dev git-credential` for the second
+
+#### Scenario: Development version line
+- **WHEN** a development build stamped `dev-20261201T140512-a1b2c3d` runs `katalog-dev version`
+- **THEN** it prints `katalog-dev dev-20261201T140512-a1b2c3d`
+
 ## MODIFIED Requirements
 
 ### Requirement: Command-line client
-The system SHALL provide a command-line client `katalog`, built from `backend/cmd/katalog`, offering the commands `login`, `logout`, `whoami`, `setup`, `search`, `attempts`, `start`, `resume`, `submit`, `status`, `review post`, `kata init`, `kata validate`, `kata create`, `setup-git`, `git-credential`, `update` and `version`. Each command SHALL accept its flags before, between or after its positional arguments, SHALL treat `--` as the end of flags, and SHALL accept the common flags `--json` and `--instance`. `--help` on any command SHALL print its usage to stdout and exit 0. An unknown command, unknown flag or invalid argument SHALL be a usage error.
+The system SHALL provide a command-line client `katalog`, built from `backend/cmd/katalog`, offering the commands `login`, `logout`, `whoami`, `setup`, `search`, `attempts`, `start`, `resume`, `submit`, `status`, `review post`, `review request`, `review requests`, `kata init`, `kata validate`, `kata create`, `kata rename`, `kata delete`, `kata star`, `kata unstar`, `open`, `setup-git`, `git-credential`, `update` and `version`. Each command SHALL accept its flags before, between or after its positional arguments, SHALL treat `--` as the end of flags, and SHALL accept the common flags `--json` and `--instance`. `--help` on any command SHALL print its usage to stdout and exit 0. An unknown command, unknown flag or invalid argument SHALL be a usage error.
 
 #### Scenario: Flags after arguments
 - **WHEN** a user runs `katalog search go channels --language go`
@@ -91,7 +102,7 @@ The client SHALL be installable from every instance with that instance's install
 
 #### Scenario: Development build
 - **WHEN** a developer runs `development/dev cli version`
-- **THEN** the binary is built into `development/data/bin/katalog` and prints its version
+- **THEN** the binary is built into `development/data/bin/katalog-dev` and prints `katalog-dev dev`
 
 #### Scenario: Stamped version
 - **WHEN** the binary was built with the version `dev-20261125T101200-a1b2c3d` stamped
