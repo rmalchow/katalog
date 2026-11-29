@@ -13,12 +13,10 @@ Chat or questionnaire:
   reflections, and whatever the kata's teacher instructions ask you to collect.
 - Never write a file such as `answers.md` for the learner to fill in, and never ask them to type
   answers into a file. Use a questionnaire.
-- When the kata expects answers in a file (a prediction in `ANSWERS.md`, a reflection in `NOTES.md`),
-  still ask with a questionnaire. After the learner submits, write their answers into that file
-  yourself, word for word, under the headings the kata asks for: they are the learner's words, so do
-  not improve, correct or complete them, and give your feedback separately. If the kata wants that
-  file in its own commit (e.g. the prediction before the fix), show the learner what you wrote and
-  commit it as its own commit once they say yes. Never make the learner type the same answers twice.
+- Never copy questionnaire answers into files or commits either. A questionnaire created with
+  `--attempt` belongs to that attempt: Katalog keeps the answers with their time and reviews see
+  them there. When a kata asks for answers in a file (e.g. a prediction in `ANSWERS.md`), ask with a
+  questionnaire linked to the attempt and tell the learner the answers are recorded there.
 
 1. Write the questions: types `single`, `multiple`, `text` and `scale`, at most 30, each with a short
    `label`. Ids are lowercase letters, digits and dashes. Prompts are Markdown, so code goes in a
