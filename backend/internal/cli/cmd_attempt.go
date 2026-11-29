@@ -35,6 +35,8 @@ type attemptItem struct {
 		Owner string `json:"owner"`
 		Name  string `json:"name"`
 		Title string `json:"title"`
+		// Available is false once the kata's author made it private; nil from an api without it.
+		Available *bool `json:"available"`
 	} `json:"kata"`
 	Version  string `json:"version"`
 	Name     string `json:"name"`
@@ -398,7 +400,11 @@ func (c *ctx) attemptArg(s *session, ref string) (attemptItem, string, error) {
 	if err != nil {
 		return a, "", err
 	}
-	for _, dir := range []string{c.Dir, c.cloneTarget(a.Name)} {
+	target, err := c.cloneTarget(s, a)
+	if err != nil {
+		return a, "", err
+	}
+	for _, dir := range []string{c.Dir, target} {
 		if top, owner, name, err := c.originRepo(s.instance, dir); err == nil && owner == a.Learner && name == a.Name {
 			return a, top, nil
 		}
@@ -406,12 +412,20 @@ func (c *ctx) attemptArg(s *session, ref string) (attemptItem, string, error) {
 	return a, "", nil
 }
 
-// cloneTarget is where start and resume clone: <workspace>/attempts/<name>, else ./<name>.
-func (c *ctx) cloneTarget(name string) string {
-	if root, ws, err := findWorkspace(c.Dir); err == nil && ws != nil {
-		return filepath.Join(root, "attempts", name)
+// cloneTarget is where start and resume clone a: the learner's attempts folder of the local
+// layout when a base is known, else <workspace>/attempts/<name>, else ./<name>.
+func (c *ctx) cloneTarget(s *session, a attemptItem) (string, error) {
+	l, ok, err := c.knownLayout(s)
+	if err != nil {
+		return "", err
 	}
-	return filepath.Join(c.Dir, name)
+	if ok {
+		return filepath.Join(l.attempts(a.Learner), a.Name), nil
+	}
+	if root, ws, err := findWorkspace(c.Dir); err == nil && ws != nil {
+		return filepath.Join(root, "attempts", a.Name), nil
+	}
+	return filepath.Join(c.Dir, a.Name), nil
 }
 
 func exists(p string) bool {
@@ -468,7 +482,9 @@ func runStart(c *ctx, args []string) error {
 	var path any // null with --no-clone
 	target := ""
 	if !*noClone {
-		target = c.cloneTarget(a.Name)
+		if target, err = c.cloneTarget(s, a.attemptItem); err != nil {
+			return err
+		}
 		if exists(target) {
 			return failErr("exists", "%s already exists, so the attempt was started but not cloned", target).
 				withHint("move it away, then run: katalog resume %s", a.Name)
@@ -482,8 +498,18 @@ func runStart(c *ctx, args []string) error {
 		}
 		path = target
 	}
+	var kataLine string
+	var kataPath any // null without a reference
+	if target != "" {
+		if kataLine, err = c.afterAttemptClone(s, a.attemptItem); err != nil {
+			return err
+		}
+		if d := c.kataRefHere(s, a.attemptItem); d != "" {
+			kataPath = d
+		}
+	}
 	if c.json {
-		out, err := withFields(raw, map[string]any{"path": path})
+		out, err := withFields(raw, map[string]any{"path": path, "kataDir": kataPath})
 		if err != nil {
 			return err
 		}
@@ -502,6 +528,9 @@ func runStart(c *ctx, args []string) error {
 		return nil
 	}
 	rel := c.relPath(target)
+	if kataLine != "" {
+		fmt.Fprintln(c.Stdout, kataLine)
+	}
 	if m, err := manifest.Load(os.DirFS(target)); err == nil {
 		if f := m.Instructions.Learner.File; f != "" {
 			fmt.Fprintf(c.Stdout, "Learner instructions: %s\n", filepath.Join(rel, f))
@@ -549,7 +578,15 @@ func runResume(c *ctx, args []string) error {
 	if err != nil {
 		return err
 	}
-	target := c.cloneTarget(a.Name)
+	target, err := c.cloneTarget(s, a)
+	if err != nil {
+		return err
+	}
+	if top, owner, name, err := c.originRepo(s.instance, c.Dir); err != nil {
+		return err
+	} else if owner == a.Learner && name == a.Name && !exists(target) {
+		target = top // the working directory is a clone of the attempt
+	}
 	if exists(target) {
 		top, owner, name, err := c.originRepo(s.instance, target)
 		if err != nil {
@@ -573,7 +610,21 @@ func runResume(c *ctx, args []string) error {
 	} else if err := c.cloneAttempt(s, a, target); err != nil {
 		return err
 	}
+	if _, err := c.afterAttemptClone(s, a); err != nil {
+		return err
+	}
 	return c.showStatus(s, a, target, true)
+}
+
+// afterAttemptClone links the workspace the command runs in and keeps the kata reference, when a
+// base is known; it returns the reference's line for start ("" without one).
+func (c *ctx) afterAttemptClone(s *session, a attemptItem) (string, error) {
+	l, ok, err := c.knownLayout(s)
+	if err != nil || !ok {
+		return "", err
+	}
+	c.linkWorkspaceHere(l, a.Learner)
+	return c.ensureKataRef(s, l, a), nil
 }
 
 func sameDir(a, b string) bool {
@@ -831,9 +882,13 @@ func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) e
 		}
 		ls = &l
 	}
+	var kataPath any // null without a kata reference
+	if k := c.kataRefHere(s, a); k != "" {
+		kataPath = k
+	}
 	if c.json {
 		if withPath {
-			out, err := withFields(raw, map[string]any{"path": dir, "reviewFiles": reviewFiles})
+			out, err := withFields(raw, map[string]any{"path": dir, "reviewFiles": reviewFiles, "kataDir": kataPath})
 			if err != nil {
 				return err
 			}
@@ -843,7 +898,7 @@ func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) e
 		if ls != nil {
 			local = map[string]any{"path": dir, "branch": ls.branch, "ahead": ls.ahead, "behind": ls.behind, "dirty": ls.dirty}
 		}
-		return c.printJSON(map[string]any{"attempt": raw, "local": local, "reviewFiles": reviewFiles})
+		return c.printJSON(map[string]any{"attempt": raw, "local": local, "reviewFiles": reviewFiles, "kataDir": kataPath})
 	}
 
 	w := c.Stdout
@@ -908,6 +963,9 @@ func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) e
 		fmt.Fprintf(w, "platform review: %s (%s)\n", newestMD, plural(newestRecs, "recommendation"))
 	}
 	fmt.Fprintf(w, "local: %s\n", localText(ls))
+	if kataPath != nil {
+		fmt.Fprintf(w, "Kata reference: %s\n", kataPath)
+	}
 	return nil
 }
 

@@ -312,6 +312,12 @@ Credentials are stored in `~/.config/katalog-dev/credentials.json` (the official
 `~/.config/katalog/`). Set `KATALOG_CONFIG_DIR` to another directory for a throwaway login that
 leaves your real one alone; it overrides the directory of either CLI.
 
+Next to it, `config.json` remembers per instance the *base folder* under which the CLI clones
+(`setup` picks `~/Katalog` unless told otherwise, `--base-dir` changes it):
+`<base>/<host>/<owner>/{workspaces,attempts,katas}/<name>`, the host folder without `www.`, so the
+dev stack's clones land in `~/Katalog/katalog.acmealias.org/` and never mix with production's
+`~/Katalog/ktlg.dev/`. For a throwaway run set `KATALOG_BASE_DIR` (or `HOME`) to a temp dir too.
+
 ## CLI downloads and the installer
 
 The api serves the CLI to learners: `/install.sh` (a shell script rendered with this instance's URL

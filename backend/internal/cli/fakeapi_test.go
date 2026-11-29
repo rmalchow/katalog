@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -70,10 +71,17 @@ type fakeAPI struct {
 	checkReqs       []string       // "POST o/n", "GET o/n/<id> wait=<n>", "GET o/n ?<query>", "GET o/n versions", as received
 	// GET …/versions answers versionLists one by one (the last one repeats; none: no versions).
 	versionLists [][]map[string]any
+
+	// Local layout (local-layout): attempts report their kata unavailable while kataPrivate is
+	// set; gitReqs are the paths of /git/ requests, as received.
+	kataPrivate bool
+	gitReqs     []string
 }
 
 type fakeAttempt struct {
 	id, name, status string
+	kataOwner, kata  string // the attempted kata
+	version          string
 	passedTrust      string // "" is null
 	subs             []*fakeSub
 	abandoned        bool // abandonedAt set; GET /api/v1/attempts leaves it out unless abandoned=include|only
@@ -279,6 +287,9 @@ func (f *fakeAPI) gitHTTP(w http.ResponseWriter, r *http.Request) {
 	_, pw, ok := r.BasicAuth()
 	f.mu.Lock()
 	ok = ok && pw == f.access
+	if ok {
+		f.gitReqs = append(f.gitReqs, r.URL.Path)
+	}
 	f.mu.Unlock()
 	if !ok {
 		w.Header().Set("WWW-Authenticate", `Basic realm="katalog"`)
@@ -351,15 +362,22 @@ func (f *fakeAPI) deleteKata(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// startAttempt creates go-worker-pool-<n> for bob from the seeded kata commit.
+// startAttempt creates <kata>-<n> for bob from the seeded kata commit: katalog/go-worker-pool, or
+// any kata of bob's whose repository exists.
 func (f *fakeAPI) startAttempt(w http.ResponseWriter, r *http.Request) {
 	var b struct{ Kata, Version string }
-	if json.NewDecoder(r.Body).Decode(&b) != nil || b.Kata != "katalog/go-worker-pool" {
+	_ = json.NewDecoder(r.Body).Decode(&b)
+	ko, kn, _ := strings.Cut(b.Kata, "/")
+	if b.Kata != "katalog/go-worker-pool" && (ko != "bob" || !exists(f.repo(ko, kn))) {
 		fakeErr(w, 404, "not_found", "no such kata")
 		return
 	}
+	if b.Version == "" {
+		b.Version = "v1.0.0"
+	}
 	n := len(f.attempts) + 1
-	a := &fakeAttempt{id: fmt.Sprintf("0193d1aa-0000-7000-8000-%012d", n), name: fmt.Sprintf("go-worker-pool-%d", n), status: "in_progress"}
+	a := &fakeAttempt{id: fmt.Sprintf("0193d1aa-0000-7000-8000-%012d", n), name: fmt.Sprintf("%s-%d", kn, n), status: "in_progress",
+		kataOwner: ko, kata: kn, version: b.Version}
 	if _, err := f.run("", "clone", "-q", "--bare", f.seed, f.repo("bob", a.name)); err != nil {
 		fakeErr(w, 500, "internal", err.Error())
 		return
@@ -379,8 +397,11 @@ func (f *fakeAPI) attempt(w http.ResponseWriter, id string) *fakeAttempt {
 }
 
 func (f *fakeAPI) view(a *fakeAttempt, detail bool) map[string]any {
-	v := map[string]any{"id": a.id, "learner": "bob", "name": a.name, "branch": "main", "version": "v1.0.0",
-		"kata":     map[string]any{"owner": "katalog", "name": "go-worker-pool", "title": "Worker pool with channels"},
+	if a.kataOwner == "" { // attempts tests build by hand
+		a.kataOwner, a.kata, a.version = "katalog", "go-worker-pool", "v1.0.0"
+	}
+	v := map[string]any{"id": a.id, "learner": "bob", "name": a.name, "branch": "main", "version": a.version,
+		"kata":     map[string]any{"owner": a.kataOwner, "name": a.kata, "title": "Worker pool with channels", "available": !f.kataPrivate},
 		"cloneUrl": f.URL + "/git/bob/" + a.name + ".git", "status": a.status, "progress": map[string]int{"met": 0, "total": 2},
 		"startedAt": time.Now().UTC(), "lastActivityAt": time.Now().UTC(), "passedAt": nil, "submissionCount": len(a.subs), "passedTrust": nil, "abandonedAt": nil}
 	if a.abandoned {
@@ -464,6 +485,41 @@ func (f *fakeAPI) review(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	fakeErr(w, 404, "not_found", "no such submission")
+}
+
+// addKata creates the published kata katalog/go-worker-pool: v1.0.0 (the seed), v1.2.0 a commit
+// later, and what a reference must never fetch: an unpublished commit on main and a held tag.
+func (f *fakeAPI) addKata() {
+	work := f.t.TempDir()
+	for _, args := range [][]string{{"clone", "-q", f.seed, work}, {"-C", work, "tag", "v1.0.0"}} {
+		if _, err := f.run("", args...); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	commit := func(file, msg string) {
+		if err := os.WriteFile(filepath.Join(work, file), []byte(msg+"\n"), 0o644); err != nil {
+			f.t.Fatal(err)
+		}
+		for _, args := range [][]string{{"add", "."}, {"commit", "-q", "-m", msg}} {
+			if _, err := f.run(work, args...); err != nil {
+				f.t.Fatal(err)
+			}
+		}
+	}
+	commit("pool.go", "v1.2.0")
+	if _, err := f.run(work, "tag", "v1.2.0"); err != nil {
+		f.t.Fatal(err)
+	}
+	commit("draft.go", "unpublished")
+	if _, err := f.run(work, "tag", "v2.0.0-held"); err != nil {
+		f.t.Fatal(err)
+	}
+	if _, err := f.run("", "clone", "-q", "--bare", work, f.repo("katalog", "go-worker-pool")); err != nil {
+		f.t.Fatal(err)
+	}
+	if _, err := f.run(f.repo("katalog", "go-worker-pool"), "fetch", "-q", "--tags", work); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 // addWorkspace creates bob's workspace repository name from the seed and lists it with agentTitle.

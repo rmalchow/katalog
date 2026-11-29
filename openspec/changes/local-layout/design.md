@@ -91,7 +91,10 @@ A new file `<config dir>/config.json`, `formatVersion` 1, an object `instances` 
 normalised instance URL (the same key `credentials.json` uses, from `normalizeInstance`). Each entry
 holds `baseDir` (absolute path) here; `guided-setup` adds `harness`, `editor` and `workspace`.
 Written like `credentials.json` (temporary file in the same directory, sync, rename), mode 0644 (no
-secret in it), under the same lock. Unknown fields are kept on rewrite, so an older CLI does not drop
+secret in it), under the same lock. Each entry also carries `updatedAt` (RFC 3339, set on every write of
+that entry): it is how step 3 of decision 2 finds "the most recently written" other instance, since
+a JSON object keeps no order. *Rejected: a top-level `lastInstance`*: it says nothing about the
+other instances once that one is forgotten. Unknown fields are kept on rewrite, so an older CLI does not drop
 what a newer one wrote.
 
 *Rejected: adding the base to `credentials.json`.* That file is about secrets; it is deleted and

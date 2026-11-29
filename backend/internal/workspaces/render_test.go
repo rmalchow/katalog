@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -127,8 +129,13 @@ func TestRenderDefaults(t *testing.T) {
 				ws.Objective != "I want to learn Go" {
 				t.Errorf(".katalog/workspace.json = %+v, %v", ws, err)
 			}
-			if m[".gitignore"] != "/attempts/\n/katas/\n" {
+			if m[".gitignore"] != "/attempts\n/katas\n/.katalog/local/\n" {
 				t.Errorf(".gitignore = %q", m[".gitignore"])
+			}
+			for _, w := range []string{"links to the learner's shared folders", "kata reference", "`katalog status` in the attempt\n  names its path", "Never edit, commit or push there"} {
+				if !strings.Contains(m["AGENTS.md"], w) {
+					t.Errorf("AGENTS.md lacks %q", w)
+				}
 			}
 
 			for p, content := range m {
@@ -446,5 +453,56 @@ func TestNormalizeObjective(t *testing.T) {
 		if _, err := NormalizeObjective(in); err != ErrInvalidObjective {
 			t.Errorf("%q: %v, want ErrInvalidObjective", in, err)
 		}
+	}
+}
+
+// TestGitignoreLinks: the rendered .gitignore ignores attempts and katas as directories and as
+// symlinks (git sees a symlink as a file), and the local files under .katalog/local/.
+func TestGitignoreLinks(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	m := renderDefault(t, "claude-code")
+	ws := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = ws
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_SYSTEM="+os.DevNull)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return string(out)
+	}
+	git("init", "-q")
+	write := func(p, content string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(ws, p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(ws, p), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".gitignore", m[".gitignore"])
+	git("add", ".gitignore")
+	git("-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init")
+	shared := t.TempDir()
+	for _, n := range []string{"attempts", "katas"} {
+		if err := os.Symlink(shared, filepath.Join(ws, n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".katalog/local/opencode.json", "{}")
+	if out := git("status", "--porcelain"); out != "" {
+		t.Errorf("links: git status\n%s", out)
+	}
+	for _, n := range []string{"attempts", "katas"} {
+		os.Remove(filepath.Join(ws, n))
+		write(n+"/x/README.md", "x")
+	}
+	if out := git("status", "--porcelain"); out != "" {
+		t.Errorf("directories: git status\n%s", out)
 	}
 }

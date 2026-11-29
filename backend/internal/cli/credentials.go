@@ -81,40 +81,13 @@ func loadCredentials(dir string, warn func(format string, a ...any)) (*credentia
 	return &c, nil
 }
 
-// saveCredentials replaces dir/credentials.json atomically: a 0600 temp file in the same
-// directory, synced, then renamed over the old one.
-func saveCredentials(dir string, c *credentials) (err error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return failErr("error", "%s", err.Error())
-	}
+// saveCredentials replaces dir/credentials.json atomically with a 0600 file.
+func saveCredentials(dir string, c *credentials) error {
 	b, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, credentialsFile+".*.tmp")
-	if err != nil {
-		return failErr("error", "%s", err.Error())
-	}
-	defer func() {
-		if err != nil {
-			f.Close()
-			os.Remove(f.Name())
-			err = failErr("error", "writing %s: %s", filepath.Join(dir, credentialsFile), err.Error())
-		}
-	}()
-	if err = f.Chmod(0o600); err != nil { // before any byte is written
-		return err
-	}
-	if _, err = f.Write(append(b, '\n')); err != nil {
-		return err
-	}
-	if err = f.Sync(); err != nil {
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), filepath.Join(dir, credentialsFile))
+	return writeFileAtomic(dir, credentialsFile, append(b, '\n'), 0o600)
 }
 
 // lockCredentials takes dir/credentials.json.lock (design.md Decision 9): O_EXCL create with

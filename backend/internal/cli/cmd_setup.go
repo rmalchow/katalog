@@ -13,7 +13,7 @@ import (
 )
 
 func init() {
-	commands["setup"] = command{run: runSetup, usage: "[<owner>/<workspace> [<dir>]]\tlog in, configure git and clone your workspace (each step only if needed)"}
+	commands["setup"] = command{run: runSetup, usage: "[<owner>/<workspace> [<dir>]]\tlog in, configure git and clone your workspace into the base folder (each step only if needed)"}
 }
 
 // workspaceItem is the part of an entry of GET /api/v1/workspaces setup reads.
@@ -28,11 +28,14 @@ type workspaceItem struct {
 }
 
 // runSetup is katalog setup (one-step-setup design.md Decision 10): git preflight, login (device
-// flow), owner check, setup-git, workspace lookup, clone, final line. Every step that is already
-// done is skipped and said so. It never reads stdin: the install script runs it with </dev/null.
+// flow), owner check, setup-git, base folder (local-layout), workspace lookup, clone and links,
+// final line. Every step that is already done is skipped and said so. It never reads stdin: the
+// install script runs it with </dev/null.
 func runSetup(c *ctx, args []string) error {
 	fs := newFlags(c, "setup")
 	noBrowser := fs.Bool("no-browser", false, "print the login URL instead of opening a browser")
+	dirFlag := fs.String("dir", "", "clone the workspace into this `directory` instead of the base folder's layout")
+	baseFlag := fs.String("base-dir", "", "keep workspaces, attempts and katas under this `directory` (remembered per instance)")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -47,12 +50,19 @@ func runSetup(c *ctx, args []string) error {
 		if !ok || !isSlug(owner) || !isSlug(name) {
 			return usageErr("invalid workspace %q: want <owner>/<name> (lowercase), as shown on the workspace page", pos[0])
 		}
-		target = name
-		if len(pos) == 2 {
-			target = pos[1]
+	}
+	if len(pos) == 2 {
+		if *dirFlag != "" {
+			return usageErr("give the directory once: as --dir or after the workspace")
 		}
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(c.Dir, target)
+		*dirFlag = pos[1]
+	}
+	if *dirFlag != "" {
+		if owner == "" {
+			return usageErr("--dir needs <owner>/<workspace>")
+		}
+		if target, err = c.absPath(*dirFlag); err != nil {
+			return err
 		}
 	}
 	if err := c.gitPreflight(); err != nil {
@@ -62,7 +72,7 @@ func runSetup(c *ctx, args []string) error {
 	if c.json {
 		out = c.Stderr
 	}
-	res := map[string]any{"login": "existing", "git": "unchanged", "workspace": nil, "dir": nil, "cloned": false}
+	res := map[string]any{"login": "existing", "git": "unchanged", "workspace": nil, "dir": nil, "cloned": false, "baseDir": nil}
 
 	// 1. Login.
 	s, err := c.session(false)
@@ -121,11 +131,31 @@ func runSetup(c *ctx, args []string) error {
 		fmt.Fprintf(out, "git already uses katalog for %s.\n", origin)
 	}
 
+	// 4. Base folder (local-layout design.md Decision 2), created with its marker and remembered.
+	base, from, err := c.resolveBase(s.dir, s.instance, *baseFlag, true)
+	if err != nil {
+		return err
+	}
+	if err := ensureBase(base); err != nil {
+		return err
+	}
+	if from != baseFromConfig {
+		if err := rememberBase(s.dir, s.instance, base, c.Now); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintln(out, fmtBase(base, from, s.instance))
+	res["baseDir"] = base
+	l := newLayout(base, s.instance)
+	if target == "" && owner != "" {
+		target = filepath.Join(l.workspaces(me.Handle), name)
+	}
+
 	var final string
 	if owner == "" {
 		final = fmt.Sprintf("Done. Create a workspace at %s/workspaces/new, then run katalog setup %s/<name>.", s.instance, me.Handle)
 	} else {
-		// 4. Workspace.
+		// 5. Workspace.
 		var list struct{ Workspaces []json.RawMessage }
 		if err := s.do(c.Ctx, http.MethodGet, "/api/v1/workspaces", nil, nil, &list); err != nil {
 			return err
@@ -146,10 +176,20 @@ func runSetup(c *ctx, args []string) error {
 			c.warn("the workspace has not been generated yet; regenerate it on its page")
 		}
 
-		// 5. Clone.
+		// 6. Clone and link.
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return failErr("mkdir", "%s", err)
+		}
 		cloned, err := c.cloneWorkspace(s, ws, target, out)
 		if err != nil {
 			return err
+		}
+		if inLayoutWorkspace(l, me.Handle, target) {
+			if linked, err := c.ensureLinks(l, me.Handle, target); err != nil {
+				return err
+			} else if linked {
+				fmt.Fprintln(out, "Linked attempts and katas in the workspace.")
+			}
 		}
 		res["dir"], res["cloned"] = target, cloned
 		agent := ws.Agent.Title
@@ -159,7 +199,7 @@ func runSetup(c *ctx, args []string) error {
 		final = fmt.Sprintf("Done. Open %s in %s and say: \"start a kata\".", target, agent)
 	}
 
-	// 6.–8. Final line, PATH warning, version note.
+	// 7.–9. Final line, PATH warning, version note.
 	if c.json {
 		if err := c.printJSON(res); err != nil {
 			return err
@@ -193,7 +233,7 @@ func (c *ctx) cloneWorkspace(s *session, ws *workspaceItem, target string, out i
 		}
 		if !sameDir(top, target) || o != ws.Owner || n != ws.Name {
 			return false, failErr("dir_exists", "%s already exists and is not a clone of %s; nothing was changed", target, ref).
-				withHint("pass another directory: katalog setup %s <dir>", ref)
+				withHint("pass another directory: katalog setup %s --dir <dir>", ref)
 		}
 		fmt.Fprintf(out, "%s is already a clone of %s; skipped (git pull updates it).\n", target, ref)
 		return false, nil

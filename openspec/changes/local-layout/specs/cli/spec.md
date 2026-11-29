@@ -113,7 +113,7 @@ With a base, `start` and `resume` SHALL, after cloning or updating the attempt, 
 - **THEN** the exit code is 1 and the repository's remotes are unchanged
 
 ### Requirement: Setup
-`katalog setup [<owner>/<workspace> [<dir>]]` SHALL, idempotently: keep a stored login for the instance that the api accepts, or else log in with the device grant; refuse with code `wrong_account` and exit code 1, before changing anything else, when `<owner>` differs from the logged-in handle; configure git as `setup-git` does; resolve and remember the base of the local layout; find the user's workspace by name through the api, failing with code `not_found` when there is none; and clone it, configured as every clone, into its workspaces folder of the local layout, or into `<dir>` or `--dir` when given, and create the workspace links. An existing clone of the workspace at that place SHALL be left as it is; any other existing non-empty path SHALL fail with code `dir_exists` and stay untouched. Each step already done SHALL be reported as skipped. It SHALL end by naming the clone's absolute path and the workspace's agent, and SHALL warn when `katalog` is not on `PATH` or when the instance serves a different CLI version. It SHALL NOT read standard input.
+`katalog setup [<owner>/<workspace> [<dir>]]` SHALL, idempotently: keep a stored login for the instance that the api accepts, or else log in with the device grant; refuse with code `wrong_account` and exit code 1, before changing anything else, when `<owner>` differs from the logged-in handle; configure git as `setup-git` does; resolve and remember the base of the local layout; find the user's workspace by name through the api, failing with code `not_found` when there is none; and clone it, configured as every clone, into its workspaces folder of the local layout, or into `<dir>` or `--dir` when given, and create the workspace links. An existing clone of the workspace at that place SHALL be left as it is; any other existing non-empty path SHALL fail with code `dir_exists` and stay untouched. Each step already done SHALL be reported as skipped. It SHALL end by naming the clone's absolute path and the workspace's agent, and SHALL warn when `katalog` is not on `PATH` or, in the words of `katalog version --check`, when the instance serves a different CLI version. It SHALL NOT read standard input and SHALL NOT update the binary.
 
 #### Scenario: Fresh machine
 - **WHEN** `bob`, not logged in, with nothing remembered, runs `katalog setup bob/my-go-workspace --instance https://www.ktlg.dev` and approves the code
@@ -134,3 +134,7 @@ With a base, `start` and `resume` SHALL, after cloning or updating the attempt, 
 #### Scenario: Directory taken
 - **WHEN** the workspace's folder in the layout exists and is not a clone of the workspace
 - **THEN** the exit code is 1 and the folder is unchanged
+
+#### Scenario: Newer CLI served
+- **WHEN** a `v0.3.0` binary finishes `katalog setup` against an instance serving `v0.4.0`
+- **THEN** a warning names `v0.4.0` and `katalog update`, and the binary is unchanged
