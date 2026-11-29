@@ -43,7 +43,7 @@ func newURig(t *testing.T) *urig {
 		cfg: filepath.Join(home, ".config", "katalog"), gitconfig: filepath.Join(home, ".gitconfig"), log: filepath.Join(t.TempDir(), "calls.log"),
 		env: map[string]string{}}
 	var err error
-	if r.script, err = RenderUninstall(testURL); err != nil {
+	if r.script, err = RenderUninstall(testURL, "katalog"); err != nil {
 		t.Fatal(err)
 	}
 	for _, tool := range []string{"git", "grep", "mktemp", "cat", "rm", "rmdir"} {
@@ -175,7 +175,7 @@ func TestUninstallEndpoint(t *testing.T) {
 	if !strings.Contains(body, "instance='"+testURL+"'") || !strings.HasSuffix(body, "\nmain \"$@\"\n") {
 		t.Fatalf("body: %s", body)
 	}
-	if _, err := RenderUninstall("https://x'; rm -rf /"); err == nil {
+	if _, err := RenderUninstall("https://x'; rm -rf /", "katalog"); err == nil {
 		t.Fatal("quote accepted")
 	}
 	if _, err := exec.LookPath("sh"); err != nil {
@@ -185,6 +185,14 @@ func TestUninstallEndpoint(t *testing.T) {
 	write(t, p, body)
 	if out, err := exec.Command("sh", "-n", p).CombinedOutput(); err != nil {
 		t.Fatalf("sh -n: %v %s", err, out)
+	}
+	if _, err := RenderUninstall(testURL, "evil"); err == nil {
+		t.Fatal("bad name accepted")
+	}
+	// With a dev build current, the endpoint renders the katalog-dev uninstaller.
+	dir, _ := release(t, testVersion)
+	if b := serve(t, dir, "GET", "/uninstall.sh").Body.String(); !strings.Contains(b, "name='katalog-dev'") || !strings.Contains(b, "other='katalog'") {
+		t.Fatalf("dev uninstaller: %s", b[:200])
 	}
 	if rec := serve(t, "", http.MethodPost, "/uninstall.sh"); rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST %d", rec.Code)
@@ -327,5 +335,39 @@ func TestUninstallLogoutFails(t *testing.T) {
 	out, code := r.run(r.script)
 	if code != 0 || strings.Count(r.calls(), "logout") != 2 || exists(r.cfg) || !strings.Contains(out, "logging out of "+instA+" failed") {
 		t.Fatalf("exit %d calls %q: %s", code, r.calls(), out)
+	}
+}
+
+// The dev stack's uninstaller removes katalog-dev, its configuration and its helper entries only;
+// the official katalog, its logins, its helper and the shared PATH line stay.
+func TestUninstallDevOnly(t *testing.T) {
+	r := newURig(t)
+	devCfg := filepath.Join(r.home, ".config", "katalog-dev")
+	r.credentials(devCfg)
+	r.file(filepath.Join(r.bin, "katalog-dev"), strings.Replace(stubKatalog, `"katalog v0.3.0"`, `"katalog-dev dev-20261201T140512-a1b2c3d"`, 1), 0o755)
+	r.gitSet("--replace-all", "credential."+instB+".helper", "")
+	r.gitSet("--add", "credential."+instB+".helper", "!katalog-dev git-credential")
+	var err error
+	if r.script, err = RenderUninstall(testURL, "katalog-dev"); err != nil {
+		t.Fatal(err)
+	}
+	out, code := r.run(r.script)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if c := r.calls(); !strings.Contains(c, "katalog-dev logout --instance "+instA+" cfg="+devCfg+"\n") || strings.Contains(c, "/katalog logout") {
+		t.Errorf("calls %q", c)
+	}
+	if exists(filepath.Join(r.bin, "katalog-dev")) || exists(devCfg) {
+		t.Errorf("katalog-dev left: %s", out)
+	}
+	if g := r.git("config", "--global", "--list"); strings.Contains(g, "katalog-dev") || !strings.Contains(g, "credential."+instA+".helper=!katalog git-credential") {
+		t.Errorf("global git config: %q", g)
+	}
+	if !exists(filepath.Join(r.bin, "katalog")) || !exists(filepath.Join(r.cfg, "credentials.json")) || !strings.Contains(r.bashrc(), "Katalog installer") {
+		t.Errorf("official CLI touched: %s", out)
+	}
+	if !strings.Contains(out, "Kept the installer's PATH line: katalog is still installed") {
+		t.Errorf("output: %s", out)
 	}
 }

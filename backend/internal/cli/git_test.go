@@ -97,7 +97,7 @@ func TestCloneRepoWritesHelper(t *testing.T) {
 	check := func() {
 		t.Helper()
 		got := mustGit(t, c, dst, "config", "--local", "--get-all", want)
-		if got != "\n!katalog git-credential\n" {
+		if got != "\n"+helperValue+"\n" {
 			t.Fatalf("helper lines = %q", got)
 		}
 	}
@@ -106,7 +106,7 @@ func TestCloneRepoWritesHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	check()
-	if cfg, _ := os.ReadFile(filepath.Join(dst, ".git", "config")); !strings.Contains(string(cfg), "!katalog git-credential") {
+	if cfg, _ := os.ReadFile(filepath.Join(dst, ".git", "config")); !strings.Contains(string(cfg), helperValue) {
 		t.Fatal("not in .git/config")
 	}
 }

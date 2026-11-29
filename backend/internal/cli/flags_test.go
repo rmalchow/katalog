@@ -88,9 +88,9 @@ func TestDispatch(t *testing.T) {
 		stdout, stderr     string // substrings
 		noStdout, noStderr bool
 	}{
-		{args: []string{"frobnicate"}, code: 2, stderr: "usage: katalog <command>", noStdout: true},
+		{args: []string{"frobnicate"}, code: 2, stderr: "usage: " + progName + " <command>", noStdout: true},
 		{args: []string{"test-fail", "--help"}, code: 0, stdout: "-loud", noStderr: true},
-		{args: []string{"help", "test-fail"}, code: 0, stdout: "usage: katalog test-fail <thing> [flags]"},
+		{args: []string{"help", "test-fail"}, code: 0, stdout: "usage: " + progName + " test-fail <thing> [flags]"},
 		{args: []string{"test-fail", "--nope"}, code: 2, stderr: "-loud", noStdout: true},
 		{args: []string{"test-fail"}, code: 1, stderr: "katalog: already there\nhint: commit first\n", noStdout: true},
 		{args: []string{"--json", "test-fail"}, code: 2, stderr: "put flags after the command", stdout: `"code":"usage"`},
@@ -99,7 +99,7 @@ func TestDispatch(t *testing.T) {
 		{args: []string{"grp", "--help"}, code: 0, stdout: "grp sub"},
 		{args: []string{"grp", "sub"}, code: 0},
 		{args: []string{"grp", "nope"}, code: 2, stderr: `unknown command "grp nope"`},
-		{args: []string{"version"}, code: 0, stdout: "katalog dev\n"},
+		{args: []string{"version"}, code: 0, stdout: progName + " dev\n"},
 		{args: []string{"version", "--json"}, code: 0, stdout: `{"version":"dev"}` + "\n"},
 	}
 	for _, tc := range cases {

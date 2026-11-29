@@ -10,9 +10,10 @@
 #   less katalog-install.sh
 #   sh katalog-install.sh <owner>/<workspace>
 #
-# It installs the katalog CLI into $KATALOG_INSTALL_DIR or ~/.local/bin (never with sudo), checks the
+# It installs the {{.Name}} CLI into $KATALOG_INSTALL_DIR or ~/.local/bin (never with sudo), checks the
 # download against the SHA-256 sums below, offers to put that directory on your PATH, and with a
-# workspace hands over to "katalog setup", which logs in through your browser and clones it.
+# workspace hands over to "{{.Name}} setup", which logs in through your browser and clones it.
+# A development build installs as katalog-dev, next to (never over) the official katalog.
 # It needs curl or wget, sha256sum or shasum, and git 2.11 or newer; it checks them all first.
 # KATALOG_INSTALL_YES=1 answers yes to the PATH question without asking.
 #
@@ -21,6 +22,7 @@ set -eu
 
 instance='{{.Instance}}'
 version='{{.Version}}'
+name='{{.Name}}'
 sum_linux_amd64='{{index .Sums "katalog-linux-amd64"}}'
 sum_linux_arm64='{{index .Sums "katalog-linux-arm64"}}'
 sum_darwin_amd64='{{index .Sums "katalog-darwin-amd64"}}'
@@ -157,16 +159,16 @@ sha256() {
 }
 
 install_bin() {
-	bin=$bindir/katalog
-	if [ -x "$bin" ] && [ "$("$bin" version </dev/null 2>/dev/null || true)" = "katalog $version" ]; then
-		say "katalog $version is already installed in $bindir."
+	bin=$bindir/$name
+	if [ -x "$bin" ] && [ "$("$bin" version </dev/null 2>/dev/null || true)" = "$name $version" ]; then
+		say "$name $version is already installed in $bindir."
 		return 0
 	fi
 	mkdir -p "$bindir" || die "cannot create $bindir."
 	url=$instance/downloads/katalog/$version/katalog-$os-$arch
-	say "Downloading katalog $version for $os/$arch..."
+	say "Downloading $name $version for $os/$arch..."
 	# A temporary file in the target directory: the final mv is an atomic rename on one filesystem.
-	tmp=$(mktemp "$bindir/.katalog.XXXXXX") || die "cannot create a file in $bindir."
+	tmp=$(mktemp "$bindir/.$name.XXXXXX") || die "cannot create a file in $bindir."
 	fetch "$url" "$tmp" || die "downloading $url failed."
 	got=$(sha256 "$tmp")
 	if [ "$got" != "$want" ]; then
@@ -180,9 +182,9 @@ install_bin() {
 }
 
 warn_other() {
-	other=$(command -v katalog 2>/dev/null || true)
+	other=$(command -v "$name" 2>/dev/null || true)
 	if [ -n "$other" ] && [ "$other" != "$bin" ]; then
-		warn "another katalog is at $other and comes first on your PATH, so it wins over $bin; remove it (an old 'go install' leaves one in ~/go/bin)."
+		warn "another $name is at $other and comes first on your PATH, so it wins over $bin; remove it (an old 'go install' leaves one in ~/go/bin)."
 	fi
 }
 
@@ -240,7 +242,7 @@ fix_path() {
 		printf '%s\n' "$line" >>"$rc"
 		say "Added to $rc (takes effect in new terminals)."
 	else
-		say "$bindir is not on your PATH. To use katalog in new terminals, add this line to $rc:"
+		say "$bindir is not on your PATH. To use $name in new terminals, add this line to $rc:"
 		say ""
 		say "  $line"
 		say ""
@@ -284,13 +286,13 @@ main() {
 	install_bin
 	warn_other
 	fix_path
-	# Always on our own PATH: git, started by katalog setup, must find katalog as its credential helper.
+	# Always on our own PATH: git, started by setup, must find $name as its credential helper.
 	PATH=$bindir:$PATH
 	export PATH
 	trap - EXIT INT TERM
 	if [ -z "$workspace" ]; then
 		say ""
-		say "Next: katalog login --instance $instance"
+		say "Next: $name login --instance $instance"
 		return 0
 	fi
 	exec "$bin" setup --instance "$instance" "$workspace" ${dir:+"$dir"} </dev/null

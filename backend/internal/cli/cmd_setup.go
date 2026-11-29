@@ -167,12 +167,12 @@ func runSetup(c *ctx, args []string) error {
 	} else {
 		fmt.Fprintf(out, "\n%s\n", final)
 	}
-	if _, err := exec.LookPath("katalog"); err != nil {
-		where := "the directory katalog is installed in"
+	if _, err := exec.LookPath(progName); err != nil {
+		where := "the directory " + progName + " is installed in"
 		if exe, err := os.Executable(); err == nil {
 			where = filepath.Dir(exe)
 		}
-		c.warn("katalog is not on your PATH, but git needs it there to run \"%s\"; add %s to PATH", helperValue, where)
+		c.warn("%s is not on your PATH, but git needs it there to run \"%s\"; add %s to PATH", progName, helperValue, where)
 	}
 	if info, err := fetchInstanceInfo(c, s.instance); err == nil {
 		if note := versionNote(s.instance, info); note != "" {

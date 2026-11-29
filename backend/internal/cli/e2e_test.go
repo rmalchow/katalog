@@ -26,7 +26,7 @@ func TestE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := t.TempDir()
-	if err := os.Symlink(exe, filepath.Join(bin, "katalog")); err != nil {
+	if err := os.Symlink(exe, filepath.Join(bin, progName)); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

@@ -61,6 +61,9 @@ choosing a kata, and suggest saving it with `katalog workspace edit --objective 
 {{.CLI.Install}}
 ```
 
+Update it with `katalog update` (skill `katalog-update`); never reinstall to get around a refused
+update.
+
 Then sign in once: `katalog login --instance {{.Instance.URL}}`. Inside this folder the CLI finds
 the instance by itself (`.katalog/workspace.json`). Run `katalog <command> --help` for options;
 add `--json` for machine-readable output.

@@ -397,6 +397,29 @@ func TestObjectiveTemplates(t *testing.T) {
 	}
 }
 
+// TestCLIUpdateGuidance: AGENTS.md and the update skill name katalog update, and the skill treats a
+// refused update as a stop (cli-self-update design.md Decision 20).
+func TestCLIUpdateGuidance(t *testing.T) {
+	data := SampleData()
+	out, err := Render(nil, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := map[string]string{}
+	for _, f := range out {
+		m[f.Path] = string(f.Content)
+	}
+	skill := m[data.Agent.SkillsDir+"/katalog-update/SKILL.md"]
+	for _, w := range []string{"katalog update --check", "katalog update", "signature_invalid", "never work around", "do not run the install script"} {
+		if !strings.Contains(strings.ToLower(skill), strings.ToLower(w)) {
+			t.Errorf("katalog-update skill lacks %q", w)
+		}
+	}
+	if !strings.Contains(m["AGENTS.md"], "katalog update") {
+		t.Error("AGENTS.md does not name katalog update")
+	}
+}
+
 // TestObjectiveInDigest: changing only the objective changes the inputs digest, so the workspace
 // reads as outdated.
 func TestObjectiveInDigest(t *testing.T) {

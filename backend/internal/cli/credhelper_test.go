@@ -101,7 +101,7 @@ func TestSetupGit(t *testing.T) {
 		}
 	}
 	b, _ := os.ReadFile(os.Getenv("GIT_CONFIG_GLOBAL"))
-	want := "[credential \"" + testInstance + "\"]\n\thelper = \n\thelper = !katalog git-credential\n"
+	want := "[credential \"" + testInstance + "\"]\n\thelper = \n\thelper = " + helperValue + "\n"
 	if string(b) != want {
 		t.Errorf("gitconfig:\n%s\nwant:\n%s", b, want)
 	}

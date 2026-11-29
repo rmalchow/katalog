@@ -26,7 +26,7 @@ func setupFixture(t *testing.T) (f *fakeAPI, cfg, gitconfig string) {
 		t.Fatal(err)
 	}
 	bin := t.TempDir()
-	if err := os.Symlink(exe, filepath.Join(bin, "katalog")); err != nil {
+	if err := os.Symlink(exe, filepath.Join(bin, progName)); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -70,7 +70,7 @@ func TestSetup(t *testing.T) {
 	wantAll(t, "fresh stdout", out, "Logged in to "+f.URL+" as bob.\n", "Configured git to use katalog for "+f.URL,
 		"Cloned bob/my-go-workspace into "+clone+".\n",
 		"\nDone. Open "+clone+" in Claude Code and say: \"start a kata\".\n",
-		f.URL+" serves katalog v9.9.9. To update: curl -fsSL "+f.URL+"/install.sh | sh")
+		wantNote(f.URL, "v9.9.9"))
 	if b, _ := os.ReadFile(gitconfig); !strings.Contains(string(b), helperValue) {
 		t.Errorf("~/.gitconfig:\n%s", b)
 	}

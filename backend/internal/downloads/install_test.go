@@ -3,6 +3,7 @@ package downloads
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,14 +25,19 @@ type rig struct {
 	env              map[string]string
 }
 
+// relVersion is the official build most installer tests serve; testVersion (a dev build) installs
+// as katalog-dev.
+const relVersion = "v0.4.0"
+
 const fakeBinary = `#!/bin/sh
-if [ "$1" = version ]; then echo "katalog %s"; exit 0; fi
+if [ "$1" = version ]; then echo "%s %s"; exit 0; fi
 n=$(wc -c)
 echo "$* stdin=$((n))" >> "$KATALOG_TEST_LOG"
 `
 
-// newRig starts the server; payload is what the download route serves, sumOf what the script is told to expect.
-func newRig(t *testing.T, payload, sumOf string) *rig {
+// newRig starts the server for version; payload is what the download route serves, sumOf what the
+// script is told to expect.
+func newRig(t *testing.T, version, payload, sumOf string) *rig {
 	t.Helper()
 	_, err := exec.LookPath("sh")
 	if err != nil {
@@ -41,7 +47,7 @@ func newRig(t *testing.T, payload, sumOf string) *rig {
 	r.log = filepath.Join(t.TempDir(), "setup.log")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		r.reqs.Add(1)
-		if q.URL.Path == "/downloads/katalog/"+testVersion+"/katalog-linux-amd64" {
+		if q.URL.Path == "/downloads/katalog/"+version+"/katalog-linux-amd64" {
 			_, _ = w.Write([]byte(payload))
 			return
 		}
@@ -53,7 +59,7 @@ func newRig(t *testing.T, payload, sumOf string) *rig {
 	for _, b := range Binaries {
 		sums[b] = hex.EncodeToString(d[:])
 	}
-	r.script, err = Render(srv.URL, &Release{Version: testVersion, Sums: sums})
+	r.script, err = Render(srv.URL, &Release{Version: version, Sums: sums})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,9 +152,16 @@ func (r *rig) fail(want ...string) {
 	r.empty(r.bin)
 }
 
-func standard(t *testing.T) *rig {
-	fake := strings.Replace(fakeBinary, "%s", testVersion, 1)
-	r := newRig(t, fake, fake)
+// fake is the stand-in binary of version: it answers version as the client of that version does.
+func fake(version string) string {
+	return fmt.Sprintf(fakeBinary, ClientName(version), version)
+}
+
+func standard(t *testing.T) *rig { return standardFor(t, relVersion) }
+
+func standardFor(t *testing.T, version string) *rig {
+	f := fake(version)
+	r := newRig(t, version, f, f)
 	r.http("wget")
 	return r
 }
@@ -220,7 +233,7 @@ func TestInstallFresh(t *testing.T) {
 }
 
 func TestInstallChecksumMismatch(t *testing.T) {
-	r := newRig(t, "tampered", "genuine")
+	r := newRig(t, relVersion, "tampered", "genuine")
 	r.http("wget")
 	out, code := r.run(r.script, "bob/my-go-workspace")
 	g, w := sha256.Sum256([]byte("tampered")), sha256.Sum256([]byte("genuine"))
@@ -241,4 +254,29 @@ func TestInstallTruncated(t *testing.T) {
 		t.Fatal("requested")
 	}
 	r.empty(r.bin)
+}
+
+// A development build installs as katalog-dev next to the official katalog and leaves it alone.
+func TestInstallDevBuild(t *testing.T) {
+	r := standardFor(t, testVersion)
+	official := fake(relVersion)
+	if err := os.MkdirAll(r.bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.bin, "katalog"), []byte(official), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, code := r.run(r.script)
+	if code != 0 || !strings.Contains(out, "Next: katalog-dev login") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(r.bin, "katalog-dev")); string(b) != fake(testVersion) {
+		t.Fatalf("katalog-dev not installed: %s", out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(r.bin, "katalog")); string(b) != official {
+		t.Fatal("official katalog changed")
+	}
+	if out, code = r.run(r.script); code != 0 || !strings.Contains(out, "katalog-dev "+testVersion+" is already installed") {
+		t.Fatalf("second run %d: %s", code, out)
+	}
 }
