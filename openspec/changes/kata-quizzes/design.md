@@ -41,7 +41,8 @@
 ### What the owner decided (2026-11-29)
 
 1. Answers are **not** committed into files (no `ANSWERS.md` copies). They go into the review directly: the
-   platform reviewer reads every questionnaire of the attempt (change `review-evidence`).
+   platform reviewer reads every questionnaire of the attempt (change `review-evidence`): kata quizzes in full,
+   informal ones only as title, submission time and answered question ids (owner, later the same day).
 2. A kata may have several questionnaires, from two sources: **informal** (the agent creates them, e.g. because the
    teacher notes ask) and **formal** (defined in the kata, e.g. `quiz/` files in the shape of
    `katalog questionnaire create`).
@@ -206,7 +207,7 @@ a rule about which submission counts; the owner asked to keep it minimal.
 | the learner | everything, drafts too | everything, drafts too |
 | a user who may write the kata | 404 `not_found` | read-only; answers once submitted; no drafts, no count |
 | anyone else, admins included | 404 | 404 |
-| the platform reviewer (`review-evidence`) | answers, once submitted | answers, once submitted |
+| the platform reviewer (`review-evidence`) | title, submission time, answered question ids; never prompts or answers | answers, once submitted |
 
 Rationale: a kata quiz is part of the kata's teaching design. The author wrote the questions, and a human reviewer
 judging "predicted before the fix" needs the prediction. Informal questionnaires are whatever the agent and learner
@@ -265,7 +266,8 @@ CLI: `katalog questionnaire create --from-kata prediction` (attempt from `--atte
 ### 8. Skills: no answers in files, quizzes at their moments
 
 - `katalog-ask`: already says "never write a file such as `answers.md` for the learner to fill in". It adds: never
-  copy submitted answers into a file or commit; the platform reviewer reads the questionnaire itself. This reverses
+  copy submitted answers into a file or commit; the platform reviewer reads kata-quiz answers itself and sees only
+  the timing of informal questionnaires, so an answer meant as evidence belongs in a kata quiz. This reverses
   the MR !7 instruction.
 - `katalog-start` / `katalog-resume`: after starting, create every `before_work` quiz without a questionnaire and
   wait for it before showing task code.
@@ -299,9 +301,14 @@ CLI: `katalog questionnaire create --from-kata prediction` (attempt from `--atte
 - Workspaces generated before the new templates are reported `outdated` as usual.
 - Rollback: the columns are additive; an older api ignores them, but would reject format version 2 tags at push.
 
-## Open Questions
+## Settled decisions
 
-- Should `katalog submit` refuse (instead of warn) when a `before_submit` quiz is unanswered? Decided: warn only, as
-  the owner wants no gates at first; revisit if reviews show many unanswered quizzes.
-- Should `katalog kata init` scaffold format version 2 with an example quiz? Left out (scaffold stays version 1);
-  a follow-up once version 2 has been used in a real kata.
+Confirmed by the owner on 2026-11-29:
+
+- Format version 2 carries both `quizzes` and `verify` in this change (Decision 1); `review-evidence` runs `verify`.
+- Kata writers read kata-quiz answers, read-only and once submitted, and the questionnaire page tells the learner
+  before answering (Decision 5).
+- `review-evidence` is implemented directly after this change (see Risks).
+- `katalog submit` warns about an unanswered `before_submit` quiz and does not refuse (Decision 4: no gates).
+- `katalog kata init` keeps scaffolding format version 1; a version 2 scaffold is a follow-up once a real kata has
+  used it.

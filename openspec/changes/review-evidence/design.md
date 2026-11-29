@@ -50,6 +50,9 @@ Commit dates (author and committer date) are written by the learner's git and ca
 - A check that needs evidence nobody provided gets a third outcome, "can't be verified".
 - Visibility: the platform reviewer sees every questionnaire linked to the attempt; a kata author sees only answers
   to the kata's formal quizzes; the learner sees what the review used.
+- Tightened afterwards (owner, same day): reviews are readable by every signed-in user, so the content of informal
+  questionnaires must not reach the reviewer at all. Only their title, submission time and the ids and labels of the
+  questions answered are sent (Decision 5).
 - Kata checks warn about checks only running something can confirm and suggest `verify:`.
 
 ### Dependency
@@ -182,8 +185,16 @@ the digest of the input stays reproducible. Format:
     8|   > 4
 ```
 
-Informal questionnaires are the same with the header `Questionnaire created by the learner's agent (Claude Code)`.
-Prompts are cut at 300 characters; answers are whole (bounded by the questionnaire limits). Questionnaires count
+Informal (agent-created) questionnaires carry **no content**, only what ordering checks need:
+
+```
+    1| Questionnaire created by the learner's agent (Claude Code); its content is private and not shown
+    2| Title: Quick check-in
+    3| Submitted: 2026-11-29 10:40:55 (server clock)
+    4| Answered: notes ("Notes"), pace ("Pace")
+```
+
+Kata-quiz prompts are cut at 300 characters; answers are whole (bounded by the questionnaire limits). Questionnaires count
 against the input limit like any optional material; at most 10, the newest kept when there are more.
 
 ### 5. Who sees which evidence
@@ -193,12 +204,23 @@ against the input limit like any optional material; at most 10, the newest kept 
 | Run results | yes | yes, on the submission | yes | yes (attempts are readable by every signed-in user) |
 | Timeline | yes | — (in the prompt only) | — | — |
 | Kata-quiz answers | yes | yes | yes (`kata-quizzes`) | no |
-| Informal questionnaire answers | yes | yes | no | no |
+| Informal questionnaire answers | **no**: title, time, answered ids and labels only | yes | no | no |
 | List of sources used (`details.input.sources`) | — | all, with questionnaire ids | names and kinds; ids only for kata quizzes | same as kata writer |
 
-The stored review is readable by everyone who can read the attempt, and the model's reasoning could repeat an
-informal answer. Therefore the system prompt says: cite informal questionnaires by source and line, never quote
-their answers; summarise in your own words. This is a mitigation, not a guarantee (Risks).
+The stored review is readable by everyone who can read the attempt. Whatever the model reads, its reasoning,
+comments, summary and recommendations may repeat, word for word or paraphrased. So the rule is enforced where code
+can enforce it: **content the review must not reveal is never sent.** `reviewMaterial` builds an informal
+questionnaire's source from its metadata only; prompts and answers are not loaded into `aireview.Material` at all,
+which a unit test asserts (the input contains no answer text of a fixture questionnaire). Ordering checks still work:
+they need only the submission time. A check that needs what the learner *said* has to use a kata quiz, whose answers
+the kata's writers can read anyway; the `katalog-create-kata` skill says so.
+
+*Rejected: tell the model not to quote informal answers (prompt-only).* A prompt rule is a request, not a guarantee:
+models paraphrase, and an injected instruction in the material could ask for the opposite. It was the first draft of
+this design. *Rejected: send the content but filter the stored review* (strip quotes of informal answers from the
+reasoning and show citations only as "questionnaire submitted at <time>"). Exact quotes could be matched, but
+paraphrases and summaries cannot be detected reliably, so the filter would be unenforceable in exactly the cases that
+matter. It would also let the model base a public verdict on private content the reader can never inspect.
 
 *Rejected: informal questionnaires excluded from reviews* (owner: every questionnaire is review material).
 *Rejected: kata writers see informal answers through the review* (owner decision 4 of `kata-quizzes`).
@@ -396,8 +418,8 @@ pushes and quiz submissions, the answers to the kata's quizzes and the output of
 
 - [Self-reported output can be invented] → Labelled self-reported everywhere; the reviewer checks it against the
   code; a human review outranks. The alternative (server execution) is excluded by the owner.
-- [The model quotes an informal answer in a public review] → Prompt rule; sources shown without ids to others. A
-  residual risk worth watching in admin review of flagged jobs.
+- [A check depends on what the learner wrote in an informal questionnaire] → It can't be verified (missing `other`);
+  the kata check and the `katalog-create-kata` skill steer authors to kata quizzes for answers that are evidence.
 - [An allowed `go test` runs malicious test code from the kata] → The kata's own test files run whenever the learner
   or agent runs tests anyway; verify adds the explicit command list, the consent step and the kata check's safety
   rule. The confirmation text says the commands run with the user's permissions.
@@ -417,11 +439,15 @@ pushes and quiz submissions, the answers to the kata's quizzes and the output of
 - Prompt version `review/2` changes the digest; no stored review is re-run.
 - Rollback: tables and column are additive; an older api ignores them.
 
-## Open Questions
+## Settled decisions
 
-- **Objective rule** (Decision 7): an objective whose checks are all unverifiable is not met. The owner may prefer
-  "unverifiable never blocks a pass" outright; that is a one-line change in `Derive` and one scenario.
-- **Agent-reported results**: should a platform reviewer weigh `source: agent` lower than `cli`? Currently both are
-  "self-reported" and the prompt treats them alike.
-- Settled, recorded for the record: no extra push is needed after a `before_work` quiz. Its `submittedAt` is
-  server time and is compared with the first push changing the code.
+Confirmed by the owner on 2026-11-29:
+
+1. An objective whose checks are all unverifiable is **not met** (Decision 7).
+2. `evidence_withheld` counts as **not satisfied** (Decision 7).
+3. Format version 2, including the `verify` field, is defined by `kata-quizzes`; this change runs it.
+4. Kata writers read kata-quiz answers, with a notice on the questionnaire page before answering (`kata-quizzes`).
+5. This change is implemented directly after `kata-quizzes`.
+6. Run results reported by the agent and captured by the CLI are weighed **equally**; the source is shown to readers
+   and in the reviewer's input.
+7. Informal questionnaires reach the reviewer as metadata only, never content (Decision 5).

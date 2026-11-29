@@ -15,13 +15,13 @@ Requires `kata-quizzes` to be implemented first (format version 2 with `verify`,
 
 ## 3. Platform reviewer: evidence sources
 
-- [ ] 3.1 `aireview.Material` gains run results, timeline entries (pushes, commits, questionnaire submissions, unrecorded commits) and questionnaires; `reviewMaterial` loads them (questionnaires linked to the attempt, submitted before the submission) and adds quiz files to `SpecialFiles`
+- [ ] 3.1 `aireview.Material` gains run results, timeline entries (pushes, commits, questionnaire submissions, unrecorded commits) and questionnaires; `reviewMaterial` loads them (questionnaires linked to the attempt, submitted before the submission; kata quizzes with prompts and answers, informal ones as title, submission time and answered question ids and labels only, never loading their content) and adds quiz files to `SpecialFiles`
 - [ ] 3.2 `Build`: evidence sources `katalog:run/<n>`, `katalog:history`, `katalog:quiz/<id>`, `katalog:questionnaire/<n>`, fenced and numbered, in `Input.Full`, optional in the new order, whole or omitted; `reserved_name` skip for submission paths starting with `katalog:`; digest covers sources
-- [ ] 3.3 Tests: timeline from the design's two-push example, forged commit date absent, late questionnaire excluded, reserved path, omission listed with `input_truncated`
+- [ ] 3.3 Tests: timeline from the design's two-push example, forged commit date absent, late questionnaire excluded, reserved path, omission listed with `input_truncated`; an informal questionnaire's prompts and answers never appear in `Material` or the built input (only title, time, answered ids and labels)
 
 ## 4. Platform reviewer: third outcome
 
-- [ ] 4.1 Schema: `outcome` enum and nullable `missing`; `PromptVersion` `review/2`; system prompt (evidence sources, self-reported runs, server clock, when to use `unverifiable`, do not quote informal answers)
+- [ ] 4.1 Schema: `outcome` enum and nullable `missing`; `PromptVersion` `review/2`; system prompt (evidence sources, self-reported runs, server clock, when to use `unverifiable`, run results weighed equally whatever their source)
 - [ ] 4.2 Validate/normalise: unknown outcome invalid (repair once); `missing` dropped or defaulted to `other`
 - [ ] 4.3 `Derive`: per-check table of design Decision 7 including `evidence_withheld`; objective rule (none not satisfied, at least one satisfied); `checks_unverifiable` flag; `Result.unverifiable`; `PreviousReview.UnverifiableChecks`
 - [ ] 4.4 Details version 2 (`outcome`, `claimedOutcome`, `missing`, `input.sources`, new `parts`); per-reader filtering of informal questionnaire ids

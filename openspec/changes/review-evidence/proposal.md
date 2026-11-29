@@ -28,8 +28,9 @@ mark it not satisfied". So a check that needs evidence nobody gave the reviewer 
   interleaved with the submission times of the attempt's questionnaires. **Commit dates are never used**: they are
   set by the learner's machine (`git commit --date`).
 - **Questionnaires as first-class review material.** Every questionnaire linked to the attempt and submitted before
-  the submission goes into the input with its answers: kata quizzes (change `kata-quizzes`) as
-  `katalog:quiz/<quiz id>`, informal agent-created ones as `katalog:questionnaire/<n>`. A check such as "The
+  the submission goes into the input: kata quizzes (change `kata-quizzes`) in full with their answers as
+  `katalog:quiz/<quiz id>`; informal agent-created ones as `katalog:questionnaire/<n>` with **only** their title,
+  submission time and the ids of the questions answered, never prompts or answers. A check such as "The
   `prediction` quiz was submitted before the first push changing `bins/bins.go`" becomes decidable.
 - **Run evidence from `verify`.** Format version 2 manifests (defined by `kata-quizzes`) may name `verify` commands
   (`go vet ./...`, `gofmt -l .`, `go test ./...`). **`katalog submit` runs them only with the learner's consent**:
@@ -44,10 +45,10 @@ mark it not satisfied". So a check that needs evidence nobody gave the reviewer 
   fails its objective: an objective is met when none of its checks is not satisfied and at least one is satisfied.
   Marking a check unverifiable for lack of run output while the kata declares `verify` and the learner reported
   none counts as **not satisfied** (`evidence_withheld`), so withholding evidence never beats providing it.
-- **Visibility of evidence.** The platform reviewer sees every questionnaire of the attempt; the stored review lists
-  the evidence sources it used; the learner sees all of them; others see informal questionnaires only as "a
-  questionnaire of the learner"; the model is told not to quote informal answers. Kata writers read kata-quiz
-  answers directly (`kata-quizzes`).
+- **Visibility of evidence, enforced in code.** Reviews are readable by every signed-in user, so content the review
+  must not reveal is never sent: informal answers never reach the model (a prompt rule "don't quote" was rejected as
+  unenforceable). The stored review lists the evidence sources it used; the learner sees all of them, others see
+  informal ones without their id. Kata writers read kata-quiz answers directly (`kata-quizzes`).
 - **Shown distinctly** on the attempt page (third icon and label, run results block, evidence list), in
   `katalog review show` and review files, and in MCP texts.
 - **Kata checks** (the author-side automated check) judge checkability against all review evidence: a check only a

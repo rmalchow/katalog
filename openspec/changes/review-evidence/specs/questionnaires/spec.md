@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Questionnaire links
-A questionnaire MAY be linked to one attempt of its owner, given by id, or to one kata visible to its owner, given as `<owner>/<name>`, not both; a linked kata SHALL be answered with its current `<owner>/<name>`; an attempt of another user or an unknown attempt SHALL be refused with status 400 and code `unknown_attempt`, and an unknown or invisible kata with code `unknown_kata`. A link SHALL NOT give anyone else access to the questionnaire, and answers SHALL NOT be written into any repository. The answers and submission time of a questionnaire linked to an attempt SHALL be read by the platform reviews of that attempt's later submissions, whose stored reviews the attempt's readers can read; the questionnaire page SHALL say so before submitting.
+A questionnaire MAY be linked to one attempt of its owner, given by id, or to one kata visible to its owner, given as `<owner>/<name>`, not both; a linked kata SHALL be answered with its current `<owner>/<name>`; an attempt of another user or an unknown attempt SHALL be refused with status 400 and code `unknown_attempt`, and an unknown or invisible kata with code `unknown_kata`. A link SHALL NOT give anyone else access to the questionnaire, and answers SHALL NOT be written into any repository. The platform reviews of a linked attempt's later submissions SHALL read a linked questionnaire's submission time, title and which questions were answered, and its answers only when it was created from a kata quiz; answers of other questionnaires SHALL NOT reach a platform review. The questionnaire page SHALL say what the reviews read before submitting.
 
 #### Scenario: Linked to the attempt
 - **WHEN** `bob`'s agent creates a questionnaire with `attempt` of his attempt at `alice/go-worker-pool`
@@ -21,4 +21,4 @@ A questionnaire MAY be linked to one attempt of its owner, given by id, or to on
 
 #### Scenario: Read by the platform reviewer
 - **WHEN** `bob` submits a questionnaire his agent created and linked to his attempt, and then submits `submission/2`
-- **THEN** the platform review of `submission/2` reads the questionnaire's answers and submission time, and `alice` still cannot read the questionnaire
+- **THEN** the platform review of `submission/2` reads the questionnaire's title, submission time and answered question ids and not its answers, and `alice` still cannot read the questionnaire

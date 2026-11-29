@@ -20,8 +20,8 @@ On the platform review card, a check SHALL show one of three results, satisfied,
 - **THEN** the card shows it as not satisfied
 
 ### Requirement: Questionnaires read by platform reviews
-The questionnaire page of a questionnaire linked to an attempt SHALL say, before it is submitted, that the attempt's platform reviews read the answers.
+The questionnaire page of a questionnaire linked to an attempt SHALL say, before it is submitted, what the attempt's platform reviews read: the answers for a questionnaire created from a kata quiz, otherwise only when it was submitted and which questions were answered.
 
 #### Scenario: Notice on a linked questionnaire
-- **WHEN** `bob` opens an open questionnaire linked to his attempt
-- **THEN** the page says that platform reviews of his attempt read his answers
+- **WHEN** `bob` opens an open questionnaire his agent created and linked to his attempt
+- **THEN** the page says that platform reviews of his attempt see when he submitted and which questions he answered, not his answers

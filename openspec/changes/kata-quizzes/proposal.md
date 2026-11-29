@@ -16,7 +16,7 @@ That leaves two problems the owner raised while looking at a platform review of 
 2. **The answers end up in git.** To make the prediction visible to reviewers, the kata asked for it in a file
    (`ANSWERS.md`), and a workspace skill (MR !7) made the agent copy the questionnaire answers into that file and
    commit it before the fix. The owner has now decided against that: **answers never go into files or commits**;
-   the platform reviewer reads the attempt's questionnaires directly (change `review-evidence`).
+   the platform reviewer reads kata-quiz answers directly and, of informal questionnaires, only their timing (change `review-evidence`).
 
 This change gives katas **formal quizzes**: questionnaires defined in the kata repository, each with a stable id
 and a moment when it is due, created for an attempt from the kata's own definition.
