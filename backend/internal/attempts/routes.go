@@ -17,6 +17,7 @@ func Mount(api *http.ServeMux, s *Service) {
 	user("DELETE /api/v1/attempts/{id}", h.DeleteHandler)
 	user("PUT /api/v1/attempts/{id}/abandoned", h.AbandonHandler)
 	user("DELETE /api/v1/attempts/{id}/abandoned", h.RestoreHandler)
+	user("PUT /api/v1/attempts/{id}/workspace", h.WorkspaceHandler)
 	user("POST /api/v1/attempts/{id}/submissions", h.SubmitHandler)
 	user("POST /api/v1/submissions/{id}/reviews", h.ReviewHandler)
 	user("POST /api/v1/submissions/{id}/ai-review", h.AIReviewRequestHandler)

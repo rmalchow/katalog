@@ -85,6 +85,11 @@ type fakeAPI struct {
 	qCreate func(body map[string]any) map[string]any
 	qPosted []map[string]any
 	qn      int
+
+	// Workspace links (page-breadcrumbs): every workspace is refused with unknown_workspace while
+	// wsUnknown is set; wsLinks are the PUT …/workspace requests as "<id> <workspace>".
+	wsUnknown bool
+	wsLinks   []string
 }
 
 type fakeAttempt struct {
@@ -93,7 +98,8 @@ type fakeAttempt struct {
 	version          string
 	passedTrust      string // "" is null
 	subs             []*fakeSub
-	abandoned        bool // abandonedAt set; GET /api/v1/attempts leaves it out unless abandoned=include|only
+	abandoned        bool   // abandonedAt set; GET /api/v1/attempts leaves it out unless abandoned=include|only
+	workspace        string // "" is null
 }
 
 type fakeSub struct {
@@ -233,6 +239,19 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 	}
 	mux.HandleFunc("PUT /api/v1/attempts/{id}/abandoned", f.authed(abandon))
 	mux.HandleFunc("DELETE /api/v1/attempts/{id}/abandoned", f.authed(abandon))
+	mux.HandleFunc("PUT /api/v1/attempts/{id}/workspace", f.authed(func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ Workspace string }
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		f.wsLinks = append(f.wsLinks, r.PathValue("id")+" "+b.Workspace)
+		if f.wsUnknown {
+			fakeErr(w, 400, "unknown_workspace", "workspace: no such workspace of yours")
+			return
+		}
+		if a := f.attempt(w, r.PathValue("id")); a != nil {
+			a.workspace = b.Workspace
+			writeJSON(w, 200, f.view(a, true))
+		}
+	}))
 	mux.HandleFunc("POST /api/v1/attempts/{id}/submissions", f.authed(f.submit))
 	mux.HandleFunc("POST /api/v1/submissions/{id}/reviews", f.authed(f.review))
 	mux.HandleFunc("POST /api/v1/submissions/{id}/ai-review", f.authed(f.requestAIReview))
@@ -429,8 +448,12 @@ func (f *fakeAPI) deleteKata(w http.ResponseWriter, r *http.Request) {
 // startAttempt creates <kata>-<n> for bob from the seeded kata commit: katalog/go-worker-pool, or
 // any kata of bob's whose repository exists.
 func (f *fakeAPI) startAttempt(w http.ResponseWriter, r *http.Request) {
-	var b struct{ Kata, Version string }
+	var b struct{ Kata, Version, Workspace string }
 	_ = json.NewDecoder(r.Body).Decode(&b)
+	if b.Workspace != "" && f.wsUnknown {
+		fakeErr(w, 400, "unknown_workspace", "workspace: no such workspace of yours")
+		return
+	}
 	ko, kn, _ := strings.Cut(b.Kata, "/")
 	if b.Kata != "katalog/go-worker-pool" && (ko != "bob" || !exists(f.repo(ko, kn))) {
 		fakeErr(w, 404, "not_found", "no such kata")
@@ -441,7 +464,7 @@ func (f *fakeAPI) startAttempt(w http.ResponseWriter, r *http.Request) {
 	}
 	n := len(f.attempts) + 1
 	a := &fakeAttempt{id: fmt.Sprintf("0193d1aa-0000-7000-8000-%012d", n), name: fmt.Sprintf("%s-%d", kn, n), status: "in_progress",
-		kataOwner: ko, kata: kn, version: b.Version}
+		kataOwner: ko, kata: kn, version: b.Version, workspace: b.Workspace}
 	if _, err := f.run("", "clone", "-q", "--bare", f.seed, f.repo("bob", a.name)); err != nil {
 		fakeErr(w, 500, "internal", err.Error())
 		return
@@ -470,6 +493,10 @@ func (f *fakeAPI) view(a *fakeAttempt, detail bool) map[string]any {
 		"startedAt": time.Now().UTC(), "lastActivityAt": time.Now().UTC(), "passedAt": nil, "submissionCount": len(a.subs), "passedTrust": nil, "abandonedAt": nil}
 	if a.abandoned {
 		v["abandonedAt"] = time.Now().UTC()
+	}
+	v["workspace"] = nil
+	if a.workspace != "" {
+		v["workspace"] = a.workspace
 	}
 	if a.passedTrust != "" {
 		v["passedTrust"] = a.passedTrust

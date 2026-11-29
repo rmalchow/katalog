@@ -119,9 +119,11 @@ export interface Crumb {
     }
     /* One line, always (Decision 3): the title below never moves, whether a page has crumbs or not. */
     .crumbs { height: 1.25rem; line-height: 1.25rem; margin-bottom: var(--space-3); font-size: var(--font-size-s); color: var(--color-text-muted); }
-    ol { display: flex; flex-wrap: nowrap; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
-    li { flex: none; }
-    li:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    ol { display: flex; flex-wrap: nowrap; margin: 0; padding: 0; list-style: none; white-space: nowrap; overflow: hidden; }
+    /* Long trails (page-breadcrumbs design.md Decision 12): every crumb may shrink to an ellipsis, the last one
+       least, and the row clips rather than scrolling the page sideways. */
+    li { flex: 0 1 auto; min-width: 3ch; overflow: hidden; text-overflow: ellipsis; }
+    li:last-child { flex-shrink: 0.25; min-width: 6ch; }
     li + li::before { content: '/'; padding: 0 var(--space-2); color: var(--color-text-muted); }
     a { color: var(--color-text-muted); }
     a:hover { color: var(--color-link); }

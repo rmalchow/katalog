@@ -286,3 +286,45 @@ describe('Profile layout', () => {
     expect(root.querySelector('b')).toBeNull();
   });
 });
+
+describe('breadcrumb below a tab (page-breadcrumbs)', () => {
+  const crumbs = (el: HTMLElement) =>
+    [...el.querySelectorAll('nav[aria-label=Breadcrumb] li')].map((li) => [li.textContent?.trim(), li.querySelector('a')?.getAttribute('href') ?? null]);
+  const ws = {
+    id: 'w1', owner: 'bob', name: 'go-practice', objective: '', cloneUrl: 'https://x/git/bob/go-practice.git',
+    persona: { owner: 'katalog', name: 'p', title: 'P' }, agent: { owner: 'katalog', name: 'a', title: 'A' },
+    generatedCommit: null, generatedAt: null, outdated: false, createdAt: '2026-11-26T10:00:00Z',
+  };
+  /** Answers every request but the profile's with what the page needs to render. */
+  const flushRest = (http: HttpTestingController) => {
+    for (const r of http.match(() => true)) {
+      if (r.request.url === '/api/v1/workspaces/w1') r.flush(ws);
+      else if (r.request.url === '/api/v1/personas') r.flush({ personas: [] });
+      else if (r.request.url === '/api/v1/agents') r.flush({ agents: [] });
+      else if (r.request.url === '/api/v1/workspaces') r.flush({ workspaces: [], total: 0, nextOffset: null });
+      else r.flush({});
+    }
+  };
+
+  it('Workspace pages: `@bob / Workspaces / go-practice`, then `@bob / Workspaces / New workspace`; tabs keep `Profiles / @bob`', async () => {
+    const { el, http, tick, router } = await open('/bob/workspaces/w1', { handle: 'bob' } as Me);
+    http.expectOne(isProfile('bob')).flush(profile('bob'));
+    await tick();
+    flushRest(http);
+    await tick();
+    await tick();
+    expect(crumbs(el())).toEqual([['@bob', '/bob'], ['Workspaces', '/bob/workspaces'], ['go-practice', null]]);
+
+    await router.navigateByUrl('/bob/workspaces/new');
+    await tick();
+    flushRest(http);
+    await tick();
+    expect(crumbs(el())).toEqual([['@bob', '/bob'], ['Workspaces', '/bob/workspaces'], ['New workspace', null]]);
+
+    await router.navigateByUrl('/bob/workspaces');
+    await tick();
+    flushRest(http);
+    await tick();
+    expect(crumbs(el())).toEqual([['Profiles', null], ['@bob', null]]);
+  });
+});

@@ -76,11 +76,15 @@ func (s *Service) view(l *Loaded, isBearer, withAnswers bool) map[string]any {
 	v := map[string]any{
 		"id": l.ID, "url": s.URL(l.ID), "status": l.Status, "title": l.Title, "intro": l.Intro,
 		"questions": l.Questions, "client": l.Client, "attempt": l.AttemptID, "kata": nil,
+		"workspace": nil, "workspaceId": l.WorkspaceID,
 		"quiz": l.QuizID, "version": nil, "fetchedAt": nil,
 		"createdAt": l.CreatedAt.UTC(), "expiresAt": l.ExpiresAt.UTC(),
 	}
 	if l.Kata != "" {
 		v["kata"] = l.Kata
+	}
+	if l.Workspace != "" {
+		v["workspace"] = l.Workspace
 	}
 	if l.Version != "" {
 		v["version"] = l.Version

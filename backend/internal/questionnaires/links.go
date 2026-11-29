@@ -16,7 +16,44 @@ import (
 var (
 	errUnknownAttempt = &Error{http.StatusBadRequest, "unknown_attempt", "attempt: no such attempt of yours"}
 	errUnknownKata    = &Error{http.StatusBadRequest, "unknown_kata", "kata: no such kata"}
+	errUnknownWs      = &Error{http.StatusBadRequest, "unknown_workspace", "workspace: no such workspace of yours"}
 )
+
+// workspaceLink resolves the request's workspace link to a workspace of user's (nil without one).
+func (s *Service) workspaceLink(ctx context.Context, user *identity.User, req *CreateRequest) (*uuid.UUID, error) {
+	if req.Workspace == "" {
+		return nil, nil
+	}
+	id, err := s.repos.OwnWorkspace(ctx, user.ID, req.Workspace)
+	if errors.Is(err, repos.ErrNotFound) {
+		return nil, errUnknownWs
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &id, nil
+}
+
+// fillWorkspaces sets Workspace of the workspace-linked questionnaires among ls to the workspace's
+// current "<owner>/<name>".
+func fillWorkspaces(ctx context.Context, db *gorm.DB, ls []*Loaded) error {
+	var qs []Questionnaire
+	for _, l := range ls {
+		if l.WorkspaceID != nil {
+			qs = append(qs, Questionnaire{KataID: l.WorkspaceID})
+		}
+	}
+	paths, err := kataPaths(ctx, db, qs) // a repository's path, whatever its kind
+	if err != nil {
+		return err
+	}
+	for _, l := range ls {
+		if l.WorkspaceID != nil {
+			l.Workspace = paths[*l.WorkspaceID]
+		}
+	}
+	return nil
+}
 
 // links checks the request's link: an attempt must be the user's own (an attempt's id is its
 // repository's id), a kata must exist under its address or an address it had before a rename, be

@@ -73,7 +73,7 @@ async function settle(f: { whenStable(): Promise<unknown> }) {
   await f.whenStable();
 }
 
-async function open(handle: string, role: Me['role'] = 'user', available?: boolean, linked: object[] = []) {
+async function open(handle: string, role: Me['role'] = 'user', available?: boolean, linked: object[] = [], over: Partial<AttemptDetail> = {}) {
   const events = fakeEvents();
   TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), events.provider] });
   TestBed.inject(Session).me.set({ handle, role } as Me);
@@ -81,7 +81,7 @@ async function open(handle: string, role: Me['role'] = 'user', available?: boole
   const fixture = TestBed.createComponent(AttemptPage);
   fixture.componentRef.setInput('id', 'a1');
   await fixture.whenStable();
-  http.expectOne('/api/v1/attempts/a1').flush(available === undefined ? attempt() : { ...attempt(), kata: { ...attempt().kata, available } });
+  http.expectOne('/api/v1/attempts/a1').flush({ ...(available === undefined ? attempt() : { ...attempt(), kata: { ...attempt().kata, available } }), ...over });
   await settle(fixture);
   // The learner also asks for the linked questionnaires; the other tests do not care about them.
   const asked = http.match((r) => r.url === '/api/v1/questionnaires');
@@ -231,6 +231,43 @@ describe('AttemptPage', () => {
   it('links the kata while it is available', async () => {
     const { el } = await open('bob');
     expect(el.querySelector('a[href="/katas/alice/go-worker-pool"]')).toBeTruthy();
+  });
+
+  describe('breadcrumb (page-breadcrumbs)', () => {
+    const crumbs = (el: HTMLElement) =>
+      [...el.querySelectorAll('nav[aria-label=Breadcrumb] li')].map((li) => ({
+        label: li.textContent?.trim(),
+        href: li.querySelector('a')?.getAttribute('href') ?? null,
+      }));
+
+    it('Attempt in a workspace: @bob / Workspaces / go-practice / <kata>', async () => {
+      const { el } = await open('bob', 'user', undefined, [], { workspace: 'bob/go-practice', workspaceId: 'w1' });
+      expect(crumbs(el)).toEqual([
+        { label: '@bob', href: '/bob' },
+        { label: 'Workspaces', href: '/bob/workspaces' },
+        { label: 'go-practice', href: '/bob/workspaces/w1' },
+        { label: 'go-worker-pool', href: null },
+      ]);
+    });
+
+    it('Attempt without a workspace: @bob / Attempts / <kata>', async () => {
+      const { el } = await open('bob');
+      expect(crumbs(el)).toEqual([
+        { label: '@bob', href: '/bob' },
+        { label: 'Attempts', href: '/bob/attempts' },
+        { label: 'go-worker-pool', href: null },
+      ]);
+    });
+
+    it("Someone else's attempt: Attempts not linked, no workspace", async () => {
+      // The api withholds the workspace from other readers; even if it came, it is not shown.
+      const { el } = await open('alice', 'user', undefined, [], { workspace: 'bob/go-practice', workspaceId: 'w1' });
+      expect(crumbs(el)).toEqual([
+        { label: '@bob', href: '/bob' },
+        { label: 'Attempts', href: null },
+        { label: 'go-worker-pool', href: null },
+      ]);
+    });
   });
 
   describe('review requests', () => {

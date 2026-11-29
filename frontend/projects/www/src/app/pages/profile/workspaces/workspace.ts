@@ -28,6 +28,7 @@ import {
   Workspace,
 } from '@katalog/shared';
 import { NotFoundPage } from '../../not-found/not-found';
+import { useProfileCrumbs } from '../profile-crumbs';
 
 const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
 
@@ -239,6 +240,8 @@ export class WorkspacePage {
   });
 
   constructor() {
+    // page-breadcrumbs: `@bob / Workspaces / go-practice` in the profile band.
+    useProfileCrumbs(() => [{ label: 'Workspaces', link: ['/', this.handle(), 'workspaces'] }, { label: this.ws()?.name ?? 'Workspace' }]);
     effect(() => void this.load(this.id()));
     inject(Events).on(['workspace.updated'], (e) => e.workspace === this.id(), () => this.refresh());
     // on() also runs the callback after every stream reconnect (hello), so confirm with the api instead of

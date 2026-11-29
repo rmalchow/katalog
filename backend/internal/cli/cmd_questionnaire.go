@@ -167,12 +167,20 @@ func runQuestionnaireCreate(c *ctx, args []string) error {
 		}
 		body["attempt"] = a.ID
 		delete(body, "kata")
+		delete(body, "workspace")
 	case *from != "":
 		a, err := c.attemptOfClone(s, fromTop)
 		if err != nil {
 			return err
 		}
 		body["attempt"] = a.ID
+	}
+	// page-breadcrumbs design.md Decision 11: a journaled questionnaire lives in that workspace,
+	// unless it is linked to an attempt or a kata.
+	if journalRoot != "" && body["attempt"] == nil && body["kata"] == nil && body["workspace"] == nil {
+		if ws := c.workspaceHere(s); ws != "" {
+			body["workspace"] = ws
+		}
 	}
 	var raw json.RawMessage
 	if err := s.do(c.Ctx, http.MethodPost, "/api/v1/questionnaires", nil, body, &raw); err != nil {

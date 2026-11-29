@@ -55,6 +55,13 @@ describe('QuestionnairesPage', () => {
     expect(rows[0].querySelector('a')?.getAttribute('href')).toBe('/q/a');
   });
 
+  it('shows the linked workspace (page-breadcrumbs)', async () => {
+    const { el, http, settle } = await open();
+    http.expectOne(listing).flush(page([q('a', { workspace: 'bob/go-practice', workspaceId: 'w1' })]));
+    await settle();
+    expect(el.querySelector('li')?.textContent).toContain('workspace bob/go-practice');
+  });
+
   it('All omits the status; choosing Open navigates with status=open', async () => {
     const { el, http, settle } = await open();
     expect(http.expectOne(listing).request.params.has('status')).toBe(false);

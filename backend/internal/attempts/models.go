@@ -46,6 +46,7 @@ type Attempt struct {
 	PassedAt      *time.Time
 	PassedTrust   *string    // trust of the highest-ranked passing deciding review; nil unless passed
 	AbandonedAt   *time.Time // set while the learner has abandoned (hidden) the attempt
+	WorkspaceID   *uuid.UUID `gorm:"type:uuid"` // the learner's workspace it is worked in, or nil
 }
 
 func (Attempt) TableName() string { return "attempts" }

@@ -25,6 +25,7 @@ import {
   type ChoiceOption,
   type ChoiceValue,
   type NoticeTone,
+  type Attempt,
   type Question,
   type Questionnaire,
   type QuestionnaireStatus,
@@ -32,6 +33,7 @@ import {
 } from '@katalog/shared';
 import { renderMarkdown } from '@katalog/shared/markdown';
 import { PageTitle } from '../../title-strategy';
+import { attemptCrumbs, profileCrumb, refName, workspaceCrumbs } from '../crumbs';
 
 type Local = AnswerValue | null;
 export type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
@@ -114,6 +116,8 @@ export class QuestionnairePage {
   protected readonly FINAL_NOTICE = FINAL_NOTICE;
 
   readonly q = signal<Questionnaire | null>(null);
+  /** The linked attempt, read for the breadcrumb (page-breadcrumbs design.md Decision 5); null before or on failure. */
+  readonly linkedAttempt = signal<Attempt | null>(null);
   readonly answers = signal<Record<string, Local>>({});
   readonly saveState = signal<SaveState>('idle');
   readonly notFound = signal(false);
@@ -209,9 +213,20 @@ export class QuestionnairePage {
     return x ? renderMarkdown(x.prompt, { headingLevel: 3 }) : '';
   });
 
+  /**
+   * page-breadcrumbs design.md Decision 5: below its attempt (wherever that hangs) or its workspace,
+   * otherwise below `@bob / Questionnaires`; only the owner ever sees the page.
+   */
   protected readonly crumbs = computed(() => {
+    const q = this.q();
     const h = this.session.me()?.handle;
-    return [h ? { label: 'Questionnaires', link: ['/', h, 'questionnaires'] } : { label: 'Questionnaires' }, { label: this.q()?.title ?? 'Questionnaire' }];
+    if (!q) return [];
+    const title = { label: q.title };
+    const a = this.linkedAttempt();
+    if (!h) return [{ label: 'Questionnaires' }, title];
+    if (q.attempt && a?.id === q.attempt) return [...attemptCrumbs(a, h), title];
+    if (q.workspace && q.workspaceId) return [...workspaceCrumbs(h, { id: q.workspaceId, name: refName(q.workspace) }), title];
+    return [profileCrumb(h), { label: 'Questionnaires', link: ['/', h, 'questionnaires'] }, title];
   });
 
   constructor() {
@@ -251,9 +266,20 @@ export class QuestionnairePage {
       const q = await this.api.get<Questionnaire>(`/api/v1/questionnaires/${encodeURIComponent(id)}`);
       this.notFound.set(false);
       this.apply(q, false);
+      void this.loadAttempt(q.attempt);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) this.notFound.set(true);
       else this.error.set(e);
+    }
+  }
+
+  /** The linked attempt for the breadcrumb; a failure leaves the Questionnaires trail. */
+  private async loadAttempt(id: string | null): Promise<void> {
+    if (!id || this.linkedAttempt()?.id === id) return;
+    try {
+      this.linkedAttempt.set(await this.api.get<Attempt>(`/api/v1/attempts/${encodeURIComponent(id)}`));
+    } catch {
+      this.linkedAttempt.set(null);
     }
   }
 

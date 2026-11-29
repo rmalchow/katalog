@@ -30,7 +30,7 @@ type Choice = 'open' | 'submitted' | null;
             {{ q.title }}
             <span secondary>
               {{ q.client ? 'From ' + q.client : 'From you' }} · {{ q.questions.length }} {{ q.questions.length === 1 ? 'question' : 'questions' }}
-              @if (q.kata) { · {{ q.kata }} }
+              @if (q.kata) { · {{ q.kata }} } @else if (q.workspace) { · workspace {{ q.workspace }} }
             </span>
             <span end>
               <kt-status [value]="q.status" [map]="STATUS" />

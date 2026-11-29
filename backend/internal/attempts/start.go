@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/db"
@@ -20,6 +21,12 @@ const startTries = 5
 // "<owner>/<name>" (its current name: old names do not redirect here); version "" means the kata's
 // latest. A missing, unreadable, draft or private kata, or an unpublished version, is ErrNotFound.
 func (s *Service) Start(ctx context.Context, actor *identity.User, kataRef, version string) (*Attempt, error) {
+	return s.StartIn(ctx, actor, kataRef, version, "")
+}
+
+// StartIn is Start linking the attempt to actor's workspace ref ("<owner>/<name>"; "" for none). A
+// workspace that is not actor's is errUnknownWorkspace, checked before anything is created.
+func (s *Service) StartIn(ctx context.Context, actor *identity.User, kataRef, version, workspace string) (*Attempt, error) {
 	owner, name, ok := strings.Cut(kataRef, "/")
 	owner = identity.NormalizeHandle(owner)
 	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
@@ -42,6 +49,14 @@ func (s *Service) Start(ctx context.Context, actor *identity.User, kataRef, vers
 	v, err := s.version(ctx, kataRepo, version)
 	if err != nil {
 		return nil, err
+	}
+	var wsID *uuid.UUID
+	if workspace != "" {
+		id, err := s.ownWorkspace(ctx, actor, workspace)
+		if err != nil {
+			return nil, err
+		}
+		wsID = &id
 	}
 
 	base := nameBase(kataRepo.Name)
@@ -67,7 +82,8 @@ func (s *Service) Start(ctx context.Context, actor *identity.User, kataRef, vers
 
 	// ponytail: the attempts row is inserted after Fork's transaction; if this insert fails, the
 	// repository stays without its row (unlisted, harmless) and the next start takes the next number.
-	a := &Attempt{Model: db.Model{ID: repo.ID}, KataID: kataRepo.ID, KataVersionID: v.ID, Status: StatusInProgress}
+	a := &Attempt{Model: db.Model{ID: repo.ID}, KataID: kataRepo.ID, KataVersionID: v.ID, Status: StatusInProgress,
+		WorkspaceID: wsID}
 	// The row, its event and the writers' notifications commit together.
 	if err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(a).Error; err != nil {

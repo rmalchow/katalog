@@ -54,9 +54,12 @@ type Questionnaire struct {
 	Questions []Question `gorm:"serializer:json;type:jsonb"` // normalised by ParseCreate
 	AttemptID *uuid.UUID `gorm:"type:uuid"`
 	KataID    *uuid.UUID `gorm:"type:uuid"`
-	Status    Status
-	ExpiresAt time.Time
-	EndedAt   *time.Time // set exactly when Status is final; the submission time when submitted
+	// WorkspaceID links an ad-hoc questionnaire to the owner's workspace it is journaled in
+	// (page-breadcrumbs); at most one of AttemptID, KataID and WorkspaceID is set.
+	WorkspaceID *uuid.UUID `gorm:"type:uuid"`
+	Status      Status
+	ExpiresAt   time.Time
+	EndedAt     *time.Time // set exactly when Status is final; the submission time when submitted
 	// QuizID and KataVersionID are set for a questionnaire made from a kata quiz: the quiz's id and
 	// the attempted version it came from (questionnaires-in-git Decision 6).
 	QuizID        *string

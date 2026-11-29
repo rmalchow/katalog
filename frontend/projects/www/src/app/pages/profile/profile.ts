@@ -4,6 +4,8 @@ import { ApiClient, ApiError, Avatar, ErrorAlert, Page, Session, Subnav, Time, t
 import { NotificationsService } from '../../shell/notifications';
 import { PageTitle } from '../../title-strategy';
 import { NotFoundPage } from '../not-found/not-found';
+import { profileCrumb } from '../crumbs';
+import { ProfileCrumbs } from './profile-crumbs';
 
 /** Handle syntax (identity spec "Users and handles"); compared after lowercasing. */
 const HANDLE = /^(?=.{2,39}$)[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -17,6 +19,7 @@ const HANDLE = /^(?=.{2,39}$)[a-z0-9]+(-[a-z0-9]+)*$/;
 @Component({
   selector: 'kt-profile-layout',
   imports: [Avatar, ErrorAlert, NotFoundPage, Page, RouterOutlet, Subnav, Time],
+  providers: [ProfileCrumbs],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (notFound()) {
@@ -62,8 +65,16 @@ export class ProfileLayout {
   private readonly profileMissing = signal(false);
   protected readonly notFound = computed(() => this.missing() || this.profileMissing() || !HANDLE.test(this.lower()));
 
-  /** `Profiles / @alice`; "Profiles" is plain text until a profiles directory exists (page-header-band design.md Decision 5). */
-  protected readonly crumbs = computed<Crumb[]>(() => [{ label: 'Profiles' }, { label: '@' + (this.profile()?.handle ?? this.lower()) }]);
+  private readonly below = inject(ProfileCrumbs).crumbs;
+  /**
+   * `Profiles / @alice` on the tabs; "Profiles" is plain text until a profiles directory exists (page-header-band
+   * design.md Decision 5). A page below a tab gives its own trail after `@alice` (page-breadcrumbs design.md).
+   */
+  protected readonly crumbs = computed<Crumb[]>(() => {
+    const h = this.profile()?.handle ?? this.lower();
+    const below = this.below();
+    return below ? [profileCrumb(h), ...below] : [{ label: 'Profiles' }, { label: '@' + h }];
+  });
   protected readonly tabs = computed<SubnavLink[]>(() => {
     const h = this.profile()?.handle ?? this.lower();
     const tabs: SubnavLink[] = [

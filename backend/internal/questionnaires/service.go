@@ -64,10 +64,11 @@ func New(gdb *gorm.DB, hub *events.Hub, reposSvc *repos.Service, publicURL strin
 // Loaded is a questionnaire with what reads answer besides the row.
 type Loaded struct {
 	Questionnaire
-	Kata    string                     // current "<owner>/<name>" of KataID or of a kata quiz's kata; "" without either
-	Version string                     // the kata quiz's version ("v1.1.0"); "" for other questionnaires
-	Created bool                       // Create made it (false: an open kata quiz questionnaire answered again)
-	Answers map[string]json.RawMessage // stored answers by question id; nil when not loaded (lists)
+	Kata      string                     // current "<owner>/<name>" of KataID or of a kata quiz's kata; "" without either
+	Workspace string                     // current "<owner>/<name>" of WorkspaceID; "" without it
+	Version   string                     // the kata quiz's version ("v1.1.0"); "" for other questionnaires
+	Created   bool                       // Create made it (false: an open kata quiz questionnaire answered again)
+	Answers   map[string]json.RawMessage // stored answers by question id; nil when not loaded (lists)
 }
 
 // URL is the questionnaire's page.
@@ -139,6 +140,9 @@ func (s *Service) Create(ctx context.Context, user *identity.User, client *strin
 		if req.Quiz == "" {
 			kataPath = linked
 		}
+		if q.WorkspaceID, err = s.workspaceLink(ctx, user, req); err != nil {
+			return err
+		}
 		var now time.Time
 		if err := tx.Raw(`SELECT now()`).Scan(&now).Error; err != nil {
 			return err
@@ -164,7 +168,11 @@ func (s *Service) Create(ctx context.Context, user *identity.User, client *strin
 	if client != nil {
 		notifications.Poke()
 	}
-	return &Loaded{Questionnaire: *q, Kata: kataPath, Version: version, Created: true, Answers: map[string]json.RawMessage{}}, nil
+	l := &Loaded{Questionnaire: *q, Kata: kataPath, Version: version, Created: true, Answers: map[string]json.RawMessage{}}
+	if err := fillWorkspaces(ctx, s.DB, []*Loaded{l}); err != nil {
+		return nil, err
+	}
+	return l, nil
 }
 
 // expireDue records every open questionnaire matching where (with args) whose expiry has passed as
@@ -237,6 +245,9 @@ func (s *Service) load(ctx context.Context, tx *gorm.DB, user, id uuid.UUID, loc
 	if err := fillQuizRefs(ctx, tx, []*Loaded{l}); err != nil {
 		return nil, err
 	}
+	if err := fillWorkspaces(ctx, tx, []*Loaded{l}); err != nil {
+		return nil, err
+	}
 	var answers []Answer
 	if err := tx.WithContext(ctx).Where("questionnaire_id = ?", id).Find(&answers).Error; err != nil {
 		return nil, err
@@ -292,6 +303,9 @@ func (s *Service) List(ctx context.Context, user *identity.User, f ListFilter) (
 		}
 	}
 	if err := fillQuizRefs(ctx, s.DB, ptrs); err != nil {
+		return nil, 0, err
+	}
+	if err := fillWorkspaces(ctx, s.DB, ptrs); err != nil {
 		return nil, 0, err
 	}
 	return out, total, nil

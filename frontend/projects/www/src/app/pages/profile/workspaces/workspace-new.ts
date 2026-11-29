@@ -2,6 +2,7 @@ import { Component, computed, inject, input, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Action, Agent, ApiClient, ApiError, ErrorAlert, Field, Persona, Section, Session, UnsavedInput, Workspace } from '@katalog/shared';
+import { useProfileCrumbs } from '../profile-crumbs';
 
 const ref = (p: Persona) => `${p.owner}/${p.name}`;
 
@@ -79,6 +80,8 @@ export class WorkspaceNewPage {
   });
 
   constructor() {
+    // page-breadcrumbs: `@bob / Workspaces / New workspace` in the profile band.
+    useProfileCrumbs(() => [{ label: 'Workspaces', link: ['/', this.handle(), 'workspaces'] }, { label: 'New workspace' }]);
     inject(UnsavedInput).track(() => this.form.dirty && !this.busy()); // follow-agent design.md Decision 6
     Promise.all([
       this.api.get<{ personas: Persona[] }>('/api/v1/personas'),

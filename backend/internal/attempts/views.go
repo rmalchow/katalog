@@ -49,6 +49,10 @@ type Item struct {
 	PassedTrust     *string    `json:"passedTrust"` // self_reported | trusted | reviewer; null unless passed
 	SubmissionCount int        `json:"submissionCount"`
 	AbandonedAt     *time.Time `json:"abandonedAt"` // null unless the learner abandoned it
+	// Workspace ("<owner>/<name>", current) and WorkspaceID: the workspace the attempt is worked in;
+	// null without one and for every reader but the learner (page-breadcrumbs).
+	Workspace   *string    `json:"workspace"`
+	WorkspaceID *uuid.UUID `json:"workspaceId"`
 }
 
 type ObjectiveStatus struct {

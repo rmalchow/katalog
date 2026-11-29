@@ -69,7 +69,7 @@ const text = () => el().textContent ?? '';
 const page = () => harness.routeDebugElement!.componentInstance as QuestionnairePage;
 
 /** Opens `/q/<id><query>` and answers the GET with `q`. */
-async function open(q: Questionnaire | null, query = ''): Promise<void> {
+async function open(q: Questionnaire | null, query = '', attempt?: object): Promise<void> {
   ev = fakeEvents();
   TestBed.configureTestingModule({
     providers: [
@@ -90,6 +90,12 @@ async function open(q: Questionnaire | null, query = ''): Promise<void> {
   if (q) req.flush(q);
   else req.flush({ error: { code: 'not_found', message: 'Not found.' } }, { status: 404, statusText: 'Not Found' });
   await nav;
+  await settle();
+  // The linked attempt, read for the breadcrumb (page-breadcrumbs): answered with `attempt`, else a 404.
+  for (const r of http.match((r) => r.url.startsWith('/api/v1/attempts/'))) {
+    if (attempt) r.flush(attempt);
+    else r.flush({ error: { code: 'not_found', message: 'Not found.' } }, { status: 404, statusText: 'Not Found' });
+  }
   await settle();
 }
 
@@ -368,5 +374,60 @@ describe('questionnaire page', () => {
   it("Other user's questionnaire: the not-found state", async () => {
     await open(null);
     expect(el().querySelector('h1')?.textContent).toContain('Page not found');
+  });
+
+  describe('breadcrumb (page-breadcrumbs)', () => {
+    const A = '0b6f2c1e-0000-7000-8000-000000000001';
+    const WS = '0c7a0000-0000-7000-8000-000000000002';
+    const crumbs = () => {
+      const nav = el().querySelector('nav[aria-label=Breadcrumb]');
+      return [...(nav?.querySelectorAll('li') ?? [])].map((li) => ({
+        label: li.textContent?.trim(),
+        href: li.querySelector('a')?.getAttribute('href') ?? null,
+      }));
+    };
+    const attempt = (over: object = {}) => ({
+      id: A, learner: 'bob', name: 'go-worker-pool-1', kata: { owner: 'katalog', name: 'go-worker-pool', title: 'Worker pool', available: true },
+      workspace: 'bob/go-practice', workspaceId: WS, ...over,
+    });
+
+    it('a questionnaire of an attempt in a workspace hangs below the workspace and the attempt', async () => {
+      await open(questionnaire({ attempt: A, title: 'Prediction' }), '', attempt());
+      expect(crumbs()).toEqual([
+        { label: '@bob', href: '/bob' },
+        { label: 'Workspaces', href: '/bob/workspaces' },
+        { label: 'go-practice', href: `/bob/workspaces/${WS}` },
+        { label: 'go-worker-pool', href: `/attempts/${A}` },
+        { label: 'Prediction', href: null },
+      ]);
+    });
+
+    it('a questionnaire of an attempt without a workspace hangs below Attempts', async () => {
+      await open(questionnaire({ attempt: A, title: 'Prediction' }), '', attempt({ workspace: null, workspaceId: null }));
+      expect(crumbs().map((c) => c.label)).toEqual(['@bob', 'Attempts', 'go-worker-pool', 'Prediction']);
+      expect(crumbs()[1].href).toBe('/bob/attempts');
+    });
+
+    it('a questionnaire of a workspace hangs below the workspace', async () => {
+      await open(questionnaire({ workspace: 'bob/go-practice', workspaceId: WS, title: 'Go maps: where am I?' }));
+      expect(crumbs()).toEqual([
+        { label: '@bob', href: '/bob' },
+        { label: 'Workspaces', href: '/bob/workspaces' },
+        { label: 'go-practice', href: `/bob/workspaces/${WS}` },
+        { label: 'Go maps: where am I?', href: null },
+      ]);
+    });
+
+    it('a questionnaire of a kata, of nothing, or whose attempt cannot be read hangs below Questionnaires', async () => {
+      for (const over of [{ kata: 'katalog/go-worker-pool' }, {}, { attempt: A }]) {
+        TestBed.resetTestingModule();
+        await open(questionnaire({ ...over, title: 'Reflection' }));
+        expect(crumbs()).toEqual([
+          { label: '@bob', href: '/bob' },
+          { label: 'Questionnaires', href: '/bob/questionnaires' },
+          { label: 'Reflection', href: null },
+        ]);
+      }
+    });
   });
 });

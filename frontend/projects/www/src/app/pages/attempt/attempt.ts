@@ -42,6 +42,7 @@ import {
   UnsavedInput,
 } from '@katalog/shared';
 import { PageTitle } from '../../title-strategy';
+import { attemptCrumbs } from '../crumbs';
 import { QUESTIONNAIRE_STATUS } from '../profile/questionnaires/status';
 import { AttemptQuizzes } from './attempt-quizzes';
 import { AttemptSummary } from './attempt-summary';
@@ -244,6 +245,11 @@ export class AttemptPage {
     return a ? a.cloneUrl || `${location.origin}/git/${a.learner}/${a.name}.git` : '';
   });
   protected readonly titles = computed(() => new Map((this.attempt()?.objectives ?? []).map((o) => [o.id, o.title])));
+  /** page-breadcrumbs: `@bob / Workspaces / go-practice / go-worker-pool / Your attempt`; empty until loaded. */
+  protected readonly crumbs = computed(() => {
+    const a = this.attempt();
+    return a ? attemptCrumbs(a, this.session.me()?.handle) : [];
+  });
   /** The page heading names whose attempt it is; the kata's title heads the summary card (attempt-summary Decision 1). */
   protected readonly heading = computed(() => {
     const a = this.attempt();

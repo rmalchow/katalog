@@ -109,7 +109,7 @@ const (
 		"question is fine in the chat. Question types: single (one option, optionally with an Other text), " +
 		"multiple (several options, with min and max), text (multiline or one line) and scale (a number from min " +
 		"to max with end labels). Prompts and intro are Markdown (code blocks work). Link the form to an attempt " +
-		"(attempt id) or a kata (owner/name) when it belongs to one, so you can find it again with " +
+		"(attempt id), a kata (owner/name) or, for an ad-hoc questionnaire you journal, the workspace (owner/name) when it belongs to one, so you can find it again with " +
 		"list_questionnaires. With show (default true) a browser tab where the learner turned on Follow your agent " +
 		"opens the form by itself; the result's shown says whether it did. When shown is false, give the learner " +
 		"the returned url (it is also in their Katalog inbox). Then call " +
@@ -161,6 +161,13 @@ type searchKatasIn struct {
 type kataIn struct {
 	Kata    string `json:"kata" jsonschema:"the kata as owner/name, e.g. alice/go-worker-pool"`
 	Version string `json:"version,omitempty" jsonschema:"latest (default) or a version like v1.2.3"`
+}
+
+// startAttemptIn is kataIn plus the workspace the attempt is worked in (page-breadcrumbs).
+type startAttemptIn struct {
+	Kata      string `json:"kata" jsonschema:"the kata as owner/name, e.g. alice/go-worker-pool"`
+	Version   string `json:"version,omitempty" jsonschema:"latest (default) or a version like v1.2.3"`
+	Workspace string `json:"workspace,omitempty" jsonschema:"the user's workspace you work in, as owner/name (the workspace field of .katalog/workspace.json); links the attempt to it"`
 }
 
 type kataChecksIn struct {
@@ -234,6 +241,7 @@ type createQuestionnaireIn struct {
 	ExpiresIn string       `json:"expiresIn,omitempty" jsonschema:"digits and a unit m, h or d, from 5m to 7d (default 24h), e.g. 2d"`
 	Attempt   string       `json:"attempt,omitempty" jsonschema:"link to the learner's attempt (its id, UUID); not together with kata"`
 	Kata      string       `json:"kata,omitempty" jsonschema:"link to a kata as owner/name; not together with attempt"`
+	Workspace string       `json:"workspace,omitempty" jsonschema:"link an ad-hoc questionnaire you journal in the user's workspace to it, as owner/name (the workspace field of .katalog/workspace.json); not together with attempt or kata"`
 	Questions []questionIn `json:"questions,omitempty" jsonschema:"1 to 30 questions; required unless quiz is given"`
 	Quiz      string       `json:"quiz,omitempty" jsonschema:"a kata quiz of the attempted version (its id, e.g. prediction), with attempt and without title, intro, questions and kata: the questionnaire then has the kata author's questions"`
 	Show      *bool        `json:"show,omitempty" jsonschema:"show the new questionnaire in the learner's following browser tabs (default true)"`
@@ -494,12 +502,19 @@ func registerTools(s *mcp.Server, api *apiClient, v *verifier, publicURL string)
 		})
 
 	add(s, "start_attempt", "Start an attempt", descStartAttempt, writer,
-		func(ctx context.Context, req *mcp.CallToolRequest, in kataIn) (map[string]any, error) {
+		func(ctx context.Context, req *mcp.CallToolRequest, in startAttemptIn) (map[string]any, error) {
 			owner, name, err := parseKata(in.Kata)
 			if err != nil {
 				return nil, badRequest(err)
 			}
 			body := map[string]string{"kata": owner + "/" + name}
+			if in.Workspace != "" {
+				wo, wn, err := parseKata(in.Workspace)
+				if err != nil {
+					return nil, badRequest(errors.New("workspace must be owner/name"))
+				}
+				body["workspace"] = wo + "/" + wn
+			}
 			if in.Version != "" {
 				version, err := parseVersion(in.Version)
 				if err != nil {
@@ -662,6 +677,13 @@ func registerTools(s *mcp.Server, api *apiClient, v *verifier, publicURL string)
 					return nil, badRequest(err)
 				}
 				in.Kata = owner + "/" + name
+			}
+			if in.Workspace != "" {
+				owner, name, err := parseKata(in.Workspace)
+				if err != nil {
+					return nil, badRequest(errors.New("workspace must be owner/name"))
+				}
+				in.Workspace = owner + "/" + name
 			}
 			show := in.Show == nil || *in.Show
 			in.Show = nil // not an api field
