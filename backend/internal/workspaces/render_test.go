@@ -67,14 +67,6 @@ func keys(m map[string]string) []string {
 	return ks
 }
 
-// agentsTmplPending skips the assertions on lines the owner has yet to paste into
-// core/files/AGENTS.md.tmpl (owner-staged; changes do not edit it): the review-delivery framing sentence,
-// "Addition (2026-11-28, change review-delivery)", edit 3, in
-// /tmp/claude-1000/-home-rm-Git-gitlab-rand0m-me-share-katalog/ada9443a-bfc7-4779-9182-839d2f0930c7/scratchpad/questionnaires-agents-md.md
-// (also openspec/changes/archive/2026-11-28-review-delivery/tasks.md 5.4, 6.3).
-// TODO(owner): delete this constant and the branches using it once the lines are in the template.
-const agentsTmplPending = true
-
 func TestRenderDefaults(t *testing.T) {
 	skills := []string{"katalog-ask", "katalog-contribute", "katalog-create-kata", "katalog-find-kata", "katalog-resume", "katalog-review", "katalog-start", "katalog-submit", "katalog-update"}
 	tree := func(skillsDir string, extra ...string) []string {
@@ -243,11 +235,8 @@ func TestRenderDefaults(t *testing.T) {
 			if frame < 0 || persona < 0 || frame > persona {
 				t.Errorf("AGENTS.md: framing at %d, persona at %d", frame, persona)
 			}
-			// Platform reviews named in the content framing, before the persona. Fails until the owner applies
-			// the suggested AGENTS.md.tmpl lines of review-delivery (tasks.md 5.4 and 6.3).
-			if agentsTmplPending {
-				t.Log("skipped until AGENTS.md.tmpl has the review-delivery lines: content framing names platform reviews")
-			} else if frame >= 0 && persona > frame && !strings.Contains(strings.ToLower(agents[frame:persona]), "platform reviews") {
+			// Platform reviews named in the content framing, before the persona.
+			if frame >= 0 && persona > frame && !strings.Contains(strings.ToLower(agents[frame:persona]), "platform reviews") {
 				t.Errorf("AGENTS.md: content framing does not name platform reviews")
 			}
 			if !strings.Contains(agents, "for alice/my-go-workspace.") || !strings.Contains(agents, "`"+c.skillsDir+"/`") {
