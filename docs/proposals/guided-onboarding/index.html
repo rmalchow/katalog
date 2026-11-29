@@ -10,7 +10,7 @@
 <main>
 <p class="back"><a href="../index.html">← Proposals in shaping</a></p>
 <h1>Guided onboarding</h1>
-<p class="status">Shaping · started 2026-11-29 · <a href="changes.html">OpenSpec changes</a></p>
+<p class="status">Transitioned · started 2026-11-29 · owner answers 2026-11-29 · carried by <code>local-layout</code>, <code>guided-setup</code>, <code>installer-hands-over</code> (<a href="changes.html">split</a>); § 10.3 waits for the <code>cli-self-update</code> amendment</p>
 <div class="banner">
   Shaping proposal. It has no authority. Keep it brief: only <em>Proposed solution</em> may grow.
   Once the shape is clear, split it into OpenSpec changes, then move it to
@@ -38,7 +38,7 @@
 <ul>
   <li><strong>cli</strong> (<code>backend/internal/cli</code>, <code>cmd/katalog</code>): <code>setup</code>
     becomes the guided flow; new local config file; clone targets follow the layout; new
-    <code>katalog work</code>; harness and editor launch.</li>
+    <code>katalog learn</code>/<code>work</code>; harness and editor launch.</li>
   <li><strong>api</strong>: <code>install.sh.tmpl</code>, <code>uninstall.sh.tmpl</code>
     (<code>backend/internal/downloads</code>); workspace core templates
     (<code>.gitignore</code>, <code>AGENTS.md</code>) in <code>backend/internal/workspaces/core</code>.
@@ -58,9 +58,11 @@
     again after the config was removed.</li>
   <li><strong>CLI commands:</strong> <code>katalog setup</code> (guided, new flags
     <code>--base-dir --workspace --create --persona --objective --harness --editor --yes --no-start</code>);
-    <code>katalog work [&lt;workspace&gt;]</code> (open editor, start harness, the daily command).</li>
+    <code>katalog learn [&lt;workspace&gt;]</code>, synonym <code>katalog work</code> (open editor, start harness, the daily command).</li>
   <li><strong>Local, untracked files in a workspace clone:</strong> <code>attempts</code> and
     <code>katas</code> symlinks, <code>.claude/settings.local.json</code>, <code>.katalog/local/</code>.</li>
+  <li><strong>Kata reference clones</strong> <code>&lt;base&gt;/&lt;host&gt;/&lt;author&gt;/katas/&lt;kata&gt;</code>, made by <code>start</code>/<code>resume</code> (owner decision 4).</li>
+  <li><strong>Outside the repo, written after the learner's yes:</strong> one trust key per workspace in <code>~/.claude.json</code>, a marked trust table in <code>~/.codex/config.toml</code>.</li>
   <li><strong>Install script:</strong> always hands over to <code>katalog setup</code>; new
     <code>--no-setup</code>.</li>
 </ul>
@@ -108,7 +110,7 @@ Opening VS Code... Starting Claude Code...
   workspace. Help me find my first kata."), so the agent greets and runs its
   <code>katalog-find-kata</code> skill. Running the same <code>curl … | sh</code> again, or
   <code>katalog setup</code>, asks nothing new (every default is the remembered answer) and ends in the
-  same place; <code>katalog work</code> skips straight to the last step.</p>
+  same place; <code>katalog learn</code> (or <code>katalog work</code>) skips straight to the last step.</p>
 
 <h3>2. The folder layout</h3>
 <p>Every repository the CLI clones lands at <code>&lt;base&gt;/&lt;host&gt;/&lt;owner&gt;/&lt;kind&gt;s/&lt;name&gt;</code>,
@@ -131,7 +133,7 @@ Opening VS Code... Starting Claude Code...
         http-retry/                     clone of bob/http-retry (kata Bob writes)
     alice/
       katas/
-        go-worker-pool/                 only if Bob ever clones Alice's kata (see below)
+        go-worker-pool/                 read-only reference, cloned when Bob attempts it (below)
   katalog.acmealias.org/                the dev instance, same base, never mixed
     bob/…
 </code></pre>
@@ -141,11 +143,13 @@ Opening VS Code... Starting Claude Code...
     skills (<code>attempts/&lt;name&gt;/</code>, <code>katas/&lt;name&gt;/</code>) stays true, nothing
     server-side has to know the local base, and an attempt started in one workspace is already there in
     every other (today <code>katalog resume</code> clones it a second time).</li>
-  <li><strong>Others' katas are never cloned by taking them.</strong> An attempt <em>is</em> the learner's
-    copy of the kata at a version (<code>katalog start alice/go-worker-pool</code> creates
-    <code>bob/go-worker-pool-1</code>). <code>&lt;host&gt;/alice/katas/</code> is only the reserved place for
-    a future read-only <code>katalog kata clone alice/go-worker-pool</code> (Open 4); nothing in this
-    proposal creates it.</li>
+  <li><strong>Katas are cloned when used in an attempt</strong> (owner decision 4). <code>start</code> and
+    <code>resume</code> also make <code>&lt;host&gt;/alice/katas/go-worker-pool</code> a <em>reference
+    clone</em>: only the attempted version tags fetched (never <code>main</code> or held tags), detached
+    checkout, hooks refusing commit and push, never reset or cleaned. It holds nothing the attempt does not
+    already hold (<code>TEACHER.md</code> included); a private or deleted kata is skipped with a warning and
+    never fails the attempt; the learner's own kata folder is left alone. Details:
+    <code>local-layout</code> design.md Decision 7.</li>
   <li><strong>Host directory</strong>: the instance URL's host, lowercased, a leading <code>www.</code>
     dropped, a port appended as <code>_8443</code>. <code>https://www.ktlg.dev</code> →
     <code>ktlg.dev</code>; <code>http://localhost:8080</code> → <code>localhost_8080</code>.</li>
@@ -190,7 +194,7 @@ Opening VS Code... Starting Claude Code...
       <tr><th>Agent ref</th><th>Detect</th><th>Start (cwd = workspace)</th><th>Trust / extra dirs</th></tr>
       <tr><td><code>katalog/claude-code</code></td><td><code>claude</code> on PATH, <code>~/.claude/local/claude</code></td>
         <td><code>claude "&lt;first message&gt;"</code></td>
-        <td>extra dirs in <code>settings.local.json</code>; folder trust dialog stays (Open 6)</td></tr>
+        <td>extra dir in <code>settings.local.json</code>; trust key in <code>~/.claude.json</code> (owner decision 6)</td></tr>
       <tr><td><code>katalog/codex</code></td><td><code>codex</code></td>
         <td><code>codex --add-dir &lt;attempts&gt; --add-dir &lt;katas&gt; "&lt;first message&gt;"</code></td>
         <td><code>[projects."&lt;ws&gt;"] trust_level = "trusted"</code> in <code>~/.codex/config.toml</code>, marked</td></tr>
@@ -228,8 +232,7 @@ Opening VS Code... Starting Claude Code...
     "allow": ["Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)",
               "Bash(git add:*)", "Bash(git commit:*)", "Bash(git pull --ff-only:*)",
               "Bash(git push origin main)"],
-    "additionalDirectories": ["/home/bob/Katalog/ktlg.dev/bob/attempts",
-                              "/home/bob/Katalog/ktlg.dev/bob/katas"] } }</code></pre>
+    "additionalDirectories": ["/home/bob/Katalog/ktlg.dev"] } }</code></pre>
     Codex: trust entry plus <code>--add-dir</code> at start (its command rules are not project-scoped;
     left out). opencode: <code>.katalog/local/opencode.json</code> with the same git patterns.</li>
   <li><strong>Not granted:</strong> any language tooling (<code>go test</code>, <code>npm test</code>
@@ -246,7 +249,7 @@ Opening VS Code... Starting Claude Code...
     asks; answers come from flags, then remembered values, then guesses for base, harness, editor; the
     workspace must be given (<code>--workspace</code>, <code>--create</code>) or be the only/remembered
     one, else it fails with <code>needs_answer</code> naming the flag. Never starts editor or harness;
-    prints <code>katalog work</code>. The device login works without a TTY (URL and code printed).</li>
+    prints <code>katalog learn</code>. The device login works without a TTY (URL and code printed).</li>
   <li><strong><code>--yes</code></strong> on a TTY: same as no TTY but starts the harness unless
     <code>--no-start</code>.</li>
   <li><strong><code>curl | sh</code></strong> has a TTY via <code>/dev/tty</code> (the installer already
@@ -279,13 +282,8 @@ Opening VS Code... Starting Claude Code...
 
 <h3>9. Existing workspaces and the old layout</h3>
 <ul>
-  <li>Both layouts work indefinitely: the CLI resolves <code>&lt;ws&gt;/attempts/&lt;name&gt;</code> whether
-    <code>attempts</code> is a directory or a link. Nothing is moved automatically.</li>
-  <li><code>katalog setup</code> clones a fresh copy into the layout; an old clone such as
-    <code>~/my-go-workspace</code> keeps working and can be deleted once its attempts are pushed
-    (<code>katalog resume</code> brings any attempt back into the layout).</li>
-  <li>Optional: <code>katalog layout adopt &lt;old dir&gt;</code> moving <code>attempts/*</code>,
-    <code>katas/*</code> and the clone into the layout (Open 5).</li>
+  <li>No migration, no documentation of one (owner decision 5: only the owner uses the old layout). The
+    fallback without a remembered base is today's unchanged code, kept because it costs nothing.</li>
 </ul>
 
 <h3>10. Relationship to other work</h3>
@@ -302,7 +300,7 @@ Opening VS Code... Starting Claude Code...
     trusts only dev keys. Proposed: dev builds (build tag <code>katalogdev</code>) install as
     <code>katalog-dev</code>, and the git helper for the dev origin names <code>katalog-dev</code>;
     credentials and config are shared (they are keyed by instance). Best folded into
-    <code>cli-self-update</code>, which introduces the build tag (Open 9).</li>
+    <code>cli-self-update</code>, which introduces the build tag (owner decision 9; that change still has to be amended).</li>
   <li><strong>Installer runs the login</strong> (parked idea): carried by § 7, through
     <code>katalog setup</code>, not by the shell script itself (it never handles tokens).</li>
 </ol>
@@ -317,34 +315,28 @@ Opening VS Code... Starting Claude Code...
   <li>Absolute paths instead of symlinks: the generated <code>AGENTS.md</code> would need the local base,
     which the server does not know.</li>
   <li>Launch commands from agent definitions on the server: remote code execution by the instance.</li>
-  <li>Writing Claude Code's folder trust into <code>~/.claude.json</code>: an internal, concurrently
-    rewritten file; and it bypasses the harness's own safety question.</li>
+  <li>Leaving Claude Code's folder trust dialog (first recommendation): overruled by the owner; the CLI
+    writes the one key, keeping every other byte of <code>~/.claude.json</code>.</li>
+  <li>No kata reference clone (first recommendation): overruled by the owner (decision 4).</li>
+  <li><code>katalog layout adopt</code> or documented migration: overruled (decision 5).</li>
   <li>Installing the harness for the learner: another vendor's installer, Node toolchains; the CLI shows
     the line instead.</li>
   <li>Granting language tooling by kata manifest: content is not permission.</li>
 </ul>
 
 <div class="open">
-<h2>Open</h2>
+<h2>Settled (owner, 2026-11-29)</h2>
 <ol>
-  <li><code>setup</code> grows the questions (recommended) vs a separate <code>onboard</code> command.</li>
-  <li>Default base <code>~/Katalog</code> (recommended) vs <code>~/Documents/Katalog</code> vs
-    <code>~/Documents</code>.</li>
-  <li>Host dir: drop <code>www.</code> (recommended, <code>ktlg.dev</code>) or the host verbatim
-    (<code>www.ktlg.dev</code>).</li>
-  <li><code>katalog kata clone &lt;owner&gt;/&lt;kata&gt;</code> into <code>&lt;host&gt;/&lt;owner&gt;/katas/</code>
-    now, or only reserve the path (recommended: reserve).</li>
-  <li><code>katalog layout adopt</code> for old workspaces, or a documented <code>mv</code> (recommended:
-    documented, few users so far).</li>
-  <li>Claude Code's folder trust dialog: accept the one prompt (recommended) or write
-    <code>~/.claude.json</code>.</li>
-  <li>The permission list: include <code>git commit</code> and <code>git push origin main</code>
-    (recommended, the skills commit and push) or read-only git only.</li>
-  <li>First message to the harness: yes, fixed text (recommended) or start it empty.</li>
-  <li><code>katalog-dev</code> as a separate binary for dev builds, folded into
-    <code>cli-self-update</code> (recommended) or its own change.</li>
-  <li>Daily command name: <code>katalog work</code> (recommended) vs <code>katalog code</code> /
-    <code>katalog go</code>.</li>
+  <li><code>setup</code> grows the questions; no <code>onboard</code> command. → <code>guided-setup</code></li>
+  <li>Default base <code>~/Katalog</code>; <code>~/Documents/Katalog</code> offered with the iCloud warning. → <code>local-layout</code></li>
+  <li>Host folder drops <code>www.</code>. → <code>local-layout</code></li>
+  <li>Changed: katas are cloned (read-only reference) when used in an attempt. → <code>local-layout</code></li>
+  <li>Changed: no migration, not even documentation. → <code>local-layout</code></li>
+  <li>Changed: write Claude Code's folder trust into <code>~/.claude.json</code>, minimal; git commands wherever entries are written. → <code>guided-setup</code></li>
+  <li><code>git commit</code> and <code>git push origin main</code> included. → <code>guided-setup</code></li>
+  <li>Fixed first message. → <code>guided-setup</code></li>
+  <li><code>katalog-dev</code> folded into <code>cli-self-update</code>. → <strong>still open:</strong> that change is not amended yet</li>
+  <li>Changed: daily command <code>katalog learn</code>, synonym <code>katalog work</code>. → <code>guided-setup</code></li>
 </ol>
 </div>
 </main>

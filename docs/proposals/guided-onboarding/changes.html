@@ -10,7 +10,7 @@
 <main>
 <p class="back"><a href="index.html">← Guided onboarding</a></p>
 <h1>OpenSpec changes</h1>
-<p class="status">Split of <a href="index.html">Guided onboarding</a> · 2026-11-29</p>
+<p class="status">Split of <a href="index.html">Guided onboarding</a> · 2026-11-29 · all three changes opened in <code>openspec/changes/</code> (validated)</p>
 <div class="banner">
   Shaping proposal. It has no authority. Where this page and the <a href="index.html">index</a> disagree,
   the index wins.
@@ -62,6 +62,7 @@ cli-self-update (+ katalog-dev, Open 9) ──► A3   (A3's uninstall names kat
       <code>setup</code> follow the layout when a base is known; old-layout workspaces keep their real
       <code>attempts/</code>.</li>
     <li>The CLI creates the <code>attempts</code>/<code>katas</code> symlinks in workspace clones inside the base.</li>
+    <li>Kata reference clones on <code>start</code>/<code>resume</code> (owner decision 4); <code>status</code> names them.</li>
     <li>Core templates: <code>.gitignore</code> <code>/attempts</code>, <code>/katas</code>,
       <code>/.katalog/local/</code>; <code>AGENTS.md</code> says attempts and katas may be links shared by
       the learner's workspaces.</li>
@@ -71,7 +72,7 @@ cli-self-update (+ katalog-dev, Open 9) ──► A3   (A3's uninstall names kat
     ADDED <code>cli</code> "Local layout", "Client configuration" · MODIFIED <code>workspaces</code> (Core template set)</dd>
   <dt>Depends on</dt><dd>none (rebase against <code>cli-self-update</code>'s Core template set delta).</dd>
   <dt>Carries</dt><dd>Goal 3; entities config file, marker, symlinks; §§ 2, 3, 9.</dd>
-  <dt>Settles</dt><dd>Open 2, 3, 4, 5.</dd>
+  <dt>Settles</dt><dd>Owner decisions 2, 3, 4, 5 (applied).</dd>
 </dl>
 </div>
 
@@ -86,15 +87,15 @@ cli-self-update (+ katalog-dev, Open 9) ──► A3   (A3's uninstall names kat
       <code>--no-start</code>; <code>needs_answer</code> without a TTY.</li>
     <li>Built-in harness table (three platform agents), detection, start by <code>exec</code> with a fixed
       first message; editor detection and detached start.</li>
-    <li>Local permission entries per harness, merged, confirmed once.</li>
-    <li>New <code>katalog work [&lt;workspace&gt;]</code>: links, entries, editor, harness, nothing else.</li>
+    <li>Local permission entries per harness (git commands included), merged, confirmed once; folder trust in <code>~/.claude.json</code> (one key) and <code>~/.codex/config.toml</code>.</li>
+    <li>New <code>katalog learn [&lt;workspace&gt;]</code>, synonym <code>katalog work</code>: links, entries, trust, editor, harness, nothing else.</li>
   </ul></dd>
   <dt>Specs</dt><dd>MODIFIED <code>cli</code> (Setup: questions replace "SHALL NOT read standard input";
     Command-line client: command list) · ADDED <code>cli</code> "Coding agent start", "Agent permission
     entries", "Work command"</dd>
   <dt>Depends on</dt><dd>A1, <code>cli-device-login</code>.</dd>
   <dt>Carries</dt><dd>Goal 1 (CLI half), §§ 1, 4, 5, 6; rejected alternatives (design.md).</dd>
-  <dt>Settles</dt><dd>Open 1, 6, 7, 8, 10.</dd>
+  <dt>Settles</dt><dd>Owner decisions 1, 6, 7, 8, 10 (applied).</dd>
 </dl>
 </div>
 
@@ -109,7 +110,7 @@ cli-self-update (+ katalog-dev, Open 9) ──► A3   (A3's uninstall names kat
       → <code>--dir</code>; <code>KATALOG_INSTALL_YES</code> → <code>--yes</code>; <code>--no-setup</code>.</li>
     <li><code>uninstall.sh</code>: reads <code>config.json</code> to name the bases it leaves, removes the
       marked Codex trust entries and <code>config.json</code>; <code>katalog-dev</code> binary if Open 9 lands.</li>
-    <li>Web: workspace page explanation and step list; landing closing section text.</li>
+    <li>Web: workspace page explanation and step list; dashboard Installation section (merged to main, now specified) becomes the one line plus uninstall.</li>
     <li><code>docs/development.md</code>.</li>
   </ul></dd>
   <dt>Specs</dt><dd>MODIFIED <code>cli-distribution</code> (Install script behaviour, Uninstall script
@@ -131,15 +132,16 @@ cli-self-update (+ katalog-dev, Open 9) ──► A3   (A3's uninstall names kat
   <tr><td>Affected components: api (install/uninstall scripts, core templates)</td><td>A3; A1</td></tr>
   <tr><td>Affected components: ui</td><td>A3</td></tr>
   <tr><td>New entities: config file, marker, symlinks</td><td>A1</td></tr>
-  <tr><td>New entities: setup flags, <code>katalog work</code>, local permission files</td><td>A2</td></tr>
+  <tr><td>New entities: setup flags, <code>katalog learn</code>/<code>work</code>, local permission files, trust in <code>~/.claude.json</code> and <code>~/.codex/config.toml</code></td><td>A2</td></tr>
+  <tr><td>New entities: kata reference clones</td><td>A1</td></tr>
   <tr><td>New entities: installer <code>--no-setup</code></td><td>A3</td></tr>
   <tr><td>Integration tasks (outdated once, development.md, e2e)</td><td>A1 (outdated), A3 (docs), A2 (e2e)</td></tr>
   <tr><td>§ 1 flow</td><td>A2</td></tr>
   <tr><td>§ 2 layout, § 3 base dir</td><td>A1</td></tr>
   <tr><td>§ 4 harness and editor, § 5 permissions, § 6 re-runs and flags</td><td>A2</td></tr>
   <tr><td>§ 7 installer, § 8 uninstall</td><td>A3</td></tr>
-  <tr><td>§ 9 old layout</td><td>A1</td></tr>
-  <tr><td>§ 10 relationships</td><td>10.1–10.2 external; 10.3 <code>cli-self-update</code> (Open 9); 10.4 A3</td></tr>
+  <tr><td>§ 9 old layout (no migration)</td><td>A1</td></tr>
+  <tr><td>§ 10 relationships</td><td>10.1–10.2 external; 10.3 <code>cli-self-update</code> once amended (<strong>not yet</strong>); 10.4 A3</td></tr>
   <tr><td>Rejected alternatives</td><td>A2 design.md (onboard command, launch table, trust file, harness
     install, kata grants); A1 design.md (attempts per workspace, absolute paths, Documents base)</td></tr>
 </table>
@@ -147,17 +149,9 @@ cli-self-update (+ katalog-dev, Open 9) ──► A3   (A3's uninstall names kat
 <div class="open">
 <h2>Open, and who settles it</h2>
 <table>
-  <tr><th>Open question (index Open list)</th><th>Settled by</th></tr>
-  <tr><td>1 <code>setup</code> vs <code>onboard</code></td><td>A2</td></tr>
-  <tr><td>2 default base</td><td>A1</td></tr>
-  <tr><td>3 host dir rule</td><td>A1</td></tr>
-  <tr><td>4 <code>kata clone</code></td><td>A1 (reserve) or a later change</td></tr>
-  <tr><td>5 <code>layout adopt</code></td><td>A1</td></tr>
-  <tr><td>6 Claude Code folder trust</td><td>A2</td></tr>
-  <tr><td>7 permission list</td><td>A2</td></tr>
-  <tr><td>8 first message</td><td>A2</td></tr>
-  <tr><td>9 <code>katalog-dev</code></td><td><code>cli-self-update</code> (amended) before A3</td></tr>
-  <tr><td>10 daily command name</td><td>A2</td></tr>
+  <tr><th>Question</th><th>State</th></tr>
+  <tr><td>1–8, 10</td><td>Settled by the owner on 2026-11-29 and applied in A1/A2 (see the index).</td></tr>
+  <tr><td>9 <code>katalog-dev</code> binary for dev builds</td><td>Owner: fold into <code>cli-self-update</code>. That change is not amended yet; until it is, § 10.3 is the one part of this proposal no change carries, so the proposal stays out of <code>archive/</code>.</td></tr>
 </table>
 </div>
 </main>
