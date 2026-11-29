@@ -6,13 +6,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"gitlab.rand0m.me/share/katalog/backend/internal/db/dbtest"
 	"gitlab.rand0m.me/share/katalog/backend/internal/events"
 	"gitlab.rand0m.me/share/katalog/backend/internal/instance"
 	"gitlab.rand0m.me/share/katalog/backend/internal/mail/mailtest"
@@ -394,11 +394,10 @@ type watcher struct {
 }
 
 // watch starts a hub on the test database, subscribes the users and waits until it listens (it
-// sends each existing subscription a Resync then). LISTEN/NOTIFY channels are per database, so
-// parallel tests share the channel: assert on your own users only.
+// sends each existing subscription a Resync then). Assert on your own users only.
 func watch(t *testing.T, s *Service, users ...uuid.UUID) []*watcher {
 	t.Helper()
-	h := events.NewHub(os.Getenv("KATALOG_TEST_DATABASE_URL"), slog.New(slog.DiscardHandler))
+	h := events.NewHub(dbtest.URL(t, s.DB), slog.New(slog.DiscardHandler))
 	var ws []*watcher
 	for _, u := range users {
 		ws = append(ws, &watcher{t: t, s: s, user: u, sub: h.Subscribe(u)})

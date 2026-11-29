@@ -17,7 +17,7 @@ import (
 // resolve the notification once.
 func TestSweepExpires(t *testing.T) {
 	f := newFixture(t)
-	f.s.hub = startHub(t)
+	f.s.hub = startHub(t, f.db)
 	id := f.create(t, f.bob, claudeCode, `"attempt":"`+f.bobAttempt.String()+`"`)
 	keep := f.create(t, f.bob, claudeCode, "")
 	sub := f.s.hub.Subscribe(f.bob.ID)

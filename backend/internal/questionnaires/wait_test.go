@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"gitlab.rand0m.me/share/katalog/backend/internal/db/dbtest"
 	"gitlab.rand0m.me/share/katalog/backend/internal/events"
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/oauth"
@@ -75,7 +75,7 @@ func pending(t *testing.T, c <-chan res, d time.Duration) {
 
 func TestWaitImmediate(t *testing.T) {
 	f := newFixture(t)
-	f.s.hub = startHub(t)
+	f.s.hub = startHub(t, f.db)
 	id := f.create(t, f.bob, claudeCode, "")
 
 	// wait=0 and no wait answer the current state at once.
@@ -111,8 +111,8 @@ func TestWaitImmediate(t *testing.T) {
 // The wait sits on process A; drafts and the submit go through process B with its own hub.
 func TestWaitAcrossProcesses(t *testing.T) {
 	f := newFixture(t)
-	a := New(f.db, startHub(t), repos.New(f.db, repos.Config{}), publicURL)
-	b := New(f.db, startHub(t), repos.New(f.db, repos.Config{}), publicURL)
+	a := New(f.db, startHub(t, f.db), repos.New(f.db, repos.Config{}), publicURL)
+	b := New(f.db, startHub(t, f.db), repos.New(f.db, repos.Config{}), publicURL)
 	id := f.create(t, f.bob, claudeCode, "")
 
 	c := waitAsync(t, t.Context(), a, f.bob, claudeCode, id, 50)
@@ -140,7 +140,7 @@ func TestWaitAcrossProcesses(t *testing.T) {
 
 func TestWaitExpires(t *testing.T) {
 	f := newFixture(t)
-	f.s.hub = startHub(t)
+	f.s.hub = startHub(t, f.db)
 	id := f.create(t, f.bob, claudeCode, "")
 	f.exec(t, `UPDATE questionnaires SET expires_at = now() + interval '1500 milliseconds' WHERE id = ?`, id)
 	start := time.Now()
@@ -157,7 +157,7 @@ func TestWaitExpires(t *testing.T) {
 // was lost still ends it.
 func TestWaitResync(t *testing.T) {
 	f := newFixture(t)
-	u, err := url.Parse(os.Getenv("KATALOG_TEST_DATABASE_URL"))
+	u, err := url.Parse(dbtest.URL(t, f.db))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestWaitResync(t *testing.T) {
 
 func TestWaitEndsOnShutdown(t *testing.T) {
 	f := newFixture(t)
-	f.s.hub = startHub(t)
+	f.s.hub = startHub(t, f.db)
 	id := f.create(t, f.bob, claudeCode, "")
 	c := waitAsync(t, t.Context(), f.s, f.bob, claudeCode, id, 50)
 	waiting(t, f.s, f.bob, 1)
@@ -206,7 +206,7 @@ func TestWaitEndsOnShutdown(t *testing.T) {
 
 func TestWaitLimitAndDisconnect(t *testing.T) {
 	f := newFixture(t)
-	f.s.hub = startHub(t)
+	f.s.hub = startHub(t, f.db)
 	id := f.create(t, f.bob, claudeCode, "")
 	ctx, cancel := context.WithCancel(t.Context())
 	var waits []<-chan res

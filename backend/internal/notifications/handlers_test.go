@@ -112,7 +112,7 @@ func TestReadingAndMarking(t *testing.T) {
 			t.Errorf("mark all %s: %d, want 400", body, c)
 		}
 	}
-	sub := subscribe(t, f.alice)
+	sub := subscribe(t, f.db, f.alice)
 	if f.call(t, f.alice, "PATCH", "/api/v1/me/notifications", `{"read":true}`, &u); u.Unread != 0 {
 		t.Fatalf("mark all: %+v", u)
 	}

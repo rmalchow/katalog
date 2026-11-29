@@ -78,13 +78,13 @@ func TestInstanceSettingsExists(t *testing.T) {
 	}
 }
 
-func TestSchemaNameFitsLimit(t *testing.T) {
-	got := dbtest.SchemaName("TestEnsureSeeded/keeps stored " + string(make([]byte, 100)))
+func TestDatabaseNameFitsLimit(t *testing.T) {
+	got := dbtest.DatabaseName("TestEnsureSeeded/keeps stored " + string(make([]byte, 100)))
 	if len(got) > 63 {
 		t.Fatalf("len(%q) = %d, want <= 63", got, len(got))
 	}
-	if a, b := dbtest.SchemaName("TestX"), dbtest.SchemaName("TestX"); a == b {
-		t.Fatalf("schema names not unique: %q", a)
+	if a, b := dbtest.DatabaseName("TestX"), dbtest.DatabaseName("TestX"); a == b {
+		t.Fatalf("database names not unique: %q", a)
 	}
 }
 

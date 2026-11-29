@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -99,9 +98,9 @@ func (f *fixture) setPref(t *testing.T, u *identity.User, inbox, email bool) {
 }
 
 // subscribe returns a subscription of u on a running hub, after it listens.
-func subscribe(t *testing.T, u *identity.User) *events.Sub {
+func subscribe(t *testing.T, gdb *gorm.DB, u *identity.User) *events.Sub {
 	t.Helper()
-	h := events.NewHub(os.Getenv("KATALOG_TEST_DATABASE_URL"), slog.New(slog.DiscardHandler))
+	h := events.NewHub(dbtest.URL(t, gdb), slog.New(slog.DiscardHandler))
 	sub := h.Subscribe(u.ID)
 	t.Cleanup(sub.Close)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -127,7 +126,7 @@ func recv(t *testing.T, s *events.Sub) events.Delivery {
 
 func TestNotify(t *testing.T) {
 	f := newFixture(t)
-	sub := subscribe(t, f.alice)
+	sub := subscribe(t, f.db, f.alice)
 
 	// bob is the actor, carl is disabled: only alice gets one, with an event.
 	f.notify(t, "", f.alice, f.bob, f.carl)
@@ -216,7 +215,7 @@ func TestRenderFollowsRename(t *testing.T) {
 func TestResolveAndDeleteKey(t *testing.T) {
 	f := newFixture(t)
 	f.setPref(t, f.alice, true, true) // inbox and email: the email is pending
-	sub := subscribe(t, f.alice)
+	sub := subscribe(t, f.db, f.alice)
 	f.notify(t, "q1", f.alice)
 	f.notify(t, "q2", f.alice)
 	var id uuid.UUID

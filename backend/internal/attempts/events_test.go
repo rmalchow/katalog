@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"gitlab.rand0m.me/share/katalog/backend/internal/db/dbtest"
 	"gitlab.rand0m.me/share/katalog/backend/internal/events"
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/katas"
@@ -20,7 +20,7 @@ import (
 // subscribe returns subscriptions of users on a running hub, after it listens (Resync consumed).
 func (f *fixture) subscribe(t *testing.T, users ...*identity.User) []*events.Sub {
 	t.Helper()
-	h := events.NewHub(os.Getenv("KATALOG_TEST_DATABASE_URL"), slog.New(slog.DiscardHandler))
+	h := events.NewHub(dbtest.URL(t, f.s.DB), slog.New(slog.DiscardHandler))
 	var subs []*events.Sub
 	for _, u := range users {
 		sub := h.Subscribe(u.ID)

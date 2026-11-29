@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -177,9 +176,9 @@ func (f *fixture) pastExpiry(t *testing.T, id string) {
 }
 
 // startHub runs a hub on the test database until the test ends and waits until it listens.
-func startHub(t *testing.T) *events.Hub {
+func startHub(t *testing.T, gdb *gorm.DB) *events.Hub {
 	t.Helper()
-	h := events.NewHub(os.Getenv("KATALOG_TEST_DATABASE_URL"), slog.New(slog.DiscardHandler))
+	h := events.NewHub(dbtest.URL(t, gdb), slog.New(slog.DiscardHandler))
 	probe := h.Subscribe(uuid.New())
 	defer probe.Close()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -270,7 +269,7 @@ func (f *fixture) notification(t *testing.T, u *identity.User, id string) notifi
 
 func TestEventsOfEachStateChange(t *testing.T) {
 	f := newFixture(t)
-	f.s.hub = startHub(t)
+	f.s.hub = startHub(t, f.db)
 	bobSub, aliceSub := f.s.hub.Subscribe(f.bob.ID), f.s.hub.Subscribe(f.alice.ID)
 	defer bobSub.Close()
 	defer aliceSub.Close()
@@ -345,7 +344,7 @@ func TestEventsOfEachStateChange(t *testing.T) {
 
 func TestInboxNotification(t *testing.T) {
 	f := newFixture(t)
-	f.s.hub = startHub(t)
+	f.s.hub = startHub(t, f.db)
 	sub := f.s.hub.Subscribe(f.bob.ID)
 	defer sub.Close()
 

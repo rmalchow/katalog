@@ -7,13 +7,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"gitlab.rand0m.me/share/katalog/backend/internal/db/dbtest"
 	"gitlab.rand0m.me/share/katalog/backend/internal/events"
 )
 
@@ -282,7 +282,7 @@ func TestMePasswordEndsOtherStreams(t *testing.T) {
 	u := createUser(t, s, "a@example.com", withPassword("old password 123"))
 	own, other := signedInClient(t, s, u), signedInClient(t, s, u)
 
-	hub := events.NewHub(os.Getenv("KATALOG_TEST_DATABASE_URL"), slog.New(slog.DiscardHandler))
+	hub := events.NewHub(dbtest.URL(t, s.DB), slog.New(slog.DiscardHandler))
 	probe := hub.Subscribe(uuid.New())
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})

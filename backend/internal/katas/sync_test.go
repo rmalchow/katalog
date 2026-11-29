@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"github.com/google/uuid"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -15,6 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/db/dbtest"
 	"gitlab.rand0m.me/share/katalog/backend/internal/events"
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/manifest"
@@ -245,7 +247,7 @@ func TestSyncPublishesVersionEvent(t *testing.T) {
 	s, f := newTestService(t)
 	alice, r := newKata(t, s)
 	bob := createUser(t, s.DB, "bob", identity.RoleUser)
-	h := events.NewHub(os.Getenv("KATALOG_TEST_DATABASE_URL"), slog.New(slog.DiscardHandler))
+	h := events.NewHub(dbtest.URL(t, s.DB), slog.New(slog.DiscardHandler))
 	sa, sb := h.Subscribe(alice.ID), h.Subscribe(bob.ID)
 	defer sa.Close()
 	defer sb.Close()
