@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -23,14 +21,11 @@ type fakeAS struct {
 	mu sync.Mutex
 	// knobs
 	issuer   string // metadata issuer; default the server URL
-	deny     bool   // authorize answers error=access_denied
-	wrongIss bool   // authorize answers with another iss
-	device   bool   // metadata names the device authorization endpoint
+	noDevice bool   // metadata names no device authorization endpoint
 	// deviceAnswers are the device-code polls' error codes in order; once used up, polls succeed
 	deviceAnswers []string
 	deviceExpires int // expires_in of the device authorization; default 600
 	// state
-	codes   map[string]fakeCode
 	access  map[string]fakeGrant // access token → grant
 	refresh map[string]fakeGrant // refresh token → grant
 	used    map[string]fakeGrant // refresh tokens already presented
@@ -44,18 +39,16 @@ type fakeAS struct {
 	revocations              []url.Values
 }
 
-type fakeCode struct{ challenge, redirect string }
 type fakeGrant struct {
 	id      string
 	expires time.Time
 }
 
 func newFakeAS(t *testing.T) *fakeAS {
-	f := &fakeAS{t: t, codes: map[string]fakeCode{}, access: map[string]fakeGrant{}, refresh: map[string]fakeGrant{},
+	f := &fakeAS{t: t, access: map[string]fakeGrant{}, refresh: map[string]fakeGrant{},
 		used: map[string]fakeGrant{}, revoked: map[string]bool{}, pats: map[string]tokenInfo{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/oauth-authorization-server", f.metadata)
-	mux.HandleFunc("GET /oauth/authorize", f.authorize)
 	mux.HandleFunc("POST /oauth/token", f.token)
 	mux.HandleFunc("POST /oauth/device_authorization", f.deviceAuthorization)
 	mux.HandleFunc("POST /oauth/revoke", f.revoke)
@@ -68,7 +61,7 @@ func newFakeAS(t *testing.T) *fakeAS {
 
 func (f *fakeAS) metadata(w http.ResponseWriter, _ *http.Request) {
 	f.mu.Lock()
-	iss, device := f.issuer, f.device
+	iss, device := f.issuer, !f.noDevice
 	f.mu.Unlock()
 	if iss == "" {
 		iss = f.URL
@@ -104,38 +97,6 @@ func (f *fakeAS) deviceAuthorization(w http.ResponseWriter, r *http.Request) {
 		"expires_in": exp, "interval": 1})
 }
 
-func (f *fakeAS) authorize(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	ru, err := url.Parse(q.Get("redirect_uri"))
-	switch {
-	case q.Get("client_id") != "katalog-cli", err != nil, ru.Scheme != "http", ru.Hostname() != "127.0.0.1", ru.Path != "/callback":
-		http.Error(w, "bad client or redirect_uri", 400)
-		return
-	case q.Get("response_type") != "code", q.Get("code_challenge_method") != "S256", len(q.Get("code_challenge")) != 43,
-		q.Get("resource") != f.URL+"/api", q.Get("scope") != "katalog git:write", q.Get("state") == "":
-		f.t.Errorf("bad authorization request: %s", r.URL.RawQuery)
-		http.Error(w, "bad request", 400)
-		return
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	back := url.Values{"state": {q.Get("state")}, "iss": {f.URL}}
-	if f.wrongIss {
-		back.Set("iss", "https://evil.example")
-	}
-	if f.deny {
-		back.Set("error", "access_denied")
-		back.Set("error_description", "the user denied the request")
-	} else {
-		f.n++
-		code := fmt.Sprintf("code%d", f.n)
-		f.codes[code] = fakeCode{q.Get("code_challenge"), q.Get("redirect_uri")}
-		back.Set("code", code)
-	}
-	ru.RawQuery = back.Encode()
-	http.Redirect(w, r, ru.String(), http.StatusFound)
-}
-
 func (f *fakeAS) token(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -149,16 +110,6 @@ func (f *fakeAS) token(w http.ResponseWriter, r *http.Request) {
 	}
 	var grant string
 	switch p.Get("grant_type") {
-	case "authorization_code":
-		c, ok := f.codes[p.Get("code")]
-		delete(f.codes, p.Get("code"))
-		sum := sha256.Sum256([]byte(p.Get("code_verifier")))
-		if !ok || c.redirect != p.Get("redirect_uri") || base64.RawURLEncoding.EncodeToString(sum[:]) != c.challenge {
-			oauthErr("invalid_grant")
-			return
-		}
-		f.n++
-		grant = fmt.Sprintf("grant%d", f.n)
 	case "urn:ietf:params:oauth:grant-type:device_code":
 		f.polls = append(f.polls, time.Now())
 		if p.Get("device_code") != "katalog_dc_test" {
