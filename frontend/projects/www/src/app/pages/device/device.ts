@@ -4,7 +4,7 @@ import { Action, ApiClient, ApiError, Field, Notice, Page, Props, Section, Sessi
 
 type State = 'enter' | 'confirm' | 'done' | 'problem';
 
-// design.md Decisions 8 and 9 (one-step-setup): the page that approves a `katalog login --device` request.
+// design.md Decisions 8 and 9 (one-step-setup): the page that approves a `katalog login` code (device grant).
 @Component({
   selector: 'kt-device-page',
   imports: [FormsModule, Action, Field, Notice, Page, Props, Section],
