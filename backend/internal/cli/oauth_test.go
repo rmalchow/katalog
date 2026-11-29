@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,17 +26,9 @@ func authEnv(t *testing.T) (Env, string) {
 	}}, dir
 }
 
-// follow is the test browser: it follows the authorization URL into the CLI's listener.
+// follow is the test browser: the fake AS approves device codes by itself, so it opens nothing.
 func follow(t *testing.T) func(string) error {
-	return func(u string) error {
-		resp, err := http.Get(u)
-		if err != nil {
-			t.Errorf("browser: %v", err)
-			return err
-		}
-		resp.Body.Close()
-		return nil
-	}
+	return func(string) error { return nil }
 }
 
 func loadEntry(t *testing.T, dir, inst string) *entry {
@@ -60,8 +51,8 @@ func TestLoginSuccess(t *testing.T) {
 	if !strings.HasPrefix(out, "Logged in to "+as.URL+" as bob.\n") || !strings.Contains(out, "katalog setup-git") {
 		t.Errorf("stdout %q", out)
 	}
-	if !strings.Contains(errOut, "/oauth/authorize?") || !strings.Contains(errOut, "resource=") {
-		t.Errorf("URL not printed to stderr: %q", errOut)
+	if !strings.Contains(errOut, as.URL+"/device") || strings.Contains(errOut, "/oauth/authorize") {
+		t.Errorf("device URL not printed to stderr: %q", errOut)
 	}
 	fi, err := os.Stat(filepath.Join(dir, credentialsFile))
 	if err != nil || fi.Mode().Perm() != 0o600 {
@@ -88,60 +79,6 @@ func TestLoginIssuerMismatch(t *testing.T) {
 	}
 	if loadEntry(t, dir, as.URL) != nil {
 		t.Error("stored something")
-	}
-}
-
-func TestLoginFailures(t *testing.T) {
-	for name, knob := range map[string]func(*fakeAS){
-		"denied":    func(f *fakeAS) { f.deny = true },
-		"wrong iss": func(f *fakeAS) { f.wrongIss = true },
-	} {
-		t.Run(name, func(t *testing.T) {
-			as := newFakeAS(t)
-			as.set(knob)
-			env, dir := authEnv(t)
-			env.Browser = follow(t)
-			out, errOut, code := run(t, env, "login", "--instance", as.URL, "--json")
-			if code != 3 || !strings.Contains(out, `"code":"login_failed"`) {
-				t.Errorf("exit %d: %s %s", code, out, errOut)
-			}
-			if loadEntry(t, dir, as.URL) != nil {
-				t.Error("stored something")
-			}
-		})
-	}
-}
-
-func TestLoginTimeout(t *testing.T) {
-	old := loginTimeout
-	loginTimeout = 100 * time.Millisecond
-	t.Cleanup(func() { loginTimeout = old })
-	as := newFakeAS(t)
-	env, _ := authEnv(t)
-	env.Browser = func(string) error { return nil } // the user never comes back
-	_, errOut, code := run(t, env, "login", "--instance", as.URL)
-	if code != 3 || !strings.Contains(errOut, "no answer from the browser") {
-		t.Errorf("exit %d: %s", code, errOut)
-	}
-}
-
-func TestLoginStrayCallbackIgnored(t *testing.T) {
-	as := newFakeAS(t)
-	env, _ := authEnv(t)
-	env.Browser = func(u string) error {
-		au, _ := url.Parse(u)
-		stray := au.Query().Get("redirect_uri") + "?state=wrong&code=stolen&iss=" + url.QueryEscape(as.URL)
-		resp, err := http.Get(stray)
-		if err != nil || resp.StatusCode != 400 || resp.Header.Get("Content-Security-Policy") != "default-src 'none'" {
-			t.Errorf("stray callback: %v %v", resp, err)
-		}
-		if resp != nil {
-			resp.Body.Close()
-		}
-		return follow(t)(u)
-	}
-	if _, errOut, code := run(t, env, "login", "--instance", as.URL); code != 0 {
-		t.Fatalf("exit %d: %s", code, errOut)
 	}
 }
 
@@ -324,9 +261,10 @@ func deviceEnv(t *testing.T, vars map[string]string) (env Env, dir string, opene
 func TestDeviceLogin(t *testing.T) {
 	t.Parallel()
 	as := newFakeAS(t)
-	as.set(func(f *fakeAS) { f.device, f.deviceAnswers = true, []string{"authorization_pending", "slow_down"} })
-	env, dir, opened := deviceEnv(t, nil)
-	out, errOut, code := run(t, env, "login", "--device", "--instance", as.URL)
+	as.set(func(f *fakeAS) { f.deviceAnswers = []string{"authorization_pending", "slow_down"} })
+	// SSH_CONNECTION and DISPLAY no longer choose anything: a plain login always shows a code.
+	env, dir, opened := deviceEnv(t, map[string]string{"SSH_CONNECTION": "10.0.0.2 51000 10.0.0.1 22", "DISPLAY": ":0"})
+	out, errOut, code := run(t, env, "login", "--instance", as.URL)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
@@ -362,7 +300,7 @@ func TestDeviceLoginFailures(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			as := newFakeAS(t)
-			as.set(func(f *fakeAS) { f.device = true; knob(f) })
+			as.set(knob)
 			env, dir, opened := deviceEnv(t, nil)
 			out, errOut, code := run(t, env, "login", "--device", "--no-browser", "--json", "--instance", as.URL)
 			if code != 3 || !strings.Contains(out, `"code":"login_failed"`) {
@@ -380,10 +318,11 @@ func TestDeviceLoginFailures(t *testing.T) {
 
 func TestDeviceLoginUnsupported(t *testing.T) {
 	t.Parallel()
-	as := newFakeAS(t) // no device endpoint
+	as := newFakeAS(t)
+	as.set(func(f *fakeAS) { f.noDevice = true })
 	env, _, _ := deviceEnv(t, nil)
-	_, errOut, code := run(t, env, "login", "--device", "--instance", as.URL)
-	if code != 1 || !strings.Contains(errOut, "device_unsupported") {
+	_, errOut, code := run(t, env, "login", "--instance", as.URL)
+	if code != 1 || !strings.Contains(errOut, "device_unsupported") || !strings.Contains(errOut, "--with-token") {
 		t.Errorf("exit %d: %s", code, errOut)
 	}
 	if _, _, code := run(t, env, "login", "--device", "--with-token", "--instance", as.URL); code != 2 {
@@ -391,42 +330,15 @@ func TestDeviceLoginUnsupported(t *testing.T) {
 	}
 }
 
-func TestLoginOverSSH(t *testing.T) {
+func TestLoginDeviceFlagIsNoOp(t *testing.T) {
 	t.Parallel()
 	as := newFakeAS(t)
-	as.set(func(f *fakeAS) { f.device = true })
-	env, _, _ := deviceEnv(t, map[string]string{"SSH_CONNECTION": "10.0.0.2 51000 10.0.0.1 22", "DISPLAY": ":0"})
-	out, errOut, code := run(t, env, "login", "--instance", as.URL)
-	if code != 0 || !strings.HasPrefix(out, "Logged in to "+as.URL+" as bob.") {
+	env, dir, opened := deviceEnv(t, nil)
+	out, errOut, code := run(t, env, "login", "--device", "--instance", as.URL)
+	if code != 0 || !strings.HasPrefix(out, "Logged in to "+as.URL+" as bob.\n") {
 		t.Fatalf("exit %d: %s %s", code, out, errOut)
 	}
-	if !strings.Contains(errOut, "(SSH session)") || strings.Contains(errOut, "/oauth/authorize") {
-		t.Errorf("stderr %q", errOut)
-	}
-}
-
-func TestChooseFlow(t *testing.T) {
-	device := &metadata{DeviceEndpoint: "https://x/oauth/device_authorization"}
-	for _, tc := range []struct {
-		name   string
-		vars   map[string]string
-		goos   string
-		md     *metadata
-		device bool
-	}{
-		{"desktop", map[string]string{"DISPLAY": ":0"}, "linux", device, false},
-		{"wayland", map[string]string{"WAYLAND_DISPLAY": "wayland-0"}, "linux", device, false},
-		{"mac", nil, "darwin", device, false},
-		{"ssh", map[string]string{"SSH_CONNECTION": "a", "DISPLAY": ":0"}, "linux", device, true},
-		{"ssh tty", map[string]string{"SSH_TTY": "/dev/pts/1"}, "darwin", device, true},
-		{"wsl", map[string]string{"WSL_DISTRO_NAME": "Ubuntu", "DISPLAY": ":0"}, "linux", device, true},
-		{"no display", nil, "linux", device, true},
-		{"no display bsd", nil, "freebsd", device, true},
-		{"no device endpoint", map[string]string{"SSH_CONNECTION": "a"}, "linux", &metadata{}, false},
-	} {
-		got := chooseFlow(func(k string) string { return tc.vars[k] }, tc.goos, tc.md)
-		if (got != "") != tc.device {
-			t.Errorf("%s: %q", tc.name, got)
-		}
+	if len(*opened) != 1 || (*opened)[0] != as.URL+"/device?user_code=WDJB-MJHT" || loadEntry(t, dir, as.URL) == nil {
+		t.Errorf("opened %v", *opened)
 	}
 }

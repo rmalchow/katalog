@@ -6,18 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
-
-	"golang.org/x/oauth2"
 )
 
 func init() {
-	commands["login"] = command{run: runLogin, usage: "\tlog in through the browser, with a code (--device), or --with-token from stdin"}
+	commands["login"] = command{run: runLogin, usage: "\tlog in with a code confirmed in any browser, or --with-token from stdin"}
 	commands["logout"] = command{run: runLogout, usage: "\tforget the login and revoke it on the server"}
 	commands["whoami"] = command{run: runWhoami, usage: "\tshow who you are logged in as"}
 }
@@ -39,7 +35,7 @@ func runLogin(c *ctx, args []string) error {
 	fs := newFlags(c, "login")
 	noBrowser := fs.Bool("no-browser", false, "print the URL instead of opening a browser")
 	withToken := fs.Bool("with-token", false, "read a personal access token from stdin instead")
-	device := fs.Bool("device", false, "log in by confirming a code in any browser (for SSH, containers, WSL)")
+	device := fs.Bool("device", false, "accepted for compatibility: logging in with a code is the default")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -98,28 +94,7 @@ func runLogin(c *ctx, args []string) error {
 			return err
 		}
 	} else {
-		reason := ""
-		if !*device {
-			reason = chooseFlow(c.Getenv, runtime.GOOS, md)
-		}
-		var ln net.Listener
-		if !*device && reason == "" {
-			if ln, err = listenLoopback(); err != nil {
-				if md.DeviceEndpoint == "" {
-					return failErr("error", "cannot listen on 127.0.0.1: %s", err.Error())
-				}
-				reason = "Cannot open a local port for the browser login; logging in with a code instead."
-			}
-		}
-		if reason != "" {
-			fmt.Fprintln(c.Stderr, reason)
-		}
-		var tok *oauth2.Token
-		if ln != nil {
-			tok, err = browserLogin(c, inst, md, ln, *noBrowser, loginTimeout)
-		} else {
-			tok, err = deviceLogin(c, inst, md, *noBrowser)
-		}
+		tok, err := deviceLogin(c, inst, md, *noBrowser)
 		if err != nil {
 			return err
 		}
@@ -146,26 +121,6 @@ func runLogin(c *ctx, args []string) error {
 		fmt.Fprintln(c.Stdout, hint)
 	}
 	return nil
-}
-
-// chooseFlow decides, for a plain katalog login, whether a local browser can complete the
-// loopback login (one-step-setup design.md Decision 10). It returns "" for the browser login, or
-// the line explaining why the device login is used instead; never the latter when the instance
-// has no device endpoint.
-func chooseFlow(getenv func(string) string, goos string, md *metadata) string {
-	if md.DeviceEndpoint == "" {
-		return ""
-	}
-	switch {
-	case getenv("SSH_CONNECTION") != "" || getenv("SSH_TTY") != "":
-		return "No local browser (SSH session); logging in with a code instead."
-	case getenv("WSL_DISTRO_NAME") != "":
-		return "Running under WSL, where the browser may not reach this login; logging in with a code instead."
-	case slices.Contains([]string{"linux", "freebsd", "openbsd", "netbsd", "dragonfly"}, goos) &&
-		getenv("DISPLAY") == "" && getenv("WAYLAND_DISPLAY") == "":
-		return "No local browser (no graphical display); logging in with a code instead."
-	}
-	return ""
 }
 
 func expiresText(t time.Time) string {

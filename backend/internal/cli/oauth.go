@@ -2,13 +2,10 @@ package cli
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -24,8 +21,6 @@ var (
 	// tokenHTTP is for token, revocation and metadata requests (design.md Decision 17): 15 s stays
 	// below the 30 s after which another process takes the credentials lock over.
 	tokenHTTP = &http.Client{Timeout: 15 * time.Second}
-	// loginTimeout is how long login waits for the browser; tests shorten it.
-	loginTimeout = 5 * time.Minute
 )
 
 // metadata is the part of the RFC 8414 document the CLI reads.
@@ -83,99 +78,14 @@ func tokenCtx(ctx context.Context) context.Context {
 	return context.WithValue(ctx, oauth2.HTTPClient, tokenHTTP)
 }
 
-// browserLogin runs the authorization code flow with PKCE over a loopback redirect (design.md
-// Decision 6) and returns the exchanged token. ln is the loopback listener (listenLoopback); it is
-// closed when the login ends.
-func browserLogin(c *ctx, instance string, md *metadata, ln net.Listener, noBrowser bool, timeout time.Duration) (*oauth2.Token, error) {
-	cfg := oauthConfig(md, fmt.Sprintf("http://127.0.0.1:%d/callback", ln.Addr().(*net.TCPAddr).Port))
-	verifier, state := oauth2.GenerateVerifier(), rand.Text()
-	authURL := cfg.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier),
-		oauth2.SetAuthURLParam("resource", instance+"/api"))
-
-	type result struct {
-		code string
-		err  error
-	}
-	done := make(chan result, 1)
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /callback", func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		if q.Get("state") != state { // a stray request must not abort a login it cannot complete
-			callbackPage(w, http.StatusBadRequest, "This is not the login katalog is waiting for.")
-			return
-		}
-		var res result
-		switch iss := q.Get("iss"); {
-		case iss != md.Issuer && (iss != "" || md.IssParameterSupported):
-			res.err = loginErr("login_failed", "the login answer came from %q, not from %s", iss, md.Issuer)
-		case q.Get("error") == "access_denied":
-			res.err = loginErr("login_failed", "the login was denied in the browser")
-		case q.Get("error") != "":
-			res.err = loginErr("login_failed", "the login failed: %s", strings.TrimSpace(q.Get("error")+": "+q.Get("error_description")))
-		case q.Get("code") == "":
-			res.err = loginErr("login_failed", "the login answer carried no code")
-		default:
-			res.code = q.Get("code")
-		}
-		if res.err != nil {
-			callbackPage(w, http.StatusBadRequest, "Login failed: "+res.err.Error()+".")
-		} else {
-			callbackPage(w, http.StatusOK, "Logged in to Katalog.")
-		}
-		select {
-		case done <- res:
-		default: // a second answer with our state: the first one decides
-		}
-	})
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	go srv.Serve(ln)
-	defer func() { // let the page reach the browser, then stop listening
-		sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		srv.Shutdown(sctx)
-	}()
-
-	if noBrowser {
-		fmt.Fprintf(c.Stderr, "To log in to %s, open this URL in a browser on this computer:\n", instance)
-	} else {
-		fmt.Fprintf(c.Stderr, "Opening your browser to log in to %s.\nIf it does not open, visit this URL on this computer:\n", instance)
-	}
-	fmt.Fprintf(c.Stderr, "\n  %s\n\nWaiting for the browser (Ctrl-C to cancel)...\n", authURL)
-	if !noBrowser && c.Browser != nil {
-		_ = c.Browser(authURL) // errors ignored: the URL is printed
-	}
-
-	var res result
-	select {
-	case res = <-done:
-	case <-time.After(timeout):
-		return nil, loginErr("login_failed", "no answer from the browser within %s", timeout)
-	case <-c.Ctx.Done():
-		return nil, c.Ctx.Err()
-	}
-	if res.err != nil {
-		return nil, res.err
-	}
-	tok, err := cfg.Exchange(tokenCtx(c.Ctx), res.code, oauth2.VerifierOption(verifier))
-	if err != nil {
-		return nil, tokenErr(c.Ctx, instance, err)
-	}
-	return tok, nil
-}
-
-// listenLoopback opens the browser login's callback port.
-func listenLoopback() (net.Listener, error) {
-	return net.Listen("tcp", "127.0.0.1:0") // never "localhost": the AS compares the host exactly
-}
-
 // deviceLogin runs the device authorization grant (RFC 8628, one-step-setup design.md Decision 10):
 // it prints the verification URI and the user code to stderr, opens the complete URI unless
 // noBrowser, and polls until the code is approved, denied or expired. Callers finish with
-// completeLogin, as after browserLogin.
+// completeLogin.
 func deviceLogin(c *ctx, instance string, md *metadata, noBrowser bool) (*oauth2.Token, error) {
 	if md.DeviceEndpoint == "" {
 		return nil, failErr("device_unsupported", "%s does not support logging in with a code (device_unsupported)", instance).
-			withHint("run katalog login without --device on a computer with a browser")
+			withHint("log in with a personal access token: katalog login --with-token")
 	}
 	cfg := oauthConfig(md, "")
 	da, err := cfg.DeviceAuth(tokenCtx(c.Ctx), oauth2.SetAuthURLParam("resource", instance+"/api"))
@@ -214,7 +124,7 @@ func deviceLogin(c *ctx, instance string, md *metadata, noBrowser bool) (*oauth2
 	return nil, tokenErr(c.Ctx, instance, err)
 }
 
-// completeLogin finishes a browser or device login: it reads the handle, stores the tokens for
+// completeLogin finishes a device login: it reads the handle, stores the tokens for
 // instance (making it current) and revokes the refresh token they replace.
 func completeLogin(c *ctx, dir, instance string, md *metadata, tok *oauth2.Token) (*entry, error) {
 	e := entryFromToken(tok)
@@ -236,18 +146,6 @@ func tokenErr(ctx context.Context, instance string, err error) error {
 		return ctx.Err()
 	}
 	return unreachableErr("cannot get a token from %s: %s", instance, err.Error())
-}
-
-// callbackPage is the tiny page the browser shows after the redirect: no links, no scripts,
-// nothing that could leak the code through a referrer.
-func callbackPage(w http.ResponseWriter, status int, msg string) {
-	h := w.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Security-Policy", "default-src 'none'")
-	h.Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	fmt.Fprintf(w, "<!doctype html><html><head><meta charset=\"utf-8\"><title>katalog</title></head>"+
-		"<body><p>%s</p><p>You can close this tab.</p></body></html>\n", html.EscapeString(msg))
 }
 
 // entryFromToken turns a token answer into a stored OAuth entry (handle filled by the caller).

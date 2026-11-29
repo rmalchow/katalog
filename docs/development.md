@@ -118,11 +118,13 @@ because the file provider does not interpolate `${BASE_DOMAIN}` and labels do.
 |---|---|---|
 | `www.$BASE_DOMAIN` | `/api…` | api |
 | `www.$BASE_DOMAIN` | `/oauth/…`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/…` | api (OAuth; `www.` only, the issuer) |
+| `www.$BASE_DOMAIN` | `/k/…` | api (short kata links, redirect to the kata page) |
 | `www.$BASE_DOMAIN` | `/mcp…` | mcp |
 | `www.$BASE_DOMAIN` | `/git/…` | git |
 | `www.$BASE_DOMAIN` | everything else | ui |
 | `admin.$BASE_DOMAIN` | `/api…` | api (admin endpoints check the role) |
 | `admin.$BASE_DOMAIN` | everything else | admin-ui |
+| `www.katalog.localhost`, `admin.katalog.localhost` | as `www.`/`admin.` above | the same (browser automation, below) |
 | `mail.$BASE_DOMAIN` | | mailpit |
 | `dex.$BASE_DOMAIN` | | dex |
 | `$BASE_DOMAIN` | | redirect to `www.` |
@@ -182,6 +184,32 @@ and Dex login ends in `idp_unavailable`; password login is unaffected.
 Dex has no `${VAR}` expansion of its own: the image entrypoint renders `dex/config.yaml` as a
 gomplate template (`{{ getenv "BASE_DOMAIN" }}`), which is why compose mounts it as `config.yaml.tpl`.
 
+### The stack on `katalog.localhost` (browser automation)
+
+Automated browser sessions (Playwright, agents driving a browser) run on `*.localhost` only. Every
+www/admin router above also matches `www.katalog.localhost` and `admin.katalog.localhost`; Chromium
+resolves those to 127.0.0.1 without DNS. Traefik serves its default self-signed certificate there,
+so the browser must ignore certificate errors (Playwright: `ignoreHTTPSErrors`).
+
+- `KATALOG_EXTRA_ORIGINS=https://www.katalog.localhost,https://admin.katalog.localhost` (api only):
+  further origins sign-in may return to. A request on a host outside `KATALOG_COOKIE_DOMAIN` gets a
+  host-only session cookie, so signing in on `www.katalog.localhost` works; it does not sign the
+  browser in on `admin.katalog.localhost` (the admin app loads there, signed out).
+- Links keep `KATALOG_PUBLIC_URL`: emails, clone and short URLs point at `https://www.$BASE_DOMAIN`.
+  Follow a mail link on `katalog.localhost` by keeping its path and query.
+
+## End-to-end tests
+
+`development/dev e2e [playwright args]` runs the Playwright suite in `e2e/` against
+`https://www.katalog.localhost` (the stack must be up; `npm ci` in `e2e/` on first use; Chromium
+from `~/.cache/ms-playwright`, else `npx playwright install chromium` in `e2e/`). It creates its
+own users per run (`e2e-<hex>`, random passwords kept in memory): `dev e2e` gives the dev-only admin
+`katalog-e2e` a two-hour session in the database, the suite invites each user through the admin api
+and sets the password from the invite mail in Mailpit, deleting the mails it read. The sign-up test
+opens self sign-up for its duration and restores the setting. Report: `e2e/playwright-report/`;
+dashboard screenshots (light and dark): `e2e/screenshots/`. Examples:
+`development/dev e2e tests/delete-draft.spec.ts`, `development/dev e2e -g "rename"`.
+
 ## OAuth and tokens locally
 
 The api is an OAuth authorization server. Its metadata (RFC 8414) is at
@@ -236,6 +264,7 @@ Routing on `www.$BASE_DOMAIN`:
 | `/.well-known/oauth-protected-resource/mcp` | `katalog-oauth` | api |
 | `/.well-known/oauth-authorization-server`, `/oauth/*` | `katalog-oauth` | api |
 | `/api/*` | `katalog-api` | api |
+| `/k/*` | `katalog-shortlinks` | api |
 
 ## The katalog CLI
 
@@ -253,6 +282,10 @@ Rebuild it with `development/dev cli version` after changing the code. Then log 
 ```
 katalog login --instance https://www.$BASE_DOMAIN
 ```
+
+It prints a code and opens `https://www.$BASE_DOMAIN/device?user_code=…`: check the code there and
+approve. The CLI only ever logs in this way (the device grant); it opens no local port, so it works
+the same over SSH, in containers and in agent sandboxes. `--no-browser` only prints the URL.
 
 Without `development/traefik.env` Traefik serves a self-signed certificate and the CLI will not
 trust it: either create `traefik.env` (see "Traefik and the certificate") or export
