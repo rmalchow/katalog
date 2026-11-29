@@ -61,6 +61,9 @@ func newURig(t *testing.T) *urig {
 
 	// What install.sh and katalog setup leave behind.
 	r.credentials(r.cfg)
+	r.config(r.cfg, filepath.Join(home, "Katalog"))
+	r.file(filepath.Join(home, ".codex", "config.toml"), codexBefore(home), 0o600)
+	r.file(filepath.Join(home, ".claude.json"), claudeJSON, 0o600)
 	r.gitSet("user.name", "Bob")
 	r.gitSet("credential.https://github.com.helper", "store")
 	for _, o := range []string{instA, instB} { // what (*ctx).globalHelper writes
@@ -91,6 +94,43 @@ func (r *urig) credentials(dir string) {
 		r.t.Fatal(err)
 	}
 	r.file(filepath.Join(dir, "credentials.json"), string(b)+"\n", 0o600)
+}
+
+// config writes dir/config.json the way the CLI does, with base as both instances' base.
+func (r *urig) config(dir, base string) {
+	r.t.Helper()
+	e := map[string]any{"baseDir": base, "harness": "katalog/codex", "grant": true, "updatedAt": "2026-11-29T10:00:00Z"}
+	b, err := json.MarshalIndent(map[string]any{"formatVersion": 1, "instances": map[string]any{instA: e, instB: e}}, "", "  ")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.file(filepath.Join(dir, "config.json"), string(b)+"\n", 0o644)
+}
+
+const claudeJSON = `{"projects": {"/home/bob/Katalog/katalog.acmealias.org/bob/workspaces/go": {"hasTrustDialogAccepted": true}}}` + "\n"
+
+// codexEntry is a trusted-project entry as the client called name appends it (cli trustCodex).
+func codexEntry(name, ws string) string {
+	return "\n# added by " + name + " for " + ws + "\n[projects.\"" + ws + "\"]\ntrust_level = \"trusted\"\n"
+}
+
+// codexBefore is a Codex config.toml with the user's own lines, two entries of katalog and one
+// of katalog-dev; codexAfter is what remains of it after katalog's uninstall.
+func codexBefore(home string) string {
+	return codexAfter(home)[:len(codexUser)] + codexEntry("katalog", filepath.Join(home, "Katalog", "katalog.acmealias.org", "bob", "workspaces", "go")) +
+		codexEntry("katalog-dev", filepath.Join(home, "Katalog", "localhost_8280", "bob", "workspaces", "go")) +
+		codexEntry("katalog", filepath.Join(home, "Katalog", "katalog.acmealias.org", "bob", "workspaces", "rust"))
+}
+
+const codexUser = "model = \"o3\"\n\n[projects.\"/home/bob/own\"]\ntrust_level = \"trusted\"\n"
+
+func codexAfter(home string) string {
+	return codexUser + codexEntry("katalog-dev", filepath.Join(home, "Katalog", "localhost_8280", "bob", "workspaces", "go"))
+}
+
+func (r *urig) codex() string {
+	b, _ := os.ReadFile(filepath.Join(r.home, ".codex", "config.toml"))
+	return string(b)
 }
 
 func (r *urig) environ() []string {
@@ -164,6 +204,9 @@ func (r *urig) untouched(out string) {
 	if !strings.Contains(r.bashrc(), "Katalog installer") || !exists(filepath.Join(r.home, ".config", "fish", "conf.d", "katalog.fish")) {
 		r.t.Errorf("PATH lines removed: %s", out)
 	}
+	if !exists(filepath.Join(r.cfg, "config.json")) || r.codex() != codexBefore(r.home) {
+		r.t.Errorf("config.json or Codex entries removed: %s", out)
+	}
 }
 
 func TestUninstallEndpoint(t *testing.T) {
@@ -223,7 +266,13 @@ func TestUninstallAll(t *testing.T) {
 			t.Errorf("%s still exists", p)
 		}
 	}
-	for _, want := range []string{"Not touched: your workspaces", "<workspace>/attempts/", "Done."} {
+	if c := r.codex(); c != codexAfter(r.home) {
+		t.Errorf("codex config.toml:\n%s", c)
+	}
+	if b, _ := os.ReadFile(filepath.Join(r.home, ".claude.json")); string(b) != claudeJSON {
+		t.Errorf(".claude.json changed: %s", b)
+	}
+	for _, want := range []string{"Your work in " + filepath.Join(r.home, "Katalog") + " was not touched.", "trusted project " + filepath.Join(r.home, "Katalog", "katalog.acmealias.org", "bob", "workspaces", "rust"), "Done."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q: %s", want, out)
 		}
@@ -249,7 +298,9 @@ func TestUninstallDryRun(t *testing.T) {
 		t.Errorf("binary removed: %s", out)
 	}
 	for _, want := range []string{"Would run katalog logout --instance " + instA, "Would remove credential." + instB + ".helper",
-		"Would remove the line(s) above from " + filepath.Join(r.home, ".bashrc"), "Would remove " + filepath.Join(r.bin, "katalog")} {
+		"Would remove the line(s) above from " + filepath.Join(r.home, ".bashrc"), "Would remove " + filepath.Join(r.bin, "katalog"),
+		"Would remove the entries above from " + filepath.Join(r.home, ".codex", "config.toml"), "Would remove " + filepath.Join(r.cfg, "config.json"),
+		"Your work in " + filepath.Join(r.home, "Katalog") + " was not touched."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q: %s", want, out)
 		}
@@ -276,13 +327,15 @@ func TestUninstallConfigDirKept(t *testing.T) {
 	r := newURig(t)
 	shared := filepath.Join(r.home, "shared")
 	r.credentials(shared)
+	r.config(shared, filepath.Join(r.home, "work"))
 	r.file(filepath.Join(shared, "notes.txt"), "mine\n", 0o644)
 	r.env["KATALOG_CONFIG_DIR"] = shared
 	out, code := r.run(r.script)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, out)
 	}
-	if !strings.Contains(r.calls(), "cfg="+shared+"\n") || exists(filepath.Join(shared, "credentials.json")) || !exists(filepath.Join(shared, "notes.txt")) {
+	if !strings.Contains(r.calls(), "cfg="+shared+"\n") || exists(filepath.Join(shared, "credentials.json")) || exists(filepath.Join(shared, "config.json")) ||
+		!exists(filepath.Join(shared, "notes.txt")) || !strings.Contains(out, "Your work in "+filepath.Join(r.home, "work")+" was not touched.") {
 		t.Fatalf("calls %q: %s", r.calls(), out)
 	}
 	if !strings.Contains(out, "Kept "+shared) {
@@ -369,5 +422,35 @@ func TestUninstallDevOnly(t *testing.T) {
 	}
 	if !strings.Contains(out, "Kept the installer's PATH line: katalog is still installed") {
 		t.Errorf("output: %s", out)
+	}
+	want := strings.Replace(codexBefore(r.home), codexEntry("katalog-dev", filepath.Join(r.home, "Katalog", "localhost_8280", "bob", "workspaces", "go")), "", 1)
+	if c := r.codex(); c != want {
+		t.Errorf("codex config.toml:\n%s\nwant:\n%s", c, want)
+	}
+}
+
+// Codex entries: CODEX_HOME is followed, an entry changed since setup wrote it is kept and
+// reported, a file without entries is not rewritten, and nothing but marked entries goes.
+func TestUninstallCodex(t *testing.T) {
+	r := newURig(t)
+	ch := filepath.Join(r.home, "codex-home")
+	r.env["CODEX_HOME"] = ch
+	changed := "# added by katalog for /w/changed\n[projects.\"/w/changed\"]\ntrust_level = \"untrusted\"\n"
+	before := "# added by katalog for /w/first\n[projects.\"/w/first\"]\ntrust_level = \"trusted\"\n\n" + changed + codexEntry("katalog", "/w/last") + "\n\n# trailing comment"
+	r.file(filepath.Join(ch, "config.toml"), before, 0o600)
+	out, code := r.run(r.script)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(ch, "config.toml")); string(b) != "\n"+changed+"\n\n# trailing comment\n" {
+		t.Errorf("config.toml: %q", b)
+	}
+	if !strings.Contains(out, "kept the entry for /w/changed") || r.codex() != codexBefore(r.home) {
+		t.Errorf("output: %s", out)
+	}
+	// No entries: reported, file unchanged.
+	out, code = r.run(r.script)
+	if code != 0 || !strings.Contains(out, "kept the entry for /w/changed") {
+		t.Fatalf("second run %d: %s", code, out)
 	}
 }

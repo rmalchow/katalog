@@ -255,7 +255,7 @@ describe('DashboardPage', () => {
     http.verify();
   });
 
-  it('installation: the last section, with install, login, git setup, a workspace link and uninstall', async () => {
+  it('installation: the last section, with the one line, no login or git step, and uninstall', async () => {
     const { fixture, el, load } = setup();
     TestBed.inject(InstanceInfo).instance.set({
       cliInstall: 'curl -fsSL https://k.test/install.sh | sh', cliVersion: 'v0.1.0', installScript: 'https://k.test/install.sh',
@@ -266,13 +266,29 @@ describe('DashboardPage', () => {
     const sections = [...el.querySelectorAll<HTMLElement>('kt-section')];
     const install = sections.at(-1)!;
     expect(install.querySelector('h2')?.textContent?.trim()).toBe('Installation');
-    const commands = [...install.querySelectorAll('kt-copy-command')].map((c) => c.textContent ?? '');
-    expect(commands[0]).toContain('https://k.test/install.sh | sh');
-    expect(commands[1]).toContain('katalog login --instance');
-    expect(commands[2]).toContain('katalog setup-git');
-    expect(commands[3]).toContain('curl -fsSL https://k.test/uninstall.sh | sh');
+    const commands = [...install.querySelectorAll('kt-copy-command')].map((c) => c.textContent?.trim() ?? '');
+    expect(commands).toHaveLength(2);
+    expect(commands[0]).toContain('curl -fsSL https://k.test/install.sh | sh');
+    expect(commands[1]).toContain('curl -fsSL https://k.test/uninstall.sh | sh');
     expect(install.textContent).toContain('(v0.1.0)');
-    expect(install.querySelector('a[href="/workspaces/new"]')).toBeTruthy();
+    expect(install.textContent).toContain('starts your coding agent in a workspace');
+    expect(install.textContent).not.toContain('katalog login');
+    expect(install.textContent).not.toContain('setup-git');
+  });
+
+  it('installation without install script: the install hint and katalog setup', async () => {
+    const { fixture, el, load } = setup();
+    TestBed.inject(InstanceInfo).instance.set({
+      cliInstall: 'brew install katalog', cliVersion: null, installScript: null,
+      urls: { public: 'https://k.test', admin: 'https://k.test/admin' },
+    } as never);
+    await load();
+    fixture.detectChanges();
+    const install = [...el.querySelectorAll<HTMLElement>('kt-section')].at(-1)!;
+    const commands = [...install.querySelectorAll('kt-copy-command')].map((c) => c.textContent?.trim() ?? '');
+    expect(commands[0]).toContain('brew install katalog');
+    expect(commands[1]).toContain('katalog setup --instance ' + location.origin);
+    expect(commands).toHaveLength(2);
   });
 
   it("time zone: asks for the browser's zone", async () => {

@@ -217,8 +217,8 @@ func trustClaude(p, ws string) (bool, error) {
 }
 
 // codexMarker starts the comment line above each table the CLI appends, so the uninstall script
-// can remove exactly those.
-const codexMarker = "# added by katalog for "
+// of this client (katalog or katalog-dev) can remove exactly those and leave the other client's.
+const codexMarker = "# added by " + progName + " for "
 
 // trustCodex appends a marked trusted-project table for ws to the Codex file p when it has no
 // table for ws. The CLI never rewrites TOML it did not write.

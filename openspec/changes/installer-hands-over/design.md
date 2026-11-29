@@ -149,3 +149,75 @@ end in the agent instead of after the clone. No data to migrate.
 ## Open Questions
 
 None.
+
+## Implementation notes and deviations
+
+Written during implementation (2026-11-29), after `local-layout`, `guided-setup` and
+`cli-self-update` had landed. Each entry says what the code does differently from the decisions
+above, or settles something they left open, and why.
+
+1. **The scripts keep the client name of the served build.** `cli-self-update` landed first and
+   made both scripts install and remove `katalog-dev` for a development build (the template's
+   `{{.Name}}`). The install script therefore ends in `exec "$bin" setup …` where `$bin` is
+   `~/.local/bin/katalog` or `~/.local/bin/katalog-dev`; the "Development build served" scenario
+   and the `<client>` wording of the uninstall steps are kept in the rebased deltas.
+2. **The Codex marker names the client**: `# added by katalog for <folder>` or
+   `# added by katalog-dev for <folder>` (`codexMarker` in `backend/internal/cli/grants.go` is now
+   `"# added by " + progName + " for "`). With one shared marker, the dev stack's uninstaller
+   (which must remove only `katalog-dev` and its settings, `cli-self-update` Decision 21) would also
+   have removed the entries the official `katalog` wrote. `guided-setup` is not released yet, so no
+   file in the wild carries the old shared marker. Example after `katalog setup` with both clients:
+
+   ```toml
+   # added by katalog for /home/bob/Katalog/ktlg.dev/bob/workspaces/go-practice
+   [projects."/home/bob/Katalog/ktlg.dev/bob/workspaces/go-practice"]
+   trust_level = "trusted"
+
+   # added by katalog-dev for /home/bob/Katalog/katalog.acmealias.org/bob/workspaces/go-practice
+   [projects."/home/bob/Katalog/katalog.acmealias.org/bob/workspaces/go-practice"]
+   trust_level = "trusted"
+   ```
+
+   The dev uninstaller removes only the second block.
+3. **An entry is removed only in its exact shape**: the marker line, `[projects."<the same
+   folder>"]` and `trust_level = "trusted"`, plus the one blank line before it that `trustCodex`
+   writes. A marked entry whose lines were edited since (say `trust_level = "untrusted"`) is kept and
+   named in a warning; that is a deliberate keep, not a failed step, so it does not make the exit
+   status non-zero. A folder whose path contains `"` or `\` gets a TOML-escaped table name
+   (`[projects."/w/go \"x\""]`), which the shell does not reproduce; such an entry is kept and
+   reported the same way.
+4. **The Codex file is rewritten with `cat tmp > config.toml`, not by rename** (Decision 5 says
+   "renaming it"). This is what the PATH step already does for shell startup files: writing into the
+   existing file keeps its owner, mode and a symlink pointing at it (dotfile managers link
+   `~/.codex/config.toml` into a repository; a rename would replace the link with a plain file).
+5. **The individual setup command names the instance**: `katalog setup --instance <public URL>
+   bob/go-practice` on the workspace page, as on the dashboard. Decision 6 wrote `katalog setup
+   bob/go-practice`, but a freshly installed CLI knows no instance (it resolves `--instance`,
+   `KATALOG_INSTANCE`, a workspace file, then the stored login) and would fail with `no_instance`.
+   The `web-app` delta says so.
+6. **`--yes` goes before the positional arguments** (`setup --instance <url> --yes bob/go-practice`).
+   The CLI parses flags and positionals mixed, so the order does not matter to it; flags first keeps
+   the line readable and safe should a positional ever start with `-`.
+7. **`--no-setup` prints the full setup command**, workspace and directory included when given
+   (`Next: katalog setup --instance https://www.ktlg.dev bob/go-practice`).
+8. **Without a terminal the script says so** ("No terminal: katalog setup runs without questions.")
+   before handing over, so a CI log shows why nothing was asked.
+9. **Base folders**: `read_bases` takes each `"baseDir": "<path>",` line of `config.json`; a value
+   with a JSON escape (`\"`, `\\`, `\u…`) is skipped rather than decoded. With no base found the
+   closing line says "Your work (usually in ~/Katalog) was not touched." The old closing text
+   ("`setup` clones a workspace into the folder it ran in (./<workspace>)") predated `local-layout`
+   and is replaced.
+10. **Testing the terminal path**: the tests run the script without a controlling terminal
+    (`setsid`), so `/dev/tty` cannot be opened. The script reads the terminal's path from one line,
+    `tty=/dev/tty`; the test replaces that line in the rendered script with a regular file and checks
+    that the fake `katalog` received the file's bytes on standard input. No environment variable
+    was added for it.
+11. **Web texts also name the daily command**: the workspace page and the dashboard say that
+    `katalog learn` takes the learner back to the workspace later, and the dashboard says how to
+    only install (`-s -- --no-setup`).
+12. **Spec deltas rebased** onto `openspec/specs/` as it stands after `cli-self-update`: the
+    "Install script behaviour" delta keeps the client-name sentences, "with or without a workspace"
+    and the "Development build served" scenario (now ending in `katalog-dev setup`); the "Uninstall
+    script behaviour" delta keeps "act on the client of the name …", the `<client>` placeholders, the
+    PATH-line exception for the other client and the "Development client only" scenario (now with
+    the Codex entries). The `web-app` deltas needed no rebase beyond deviation 5.

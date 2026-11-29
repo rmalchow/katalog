@@ -621,7 +621,7 @@ func TestTrustCodex(t *testing.T) {
 		t.Error("existing project appended again")
 	}
 	b, _ := os.ReadFile(p)
-	want := orig + "\n\n# added by katalog for " + ws + "\n[projects.\"/home/bob/K/ktlg.dev/bob/workspaces/go \\\"x\\\"\"]\ntrust_level = \"trusted\"\n"
+	want := orig + "\n\n" + codexMarker + ws + "\n[projects.\"/home/bob/K/ktlg.dev/bob/workspaces/go \\\"x\\\"\"]\ntrust_level = \"trusted\"\n"
 	if string(b) != want {
 		t.Errorf("got\n%s\nwant\n%s", b, want)
 	}
