@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenSpec Changes</title>
+<link rel="stylesheet" href="../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="index.html">← Guided onboarding</a></p>
+<h1>OpenSpec changes</h1>
+<p class="status">Split of <a href="index.html">Guided onboarding</a> · 2026-11-29 · all three changes opened in <code>openspec/changes/</code> (validated)</p>
+<div class="banner">
+  Shaping proposal. It has no authority. Where this page and the <a href="index.html">index</a> disagree,
+  the index wins.
+</div>
+
+<h2>What this page is</h2>
+<ul>
+  <li>The proposed split of this proposal into OpenSpec changes, each as <code>/opsx:propose</code> would
+    name it, with a very brief proposal, its spec deltas, dependencies and what it carries.</li>
+  <li>The proposal transitions <strong>completely</strong>: every section and decision must be carried by
+    one of these changes (coverage check below). Only then does the folder move to
+    <code>docs/proposals/archive/</code>.</li>
+  <li>Open questions stay attached to the change that has to settle them before it is archived.</li>
+  <li>External prerequisites, not split here: <code>cli-device-login</code> (staged, owner) and
+    <code>cli-self-update</code> (draft change in <code>openspec/changes/</code>).</li>
+</ul>
+
+<h2>Recommended order</h2>
+<pre><code>cli-device-login ──┐
+                   ├──► A2 guided-setup ──► A3 installer-hands-over
+A1 local-layout ───┘
+cli-self-update (+ katalog-dev, Open 9) ──► A3   (A3's uninstall names katalog-dev)
+</code></pre>
+<table>
+  <tr><th>Wave</th><th>Changes</th><th>Notes</th></tr>
+  <tr><td>0</td><td><code>cli-device-login</code>, <code>cli-self-update</code></td><td>External. <code>cli-self-update</code> and A1 both modify the workspaces "Core template set": the second to archive rebases.</td></tr>
+  <tr><td>1</td><td>A1</td><td>Useful alone: layout and clone targets work with today's <code>setup</code>.</td></tr>
+  <tr><td>2</td><td>A2</td><td>Needs A1's layout and config file, and the device login.</td></tr>
+  <tr><td>3</td><td>A3</td><td>Installer, uninstall, web texts.</td></tr>
+</table>
+<ul>
+  <li>Propose in wave order too: a change is only proposed once the specs it MODIFIES exist, i.e. its
+    predecessors are archived.</li>
+</ul>
+
+<h2>A — onboarding</h2>
+
+<div class="chg">
+<h3>A1 · <code>local-layout</code></h3>
+<dl>
+  <dt>Why</dt><dd>Clones land wherever the shell happens to be; attempts are duplicated per workspace; dev
+    and prod work is not separated on disk.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li><code>config.json</code> in the config dir (base dir and later answers, per instance); base guessing
+      order; <code>.katalog-base</code> marker.</li>
+    <li>Layout <code>&lt;base&gt;/&lt;host&gt;/&lt;owner&gt;/{workspaces,attempts,katas}/&lt;name&gt;</code>; host
+      dir rule.</li>
+    <li>Clone targets of <code>start</code>, <code>resume</code>, <code>kata create</code>,
+      <code>setup</code> follow the layout when a base is known; old-layout workspaces keep their real
+      <code>attempts/</code>.</li>
+    <li>The CLI creates the <code>attempts</code>/<code>katas</code> symlinks in workspace clones inside the base.</li>
+    <li>Kata reference clones on <code>start</code>/<code>resume</code> (owner decision 4); <code>status</code> names them.</li>
+    <li>Core templates: <code>.gitignore</code> <code>/attempts</code>, <code>/katas</code>,
+      <code>/.katalog/local/</code>; <code>AGENTS.md</code> says attempts and katas may be links shared by
+      the learner's workspaces.</li>
+    <li><code>setup</code> (still non-interactive here) gains <code>--base-dir</code> and clones into the layout.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>MODIFIED <code>cli</code> (Starting attempts, Resuming attempts, Kata creation, Setup) ·
+    ADDED <code>cli</code> "Local layout", "Client configuration" · MODIFIED <code>workspaces</code> (Core template set)</dd>
+  <dt>Depends on</dt><dd>none (rebase against <code>cli-self-update</code>'s Core template set delta).</dd>
+  <dt>Carries</dt><dd>Goal 3; entities config file, marker, symlinks; §§ 2, 3, 9.</dd>
+  <dt>Settles</dt><dd>Owner decisions 2, 3, 4, 5 (applied).</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>A2 · <code>guided-setup</code></h3>
+<dl>
+  <dt>Why</dt><dd>After setup the learner still has to choose an agent, open it in the right folder and
+    answer its permission prompts; the owner wants to land in a running agent.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li><code>katalog setup</code> asks on a TTY: base, harness, workspace (pick or create with persona and
+      objective), editor, permission entries; remembers the answers; flags for each; <code>--yes</code>,
+      <code>--no-start</code>; <code>needs_answer</code> without a TTY.</li>
+    <li>Built-in harness table (three platform agents), detection, start by <code>exec</code> with a fixed
+      first message; editor detection and detached start.</li>
+    <li>Local permission entries per harness (git commands included), merged, confirmed once; folder trust in <code>~/.claude.json</code> (one key) and <code>~/.codex/config.toml</code>.</li>
+    <li>New <code>katalog learn [&lt;workspace&gt;]</code>, synonym <code>katalog work</code>: links, entries, trust, editor, harness, nothing else.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>MODIFIED <code>cli</code> (Setup: questions replace "SHALL NOT read standard input";
+    Command-line client: command list) · ADDED <code>cli</code> "Coding agent start", "Agent permission
+    entries", "Work command"</dd>
+  <dt>Depends on</dt><dd>A1, <code>cli-device-login</code>.</dd>
+  <dt>Carries</dt><dd>Goal 1 (CLI half), §§ 1, 4, 5, 6; rejected alternatives (design.md).</dd>
+  <dt>Settles</dt><dd>Owner decisions 1, 6, 7, 8, 10 (applied).</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>A3 · <code>installer-hands-over</code></h3>
+<dl>
+  <dt>Why</dt><dd>Without a workspace argument the installer stops after installing; with one it closes
+    stdin, so nothing interactive can follow.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li><code>install.sh</code> always <code>exec</code>s <code>katalog setup --instance</code> with
+      <code>/dev/tty</code> (else <code>/dev/null</code>); workspace argument preselects; <code>[dir]</code>
+      → <code>--dir</code>; <code>KATALOG_INSTALL_YES</code> → <code>--yes</code>; <code>--no-setup</code>.</li>
+    <li><code>uninstall.sh</code>: reads <code>config.json</code> to name the bases it leaves, removes the
+      marked Codex trust entries and <code>config.json</code>; <code>katalog-dev</code> binary if Open 9 lands.</li>
+    <li>Web: workspace page explanation and step list; dashboard Installation section (merged to main, now specified) becomes the one line plus uninstall.</li>
+    <li><code>docs/development.md</code>.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>MODIFIED <code>cli-distribution</code> (Install script behaviour, Uninstall script
+    behaviour) · MODIFIED <code>web-app</code> (workspace pages requirement)</dd>
+  <dt>Depends on</dt><dd>A2; <code>cli-self-update</code> for the <code>katalog-dev</code> part.</dd>
+  <dt>Carries</dt><dd>Goal 1 (installer half), goal 4 (installer runs the login), §§ 7, 8, 10.4; integration tasks.</dd>
+  <dt>Settles</dt><dd>none of its own.</dd>
+</dl>
+</div>
+
+<h2>Coverage check</h2>
+<table>
+  <tr><th>Proposal part</th><th>Carried by</th></tr>
+  <tr><td>Goal 1 (one command to a running agent)</td><td>A2, A3</td></tr>
+  <tr><td>Goal 2 (today's gaps)</td><td>A2, A3</td></tr>
+  <tr><td>Goal 3 (layout, dev/prod apart on disk)</td><td>A1</td></tr>
+  <tr><td>Goal 4 (parked cli-distribution ideas)</td><td>login: A3 via A2; signing: <code>cli-self-update</code>; dev/prod CLIs: <code>cli-self-update</code> extension (Open 9)</td></tr>
+  <tr><td>Affected components: cli</td><td>A1, A2</td></tr>
+  <tr><td>Affected components: api (install/uninstall scripts, core templates)</td><td>A3; A1</td></tr>
+  <tr><td>Affected components: ui</td><td>A3</td></tr>
+  <tr><td>New entities: config file, marker, symlinks</td><td>A1</td></tr>
+  <tr><td>New entities: setup flags, <code>katalog learn</code>/<code>work</code>, local permission files, trust in <code>~/.claude.json</code> and <code>~/.codex/config.toml</code></td><td>A2</td></tr>
+  <tr><td>New entities: kata reference clones</td><td>A1</td></tr>
+  <tr><td>New entities: installer <code>--no-setup</code></td><td>A3</td></tr>
+  <tr><td>Integration tasks (outdated once, development.md, e2e)</td><td>A1 (outdated), A3 (docs), A2 (e2e)</td></tr>
+  <tr><td>§ 1 flow</td><td>A2</td></tr>
+  <tr><td>§ 2 layout, § 3 base dir</td><td>A1</td></tr>
+  <tr><td>§ 4 harness and editor, § 5 permissions, § 6 re-runs and flags</td><td>A2</td></tr>
+  <tr><td>§ 7 installer, § 8 uninstall</td><td>A3</td></tr>
+  <tr><td>§ 9 old layout (no migration)</td><td>A1</td></tr>
+  <tr><td>§ 10 relationships</td><td>10.1–10.2 external; 10.3 <code>cli-self-update</code> once amended (<strong>not yet</strong>); 10.4 A3</td></tr>
+  <tr><td>Rejected alternatives</td><td>A2 design.md (onboard command, launch table, trust file, harness
+    install, kata grants); A1 design.md (attempts per workspace, absolute paths, Documents base)</td></tr>
+</table>
+
+<div class="open">
+<h2>Open, and who settles it</h2>
+<table>
+  <tr><th>Question</th><th>State</th></tr>
+  <tr><td>1–8, 10</td><td>Settled by the owner on 2026-11-29 and applied in A1/A2 (see the index).</td></tr>
+  <tr><td>9 <code>katalog-dev</code> binary for dev builds</td><td>Owner: fold into <code>cli-self-update</code>. That change is not amended yet; until it is, § 10.3 is the one part of this proposal no change carries, so the proposal stays out of <code>archive/</code>.</td></tr>
+</table>
+</div>
+</main>
+</body>
+</html>
