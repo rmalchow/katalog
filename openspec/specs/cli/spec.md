@@ -225,7 +225,7 @@ Commands taking an attempt SHALL accept its repository name or its id. Commands 
 - **THEN** the exit code is 1 and the message names `attempts/<name>/` and `--attempt`
 
 ### Requirement: Starting attempts
-`katalog start <owner>/<kata>[@<version>]` SHALL start an attempt through the api and, unless `--no-clone` is given, clone it into the learner's attempts folder of the local layout when a base is known, else into `attempts/<name>/` of the workspace containing the current directory, or into `./<name>/` outside a workspace. It SHALL refuse to clone into an existing directory. It SHALL print the attempt's objectives and where its learner instructions are.
+`katalog start <owner>/<kata>[@<version>]` SHALL start an attempt through the api and, unless `--no-clone` is given, clone it into the learner's attempts folder of the local layout when a base is known, else into `attempts/<name>/` of the workspace containing the current directory, or into `./<name>/` outside a workspace. Run in a workspace clone of the instance it talks to, it SHALL link the attempt to that workspace, and when the api refuses the workspace it SHALL warn and start the attempt without the link. It SHALL refuse to clone into an existing directory. It SHALL print the attempt's objectives and where its learner instructions are.
 
 #### Scenario: Start in a workspace
 - **WHEN** `bob` with base `/home/bob/Katalog` runs `katalog start katalog/go-worker-pool` in his workspace on `https://www.ktlg.dev`
@@ -243,8 +243,16 @@ Commands taking an attempt SHALL accept its repository name or its id. Commands 
 - **WHEN** `bob` runs `katalog start go-worker-pool`
 - **THEN** no api request is sent and the exit code is 2
 
+#### Scenario: Linked to the workspace
+- **WHEN** `bob` runs `katalog start katalog/go-worker-pool` in his workspace `go-practice`
+- **THEN** the api receives `{"kata":"katalog/go-worker-pool","workspace":"bob/go-practice"}`
+
+#### Scenario: Workspace gone
+- **WHEN** `bob` runs `katalog start katalog/go-worker-pool` in a clone of a workspace he has deleted
+- **THEN** the command warns that the attempt is not linked to the workspace and the attempt is started
+
 ### Requirement: Resuming attempts
-`katalog resume <attempt>` SHALL clone one of the user's attempts into the location `start` uses, or, when that location or the current directory already holds a clone of the attempt, fast-forward it from its remote and repair its credential configuration. It SHALL then show the attempt's status.
+`katalog resume <attempt>` SHALL clone one of the user's attempts into the location `start` uses, or, when that location or the current directory already holds a clone of the attempt, fast-forward it from its remote and repair its credential configuration. When the attempt has no workspace and the command runs in a workspace clone of that instance, it SHALL link the attempt to that workspace, failing only with a warning. It SHALL then show the attempt's status.
 
 #### Scenario: Resume on another machine
 - **WHEN** `bob` with base `/home/bob/Katalog` runs `katalog resume go-worker-pool-1` in a fresh clone of his workspace
@@ -257,6 +265,14 @@ Commands taking an attempt SHALL accept its repository name or its id. Commands 
 #### Scenario: Already cloned
 - **WHEN** the clone exists and the remote has a newer commit on `main`
 - **THEN** the clone is fast-forwarded to it
+
+#### Scenario: Link added on resume
+- **WHEN** `bob` runs `katalog resume go-worker-pool-1`, started before attempts had workspaces, in his workspace `go-practice`
+- **THEN** the api receives `PUT /api/v1/attempts/<id>/workspace` with `{"workspace":"bob/go-practice"}`
+
+#### Scenario: Link kept
+- **WHEN** `go-worker-pool-1` is linked to `go-practice` and `bob` resumes it in `rust-practice`
+- **THEN** no workspace request is sent
 
 ### Requirement: Submitting
 `katalog submit` SHALL, in an attempt folder on the attempt's branch, push that branch to `origin` and submit the full object id of `HEAD`, or of the commit given with `--commit`, through the api. On another branch or a detached `HEAD` it SHALL fail with code `wrong_branch` without pushing. Uncommitted changes SHALL produce a warning that they are not part of the submission. After submitting it SHALL read the new submission's platform review state. While a platform review is queued or running it SHALL print the state's disclosure line and wait for the review as `katalog review wait` does, for `--timeout` (default 100 seconds; 0 waits until it ends), unless `--no-wait` is given; a finished review SHALL be shown and its review files written, a failed one SHALL be reported as the submission pushed and the platform review failed, with the state's error message without its own advice to retry as the reason, followed by `katalog review request --ai` when the user may request it again, else the state's reason and how to post an own review, and one still queued or running SHALL be named with `katalog review wait`, each exiting 0. Otherwise it SHALL print the state's reason and, when the user may request a platform review, name `katalog review request --ai`, else how to post an own review. Failing to read the state or to wait SHALL produce a warning and SHALL NOT fail the command. With `--json` the last state read SHALL be added as `aiReview` and written review files as `reviewFiles`.
@@ -992,7 +1008,7 @@ After `katalog start` clones an attempt and after `katalog resume` clones or fas
 - **THEN** no file and no commit is written
 
 ### Requirement: Writing answers back
-`questionnaire create --from <file> --wait`, `questionnaire wait --from <file>` and `questionnaire get <id> --write <file>` SHALL, once the questionnaire is submitted, set every `answer` and `submittedAt` of the answer file from the api's result and commit only that file with the message `Answer quiz <quiz id>` and the trailer `Katalog-Questionnaire: <id>`, leaving every other change of the working tree and the index as it was, and SHALL NOT push; `--no-commit` SHALL write without committing. For a questionnaire that ended without answers they SHALL set the file's `questionnaire` to null and change nothing else. They SHALL refuse to write, with exit code 1 and the file left unchanged, when the file's `quiz` differs from the questionnaire's, when the file already holds an answer, or when the file is not in a git working tree. `questionnaire create <file> --journal`, `questionnaire wait <id> --journal` and `questionnaire get <id> --journal`, run in a workspace clone, SHALL write a submitted questionnaire as a journal entry `journal/<date>-<first 8 hex digits of the id>-<title slug>.yaml`, the date of submission in UTC and the slug of at most 40 lowercase letters, digits and hyphens, with its questions, answers and every `--topic` given, and SHALL commit only that file with the message `Journal: <title>`; outside a workspace clone they SHALL fail with code `not_in_workspace` before any api request.
+`questionnaire create --from <file> --wait`, `questionnaire wait --from <file>` and `questionnaire get <id> --write <file>` SHALL, once the questionnaire is submitted, set every `answer` and `submittedAt` of the answer file from the api's result and commit only that file with the message `Answer quiz <quiz id>` and the trailer `Katalog-Questionnaire: <id>`, leaving every other change of the working tree and the index as it was, and SHALL NOT push; `--no-commit` SHALL write without committing. For a questionnaire that ended without answers they SHALL set the file's `questionnaire` to null and change nothing else. They SHALL refuse to write, with exit code 1 and the file left unchanged, when the file's `quiz` differs from the questionnaire's, when the file already holds an answer, or when the file is not in a git working tree. `questionnaire create <file> --journal`, `questionnaire wait <id> --journal` and `questionnaire get <id> --journal`, run in a workspace clone, SHALL write a submitted questionnaire as a journal entry `journal/<date>-<first 8 hex digits of the id>-<title slug>.yaml`, the date of submission in UTC and the slug of at most 40 lowercase letters, digits and hyphens, with its questions, answers and every `--topic` given, and SHALL commit only that file with the message `Journal: <title>`; `questionnaire create <file> --journal` SHALL link the new questionnaire to that workspace unless the body or `--attempt` links it to an attempt or kata; outside a workspace clone they SHALL fail with code `not_in_workspace` before any api request.
 
 #### Scenario: Prediction written and committed
 - **WHEN** `bob`'s agent runs `katalog questionnaire create --from answers/prediction.yaml --wait` at 10:40 and `bob` submits at 10:42
@@ -1017,6 +1033,10 @@ After `katalog start` clones an attempt and after `katalog resume` clones or fas
 #### Scenario: Journal outside a workspace
 - **WHEN** `bob` runs `katalog questionnaire create maps.yaml --journal` in `/tmp`
 - **THEN** the exit code is 1, the message names `not_in_workspace`, and no questionnaire is created
+
+#### Scenario: Journaled questionnaire linked
+- **WHEN** `bob`'s agent runs `katalog questionnaire create maps.yaml --journal` in his workspace `go-practice` and the file has no link
+- **THEN** the api receives the questionnaire with `workspace` `bob/go-practice`
 
 ### Requirement: Quiz checks in status and submit
 `katalog status` and `katalog submit` SHALL check every answer file of the attempt clone against the attempted version's quizzes by the answer file rules and SHALL list each problem with file, line and question, and each quiz whose moment has come and whose file is not answered with the command that sends it: `before_work` quizzes always, `before_submit` quizzes before the attempt's first submission, `after_pass` quizzes once it passed. `katalog submit` SHALL submit regardless. With `--json` the result SHALL carry `quizzes` with each quiz's state and problems. A failure to read the quizzes SHALL produce a warning and SHALL NOT fail the command.
