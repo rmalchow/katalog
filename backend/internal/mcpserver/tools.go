@@ -59,7 +59,8 @@ const (
 		"and every submission (submission/1, submission/2, ...) with its reviews, the deciding review marked. " +
 		"Use it to see what still needs work. A platform review (reviewerKind server_ai) carries details with " +
 		"per-check reasoning, evidence and recommendations; submissions[].aiReview shows a queued, running or " +
-		"failed one. Recommendations are hints to teach from, not fixes to write. " + escalated + " " + safety
+		"failed one. quizzes lists the version's kata quizzes with their state, read from the attempt's answer files " +
+		"(answers/<quiz>.yaml on main). Recommendations are hints to teach from, not fixes to write. " + escalated + " " + safety
 	descSubmit = "Hand in a commit of an attempt for review. The commit must already be pushed to the " +
 		"attempt's repository and be on its main branch; pass the full commit id (git rev-parse HEAD). " +
 		"Pushing alone never submits. A commit can be submitted once; corrections are new commits. " +
@@ -112,8 +113,14 @@ const (
 		"list_questionnaires. With show (default true) a browser tab where the learner turned on Follow your agent " +
 		"opens the form by itself; the result's shown says whether it did. When shown is false, give the learner " +
 		"the returned url (it is also in their Katalog inbox). Then call " +
-		"wait_for_questionnaire. Never ask for passwords, tokens or other secrets. Katalog stores the answers and " +
-		"judges nothing: grade quizzes yourself. The questionnaire expires after expiresIn (default 24h, 5m to 7d)."
+		"wait_for_questionnaire. Never ask for passwords, tokens or other secrets. Katalog judges nothing: grade " +
+		"quizzes yourself. The questionnaire expires after expiresIn (default 24h, 5m to 7d). A kata quiz (the " +
+		"version's quizzes, listed by get_kata and get_attempt) is sent with attempt and quiz instead of title and " +
+		"questions; sending it again while it is open returns the open one. Write the answers to a kata quiz into " +
+		"the attempt's answers/<quiz>.yaml and commit only that file at once, before any further work (the katalog " +
+		"CLI does both: katalog questionnaire create --from answers/<quiz>.yaml --wait). Keep the answers to an " +
+		"ad-hoc questionnaire in the workspace journal (katalog questionnaire ... --journal), never in an attempt. " +
+		"Katalog deletes its own copy 7 days after you fetched the answers."
 	descGetQuestionnaire = "Read one questionnaire you created for the learner: its status (open, submitted, " +
 		"declined, cancelled, expired), questions and, once the learner has submitted, the answers by question id. " +
 		"Answers the learner has not submitted yet are never shown."
@@ -222,12 +229,13 @@ type questionIn struct {
 }
 
 type createQuestionnaireIn struct {
-	Title     string       `json:"title" jsonschema:"plain text, 1 to 200 characters"`
+	Title     string       `json:"title,omitempty" jsonschema:"plain text, 1 to 200 characters; required unless quiz is given"`
 	Intro     string       `json:"intro,omitempty" jsonschema:"Markdown shown above the questions, up to 4000 characters"`
 	ExpiresIn string       `json:"expiresIn,omitempty" jsonschema:"digits and a unit m, h or d, from 5m to 7d (default 24h), e.g. 2d"`
 	Attempt   string       `json:"attempt,omitempty" jsonschema:"link to the learner's attempt (its id, UUID); not together with kata"`
 	Kata      string       `json:"kata,omitempty" jsonschema:"link to a kata as owner/name; not together with attempt"`
-	Questions []questionIn `json:"questions" jsonschema:"1 to 30 questions"`
+	Questions []questionIn `json:"questions,omitempty" jsonschema:"1 to 30 questions; required unless quiz is given"`
+	Quiz      string       `json:"quiz,omitempty" jsonschema:"a kata quiz of the attempted version (its id, e.g. prediction), with attempt and without title, intro, questions and kata: the questionnaire then has the kata author's questions"`
 	Show      *bool        `json:"show,omitempty" jsonschema:"show the new questionnaire in the learner's following browser tabs (default true)"`
 }
 

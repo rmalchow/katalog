@@ -63,6 +63,16 @@ type JournalEntry struct {
 // MaxJournalTopics is the most topics a journal entry carries.
 const MaxJournalTopics = 5
 
+// HasAnswers reports whether any question of f has an answer.
+func (f *AnswerFile) HasAnswers() bool {
+	for _, q := range f.Questions {
+		if HasAnswer(q.Answer) {
+			return true
+		}
+	}
+	return false
+}
+
 // NewAnswerFile is the empty answer file of quiz (whose Body is set) of kata at version.
 func NewAnswerFile(q Quiz, kata, version string) *AnswerFile {
 	f := &AnswerFile{FormatVersion: 1, Quiz: q.ID, Kata: kata, Version: version, When: q.When}

@@ -63,6 +63,20 @@ export function normalise(v: Local | undefined): AnswerValue | null {
   return v;
 }
 
+/**
+ * An answer as plain text: option labels for option ids, "Other: …" for an own answer; null when unanswered.
+ * `x` may be missing (the question is unknown): the value is shown as it is.
+ */
+export function answerText(x: Question | undefined, value: Local | undefined): string | null {
+  const v = normalise(value);
+  if (v === null) return null;
+  const label = (id: string) => x?.options?.find((o) => o.id === id)?.label ?? id;
+  if (typeof v === 'number') return String(v);
+  if (typeof v === 'string') return x?.type === 'text' ? v : label(v);
+  if (Array.isArray(v)) return v.map(label).join(', ');
+  return `Other: ${v.other}`;
+}
+
 /** "23 h", "40 min", "3 days": time until `then`. */
 function timeLeft(then: Date, now: Date): string {
   const min = Math.max(0, Math.floor((then.getTime() - now.getTime()) / 60_000));
@@ -150,6 +164,17 @@ export class QuestionnairePage {
       else if (x.type === 'multiple' && Array.isArray(v) && (x.min ?? 0) > v.length) out.set(x.id, `Choose at least ${x.min}`);
     }
     return out;
+  });
+
+  /**
+   * A kata quiz (questionnaires-in-git Decision 11): its quiz id, the attempted kata and version, and the
+   * answer file the agent commits to; null for an ad-hoc questionnaire.
+   */
+  protected readonly quiz = computed(() => {
+    const q = this.q();
+    if (!q?.quiz) return null;
+    const of = [q.kata, q.version].filter(Boolean).join(' ');
+    return { id: q.quiz, of: of ? ` of ${of}` : '', path: `answers/${q.quiz}.yaml` };
   });
 
   protected readonly from = computed(() => {
@@ -305,13 +330,7 @@ export class QuestionnairePage {
 
   /** The answer as text for the review step. */
   protected display(x: Question): string | null {
-    const v = normalise(this.answers()[x.id]);
-    if (v === null) return null;
-    const label = (id: string) => x.options?.find((o) => o.id === id)?.label ?? id;
-    if (typeof v === 'number') return String(v);
-    if (typeof v === 'string') return x.type === 'text' ? v : label(v);
-    if (Array.isArray(v)) return v.map(label).join(', ');
-    return `Other: ${v.other}`;
+    return answerText(x, this.answers()[x.id]);
   }
 
   edit(question: string, value: Local): void {

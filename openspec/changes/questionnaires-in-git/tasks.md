@@ -53,32 +53,32 @@ wave 5:  10 verification; 11 owner tasks
 
 ## 6. CLI — `backend/internal/cli/`
 
-- [ ] 6.1 Answer files on `start` and `resume` (from the api's version quizzes; never overwrite; one commit `Add quiz answer files`; warnings on failure); name due unanswered quizzes
-- [ ] 6.2 `questionnaire create --from <file>` (quiz + attempt from the clone; record `questionnaire` in the file), `wait --from`, `get --write`
-- [ ] 6.3 Write-back: fill answers and `submittedAt` with the renderer of 1.6, `git commit --only -- <file>` with message and trailer; `--no-commit`; the three refusals; declined/cancelled/expired reset `questionnaire`
-- [ ] 6.4 `--journal`/`--topic` on `create`, `wait`, `get`: nearest `.katalog/workspace.json`, path and slug rules, `Journal: <title>` commit; `not_in_workspace` before any api request
-- [ ] 6.5 Quiz checks in `status` and `submit` (text and `--json` `quizzes`); `submit` never refuses because of them
-- [ ] 6.6 Tests against the fake api with real git in temp dirs: every scenario of `specs/cli/spec.md`, including "Other work untouched" (staged and unstaged changes survive the answer commit)
+- [x] 6.1 Answer files on `start` and `resume` (from the api's version quizzes; never overwrite; one commit `Add quiz answer files`; warnings on failure); name due unanswered quizzes
+- [x] 6.2 `questionnaire create --from <file>` (quiz + attempt from the clone; record `questionnaire` in the file), `wait --from`, `get --write`
+- [x] 6.3 Write-back: fill answers and `submittedAt` with the renderer of 1.6, `git commit --only -- <file>` with message and trailer; `--no-commit`; the three refusals; declined/cancelled/expired reset `questionnaire`
+- [x] 6.4 `--journal`/`--topic` on `create`, `wait`, `get`: nearest `.katalog/workspace.json`, path and slug rules, `Journal: <title>` commit; `not_in_workspace` before any api request
+- [x] 6.5 Quiz checks in `status` and `submit` (text and `--json` `quizzes`); `submit` never refuses because of them
+- [x] 6.6 Tests against the fake api with real git in temp dirs: every scenario of `specs/cli/spec.md`, including "Other work untouched" (staged and unstaged changes survive the answer commit)
 
 ## 7. MCP — `backend/internal/mcpserver/`
 
-- [ ] 7.1 `create_questionnaire` passes `quiz`; descriptions of `create_questionnaire` and `get_attempt` per the delta; tool count stays nineteen
-- [ ] 7.2 Tests: the new scenarios of `specs/mcp/spec.md`
+- [x] 7.1 `create_questionnaire` passes `quiz`; descriptions of `create_questionnaire` and `get_attempt` per the delta; tool count stays nineteen
+- [x] 7.2 Tests: the new scenarios of `specs/mcp/spec.md`
 
 ## 8. Web — `frontend/`
 
-- [ ] 8.1 Questionnaire page: kata quiz header, the two answer notices next to the secrets notice, submitted text for kata quizzes
-- [ ] 8.2 Attempt page: Quizzes section for every reader (prompts with the Markdown/code rules, option labels for ids, problems, learner hint), refresh with the page, `unknown` state
-- [ ] 8.3 Frontend unit tests for both; e2e (`development/dev e2e`, self-made users on `www.katalog.localhost`): an attempt with an answered and an unanswered quiz shown to another user
+- [x] 8.1 Questionnaire page: kata quiz header, the two answer notices next to the secrets notice, submitted text for kata quizzes
+- [x] 8.2 Attempt page: Quizzes section for every reader (prompts with the Markdown/code rules, option labels for ids, problems, learner hint), refresh with the page, `unknown` state
+- [x] 8.3 Frontend unit tests for both; e2e (`development/dev e2e`, self-made users on `www.katalog.localhost`): an attempt with an answered and an unanswered quiz shown to another user (e2e/tests/attempt-quizzes.spec.ts written and type-checked; not run: the running stack serves main, not this branch)
 
 ## 9. Workspace skills and AGENTS.md — `backend/internal/workspaces/core/`
 
-- [ ] 9.1 `katalog-ask`: kata quizzes with `--from`, write-and-commit before further work, journal with `--journal` and topics, editor fallback, MCP-only path with the answer file format, older versions with `ANSWERS.md`; drop the "never copy answers into files or commits" paragraph it replaces
-- [ ] 9.2 `katalog-start`, `katalog-resume`: `before_work` quizzes before task code; read `journal/` for the topic; `katalog-find-kata` reads `journal/`
-- [ ] 9.3 `katalog-submit`: `before_submit`, quiz warnings, `after_pass`
-- [ ] 9.4 `katalog-create-kata`: quizzes, format version 2, checks naming `answers/<id>.yaml`, expected answers in `TEACHER.md`, no `answers/`, never `ANSWERS.md`
-- [ ] 9.5 `AGENTS.md`: `answers/` (public with the attempt) and `journal/` (private); `katalog-update`/session end: push the workspace after `git pull --rebase`
-- [ ] 9.6 Template tests: the scenarios of `specs/workspaces/spec.md`; the template set change marks existing workspaces outdated
+- [x] 9.1 `katalog-ask`: kata quizzes with `--from`, write-and-commit before further work, journal with `--journal` and topics, editor fallback, MCP-only path with the answer file format, older versions with `ANSWERS.md`; drop the "never copy answers into files or commits" paragraph it replaces
+- [x] 9.2 `katalog-start`, `katalog-resume`: `before_work` quizzes before task code; read `journal/` for the topic; `katalog-find-kata` reads `journal/`
+- [x] 9.3 `katalog-submit`: `before_submit`, quiz warnings, `after_pass`
+- [x] 9.4 `katalog-create-kata`: quizzes, format version 2, checks naming `answers/<id>.yaml`, expected answers in `TEACHER.md`, no `answers/`, never `ANSWERS.md`
+- [x] 9.5 `AGENTS.md`: `answers/` (public with the attempt) and `journal/` (private); `katalog-update`/session end: push the workspace after `git pull --rebase`
+- [x] 9.6 Template tests: the scenarios of `specs/workspaces/spec.md`; the template set change marks existing workspaces outdated
 
 ## 10. Verification on the stack
 

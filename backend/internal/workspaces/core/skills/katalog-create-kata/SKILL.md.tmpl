@@ -44,28 +44,54 @@ Abandoned drafts: never delete one on your own. Ask the user, and only on their 
 
 6. `katalog.yaml`: title, summary, authors, licence, languages/tools, topics, difficulty,
    estimatedMinutes, prerequisites, objectives (`id`, `title`, optional `description`, `checks`),
-   optionally `suggestedPersona`. Schema: {{.Instance.URL}}/api/v1/schemas/kata-manifest/v1.json
+   optionally `suggestedPersona`, and `quizzes` (step 9). Schema:
+   {{.Instance.URL}}/api/v1/schemas/kata-manifest/v1.json (`formatVersion: 1`), or
+   {{.Instance.URL}}/api/v1/schemas/kata-manifest/v2.json once the kata has quizzes.
 7. `README.md`: the learner instructions: the task, what they start with, how they know they are
    done. Do not give away the solution.
 8. Optional `TEACHER.md`, referenced as `instructions.teacher: {file: TEACHER.md}`: hints in
    order, common mistakes, what to hold back. Learners can read it on the kata page; it guides
-   their AI, it is not a secret. Teacher notes may tell the AI to ask questions at a point (a
-   self-assessment before starting, a short quiz, reflection after a pass); the AI asks them as a
-   Katalog questionnaire (skill `katalog-ask`). Describe the questions in `TEACHER.md`; there is no
-   questionnaire field in `katalog.yaml`.
-9. Starter files: everything in the repository is handed to the learner.
-10. `katalog kata validate` until it exits 0. Errors read `katalog.yaml:<line>: <path>: <message>`.
+   their AI, it is not a secret. Teacher notes may tell the AI to ask questions at a point the kata
+   does not fix (a self-assessment, a prerequisite check); the AI asks them as a Katalog
+   questionnaire (skill `katalog-ask`).
+9. Questions the kata asks at a fixed moment (a prediction before work, a reflection after a pass)
+   are **quizzes**. Learners answer them through their agent; the answers land in
+   `answers/<quiz>.yaml` of their attempt, committed, and reviewers read them there.
+   - Set `formatVersion: 2` in `katalog.yaml` (`katalog kata init` writes 1) and list up to 10:
+
+     ```yaml
+     quizzes:
+       - id: prediction
+         file: quizzes/prediction.yaml
+         when: before_work
+     ```
+
+     `when`: `before_work` (right after the start, before any task code is shown), `before_submit`
+     (before the first submission) or `after_pass` (after the attempt passed).
+   - A quiz file under `quizzes/` is exactly what `katalog questionnaire create <file>` accepts:
+     `title`, `intro`, `questions` (types `single`, `multiple`, `text`, `scale`; see `katalog-ask`),
+     optionally `expiresIn`; no `correct` field and no `attempt`, `kata` or `quiz` fields. Try it with
+     `katalog questionnaire create quizzes/prediction.yaml`, then cancel it.
+   - Expected answers, and when the AI may tell the learner whether they were right, go in
+     `TEACHER.md`.
+   - Checks may name the answer file: "`answers/prediction.yaml` answers every required question and
+     was committed before the first commit that changes `zero/zero.go`."
+   - Never ship an `answers/` folder in the kata (validation refuses it), and never ask learners to
+     fill in a file such as `ANSWERS.md` by hand: make it a quiz.
+10. Starter files: everything in the repository is handed to the learner.
+11. `katalog kata validate` until it exits 0. Errors read `katalog.yaml:<line>: <path>: <message>`
+    (for a quiz also the place in the quiz file).
 
 ## Save the draft
 
-11. `git add -A && git commit -m "…" && git push origin main`. Still a draft; nothing is published.
+12. `git add -A && git commit -m "…" && git push origin main`. Still a draft; nothing is published.
 
 ## Check (when the instance runs kata checks)
 
-12. Run `katalog kata check` in the kata folder. Before the first check, tell the user once what its
+13. Run `katalog kata check` in the kata folder. Before the first check, tell the user once what its
     first lines say: the kata's text and files, also of a private kata, are sent to the instance's AI
     provider. If it says kata checks are not enabled, skip this section.
-13. Go through every finding and its recommendation (the `→` line) with the user. Fix every FLAG
+14. Go through every finding and its recommendation (the `→` line) with the user. Fix every FLAG
     finding before publishing: a version with one is held for an admin instead of being published.
     A FLAG is a safety problem, or a quality flag ("does not meet our quality criteria"): the files
     contradict each other, an objective cannot be met by following the README, or a check cannot
@@ -75,7 +101,7 @@ Abandoned drafts: never delete one on your own. Ask the user, and only on their 
 
 ## Publish (only with the user's explicit yes)
 
-14. Encourage publishing: a draft helps nobody but its author, while a published kata is what other
+15. Encourage publishing: a draft helps nobody but its author, while a published kata is what other
     learners find, start and learn from, and its attempts, stars and reviews show the author how it
     lands. A first version need not be perfect; fixes simply become `v1.0.1`, `v1.1.0`. Then tell the
     user plainly: publishing makes the kata visible to everyone on the instance, and a version can
@@ -83,12 +109,12 @@ Abandoned drafts: never delete one on your own. Ask the user, and only on their 
     its check passes (at once when the tagged commit was just checked). Ask whether to publish now
     and wait for an explicit yes. Do not tag before. If they want to wait, say what is still missing
     in their eyes and offer to finish it now.
-15. `git tag v1.0.0 && git push origin v1.0.0`.
-16. If the push is rejected, lines like
+16. `git tag v1.0.0 && git push origin v1.0.0`.
+17. If the push is rejected, lines like
     `remote: katalog: refs/tags/v1.0.0: katalog.yaml:9: license: …` name each problem. Nothing was
     published; the tag exists only locally. Fix, commit, `git push origin main`,
     `git tag -f v1.0.0`, push the tag again.
-17. Accepted: run `katalog kata checks --version v1.0.0 --wait` and act on what it says:
+18. Accepted: run `katalog kata checks --version v1.0.0 --wait` and act on what it says:
     - **published**: give the user the kata page {{.Instance.URL}}/katas/<owner>/<name> and the
       recommendations to consider for a later version;
     - **held** (exit 1, `version_held`): show the findings with their recommendations, propose fixes

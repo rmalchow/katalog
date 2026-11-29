@@ -500,7 +500,9 @@ func runStart(c *ctx, args []string) error {
 	}
 	var kataLine string
 	var kataPath any // null without a reference
+	var quizzes []manifest.Quiz
 	if target != "" {
+		quizzes = c.writeAnswerFiles(s, a.attemptItem, target)
 		if kataLine, err = c.afterAttemptClone(s, a.attemptItem); err != nil {
 			return err
 		}
@@ -537,6 +539,13 @@ func runStart(c *ctx, args []string) error {
 		} else {
 			fmt.Fprintf(c.Stdout, "Learner instructions: inline in %s\n", m.File)
 		}
+	}
+	if due := dueQuizLines(quizzes, a.attemptItem, target); len(due) > 0 {
+		fmt.Fprintln(c.Stdout)
+		for _, l := range due {
+			fmt.Fprintln(c.Stdout, l)
+		}
+		fmt.Fprintf(c.Stdout, "(run it in %s)\n", rel)
 	}
 	fmt.Fprintf(c.Stdout, "\nNext: cd %s\n", rel)
 	return nil
@@ -610,6 +619,7 @@ func runResume(c *ctx, args []string) error {
 	} else if err := c.cloneAttempt(s, a, target); err != nil {
 		return err
 	}
+	c.writeAnswerFiles(s, a, target)
 	if _, err := c.afterAttemptClone(s, a); err != nil {
 		return err
 	}
@@ -673,6 +683,11 @@ func runSubmit(c *ctx, args []string) error {
 		return err
 	} else if strings.TrimSpace(out) != "" {
 		c.warn("uncommitted changes are not part of this submission")
+	}
+	// Quiz answer files are checked, never a gate (questionnaires-in-git Decision 10).
+	quizChecks := c.checkQuizzes(s, a, dir)
+	for _, l := range quizLines(quizChecks) {
+		c.warn("%s", l)
 	}
 	if _, err := s.fresh(c.Ctx, false); err != nil {
 		return err
@@ -751,7 +766,11 @@ func runSubmit(c *ctx, args []string) error {
 		if st != nil {
 			aiReview = stRaw
 		}
-		extra := map[string]any{"attempt": map[string]string{"id": a.ID, "name": a.Name}, "pushed": true, "aiReview": aiReview}
+		var quizzes any // null when the quizzes could not be read
+		if quizChecks != nil {
+			quizzes = quizChecks
+		}
+		extra := map[string]any{"attempt": map[string]string{"id": a.ID, "name": a.Name}, "pushed": true, "aiReview": aiReview, "quizzes": quizzes}
 		if reviewFiles != nil {
 			extra["reviewFiles"] = reviewFiles
 		}
@@ -886,6 +905,13 @@ func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) e
 	if k := c.kataRefHere(s, a); k != "" {
 		kataPath = k
 	}
+	// The answer files of the clone, checked against the version's quizzes (Decision 10); the
+	// attempt's own status decides which quizzes are due.
+	var quizChecks []quizCheck
+	if dir != "" {
+		cur := d.attemptItem
+		quizChecks = c.checkQuizzes(s, cur, dir)
+	}
 	if c.json {
 		if withPath {
 			out, err := withFields(raw, map[string]any{"path": dir, "reviewFiles": reviewFiles, "kataDir": kataPath})
@@ -898,7 +924,11 @@ func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) e
 		if ls != nil {
 			local = map[string]any{"path": dir, "branch": ls.branch, "ahead": ls.ahead, "behind": ls.behind, "dirty": ls.dirty}
 		}
-		return c.printJSON(map[string]any{"attempt": raw, "local": local, "reviewFiles": reviewFiles, "kataDir": kataPath})
+		var quizzes any // null when not cloned here or unreadable
+		if quizChecks != nil {
+			quizzes = quizChecks
+		}
+		return c.printJSON(map[string]any{"attempt": raw, "local": local, "reviewFiles": reviewFiles, "kataDir": kataPath, "quizzes": quizzes})
 	}
 
 	w := c.Stdout
@@ -965,6 +995,12 @@ func (c *ctx) showStatus(s *session, a attemptItem, dir string, withPath bool) e
 	fmt.Fprintf(w, "local: %s\n", localText(ls))
 	if kataPath != nil {
 		fmt.Fprintf(w, "Kata reference: %s\n", kataPath)
+	}
+	if lines := quizLines(quizChecks); len(lines) > 0 {
+		fmt.Fprintln(w, "quizzes:")
+		for _, l := range lines {
+			fmt.Fprintf(w, "  %s\n", l)
+		}
 	}
 	return nil
 }

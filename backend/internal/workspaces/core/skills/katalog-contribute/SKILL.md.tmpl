@@ -18,7 +18,8 @@ missing: `cd katas && git clone {{.GitURL}}/<owner>/<name>.git` and then `katalo
 2. Pick the number from the latest tag (`git tag --list 'v*' --sort=-v:refname | head -1`):
    - patch (`v1.0.1`): wording, typos, clearer instructions or teacher notes; objectives and
      checks unchanged;
-   - minor (`v1.1.0`): a new objective, a check loosened, extra hints or starter helpers;
+   - minor (`v1.1.0`): a new objective, a check loosened, extra hints or starter helpers, a new
+     quiz (format version 2, see `katalog-create-kata`);
    - major (`v2.0.0`): an objective removed or renamed, a check tightened, starter code
      restructured.
    Keep each objective's `id`; never reuse an id for a different objective. Keep checks judgeable

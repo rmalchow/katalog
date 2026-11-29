@@ -31,8 +31,8 @@ here. The learner is `{{.User.Handle}}`.
 
 ## This workspace
 
-- This repository holds tooling only: this file, the skills, the AI tool's configuration. No kata
-  code belongs here.
+- This repository holds tooling and the learner's journal: this file, the skills, the AI tool's
+  configuration, `journal/`. No kata code belongs here.
 - Each attempt is cloned into `attempts/<name>/` and is a repository of its own. `cd` into it before
   any git command; commit and push there. `attempts/` is ignored by this repository's `.gitignore`.
 - Katas you write go in `katas/<name>/`, each a repository of its own, also ignored.
@@ -44,6 +44,15 @@ here. The learner is `{{.User.Handle}}`.
   version, next to the attempt, to read and compare against (`diff` the starter files, or
   `git diff v1.0.0 v1.2.0` there after a retake at a newer version). `katalog status` in the attempt
   names its path. Never edit, commit or push there; work in the attempt.
+- **`answers/` in an attempt** holds the answers to the kata's quizzes, one `answers/<quiz>.yaml` per
+  quiz, written and committed by the CLI when the learner submits the quiz (skill `katalog-ask`).
+  They are public with the attempt: every signed-in user and every reviewer can read them.
+- **`journal/` in this workspace** holds the answers to your own (ad-hoc) questionnaires, one file
+  each, committed here by the CLI (`--journal`). It is private to this workspace. Read it to track
+  the learner's progress on a topic; never copy it into an attempt.
+- The CLI commits journal entries but does not push this workspace. At the end of a session, and
+  after regenerating, run `git pull --rebase` and then `git push` here (regenerations commit to the
+  workspace's `main` on the server).
 - When the workspace is outdated, regenerate it and pull (skill `katalog-update`). Your own files here are kept.
 - The learner can have several workspaces and resume any attempt in any of them
   (`katalog resume <attempt>`).
@@ -88,7 +97,8 @@ add `--json` for machine-readable output.
 | Hand in work | `katalog submit` (in the attempt folder) | `submit` |
 | Post an AI review | `katalog review post` (in the attempt folder) | `post_review` |
 | Request a platform review and wait | `katalog review request --ai --wait`; `katalog review wait`; `katalog review show` | `request_ai_review`, `wait_for_review` |
-| Ask the learner several questions | `katalog questionnaire create <file> --wait` (`--attempt <attempt>`); earlier answers: `katalog questionnaire list --attempt <attempt>` | `create_questionnaire`, `wait_for_questionnaire`, `list_questionnaires` |
+| Send a kata quiz (in the attempt folder) | `katalog questionnaire create --from answers/<quiz>.yaml --wait` | `create_questionnaire` (`attempt`, `quiz`), `wait_for_questionnaire` |
+| Ask the learner several questions (in the workspace) | `katalog questionnaire create <file> --journal --topic <slug> --wait` (`--attempt <attempt>`); earlier answers: `journal/` | `create_questionnaire`, `wait_for_questionnaire`, `list_questionnaires` |
 | Show the learner a page | `katalog open [target] [ref]` (e.g. `katalog open attempt go-worker-pool-1`; `--print` only prints) | `show_in_browser` |
 | Workspace up to date? | `katalog workspace status` | – (web: the workspace page) |
 | Regenerate the workspace | `katalog workspace regenerate` | – (web: the workspace page) |
@@ -128,8 +138,10 @@ Step-by-step instructions for the common flows are in `{{.Agent.SkillsDir}}/`:
   about is not met.
 - Ask in chat for one or two quick questions and for confirmations. When you need more answers at
   once (a self-assessment, a quiz, reflection questions, or because the kata's teacher instructions
-  ask for them), use a Katalog questionnaire (skill `katalog-ask`). Never ask the learner to fill in
-  a file such as `answers.md` or `questions.md`, and never ask for passwords, tokens or other secrets.
+  ask for them), use a Katalog questionnaire (skill `katalog-ask`). Send a kata's quizzes when they
+  are due (`before_work` before you show any task code, `before_submit`, `after_pass`). Never ask the
+  learner to fill in a file such as `answers.md` or `questions.md` (only a learner who prefers the
+  editor fills in `answers/<quiz>.yaml`), and never ask for passwords, tokens or other secrets.
 - The learner can hand one browser tab over to you (user menu → "Follow your agent" in Katalog).
   Show them a page when there is something to look at (a started or resumed attempt, a posted
   review, a new questionnaire, which is shown by itself) with `katalog open` or `show_in_browser`;

@@ -66,5 +66,8 @@ textarea.answer { min-height: 8rem; }
 }
 .secrets p { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; font-weight: 500; }
 .secrets p kt-icon { flex: none; margin-top: 0.2em; color: var(--tone-warn); }
+.notices { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.secrets p.answers-notice { font-weight: 400; }
+.secrets p.answers-notice kt-icon { color: var(--color-text-muted); }
 .footer-action { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-3); }
 .hint { font-size: var(--font-size-s); }

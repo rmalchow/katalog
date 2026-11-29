@@ -17,19 +17,28 @@ description: Use when the learner has picked a kata and wants to begin working o
    version. The CLI creates the attempt and clones it into `attempts/<name>/`, e.g.
    `attempts/go-worker-pool-1/`. Without a shell, use the `katalog` MCP server's `start_attempt`
    tool and clone its `cloneUrl` into `attempts/<name>/` with git.
-3. `cd attempts/<name>` and read `katalog.yaml`: the objectives with their checks, and the learner
-   instructions (`instructions.learner`, usually `README.md`). Read the teacher instructions
-   (`instructions.teacher`) too, but never show them to the learner.
-4. If the teacher instructions or the persona ask for a self-assessment, a prerequisite check or
+3. `cd attempts/<name>` and read `katalog.yaml`: the objectives with their checks, the learner
+   instructions (`instructions.learner`, usually `README.md`) and its `quizzes`. Read the teacher
+   instructions (`instructions.teacher`) too, but never show them to the learner. Read the learner's
+   earlier journal entries on the kata's topic (`journal/` at the workspace root, not in the attempt;
+   newest first, e.g. `grep -l 'go-maps' journal/*.yaml` there) to pitch hints at their level.
+4. Kata quizzes: `katalog start` wrote `answers/<quiz>.yaml` with empty answers for every quiz of the
+   version (commit `Add quiz answer files`) and printed the quizzes that are due. Send every
+   `before_work` quiz whose file is unanswered now, before you show or explain any task code:
+   `katalog questionnaire create --from answers/<quiz>.yaml --wait` (skill `katalog-ask`; without a
+   shell `create_questionnaire` with `quiz`). Show task code or start on the work only after its
+   answers are committed (`git log --oneline -1 -- answers/<quiz>.yaml` shows `Answer quiz <quiz>`).
+   If the learner declines, accept it and carry on.
+5. If the teacher instructions or the persona ask for a self-assessment, a prerequisite check or
    other questions before the start, or you want to know more than two things about the learner, ask
-   them with a questionnaire linked to the attempt (skill `katalog-ask`, `--attempt <name>`). Never
-   ask the learner to fill in a file such as `answers.md`.
-5. Show the new attempt in the learner's browser: `katalog open attempt <name>` (MCP:
+   them with an ad-hoc questionnaire (skill `katalog-ask`, `--journal --attempt <name>` and a topic).
+   Never ask the learner to fill in a file such as `answers.md`.
+6. Show the new attempt in the learner's browser: `katalog open attempt <name>` (MCP:
    `show_in_browser` with `target` `attempt` and the attempt's `id`). It reaches only a tab where the
    learner turned on "Follow your agent" in Katalog's user menu; when nothing follows, the CLI opens the
    page in their browser (the MCP tool returns the URL: give it to them once). See `katalog-ask` for
    when to show pages.
-6. Summarise the objectives in your persona's style, without giving away how to solve them. When the
+7. Summarise the objectives in your persona's style, without giving away how to solve them. When the
    workspace has an objective (`objective` in `.katalog/workspace.json` at the workspace root), say in
    one line how this kata serves it.
-7. Agree with the learner on a small first step, then let them write the code.
+8. Agree with the learner on a small first step, then let them write the code.

@@ -316,7 +316,7 @@ describe('AiSubmission', () => {
       modelLabel: 'anthropic/claude-sonnet-5.5 via OpenRouter', confidence: 'high', escalation: ESCALATION, notice: null,
       objectives: [], recommendations: [], flags: [],
       input: { digest: 'd', versionCommit: 'a', submissionCommit: 'b', tokens: 1, maxTokens: 2, files: [],
-        parts: { diff: true, learnerInstructions: false, teacherInstructions: false, previousReview: false }, invisible: [] },
+        parts: { diff: true, learnerInstructions: false, teacherInstructions: false, previousReview: false, commits: true }, invisible: [] },
     } satisfies ReviewDetails;
     const review: AdminAiItemDetail = {
       ...held({ kind: 'review', id: 'r2', status: 'passed', flagged: false, trigger: null, counts: null }),

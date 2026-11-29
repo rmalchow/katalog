@@ -101,6 +101,11 @@
         </kt-list>
       </kt-section>
 
+      <!-- questionnaires-in-git Decision 11: the quizzes' answer files, for every reader. -->
+      @if (a.quizzes?.length) {
+        <kt-attempt-quizzes [quizzes]="a.quizzes!" [kata]="a.kata" [version]="a.version" [learner]="isLearner()" />
+      }
+
       @for (s of a.submissions; track s.id) {
         <kt-section [heading]="'Submission ' + s.number + ' · ' + s.commit.slice(0, 7)" icon="commit">
           <p class="muted">

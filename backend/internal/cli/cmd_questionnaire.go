@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,13 +16,15 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/manifest"
 )
 
 func init() {
-	commands["questionnaire create"] = command{run: runQuestionnaireCreate, usage: "<file|->\tcreate a questionnaire from JSON or YAML and show it in your following tab or the browser (--attempt, --no-open, --wait)"}
-	commands["questionnaire get"] = command{run: runQuestionnaireGet, usage: "<id>\tshow a questionnaire's status and, once submitted, its answers"}
+	commands["questionnaire create"] = command{run: runQuestionnaireCreate, usage: "<file|->|--from <answer file>\tcreate a questionnaire from JSON or YAML, or send a kata quiz from its answer file, and show it in your following tab or the browser (--attempt, --no-open, --wait, --journal, --topic)"}
+	commands["questionnaire get"] = command{run: runQuestionnaireGet, usage: "<id>\tshow a questionnaire's status and, once submitted, its answers (--write <answer file>, --journal)"}
 	commands["questionnaire list"] = command{run: runQuestionnaireList, usage: "\tlist your questionnaires (--status open|submitted, --attempt, --limit)"}
-	commands["questionnaire wait"] = command{run: runQuestionnaireWait, usage: "<id>\twait for the answers (--timeout, default 100s; 0 waits until it ends)"}
+	commands["questionnaire wait"] = command{run: runQuestionnaireWait, usage: "<id>|--from <answer file>\twait for the answers (--timeout, default 100s; 0 waits until it ends; --journal)"}
 	commands["questionnaire cancel"] = command{run: runQuestionnaireCancel, usage: "<id>\tcancel an open questionnaire"}
 }
 
@@ -92,34 +95,84 @@ func readQuestionnaireInput(c *ctx, file string) (map[string]any, error) {
 	return obj, nil
 }
 
+// answerFlags are the flags of create, wait and get that say where the answers go: an answer file
+// of a kata quiz (written and committed), or the workspace journal.
+type answerFlags struct {
+	journal  *bool
+	topics   multiFlag
+	noCommit *bool
+}
+
+func addAnswerFlags(fs *flag.FlagSet) *answerFlags {
+	af := &answerFlags{}
+	af.journal = fs.Bool("journal", false, "write the submitted answers to journal/ of the workspace you are in and commit them there")
+	fs.Var(&af.topics, "topic", "with --journal: tag the entry with this topic `slug` (repeatable, at most 5)")
+	af.noCommit = fs.Bool("no-commit", false, "write the answer file without committing it")
+	return af
+}
+
 func runQuestionnaireCreate(c *ctx, args []string) error {
 	fs := newFlags(c, "questionnaire create")
 	attemptRef := fs.String("attempt", "", "link it to this attempt (`name or id`); wins over a link in the file")
+	from := fs.String("from", "", "send the kata quiz of this `answer file` (answers/<quiz>.yaml in an attempt clone)")
 	noOpen := fs.Bool("no-open", false, "do not open the questionnaire in the browser")
 	wait := fs.Bool("wait", false, "then wait for the answers, as questionnaire wait does")
 	timeout := fs.Duration("timeout", questionnaireTimeout, "with --wait: stop waiting after this `duration` (0 = until it ends)")
+	af := addAnswerFlags(fs)
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
 	}
-	if len(pos) != 1 {
-		return usageErr("questionnaire create takes one file (- for stdin)")
+	switch {
+	case *from != "" && len(pos) != 0:
+		return usageErr("questionnaire create takes a file or --from <answer file>, not both")
+	case *from == "" && len(pos) != 1:
+		return usageErr("questionnaire create takes one file (- for stdin) or --from <answer file>")
+	case *from != "" && *af.journal:
+		return usageErr("--journal is for ad-hoc questionnaires; the answers to a kata quiz go to its answer file")
+	case *from == "" && *af.noCommit:
+		return usageErr("--no-commit goes with --from")
+	case len(af.topics) > 0 && !*af.journal:
+		return usageErr("--topic goes with --journal")
 	}
-	body, err := readQuestionnaireInput(c, pos[0])
-	if err != nil {
+	var journalRoot string
+	if *af.journal {
+		if journalRoot, err = c.journalTarget(af.topics); err != nil {
+			return err
+		}
+	}
+	var body map[string]any
+	var fromAbs, fromTop string
+	var fromFile *manifest.AnswerFile
+	if *from != "" {
+		if fromAbs, fromTop, fromFile, err = c.answerFileAt(*from); err != nil {
+			return err
+		}
+		body = map[string]any{"quiz": fromFile.Quiz}
+		if fromFile.HasAnswers() {
+			c.warn("%s already holds answers; the questionnaire's answers will not be written over them", c.relPath(fromAbs))
+		}
+	} else if body, err = readQuestionnaireInput(c, pos[0]); err != nil {
 		return err
 	}
 	s, err := c.session(true)
 	if err != nil {
 		return err
 	}
-	if *attemptRef != "" {
+	switch {
+	case *attemptRef != "":
 		a, err := c.findAttempt(s, *attemptRef)
 		if err != nil {
 			return err
 		}
 		body["attempt"] = a.ID
 		delete(body, "kata")
+	case *from != "":
+		a, err := c.attemptOfClone(s, fromTop)
+		if err != nil {
+			return err
+		}
+		body["attempt"] = a.ID
 	}
 	var raw json.RawMessage
 	if err := s.do(c.Ctx, http.MethodPost, "/api/v1/questionnaires", nil, body, &raw); err != nil {
@@ -128,6 +181,11 @@ func runQuestionnaireCreate(c *ctx, args []string) error {
 	var q questionnaireView
 	if err := json.Unmarshal(raw, &q); err != nil {
 		return unreachableErr("unexpected questionnaire answer: %s", err)
+	}
+	if fromAbs != "" {
+		if err := recordQuestionnaire(fromAbs, q.ID); err != nil {
+			c.warn("could not record questionnaire %s in %s: %s", q.ID, c.relPath(fromAbs), err)
+		}
 	}
 	// follow-agent design.md Decision 8: a following tab first; a new browser tab only when none follows.
 	shown := false
@@ -156,17 +214,93 @@ func runQuestionnaireCreate(c *ctx, args []string) error {
 	if !c.json {
 		fmt.Fprintln(c.Stdout, "Waiting for your answers… (Ctrl-C stops waiting; the questionnaire stays open)")
 	}
-	return waitQuestionnaire(c, s, q.ID, *timeout)
+	raw, status, err := waitQuestionnaire(c, s, q.ID, *timeout)
+	if err != nil {
+		return err
+	}
+	return c.finishQuestionnaire(s, q.ID, raw, status, fromAbs, fromTop, af, journalRoot)
+}
+
+// finishQuestionnaire shows the final (or still open) questionnaire raw and, once it ended, writes
+// the answers where the flags say: the answer file at fromAbs, or the journal at journalRoot.
+func (c *ctx) finishQuestionnaire(s *session, id string, raw json.RawMessage, status, fromAbs, fromTop string, af *answerFlags, journalRoot string) error {
+	if status == "open" || (fromAbs == "" && journalRoot == "") {
+		return showQuestionnaire(c, raw)
+	}
+	full, q, err := c.getQuestionnaire(s, id)
+	if err != nil {
+		return err
+	}
+	var res *writeResult
+	if fromAbs != "" {
+		res, err = c.writeBack(fromAbs, fromTop, q, *af.noCommit)
+	} else {
+		res, err = c.journal(s, journalRoot, q, af.topics)
+	}
+	if err != nil {
+		if !c.json {
+			_ = showQuestionnaire(c, full)
+		}
+		return err
+	}
+	if c.json {
+		var written any // null when nothing was written
+		if res != nil {
+			written = res
+		}
+		out, err := withFields(full, map[string]any{"written": written})
+		if err != nil {
+			return err
+		}
+		return c.printJSON(out)
+	}
+	if err := showQuestionnaire(c, full); err != nil {
+		return err
+	}
+	switch {
+	case res == nil:
+	case res.Commit != "" && q.Status == "submitted" && fromAbs != "":
+		fmt.Fprintf(c.Stdout, "Wrote the answers to %s and committed it as %s (not pushed; katalog submit pushes).\n", res.File, res.Commit)
+	case res.Commit != "":
+		fmt.Fprintf(c.Stdout, "Journaled to %s and committed it as %s in your workspace (not pushed).\n", res.File, res.Commit)
+	case q.Status == "submitted" && fromAbs != "":
+		fmt.Fprintf(c.Stdout, "Wrote the answers to %s (not committed).\n", res.File)
+	case q.Status == "submitted":
+		fmt.Fprintf(c.Stdout, "Already journaled in %s.\n", res.File)
+	default:
+		fmt.Fprintf(c.Stdout, "%s stays unanswered; its questionnaire link was cleared.\n", res.File)
+	}
+	return nil
 }
 
 func runQuestionnaireGet(c *ctx, args []string) error {
 	fs := newFlags(c, "questionnaire get")
+	write := fs.String("write", "", "once submitted, write the answers into this kata quiz `answer file` and commit it")
+	af := addAnswerFlags(fs)
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
 	}
-	if len(pos) != 1 {
+	switch {
+	case len(pos) != 1:
 		return usageErr("questionnaire get takes one questionnaire id")
+	case *write != "" && *af.journal:
+		return usageErr("--write and --journal: choose one")
+	case *write == "" && *af.noCommit:
+		return usageErr("--no-commit goes with --write")
+	case len(af.topics) > 0 && !*af.journal:
+		return usageErr("--topic goes with --journal")
+	}
+	var journalRoot, abs, top string
+	if *af.journal {
+		if journalRoot, err = c.journalTarget(af.topics); err != nil {
+			return err
+		}
+	}
+	if *write != "" {
+		if abs, top, _, err = c.answerFileAt(*write); err != nil {
+			return err
+		}
 	}
 	s, err := c.session(true)
 	if err != nil {
@@ -176,7 +310,11 @@ func runQuestionnaireGet(c *ctx, args []string) error {
 	if err := s.do(c.Ctx, http.MethodGet, "/api/v1/questionnaires/"+url.PathEscape(pos[0]), nil, nil, &raw); err != nil {
 		return err
 	}
-	return showQuestionnaire(c, raw)
+	var q questionnaireView
+	if err := json.Unmarshal(raw, &q); err != nil {
+		return unreachableErr("unexpected questionnaire answer: %s", err)
+	}
+	return c.finishQuestionnaire(s, q.ID, raw, q.Status, abs, top, af, journalRoot)
 }
 
 // showQuestionnaire prints a questionnaire or result object: raw with --json, else the status
@@ -331,26 +469,61 @@ func runQuestionnaireList(c *ctx, args []string) error {
 func runQuestionnaireWait(c *ctx, args []string) error {
 	fs := newFlags(c, "questionnaire wait")
 	timeout := fs.Duration("timeout", questionnaireTimeout, "stop waiting after this `duration` (0 = until it ends)")
+	from := fs.String("from", "", "wait for the questionnaire recorded in this kata quiz `answer file` and write the answers into it")
+	af := addAnswerFlags(fs)
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
 	}
-	if len(pos) != 1 {
-		return usageErr("questionnaire wait takes one questionnaire id")
-	}
-	if *timeout < 0 {
+	switch {
+	case *from != "" && len(pos) != 0:
+		return usageErr("questionnaire wait takes an id or --from <answer file>, not both")
+	case *from == "" && len(pos) != 1:
+		return usageErr("questionnaire wait takes one questionnaire id or --from <answer file>")
+	case *timeout < 0:
 		return usageErr("--timeout %s: want a duration of 0 or more", *timeout)
+	case *from != "" && *af.journal:
+		return usageErr("--journal is for ad-hoc questionnaires; the answers to a kata quiz go to its answer file")
+	case *from == "" && *af.noCommit:
+		return usageErr("--no-commit goes with --from")
+	case len(af.topics) > 0 && !*af.journal:
+		return usageErr("--topic goes with --journal")
+	}
+	var journalRoot, abs, top string
+	if *af.journal {
+		if journalRoot, err = c.journalTarget(af.topics); err != nil {
+			return err
+		}
+	}
+	id := ""
+	if *from != "" {
+		var f *manifest.AnswerFile
+		if abs, top, f, err = c.answerFileAt(*from); err != nil {
+			return err
+		}
+		if f.Questionnaire == "" {
+			return failErr("no_questionnaire", "%s names no questionnaire to wait for", c.relPath(abs)).
+				withHint("send it: katalog questionnaire create --from %s --wait", c.relPath(abs))
+		}
+		id = f.Questionnaire
+	} else {
+		id = pos[0]
 	}
 	s, err := c.session(true)
 	if err != nil {
 		return err
 	}
-	return waitQuestionnaire(c, s, pos[0], *timeout)
+	raw, status, err := waitQuestionnaire(c, s, id, *timeout)
+	if err != nil {
+		return err
+	}
+	return c.finishQuestionnaire(s, id, raw, status, abs, top, af, journalRoot)
 }
 
 // waitQuestionnaire long-polls the result in rounds of at most 50 s until it is final or timeout
-// has passed (0: no limit), then shows it. A questionnaire still open is shown as such, not an error.
-func waitQuestionnaire(c *ctx, s *session, id string, timeout time.Duration) error {
+// has passed (0: no limit) and returns the last result and its status. A questionnaire still open
+// is returned as such, not as an error.
+func waitQuestionnaire(c *ctx, s *session, id string, timeout time.Duration) (json.RawMessage, string, error) {
 	// The waiting request outlives the api client's 30 s: a copy of the client, per round.
 	start := time.Now()
 	path := "/api/v1/questionnaires/" + url.PathEscape(id) + "/result"
@@ -373,14 +546,14 @@ func waitQuestionnaire(c *ctx, s *session, id string, timeout time.Duration) err
 		api.http = &hc
 		var raw json.RawMessage
 		if err := api.do(c.Ctx, http.MethodGet, path, url.Values{"wait": {strconv.Itoa(secs)}}, nil, &raw); err != nil {
-			return err
+			return nil, "", err
 		}
 		var q questionnaireView
 		if err := json.Unmarshal(raw, &q); err != nil {
-			return unreachableErr("unexpected questionnaire answer: %s", err)
+			return nil, "", unreachableErr("unexpected questionnaire answer: %s", err)
 		}
 		if q.Status != "open" || (timeout > 0 && time.Since(start) >= timeout) {
-			return showQuestionnaire(c, raw)
+			return raw, q.Status, nil
 		}
 	}
 }

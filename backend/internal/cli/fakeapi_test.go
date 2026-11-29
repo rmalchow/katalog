@@ -76,6 +76,15 @@ type fakeAPI struct {
 	// set; gitReqs are the paths of /git/ requests, as received.
 	kataPrivate bool
 	gitReqs     []string
+
+	// Kata quizzes (questionnaires-in-git): GET …/versions/{version} answers quizzes[version] (none:
+	// []); POST /api/v1/questionnaires stores what qCreate makes of the body (default: open), GET
+	// …/{id} and …/result answer the stored object; qPosted are the bodies as received.
+	quizzes map[string][]map[string]any
+	qs      map[string]map[string]any
+	qCreate func(body map[string]any) map[string]any
+	qPosted []map[string]any
+	qn      int
 }
 
 type fakeAttempt struct {
@@ -232,6 +241,55 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 	mux.HandleFunc("GET /api/v1/katas/{owner}/{name}/checks", f.authed(f.listKataChecks))
 	mux.HandleFunc("GET /api/v1/katas/{owner}/{name}/checks/{id}", f.getKataCheck) // locks itself: it may sleep
 	mux.HandleFunc("GET /api/v1/katas/{owner}/{name}/versions", f.authed(f.listKataVersions))
+	mux.HandleFunc("GET /api/v1/katas/{owner}/{name}/versions/{version}", f.authed(func(w http.ResponseWriter, r *http.Request) {
+		qs := f.quizzes[r.PathValue("version")]
+		if qs == nil {
+			qs = []map[string]any{}
+		}
+		writeJSON(w, 200, map[string]any{"version": r.PathValue("version"), "quizzes": qs})
+	}))
+	mux.HandleFunc("POST /api/v1/questionnaires", f.authed(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		f.qPosted = append(f.qPosted, b)
+		f.qn++
+		q := map[string]any{"id": fmt.Sprintf("9a3f0c1e-0000-7000-8000-%012d", f.qn), "status": "open", "title": b["title"],
+			"questions": b["questions"], "createdAt": time.Now().UTC(), "expiresAt": time.Now().Add(time.Hour).UTC(),
+			"attempt": b["attempt"], "quiz": b["quiz"], "client": "Claude Code", "kata": nil}
+		if f.qCreate != nil {
+			for k, v := range f.qCreate(b) {
+				q[k] = v
+			}
+		}
+		q["url"] = f.URL + "/q/" + q["id"].(string)
+		if f.qs == nil {
+			f.qs = map[string]map[string]any{}
+		}
+		f.qs[q["id"].(string)] = q
+		writeJSON(w, 201, q)
+	}))
+	mux.HandleFunc("GET /api/v1/questionnaires/{id}", f.authed(func(w http.ResponseWriter, r *http.Request) {
+		q, ok := f.qs[r.PathValue("id")]
+		if !ok {
+			fakeErr(w, 404, "not_found", "not found")
+			return
+		}
+		writeJSON(w, 200, q)
+	}))
+	mux.HandleFunc("GET /api/v1/questionnaires/{id}/result", f.authed(func(w http.ResponseWriter, r *http.Request) {
+		q, ok := f.qs[r.PathValue("id")]
+		if !ok {
+			fakeErr(w, 404, "not_found", "not found")
+			return
+		}
+		res := map[string]any{"id": q["id"], "status": q["status"]}
+		for _, k := range []string{"answers", "submittedAt", "expiresAt", "endedAt"} {
+			if v, ok := q[k]; ok {
+				res[k] = v
+			}
+		}
+		writeJSON(w, 200, res)
+	}))
 	mux.HandleFunc("/git/", f.gitHTTP)
 	f.Server = httptest.NewServer(mux)
 	t.Cleanup(f.Close)
