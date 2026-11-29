@@ -5,6 +5,7 @@
 package tidy
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -123,7 +124,17 @@ func CutFences(s string, maxLines int) string {
 	return strings.Join(out, "\n")
 }
 
-// Text is Shorten after CutFences: the usual treatment of a prose field of an answer.
+// trailingJunk matches structural characters and line-break tags at the end of a prose field: what a
+// model sometimes leaks from its JSON envelope into the last string ("…should pass.}]}]}</br>{").
+var trailingJunk = regexp.MustCompile(`(?:\s*(?:[\[\]{}]|</?br\s*/?>))+\s*$`)
+
+// StripTrailingJunk removes brackets, braces and <br> tags trailing a prose text. Prose never ends in
+// them; code ends inside a fence or backticks, which stay.
+func StripTrailingJunk(s string) string {
+	return strings.TrimSpace(trailingJunk.ReplaceAllString(s, ""))
+}
+
+// Text is Shorten after CutFences and StripTrailingJunk: the usual treatment of a prose field of an answer.
 func Text(s string, maxChars, maxFenceLines int) string {
-	return Shorten(CutFences(strings.TrimSpace(s), maxFenceLines), maxChars)
+	return Shorten(CutFences(StripTrailingJunk(strings.TrimSpace(s)), maxFenceLines), maxChars)
 }
