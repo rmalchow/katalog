@@ -310,3 +310,76 @@ None. Existing logins and clones are reused; nothing is rewritten without the le
 ## Open Questions
 
 None. Owner decisions 1, 6, 7, 8 and 10 are applied.
+
+## Implementation notes and deviations
+
+Written during implementation (2026-11-29), after `local-layout`, `cli-self-update` and
+`cli-device-login` had landed. Each entry says what the code does differently from the decisions
+above and why.
+
+### Harness flags, verified (task 2.2)
+
+- **Claude Code 2.1.332** (`claude --help` on the owner's machine): `claude [options] [prompt]`
+  takes the first message as a positional argument, as Decision 4 says. `.claude/settings.local.json`
+  with `permissions.allow` and `permissions.additionalDirectories`, `~/.claude.json` with
+  `projects["<path>"].hasTrustDialogAccepted`, and `CLAUDE_CONFIG_DIR` are used as designed.
+- **Codex** (not installed here; checked against the vendor's CLI reference): the interactive
+  `codex` takes an optional positional PROMPT ("Optional text instruction to start the session") and
+  `--add-dir` ("Grant additional directories write access alongside the main workspace"). Both are
+  kept. `[projects."<path>"] trust_level = "trusted"` in `$CODEX_HOME/config.toml` is what Codex
+  itself writes when the learner trusts a folder.
+- **opencode v2.3.0** (`opencode --help` and the binary's own configuration code): `--prompt
+  <text>` exists on the TUI; `OPENCODE_CONFIG` names an extra config file whose objects are merged
+  with the project's `opencode.json` (so the committed `"bash": {"katalog *": "allow"}` and the local
+  git patterns add up). The legacy `bash` permission key is still read (mapped to the v2 `shell`
+  action), so the patterns of Decision 6 stay as designed. The external-directory setting exists as
+  `permission.external_directory`, keyed by path glob; opencode itself saves approvals as
+  `<dir>/*`, so the CLI writes `"external_directory": {"/home/bob/Katalog/ktlg.dev/*": "allow"}`.
+
+No flag had to be dropped.
+
+### Deviations
+
+1. **Only answers from a flag, a question or `--yes` are remembered.** Decision 3 says "each answer
+   is stored". A default taken without a terminal (the first installed harness, the first GUI editor,
+   grant no, the single workspace) is used but not stored. Reason: the install script of today runs
+   `setup` with `</dev/null`; if it stored "grant: false" and "harness: none" for a learner who has
+   not installed Claude Code yet, the first run on a real terminal (after `installer-hands-over`)
+   would ask nothing and start nothing. The base is still always remembered, as `local-layout`
+   specified.
+2. **Harness "none" skips the editor and grant questions.** With nothing to start there is nothing
+   to open the editor for and no harness file to write. A later `setup --ask` asks them.
+3. **A workspace created with harness "none" gets the agent `katalog/claude-code`.** The api needs
+   an agent; Claude Code is the first entry of the table. `--harness none` in the scripted scenario
+   means "start nothing", not "no agent".
+4. **`--create <name>` on a re-run finds the existing workspace of that name** instead of failing,
+   so the scripted command is idempotent like every other setup step.
+5. **`learn` starts the harness of the workspace's agent**, not the remembered harness, unless the
+   remembered harness is `none`. A learner with two workspaces for different agents gets the right
+   program for each; setup already keeps the two in step for the remembered workspace.
+6. **`learn` takes `--no-start`** (make ready, start nothing), for symmetry with `setup` and for
+   scripts.
+7. **The base question lists the current guess, `~/Katalog`, `~/Documents/Katalog` and "another
+   folder"**, not every marker location of `local-layout` (`~/katalog`, the XDG documents folder):
+   those are found by their marker when they exist and then are the guess.
+8. **Trust is written at the grant step**, after the clone and right before the final line or the
+   start (Decision 7 asks for "immediately before starting"). The only steps in between print text;
+   writing it also when nothing is started lets a later `katalog learn` start without the dialog.
+9. **`.git/info/exclude` gets `/.claude/settings.local.json`** (anchored), and only in a plain
+   clone whose `.git` is a directory; worktrees and separate git dirs are left to Claude Code, which
+   ignores the file itself.
+10. **The Codex table is appended by an atomic rewrite** (the whole file plus the table, temp file
+    and rename, mode kept), not by opening the file for appending. The bytes are the same; a crash
+    cannot leave half a table.
+11. **`~/.claude.json` keeps every other value's bytes and the key order** (a small ordered JSON
+    object type in `grants.go`); members are rewritten in the layout `JSON.stringify(v, null, 2)`
+    produces, which is how Claude Code writes the file, so in practice only the one value changes.
+    A symlinked file is written through to its target.
+12. **New error codes:** `needs_answer` (exit 2), `no_answer` (end of input during a question,
+    exit 1), `harness_missing` and `harness_failed` (exit 1), `invalid_file` (a grant file that is
+    not a JSON object; left unchanged).
+13. **Spec deltas rebased.** The MODIFIED "Command-line client" keeps `update` (from
+    `cli-self-update`); the MODIFIED "Setup" keeps the base, the `not_found` failure, "Explicit
+    directory", "Newer CLI served" and "SHALL NOT update the binary" (from `local-layout` and
+    `cli-self-update`). "Local layout" is modified too: the base it resolves is now the default of
+    the base question, and `learn` creates the links as well.

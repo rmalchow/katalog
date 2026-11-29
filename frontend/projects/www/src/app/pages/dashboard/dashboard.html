@@ -53,17 +53,24 @@
 
   <kt-section heading="Installation" icon="terminal">
     <p>Katas run on your computer, through the katalog CLI and your AI coding tool. In a terminal (Linux, macOS, or WSL on Windows):</p>
-    <ol class="steps">
-      @if (instance.instance()?.cliInstall; as install) {
-        <li>Install the CLI{{ instance.instance()?.cliVersion ? ' (' + instance.instance()?.cliVersion + ')' : '' }} <kt-copy-command [command]="install" /></li>
-      }
-      <li>Log in <kt-copy-command [command]="'katalog login --instance ' + origin" /></li>
-      <li>Let git use the CLI <kt-copy-command command="katalog setup-git" /></li>
-    </ol>
-    <p class="muted">Or let the site set it all up in one line, including a folder for your AI tool: <a routerLink="/workspaces/new">create a workspace</a>.</p>
+    @if (instance.instance()?.installScript; as script) {
+      <kt-copy-command [command]="'curl -fsSL ' + script + ' | sh'" />
+      <p class="muted">
+        It installs the CLI{{ instance.instance()?.cliVersion ? ' (' + instance.instance()?.cliVersion + ')' : '' }}, logs it in through your browser,
+        asks a few questions (where to keep your work, which coding agent and editor you use) and starts your coding agent in a workspace.
+        Later, <code>katalog learn</code> takes you back there. Only the CLI, no setup: add <code>-s -- --no-setup</code> after <code>sh</code>.
+      </p>
+    } @else {
+      <ol class="steps">
+        @if (instance.instance()?.cliInstall; as install) {
+          <li>Install the CLI{{ instance.instance()?.cliVersion ? ' (' + instance.instance()?.cliVersion + ')' : '' }} <kt-copy-command [command]="install" /></li>
+        }
+        <li>Log in, set up a workspace and start your coding agent in it <kt-copy-command [command]="'katalog setup --instance ' + origin" /></li>
+      </ol>
+    }
     @if (uninstall(); as u) {
       <div class="uninstall">
-        <span class="muted">Uninstall the CLI, its login and git settings (your folders stay):</span>
+        <span class="muted">Uninstall the CLI, its login and settings (your folders stay):</span>
         <kt-copy-command [command]="'curl -fsSL ' + u + ' | sh'" />
       </div>
     }

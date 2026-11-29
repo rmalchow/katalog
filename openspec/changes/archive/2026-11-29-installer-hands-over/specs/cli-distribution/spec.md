@@ -1,9 +1,9 @@
 ## MODIFIED Requirements
 
 ### Requirement: Install script behaviour
-The install script SHALL run nothing before it has been received completely. It SHALL accept an optional `<owner>/<workspace>` and an optional directory as arguments and the option `--no-setup`, support Linux and macOS on `amd64` and `arm64` and refuse other systems naming them, and install without elevated privileges into `$KATALOG_INSTALL_DIR` or else `~/.local/bin`. It SHALL skip the download when that directory already holds the same version, and otherwise download the binary for the machine, refuse it unless its SHA-256 digest equals the embedded one, and replace the installed file atomically. When the directory is not on `PATH` it SHALL offer to add it to the shell's startup file only after a confirmation read from the terminal, and SHALL add it to its own `PATH` in any case. It SHALL never read prompts from standard input. Unless `--no-setup` is given or `KATALOG_INSTALL_SETUP` is `0`, it SHALL finish by replacing itself with `katalog setup` for the instance, passing the workspace and directory when given and `--yes` when `KATALOG_INSTALL_YES` is `1`, with standard input connected to the terminal when one can be opened and closed otherwise; with `--no-setup` it SHALL print the setup command instead. It SHALL never take, print or pass on a token.
+The install script SHALL run nothing before it has been received completely. It SHALL accept an optional `<owner>/<workspace>` and an optional directory as arguments and the option `--no-setup`, support Linux and macOS on `amd64` and `arm64` and refuse other systems naming them, and install without elevated privileges into `$KATALOG_INSTALL_DIR` or else `~/.local/bin`, under the client name of the served build: `katalog-dev` for a development version, else `katalog`. It SHALL leave a client of the other name untouched. It SHALL skip the download when that directory already holds the same version, and otherwise download the binary for the machine, refuse it unless its SHA-256 digest equals the embedded one, and replace the installed file atomically. When the directory is not on `PATH` it SHALL offer to add it to the shell's startup file only after a confirmation read from the terminal, and SHALL add it to its own `PATH` in any case. It SHALL never read prompts from standard input. Unless `--no-setup` is given or `KATALOG_INSTALL_SETUP` is `0`, it SHALL finish by replacing itself with the installed client's `setup` for the instance, passing the workspace and directory when given and `--yes` when `KATALOG_INSTALL_YES` is `1`, with standard input connected to the terminal when one can be opened and closed otherwise; with `--no-setup` it SHALL print the setup command instead. It SHALL never take, print or pass on a token.
 
-Before downloading or writing anything, the script SHALL check every tool it relies on and SHALL assume nothing beyond a POSIX shell: `curl` or else `wget`, `sha256sum` or else `shasum`, the file utilities it calls, and `git` at the minimum version the CLI requires. A missing or too old tool SHALL end the script with a non-zero exit status and a message naming it, with a platform-specific install hint for git, and with nothing downloaded or written. Without a SHA-256 tool the script SHALL stop rather than skip verification.
+Before downloading or writing anything, the script SHALL check every tool it relies on and SHALL assume nothing beyond a POSIX shell: `curl` or else `wget`, `sha256sum` or else `shasum`, the file utilities it calls, and `git` at the minimum version the CLI requires, with or without a workspace. A missing or too old tool SHALL end the script with a non-zero exit status and a message naming it, with a platform-specific install hint for git, and with nothing downloaded or written. Without a SHA-256 tool the script SHALL stop rather than skip verification.
 
 #### Scenario: Fresh install
 - **WHEN** a user on Linux x86-64 with a terminal runs `curl -fsSL https://www.ktlg.dev/install.sh | sh`
@@ -11,11 +11,15 @@ Before downloading or writing anything, the script SHALL check every tool it rel
 
 #### Scenario: Fresh install with workspace
 - **WHEN** a user on Linux x86-64 runs `curl -fsSL https://www.katalog.acmealias.org/install.sh | sh -s -- bob/my-go-workspace`
-- **THEN** `katalog setup --instance https://www.katalog.acmealias.org bob/my-go-workspace` runs
+- **THEN** `~/.local/bin/katalog` is the verified `linux-amd64` binary and `katalog setup --instance https://www.katalog.acmealias.org bob/my-go-workspace` runs with its standard input on the terminal when there is one
 
 #### Scenario: Install only
 - **WHEN** a user runs `curl -fsSL https://www.ktlg.dev/install.sh | sh -s -- --no-setup`
 - **THEN** the CLI is installed, `katalog setup` does not run, and the output names `katalog setup --instance https://www.ktlg.dev`
+
+#### Scenario: Development build served
+- **WHEN** the instance serves `dev-20261201T140512-a1b2c3d` and `~/.local/bin/katalog` holds the official client
+- **THEN** the script installs `~/.local/bin/katalog-dev`, `~/.local/bin/katalog` is unchanged, and `katalog-dev setup` runs
 
 #### Scenario: Unattended
 - **WHEN** the script runs with `KATALOG_INSTALL_YES=1` and without a terminal
@@ -54,20 +58,24 @@ Before downloading or writing anything, the script SHALL check every tool it rel
 - **THEN** it fails with a message suggesting WSL
 
 ### Requirement: Uninstall script behaviour
-The uninstall script SHALL run nothing before it has been received completely, SHALL never read from the terminal or standard input, never use elevated privileges, and SHALL print every step it takes. It SHALL undo, in this order, what the install script and the client changed outside workspaces and the local layout:
+The uninstall script SHALL run nothing before it has been received completely, SHALL never read from the terminal or standard input, never use elevated privileges, and SHALL print every step it takes. It SHALL act on the client of the name the instance's install script installs (`katalog-dev` for a development build, else `katalog`) and SHALL undo, in this order, what the install script and that client changed outside workspaces and the local layout:
 
-1. run `katalog logout --instance <url>` for every instance in the client's credentials file, continuing when a logout fails;
-2. remove the global git config's credential helper entries naming `katalog git-credential`, keeping other values of the same key;
-3. remove from shell startup files the lines the install script added, recognised by its marker;
-4. remove from the Codex user configuration the trusted project entries the client added, recognised by its marker, keeping every other line;
+1. run `<client> logout --instance <url>` for every instance in the client's credentials file, continuing when a logout fails;
+2. remove the global git config's credential helper entries naming `<client> git-credential`, keeping other values of the same key;
+3. remove from shell startup files the lines the install script added, recognised by its marker, unless a client of the other name remains in the install directory;
+4. remove from the Codex user configuration the trusted project entries the client added, recognised by a marker naming the client, keeping every other line and reporting a marked entry of another shape instead of removing it;
 5. remove the client's own files from its configuration directory, resolved as the client resolves it, among them the credentials and the client configuration, and the directory only when nothing else is left in it;
-6. remove the `katalog` binary in the install script's install directory and the one found on `PATH`, each only when it answers `version` as the client does.
+6. remove the `<client>` binary in the install script's install directory and the one found on `PATH`, each only when it answers `version` as the client does.
 
 It SHALL never touch workspace, attempt or kata folders, the base directories of the local layout, files inside them, or the coding agents' own configuration beyond step 4, and SHALL say so, naming the base directories the client configuration names, read before step 5, or where they usually are. `--keep-config` SHALL limit it to step 6 and name what was kept; `--dry-run` SHALL print every step it would take and change nothing. Any other argument SHALL end it with exit status 2 and the usage. A step that cannot be done SHALL make the exit status non-zero after all other steps ran.
 
 #### Scenario: Full uninstall
 - **WHEN** a user logged in to two instances, with `katalog setup` run for both, base `/home/bob/Katalog` remembered and the installer's PATH line in `~/.bashrc`, runs `curl -fsSL https://www.katalog.acmealias.org/uninstall.sh | sh`
 - **THEN** `katalog logout` ran for both instances, the global git config names `katalog` nowhere and keeps its other entries, `~/.bashrc` keeps every other line, `~/.config/katalog` and `~/.local/bin/katalog` are gone, `/home/bob/Katalog` is unchanged, and the output names `/home/bob/Katalog` as not touched
+
+#### Scenario: Development client only
+- **WHEN** a user with both `katalog` and `katalog-dev` in `~/.local/bin` runs the uninstall script of an instance serving a development build
+- **THEN** `katalog-dev`, its configuration directory, its git helper entries and its Codex entries are removed, and `katalog`, its logins, its helper entries, its Codex entries and the installer's PATH line remain
 
 #### Scenario: Codex trust entries
 - **WHEN** `~/.codex/config.toml` holds two project entries the client added and one the user wrote

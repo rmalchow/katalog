@@ -10,7 +10,8 @@ import (
 )
 
 // run calls Main with buffers. Unset Env fields get test defaults: Dir a temp dir,
-// KATALOG_CONFIG_DIR a temp dir unless the test's Getenv (or the process env) sets it,
+// KATALOG_CONFIG_DIR a temp dir unless the test's Getenv (or the process env) sets it, HOME a
+// temp dir unless the test's own Getenv sets it (never the real home: setup creates ~/Katalog),
 // empty stdin, time.Now, t.Context(), and a browser that fails.
 func run(t *testing.T, env Env, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
@@ -24,14 +25,25 @@ func run(t *testing.T, env Env, args ...string) (stdout, stderr string, code int
 	}
 	get := env.Getenv
 	if get == nil {
-		get = os.Getenv
-	}
-	cfg := t.TempDir()
-	env.Getenv = func(k string) string {
-		if v := get(k); v != "" || k != "KATALOG_CONFIG_DIR" {
-			return v
+		get = func(k string) string {
+			if k == "HOME" {
+				return ""
+			}
+			return os.Getenv(k)
 		}
-		return cfg
+	}
+	cfg, home := t.TempDir(), t.TempDir()
+	env.Getenv = func(k string) string {
+		v := get(k)
+		switch {
+		case v != "":
+			return v
+		case k == "KATALOG_CONFIG_DIR":
+			return cfg
+		case k == "HOME":
+			return home
+		}
+		return v
 	}
 	if env.Now == nil {
 		env.Now = time.Now

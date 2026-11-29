@@ -84,6 +84,9 @@ describe('workspace pages', () => {
     await tick(f);
     const el = f.nativeElement as HTMLElement;
     expect(el.textContent).toContain('brew install katalog');
+    expect(el.textContent).toContain('katalog setup --instance ' + location.origin + ' bob/my-ws');
+    expect(el.textContent).not.toContain('katalog login');
+    expect(el.textContent).not.toContain('git clone');
 
     f.componentInstance.regenerate();
     http.expectOne('/api/v1/workspaces/w1/regenerate').flush({ ...ws, changed: false });
@@ -108,6 +111,10 @@ describe('workspace pages', () => {
     expect(text).toContain('curl -fsSL https://x/install.sh | sh -s -- bob/my-ws');
     expect(text).toContain('curl -fsSL https://x/uninstall.sh | sh');
     expect(text).toContain('Set it up step by step instead');
+    expect(text).toContain('Asks a few questions');
+    expect(text).toContain('Starts your coding agent in it.');
+    expect(text).toContain('katalog setup --instance ' + location.origin + ' bob/my-ws');
+    expect(text).not.toContain('setup-git');
     expect(text).not.toContain('go install');
   });
 

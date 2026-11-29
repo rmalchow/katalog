@@ -339,6 +339,12 @@ Credentials are stored in `~/.config/katalog-dev/credentials.json` (the official
 `~/.config/katalog/`). Set `KATALOG_CONFIG_DIR` to another directory for a throwaway login that
 leaves your real one alone; it overrides the directory of either CLI.
 
+Next to it, `config.json` remembers per instance the *base folder* under which the CLI clones
+(`setup` picks `~/Katalog` unless told otherwise, `--base-dir` changes it):
+`<base>/<host>/<owner>/{workspaces,attempts,katas}/<name>`, the host folder without `www.`, so the
+dev stack's clones land in `~/Katalog/katalog.acmealias.org/` and never mix with production's
+`~/Katalog/ktlg.dev/`. For a throwaway run set `KATALOG_BASE_DIR` (or `HOME`) to a temp dir too.
+
 ## CLI downloads and the installer
 
 The api serves the CLI to learners: `/install.sh` (a shell script rendered with this instance's URL
@@ -375,9 +381,25 @@ curl -fsSL https://www.$BASE_DOMAIN/install.sh | head -20     # read it first
 curl -fsSL https://www.$BASE_DOMAIN/install.sh | sh
 ```
 
+The script ends in the guided setup: it replaces itself with `katalog-dev setup --instance
+https://www.$BASE_DOMAIN` on your terminal, which logs in through the browser, asks for the base
+folder, coding agent, editor and grant, sets a workspace up and starts the agent in it. To try it
+without touching your own settings, run it with a throwaway `HOME` (and `KATALOG_INSTALL_DIR`). Other
+forms:
+
+```sh
+curl -fsSL https://www.$BASE_DOMAIN/install.sh | sh -s -- bob/go-practice      # that workspace, no workspace question
+curl -fsSL https://www.$BASE_DOMAIN/install.sh | sh -s -- --no-setup           # only install (also KATALOG_INSTALL_SETUP=0)
+curl -fsSL https://www.$BASE_DOMAIN/install.sh | KATALOG_INSTALL_YES=1 sh      # take every default, grant included
+```
+
+Without a terminal (CI, `docker build`) setup runs with standard input closed and asks nothing.
+
 Because the stack serves a dev build, its `install.sh` installs `katalog-dev` (next to a production
-`katalog`, which it leaves alone) and its `uninstall.sh` removes only `katalog-dev`, its logins and
-its git helper entries; the installer's `PATH` line stays while `katalog` is still installed there.
+`katalog`, which it leaves alone) and its `uninstall.sh` removes only `katalog-dev`, its logins, its
+`config.json`, its git helper entries and the Codex project entries it marked (`# added by katalog-dev
+for …`); the installer's `PATH` line stays while `katalog` is still installed there. It names the
+base folders from `config.json` as not touched; `--dry-run` shows all of it first.
 
 Self-update against the stack: install with the one-liner, change some CLI code, run
 `development/dev downloads` again, then

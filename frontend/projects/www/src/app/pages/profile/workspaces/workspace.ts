@@ -78,15 +78,15 @@ const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
             @if (instance.instance()?.installScript; as script) {
               <p>Run this in a terminal on the computer you code on (Linux, macOS, or WSL on Windows):</p>
               <kt-copy-command [command]="'curl -fsSL ' + script + ' | sh -s -- ' + w.owner + '/' + w.name" />
-              <p>Then open the folder {{ w.name }} in {{ w.agent.title }} and say: "start a kata".</p>
+              <p>It ends in your coding agent, opened in the workspace: say "start a kata". Later, <code>katalog learn</code> takes you back there.</p>
               <details>
                 <summary>What this does</summary>
                 <ol class="steps">
-                  <li>Downloads the katalog CLI for your system from this site and checks its checksum.</li>
-                  <li>Installs it into ~/.local/bin (no sudo) and offers to add that folder to your PATH.</li>
+                  <li>Installs the katalog CLI: downloads it for your system from this site, checks its checksum and puts it into ~/.local/bin (no sudo).</li>
                   <li>Logs the CLI in: your browser opens a page where you confirm a code shown in the terminal.</li>
-                  <li>Lets git use the CLI for this site, so git clone and git push just work.</li>
-                  <li>Clones this workspace into ./{{ w.name }}.</li>
+                  <li>Asks a few questions: where to keep your work (~/Katalog by default), which coding agent and editor you use, and whether to allow the agent the routine commands.</li>
+                  <li>Sets this workspace up in your Katalog folder.</li>
+                  <li>Starts your coding agent in it.</li>
                 </ol>
                 <p>Running it again skips what is already done.</p>
                 <p>To read the script first:</p>
@@ -111,10 +111,8 @@ const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
                 @if (instance.instance()?.cliInstall; as install) {
                   <li>Install the CLI <kt-copy-command [command]="install" /></li>
                 }
-                <li>Log in <kt-copy-command [command]="'katalog login --instance ' + origin" /></li>
-                <li>Let git use the CLI <kt-copy-command command="katalog setup-git" /></li>
-                <li>Clone the workspace <kt-copy-command [command]="'git clone ' + w.cloneUrl" /></li>
-                <li>Open the folder in {{ w.agent.title }} and say: "start a kata".</li>
+                <li>Log in, set the workspace up and start your coding agent in it <kt-copy-command [command]="'katalog setup --instance ' + origin + ' ' + w.owner + '/' + w.name" /></li>
+                <li>Say: "start a kata".</li>
               </ol>
             </ng-template>
           </kt-section>

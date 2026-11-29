@@ -15,11 +15,14 @@
 #   2. {{.Name}} as git's credential helper ("{{.Name}} setup" / "setup-git") in the global git config
 #   3. the PATH line install.sh added to a shell startup file (marked "# added by the Katalog installer"),
 #      unless {{.Other}} is still installed in the same directory and needs it
-#   4. the CLI's login file in $KATALOG_CONFIG_DIR or your user config directory + /{{.Name}}
-#   5. the {{.Name}} binary in $KATALOG_INSTALL_DIR or ~/.local/bin, and the one "command -v {{.Name}}" finds
+#   4. the trusted-project entries "{{.Name}} setup" added to Codex's config.toml ($CODEX_HOME or ~/.codex),
+#      each marked "# added by {{.Name}} for <folder>"
+#   5. the CLI's files (logins, config.json) in $KATALOG_CONFIG_DIR or your user config directory + /{{.Name}}
+#   6. the {{.Name}} binary in $KATALOG_INSTALL_DIR or ~/.local/bin, and the one "command -v {{.Name}}" finds
 # It leaves {{.Other}} (the other Katalog CLI: katalog is the official one, katalog-dev a development
 # build) and its logins alone.
-# Workspace and attempt folders are never touched. It never asks anything and never uses sudo.
+# Your Katalog folder (workspaces, attempts, katas) and everything in it is never touched, nor is
+# ~/.claude.json. It never asks anything and never uses sudo.
 #
 # Everything is in functions; the last line runs them. A download cut off half way runs nothing.
 set -eu
@@ -29,6 +32,7 @@ marker='# added by the Katalog installer'
 name='{{.Name}}'
 other='{{.Other}}'
 helper="!$name git-credential"
+codex_marker="# added by $name for "
 nl='
 '
 dry=0
@@ -232,7 +236,140 @@ undo_path() {
 	fi
 }
 
-# undo_config removes the CLI's own files (credentials.json, its lock and temporary files) and
+# codex_file sets codex to the Codex user configuration, where setup adds trusted-project entries.
+codex_file() {
+	if [ -n "${CODEX_HOME-}" ]; then
+		codex=${CODEX_HOME%/}/config.toml
+	else
+		codex=$HOME/.codex/config.toml
+	fi
+}
+
+# codex_strip FILE prints FILE without this client's entries, each exactly the three lines setup
+# writes (marker, [projects."<folder>"], trust_level = "trusted") and the blank line it puts before
+# them. It sets codex_removed and codex_odd, the folders of removed entries and of marked entries
+# of another shape (kept), newline-separated. TOML is not parsed: only that exact shape is removed.
+codex_strip() {
+	codex_removed=
+	codex_odd=
+	held_blank=0
+	state=0
+	while IFS= read -r l || [ -n "$l" ]; do
+		case $state in
+		1)
+			if [ "$l" = "[projects.\"$cpath\"]" ]; then
+				state=2
+				continue
+			fi
+			codex_keep_held
+			;;
+		2)
+			if [ "$l" = 'trust_level = "trusted"' ]; then
+				codex_removed="$codex_removed$cpath$nl"
+				held_blank=0
+				state=0
+				continue
+			fi
+			codex_keep_held
+			;;
+		esac
+		codex_line "$l"
+	done <"$1"
+	if [ "$state" != 0 ]; then codex_keep_held; fi
+	if [ "$held_blank" = 1 ]; then printf '\n'; fi
+}
+
+# codex_line handles one line outside an entry: a marker starts one, a blank line is held back
+# (it is dropped with an entry that follows it), anything else is printed.
+codex_line() {
+	case $1 in
+	"$codex_marker"*)
+		cmark=$1
+		cpath=${1#"$codex_marker"}
+		state=1
+		return 0
+		;;
+	'')
+		if [ "$held_blank" = 1 ]; then printf '\n'; fi
+		held_blank=1
+		return 0
+		;;
+	esac
+	if [ "$held_blank" = 1 ]; then
+		printf '\n'
+		held_blank=0
+	fi
+	printf '%s\n' "$1"
+}
+
+# codex_keep_held prints the lines held since a marker whose entry did not have the exact shape.
+codex_keep_held() {
+	codex_odd="$codex_odd$cpath$nl"
+	if [ "$held_blank" = 1 ]; then
+		printf '\n'
+		held_blank=0
+	fi
+	printf '%s\n' "$cmark"
+	if [ "$state" = 2 ]; then printf '[projects."%s"]\n' "$cpath"; fi
+	state=0
+}
+
+# undo_codex removes the trusted-project entries "<name> setup" added to Codex's configuration;
+# every other line stays. (Claude Code's ~/.claude.json is not edited: see the end.)
+undo_codex() {
+	codex_file
+	if [ ! -f "$codex" ] || ! grep -q -F -e "$codex_marker" "$codex" 2>/dev/null; then
+		say "No Codex project entries from $name (in $codex)."
+		return 0
+	fi
+	codex_strip "$codex" >/dev/null
+	for p in $codex_odd; do
+		warn "kept the entry for $p in $codex: it is marked as added by $name but was changed since; remove it yourself if you like."
+	done
+	if [ -z "$codex_removed" ]; then return 0; fi
+	for p in $codex_removed; do
+		say "  $codex: trusted project $p"
+	done
+	step remove Removing "the entries above from $codex" || return 0
+	tmp=$(mktemp "$codex.katalog.XXXXXX") || {
+		warn "cannot write next to $codex; remove the entries above yourself."
+		failed=1
+		return 0
+	}
+	if codex_strip "$codex" >"$tmp" && cat "$tmp" >"$codex"; then
+		:
+	else
+		warn "cannot change $codex; remove the entries above yourself."
+		failed=1
+	fi
+	rm -f "$tmp"
+}
+
+# read_bases sets base_list to the base folders config.json remembers, newline-separated. The CLI
+# writes the file indented, one '"baseDir": "<path>",' per line; a path with JSON escapes is skipped.
+read_bases() {
+	base_list=
+	[ -n "$cfg" ] && [ -f "$cfg/config.json" ] || return 0
+	while IFS= read -r l || [ -n "$l" ]; do
+		l=${l#"${l%%[! ]*}"}
+		case $l in
+		'"baseDir": "'*)
+			v=${l#'"baseDir": "'}
+			v=${v%,}
+			v=${v%\"}
+			case $v in
+			'' | *\\* | *\"*) continue ;;
+			esac
+			case "$nl$base_list" in
+			*"$nl$v$nl"*) ;;
+			*) base_list="$base_list$v$nl" ;;
+			esac
+			;;
+		esac
+	done <"$cfg/config.json"
+}
+
+# undo_config removes the CLI's own files (credentials.json, config.json, their lock and temporary files) and
 # then the directory if nothing else is left in it. Nothing else is deleted there, even with
 # KATALOG_CONFIG_DIR pointing somewhere shared.
 undo_config() {
@@ -241,7 +378,7 @@ undo_config() {
 		say "No configuration directory at $cfg."
 		return 0
 	fi
-	for f in "$cfg"/credentials.json "$cfg"/credentials.json.lock "$cfg"/credentials.json.*.tmp; do
+	for f in "$cfg"/credentials.json "$cfg"/credentials.json.lock "$cfg"/credentials.json.*.tmp "$cfg"/config.json "$cfg"/config.json.*.tmp; do
 		[ -e "$f" ] || continue
 		step remove Removing "$f" || continue
 		rm -f "$f" || {
@@ -300,6 +437,7 @@ main() {
 	IFS=$nl
 	find_binaries
 	config_dir
+	read_bases
 	if [ "$keep" = 0 ]; then
 		say ""
 		say "Logins:"
@@ -311,6 +449,9 @@ main() {
 		say "PATH:"
 		undo_path
 		say ""
+		say "Codex:"
+		undo_codex
+		say ""
 		say "Configuration:"
 		undo_config
 	fi
@@ -319,12 +460,18 @@ main() {
 	undo_binaries
 	say ""
 	if [ "$keep" = 1 ]; then
-		say "Kept (--keep-config): the logins in ${cfg:-the configuration directory}, $name as git's credential helper and the installer's PATH line."
+		say "Kept (--keep-config): the logins and settings in ${cfg:-the configuration directory}, $name as git's credential helper, the installer's PATH line and the Codex project entries."
 	fi
-	say "Not touched: your workspaces and attempts. \"$name setup\" clones a workspace into the folder it"
-	say "ran in (./<workspace>, or the folder you gave it), and attempts are cloned into <workspace>/attempts/"
-	say "(or the current folder outside a workspace). Delete those folders yourself if you no longer need"
-	say "them; git in them still names $name as credential helper, so it will ask for a password instead."
+	if [ -n "$base_list" ]; then
+		for b in $base_list; do
+			say "Your work in $b was not touched."
+		done
+	else
+		say "Your work (usually in ~/Katalog) was not touched."
+	fi
+	say "Workspace, attempt and kata folders and the coding agents' settings inside them stay as they are,"
+	say "and so do the trust flags in ~/.claude.json. Delete the folders yourself if you no longer need them;"
+	say "git in them still names $name as credential helper, so it will ask for a password instead."
 	if [ "$failed" = 1 ]; then
 		warn "some steps could not be done; see above."
 		exit 1

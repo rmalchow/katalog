@@ -109,7 +109,7 @@ export class DashboardPage {
   protected readonly KINDS = KINDS;
   private readonly api = inject(ApiClient);
   protected readonly handle = inject(Session).me()?.handle ?? '';
-  /** The Installation section: the CLI install line, login, git setup and uninstall for this site. */
+  /** The Installation section: the one-line install and setup (or the install hint and setup), and uninstall. */
   protected readonly instance = inject(InstanceInfo);
   protected readonly origin = location.origin;
   protected readonly uninstall = computed(() => {

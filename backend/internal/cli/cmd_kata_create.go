@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -31,8 +32,22 @@ func runKataCreate(c *ctx, args []string) error {
 		return usageErr("invalid owner %q", *owner)
 	}
 
-	// Check the local side first, so a refusal creates nothing on the server.
+	s, err := c.session(true)
+	if err != nil {
+		return err
+	}
+	// Check the local side first, so a refusal creates nothing on the server. With a base the
+	// clone goes into the owner's katas folder of the local layout (local-layout Decision 6).
 	target, top := filepath.Join(c.Dir, name), ""
+	if l, ok, err := c.knownLayout(s); err != nil {
+		return err
+	} else if ok && !*here {
+		o := *owner
+		if o == "" {
+			o = s.entry.Handle
+		}
+		target = filepath.Join(l.katas(o), name)
+	}
 	if *here {
 		out, err := c.quietGit(c.Dir, "rev-parse", "--show-toplevel")
 		if err != nil {
@@ -49,10 +64,6 @@ func runKataCreate(c *ctx, args []string) error {
 		return failErr("exists", "%s already exists", target)
 	}
 
-	s, err := c.session(true)
-	if err != nil {
-		return err
-	}
 	body := map[string]string{"name": name}
 	if *owner != "" {
 		body["owner"] = *owner
@@ -84,6 +95,9 @@ func runKataCreate(c *ctx, args []string) error {
 		if _, err := s.fresh(c.Ctx, false); err != nil {
 			return err
 		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return failErr("mkdir", "%s", err)
+		}
 		if err := c.cloneRepo(origin, k.CloneURL, target); err != nil {
 			return err
 		}
@@ -91,7 +105,7 @@ func runKataCreate(c *ctx, args []string) error {
 	if c.json {
 		return c.printJSON(raw)
 	}
-	first := "cd " + name + " && katalog kata init"
+	first := "cd " + c.relPath(target) + " && katalog kata init"
 	if *here {
 		first = "katalog kata init (unless katalog.yaml exists)"
 	}

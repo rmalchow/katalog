@@ -36,6 +36,14 @@ here. The learner is `{{.User.Handle}}`.
 - Each attempt is cloned into `attempts/<name>/` and is a repository of its own. `cd` into it before
   any git command; commit and push there. `attempts/` is ignored by this repository's `.gitignore`.
 - Katas you write go in `katas/<name>/`, each a repository of its own, also ignored.
+- `attempts` and `katas` may be links to the learner's shared folders (e.g.
+  `~/Katalog/<host>/{{.User.Handle}}/attempts/`), which all their workspaces on this computer use: an
+  attempt started from one workspace is already there in the others. Follow the links; never replace
+  them with folders.
+- Each attempt's kata has a read-only **kata reference**: a clone of the kata at the attempted
+  version, next to the attempt, to read and compare against (`diff` the starter files, or
+  `git diff v1.0.0 v1.2.0` there after a retake at a newer version). `katalog status` in the attempt
+  names its path. Never edit, commit or push there; work in the attempt.
 - When the workspace is outdated, regenerate it and pull (skill `katalog-update`). Your own files here are kept.
 - The learner can have several workspaces and resume any attempt in any of them
   (`katalog resume <attempt>`).

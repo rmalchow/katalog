@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,12 @@ type Env struct {
 	Browser        func(url string) error
 	Now            func() time.Time
 	Ctx            context.Context
+	// Terminal reports whether stdin and stdout are terminals (guided-setup: questions are asked
+	// and a harness is started only then); nil detects it from Stdin and Stdout.
+	Terminal func() bool
+	// Exec replaces the process with path (argv, env) in dir: the harness start. It returns only
+	// on failure.
+	Exec func(path string, argv, env []string, dir string) error
 }
 
 // OS is the real environment.
@@ -42,7 +49,7 @@ func OS() Env {
 	go func() { <-ctx.Done(); stop() }() // a second Ctrl-C kills the process the default way
 	return Env{
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
-		Getenv: os.Getenv, Dir: dir, Browser: openBrowser, Now: time.Now, Ctx: ctx,
+		Getenv: os.Getenv, Dir: dir, Browser: openBrowser, Now: time.Now, Ctx: ctx, Exec: execProcess,
 	}
 }
 
@@ -97,17 +104,19 @@ type ctx struct {
 
 	gitChecked bool // gitPreflight ran; gitErr is its result
 	gitErr     error
+
+	in *bufio.Reader // Stdin for questions, created on the first one
 }
 
 // Error is a failure with a stable code (an api code passed through, or one of the CLI's own)
 // and the exit code of design.md Decision 4. Status is the HTTP status when there was one.
 //
-// CLI codes: usage, no_instance (2); not_logged_in, session_expired, login_failed (3);
+// CLI codes: usage, no_instance, needs_answer (2); not_logged_in, session_expired, login_failed (3);
 // unreachable (4); not_in_attempt, wrong_branch, git_failed, git_missing, git_too_old,
 // invalid_manifest, exists, wrong_account, dir_exists, device_unsupported, not_in_workspace,
 // not_in_kata, not_confirmed, no_submission, no_platform_review, no_cli_build, release_unsigned,
 // signature_invalid, manifest_invalid, downgrade_refused, download_mismatch, not_writable,
-// update_unsupported (1).
+// update_unsupported, no_answer, no_persona, harness_missing, harness_failed, invalid_file (1).
 type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`

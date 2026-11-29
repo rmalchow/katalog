@@ -1,21 +1,30 @@
 #!/bin/sh
 # Katalog CLI installer for {{.Instance}}
 #
-#   curl -fsSL {{.Instance}}/install.sh | sh                                  install the CLI
-#   curl -fsSL {{.Instance}}/install.sh | sh -s -- <owner>/<workspace> [dir]  install, log in, clone
+#   curl -fsSL {{.Instance}}/install.sh | sh                                  install, then set up
+#   curl -fsSL {{.Instance}}/install.sh | sh -s -- <owner>/<workspace> [dir]  the same, for that workspace
+#   curl -fsSL {{.Instance}}/install.sh | sh -s -- --no-setup                 only install the CLI
 #   curl -fsSL {{.Instance}}/uninstall.sh | sh                                remove it all again
 #
 # To read it first:
 #   curl -fsSL {{.Instance}}/install.sh -o katalog-install.sh
 #   less katalog-install.sh
-#   sh katalog-install.sh <owner>/<workspace>
+#   sh katalog-install.sh
 #
 # It installs the {{.Name}} CLI into $KATALOG_INSTALL_DIR or ~/.local/bin (never with sudo), checks the
-# download against the SHA-256 sums below, offers to put that directory on your PATH, and with a
-# workspace hands over to "{{.Name}} setup", which logs in through your browser and clones it.
+# download against the SHA-256 sums below, offers to put that directory on your PATH, and then
+# replaces itself with "{{.Name}} setup", on your terminal: setup logs in through your browser, asks
+# where to keep your work, which coding agent and editor you use and whether to allow the routine
+# commands, sets a workspace up and starts your coding agent in it. Running it again skips what is done.
 # A development build installs as katalog-dev, next to (never over) the official katalog.
 # It needs curl or wget, sha256sum or shasum, and git 2.11 or newer; it checks them all first.
-# KATALOG_INSTALL_YES=1 answers yes to the PATH question without asking.
+#
+# --no-setup or KATALOG_INSTALL_SETUP=0: only install, and print the setup command (for images and
+#   machines prepared for someone else).
+# KATALOG_INSTALL_YES=1: answer yes to the PATH question and run setup with --yes, which takes every
+#   default without asking: the remembered or default workspace (my-workspace is created when you
+#   have none) and allowing the coding agent the routine commands. Without a terminal and without
+#   it, setup asks nothing, allows nothing and needs a workspace argument or exactly one workspace.
 #
 # Everything is in functions; the last line runs them. A download cut off half way runs nothing.
 set -eu
@@ -28,6 +37,8 @@ sum_linux_arm64='{{index .Sums "katalog-linux-arm64"}}'
 sum_darwin_amd64='{{index .Sums "katalog-darwin-amd64"}}'
 sum_darwin_arm64='{{index .Sums "katalog-darwin-arm64"}}'
 marker='# added by the Katalog installer'
+# The terminal: questions are read from it, and setup gets it as standard input.
+tty=/dev/tty
 tmp=
 
 say() { printf '%s\n' "$*"; }
@@ -39,7 +50,7 @@ die() {
 has() { command -v "$1" >/dev/null 2>&1; }
 
 usage() {
-	say "usage: curl -fsSL $instance/install.sh | sh -s -- [<owner>/<workspace> [<dir>]]"
+	say "usage: curl -fsSL $instance/install.sh | sh -s -- [--no-setup] [<owner>/<workspace> [<dir>]]"
 }
 
 cleanup() {
@@ -195,12 +206,15 @@ on_path() {
 	return 1
 }
 
+# has_tty: the terminal can be opened (not in CI, docker build, or ssh without -t).
+has_tty() { (exec <"$tty") 2>/dev/null; }
+
 # ask QUESTION: yes or no from the terminal, never from stdin (in curl | sh stdin is this script).
 ask() {
 	if [ "${KATALOG_INSTALL_YES-}" = 1 ]; then return 0; fi
-	(exec </dev/tty) 2>/dev/null || return 1
-	printf '%s [Y/n] ' "$1" >/dev/tty
-	read -r answer </dev/tty || return 1
+	has_tty || return 1
+	printf '%s [Y/n] ' "$1" >"$tty"
+	read -r answer <"$tty" || return 1
 	case $answer in
 	'' | [Yy]*) return 0 ;;
 	esac
@@ -250,18 +264,36 @@ fix_path() {
 }
 
 main() {
-	case ${1-} in
-	-h | --help)
-		usage
-		return 0
-		;;
-	esac
-	if [ $# -gt 2 ]; then
-		usage >&2
-		exit 2
-	fi
-	workspace=${1-}
-	dir=${2-}
+	setup=1
+	if [ "${KATALOG_INSTALL_SETUP-}" = 0 ]; then setup=0; fi
+	workspace=
+	dir=
+	n=0
+	for a in "$@"; do
+		case $a in
+		-h | --help)
+			usage
+			return 0
+			;;
+		--no-setup) setup=0 ;;
+		-*)
+			warn "unknown option $a"
+			usage >&2
+			exit 2
+			;;
+		*)
+			n=$((n + 1))
+			case $n in
+			1) workspace=$a ;;
+			2) dir=$a ;;
+			*)
+				usage >&2
+				exit 2
+				;;
+			esac
+			;;
+		esac
+	done
 	if [ -n "$workspace" ] && ! valid_workspace "$workspace"; then
 		die "'$workspace' is not a workspace; it looks like <owner>/<name>, e.g. bob/my-go-workspace (lowercase letters, digits and dashes)."
 	fi
@@ -290,12 +322,23 @@ main() {
 	PATH=$bindir:$PATH
 	export PATH
 	trap - EXIT INT TERM
-	if [ -z "$workspace" ]; then
+	if [ "$setup" = 0 ]; then
 		say ""
-		say "Next: $name login --instance $instance"
+		say "Next: $name setup --instance $instance${workspace:+ $workspace}${dir:+ $dir}"
 		return 0
 	fi
-	exec "$bin" setup --instance "$instance" "$workspace" ${dir:+"$dir"} </dev/null
+	set -- setup --instance "$instance"
+	if [ "${KATALOG_INSTALL_YES-}" = 1 ]; then set -- "$@" --yes; fi
+	if [ -n "$workspace" ]; then set -- "$@" "$workspace"; fi
+	if [ -n "$dir" ]; then set -- "$@" "$dir"; fi
+	# exec: the CLI, and the coding agent it starts, own the terminal, its signals and the exit status.
+	if has_tty; then
+		say ""
+		exec "$bin" "$@" <"$tty"
+	fi
+	say ""
+	say "No terminal: $name setup runs without questions."
+	exec "$bin" "$@" </dev/null
 }
 
 main "$@"

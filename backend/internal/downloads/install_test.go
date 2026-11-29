@@ -1,6 +1,7 @@
 package downloads
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -241,6 +242,9 @@ func TestInstallChecksumMismatch(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, out)
 	}
 	r.empty(r.bin)
+	if _, err := os.Stat(r.log); err == nil {
+		t.Fatal("setup ran after a checksum mismatch")
+	}
 }
 
 func TestInstallTruncated(t *testing.T) {
@@ -266,8 +270,8 @@ func TestInstallDevBuild(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(r.bin, "katalog"), []byte(official), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	out, code := r.run(r.script)
-	if code != 0 || !strings.Contains(out, "Next: katalog-dev login") {
+	out, code := r.run(r.script, "--no-setup")
+	if code != 0 || !strings.Contains(out, "Next: katalog-dev setup --instance http://") {
 		t.Fatalf("exit %d: %s", code, out)
 	}
 	if b, _ := os.ReadFile(filepath.Join(r.bin, "katalog-dev")); string(b) != fake(testVersion) {
@@ -279,4 +283,82 @@ func TestInstallDevBuild(t *testing.T) {
 	if out, code = r.run(r.script); code != 0 || !strings.Contains(out, "katalog-dev "+testVersion+" is already installed") {
 		t.Fatalf("second run %d: %s", code, out)
 	}
+	if got, _ := os.ReadFile(r.log); !strings.HasPrefix(string(got), "setup --instance http://") {
+		t.Fatalf("katalog-dev setup not run: %q", got)
+	}
+}
+
+// The script ends by replacing itself with setup: argv and standard input as the fake records them.
+func TestInstallHandsOver(t *testing.T) {
+	// withTTY renders the script with a regular file standing in for /dev/tty; the install dir is on
+	// PATH so the PATH question (which would write into the stand-in) is not asked.
+	withTTY := func(r *rig) {
+		tty := filepath.Join(t.TempDir(), "tty")
+		if err := os.WriteFile(tty, []byte("TTY\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		const line = "\ntty=/dev/tty\n"
+		if !bytes.Contains(r.script, []byte(line)) {
+			t.Fatal("no tty line in the script")
+		}
+		r.script = bytes.Replace(r.script, []byte(line), []byte("\ntty="+tty+"\n"), 1)
+		r.env["PATH"] = r.bin + ":" + r.shims
+	}
+	for _, c := range []struct {
+		name string
+		tty  bool
+		env  map[string]string
+		args []string
+		want string // the fake's record after the instance URL; "" for no setup
+		out  string
+	}{
+		{name: "no arguments, no terminal", want: " stdin=0", out: "No terminal: katalog setup runs without questions."},
+		{name: "terminal", tty: true, want: " stdin=4"},
+		{name: "workspace and dir on the terminal", tty: true, args: []string{"bob/go-practice", "/tmp/somewhere"}, want: " bob/go-practice /tmp/somewhere stdin=4"},
+		{name: "yes", env: map[string]string{"KATALOG_INSTALL_YES": "1"}, args: []string{"bob/go-practice"}, want: " --yes bob/go-practice stdin=0"},
+		{name: "no setup", args: []string{"--no-setup"}, out: "Next: katalog setup --instance http://"},
+		{name: "no setup after the workspace", args: []string{"bob/go-practice", "--no-setup"}, out: " bob/go-practice\n"},
+		{name: "setup variable 0", env: map[string]string{"KATALOG_INSTALL_SETUP": "0"}, out: "Next: katalog setup --instance http://"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := standard(t)
+			if c.tty {
+				withTTY(r)
+			}
+			for k, v := range c.env {
+				r.env[k] = v
+			}
+			out, code := r.run(r.script, c.args...)
+			if code != 0 {
+				t.Fatalf("exit %d: %s", code, out)
+			}
+			if !strings.Contains(out, c.out) {
+				t.Fatalf("missing %q in: %s", c.out, out)
+			}
+			got, err := os.ReadFile(r.log)
+			if c.want == "" {
+				if err == nil {
+					t.Fatalf("setup ran: %q", got)
+				}
+				return
+			}
+			rec := strings.TrimSpace(string(got))
+			if !strings.HasPrefix(rec, "setup --instance http://") || strings.Count(rec, "\n") != 0 {
+				t.Fatalf("setup record %q", got)
+			}
+			if rest := rec[strings.Index(rec, "http://"):]; rest[strings.Index(rest, " "):] != c.want {
+				t.Fatalf("setup record %q, want ...%q", rec, c.want)
+			}
+		})
+	}
+	t.Run("unknown option", func(t *testing.T) {
+		r := standard(t)
+		out, code := r.run(r.script, "--frobnicate")
+		if code != 2 || !strings.Contains(out, "unknown option --frobnicate") || !strings.Contains(out, "--no-setup") {
+			t.Fatalf("exit %d: %s", code, out)
+		}
+		if r.reqs.Load() != 0 {
+			t.Fatal("downloaded")
+		}
+	})
 }
