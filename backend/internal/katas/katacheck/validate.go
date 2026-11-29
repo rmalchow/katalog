@@ -3,6 +3,7 @@ package katacheck
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -92,7 +93,8 @@ func Normalize(raw []byte) []byte {
 // not fit the category and severity is cleared; an empty recommendation is null; message,
 // recommendation and summary are shortened and their fenced code cut to 3 lines; findings beyond 30
 // are dropped after sorting by severity; JSON left in the summary is cut away, and an empty summary is
-// derived from the findings.
+// derived from the findings; an unjudgeable_check flag about running commands becomes advice without
+// its kind (commandClaimFlag).
 func NormalizeAnswer(a Answer) Answer {
 	out := Answer{Confidence: strings.ToLower(strings.TrimSpace(a.Confidence)), Findings: []AnswerFinding{}}
 	if !slices.Contains([]string{"low", "medium", "high"}, out.Confidence) {
@@ -117,6 +119,9 @@ func NormalizeAnswer(a Answer) Answer {
 		}
 		if f.Severity == SeverityFlag && slices.Contains(Categories, f.Category) && !slices.Contains(FlagCategories, f.Category) {
 			f.Severity = SeverityAdvice
+		}
+		if commandClaimFlag(f) {
+			f.Severity, f.Kind = SeverityAdvice, nil
 		}
 		if f.Kind != nil && !kindFits(f.Category, f.Severity, strings.TrimSpace(*f.Kind)) {
 			f.Kind = nil
@@ -182,4 +187,28 @@ func DerivedSummary(fs []AnswerFinding) string {
 	}
 	s := fmt.Sprintf("The check found %d %s (%s). Most important: %s", len(fs), noun, strings.Join(parts, ", "), top.Message)
 	return tidy.Shorten(s, MaxSummary)
+}
+
+// commandWords and invisibleWords decide commandClaimFlag (kata-check-command-claims design.md
+// Decision 2): words about running something, and words for evidence a platform reviewer never sees or
+// for a trait of the learner that no file shows.
+var (
+	commandWords   = regexp.MustCompile(`(?i)\b(tests?|testing|vet|lint(er|ers|s|ing)?|builds?|building|compil(e|es|ed|ing)|runs?|ran|running|execut(e|es|ed|ing)|commands?|output|pass(es|ed|ing)?|check\.sh|clusters?|kubectl|k3d|mvn|maven|gradle|pytest|npm|cargo)\b`)
+	invisibleWords = regexp.MustCompile(`(?i)(questionnaire|\bchat|conversation|commit message|message bod|\bci\b|pipeline|dashboard|\blinks?\b|\burls?\b|screenshot|enjoy|understand|understood|\bfeel|\bfelt\b|\blearn(ed|t)\b|opinion|interview|survey)`)
+)
+
+// commandClaimFlag reports whether f is an unjudgeable_check flag that is only about running commands,
+// tests, builds, linters or clusters: its message and recommendation speak of running something and name
+// no evidence the reviewer never sees and no trait of the learner. A platform review judges such a check
+// in good faith (platform-reviews "Claims only the learner can know"), so it must not hold a version.
+func commandClaimFlag(f AnswerFinding) bool {
+	if f.Severity != SeverityFlag || f.Category != CategoryCheckability || f.Kind == nil ||
+		strings.TrimSpace(*f.Kind) != KindUnjudgeableCheck {
+		return false
+	}
+	text := f.Message
+	if f.Recommendation != nil {
+		text += " " + *f.Recommendation
+	}
+	return commandWords.MatchString(text) && !invisibleWords.MatchString(text)
 }

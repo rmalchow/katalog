@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-// TestSystemStatesWhatTheReviewerSees: kata_check/4 tells the model what a platform reviewer sees and
+// TestSystemStatesWhatTheReviewerSees: kata_check/4 (and later) tells the model what a platform reviewer sees and
 // how to report checks resting on evidence it cannot see (review-sees-files Decision 4).
 func TestSystemStatesWhatTheReviewerSees(t *testing.T) {
-	if PromptVersion != "kata_check/4" {
+	if PromptVersion != "kata_check/5" {
 		t.Errorf("prompt version %s", PromptVersion)
 	}
 	flat := strings.Join(strings.Fields(System), " ")
