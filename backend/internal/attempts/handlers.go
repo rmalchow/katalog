@@ -319,7 +319,26 @@ func (h *Handlers) detail(r *http.Request, id uuid.UUID) (*Detail, error) {
 		}
 		d.Objectives = append(d.Objectives, os)
 	}
+	var quizzes []katas.StoredQuiz
+	if err := db.Raw(`SELECT v.quizzes FROM kata_versions v JOIN attempts a ON a.kata_version_id = v.id WHERE a.id = ?`, id).
+		Row().Scan(jsonColumn{&quizzes}); err != nil {
+		return nil, err
+	}
+	d.Quizzes = h.S.quizStatuses(r.Context(), id, quizzes, rows[0].KataOwner+"/"+rows[0].KataName, d.Version)
 	return d, nil
+}
+
+// jsonColumn scans a jsonb column into v.
+type jsonColumn struct{ v any }
+
+func (j jsonColumn) Scan(src any) error {
+	switch b := src.(type) {
+	case []byte:
+		return json.Unmarshal(b, j.v)
+	case string:
+		return json.Unmarshal([]byte(b), j.v)
+	}
+	return nil
 }
 
 // reviewerHandle is the handle of r's reviewer; the platform owner katalog for a server_ai review.

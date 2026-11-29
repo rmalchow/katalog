@@ -64,7 +64,9 @@ func New(gdb *gorm.DB, hub *events.Hub, reposSvc *repos.Service, publicURL strin
 // Loaded is a questionnaire with what reads answer besides the row.
 type Loaded struct {
 	Questionnaire
-	Kata    string                     // current "<owner>/<name>" of KataID; "" without a kata link
+	Kata    string                     // current "<owner>/<name>" of KataID or of a kata quiz's kata; "" without either
+	Version string                     // the kata quiz's version ("v1.1.0"); "" for other questionnaires
+	Created bool                       // Create made it (false: an open kata quiz questionnaire answered again)
 	Answers map[string]json.RawMessage // stored answers by question id; nil when not loaded (lists)
 }
 
@@ -87,15 +89,39 @@ func publish(ctx context.Context, tx *gorm.DB, typ string, q *Questionnaire, ext
 // Create stores a questionnaire of user from a validated request. client is the creating client's
 // label (oauth.ClientLabel): non-nil means a bearer token, which also gets the owner an inbox
 // notification. The open limit, the links, the insert, the event and the notification share one
-// transaction.
+// transaction. A request with a quiz takes its content from the attempted version's quiz and, while
+// a questionnaire for that attempt and quiz is open, answers it with Created false.
 func (s *Service) Create(ctx context.Context, user *identity.User, client *string, req *CreateRequest) (*Loaded, error) {
 	q := &Questionnaire{UserID: user.ID, Client: client, Title: req.Title, Intro: req.Intro,
 		Questions: req.Questions, Status: StatusOpen}
-	var kataPath string
+	var kataPath, version string
+	var existing *Questionnaire
+	expiresIn := req.ExpiresIn
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Serialise one user's creations so concurrent ones cannot pass the limit together.
+		// Serialise one user's creations so concurrent ones cannot pass the limit together (and,
+		// with the partial unique index as a backstop, cannot open one kata quiz twice).
 		if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtext('questionnaires:' || ?))`, user.ID.String()).Error; err != nil {
 			return err
+		}
+		if req.Quiz != "" {
+			if _, _, _, err := s.links(ctx, tx, user, req); err != nil {
+				return err
+			}
+			src, err := resolveQuiz(ctx, tx, *req.Attempt, req.Quiz)
+			if err != nil {
+				return err
+			}
+			if _, err := expireDue(ctx, tx, "attempt_id = ? AND quiz_id = ?", *req.Attempt, req.Quiz); err != nil {
+				return err
+			}
+			if existing, err = openQuiz(ctx, tx, user.ID, *req.Attempt, req.Quiz); err != nil || existing != nil {
+				kataPath, version = src.kata, src.version
+				return err
+			}
+			if expiresIn, err = src.fill(q, req); err != nil {
+				return err
+			}
+			kataPath, version = src.kata, src.version
 		}
 		var open int64
 		if err := tx.Model(&Questionnaire{}).Where("user_id = ? AND status = ? AND expires_at > now()", user.ID, StatusOpen).
@@ -106,14 +132,18 @@ func (s *Service) Create(ctx context.Context, user *identity.User, client *strin
 			return errTooMany
 		}
 		var err error
-		if q.AttemptID, q.KataID, kataPath, err = s.links(ctx, tx, user, req); err != nil {
+		var linked string
+		if q.AttemptID, q.KataID, linked, err = s.links(ctx, tx, user, req); err != nil {
 			return err
+		}
+		if req.Quiz == "" {
+			kataPath = linked
 		}
 		var now time.Time
 		if err := tx.Raw(`SELECT now()`).Scan(&now).Error; err != nil {
 			return err
 		}
-		q.ExpiresAt = now.Add(req.ExpiresIn)
+		q.ExpiresAt = now.Add(expiresIn)
 		if err := tx.Create(q).Error; err != nil {
 			return err
 		}
@@ -128,10 +158,13 @@ func (s *Service) Create(ctx context.Context, user *identity.User, client *strin
 	if err != nil {
 		return nil, err
 	}
+	if existing != nil {
+		return &Loaded{Questionnaire: *existing, Kata: kataPath, Version: version, Answers: map[string]json.RawMessage{}}, nil
+	}
 	if client != nil {
 		notifications.Poke()
 	}
-	return &Loaded{Questionnaire: *q, Kata: kataPath, Answers: map[string]json.RawMessage{}}, nil
+	return &Loaded{Questionnaire: *q, Kata: kataPath, Version: version, Created: true, Answers: map[string]json.RawMessage{}}, nil
 }
 
 // expireDue records every open questionnaire matching where (with args) whose expiry has passed as
@@ -201,6 +234,9 @@ func (s *Service) load(ctx context.Context, tx *gorm.DB, user, id uuid.UUID, loc
 	if q.KataID != nil {
 		l.Kata = paths[*q.KataID]
 	}
+	if err := fillQuizRefs(ctx, tx, []*Loaded{l}); err != nil {
+		return nil, err
+	}
 	var answers []Answer
 	if err := tx.WithContext(ctx).Where("questionnaire_id = ?", id).Find(&answers).Error; err != nil {
 		return nil, err
@@ -247,11 +283,16 @@ func (s *Service) List(ctx context.Context, user *identity.User, f ListFilter) (
 		return nil, 0, err
 	}
 	out := make([]Loaded, len(rows))
+	ptrs := make([]*Loaded, len(rows))
 	for i, r := range rows {
 		out[i] = Loaded{Questionnaire: r}
+		ptrs[i] = &out[i]
 		if r.KataID != nil {
 			out[i].Kata = paths[*r.KataID]
 		}
+	}
+	if err := fillQuizRefs(ctx, s.DB, ptrs); err != nil {
+		return nil, 0, err
 	}
 	return out, total, nil
 }

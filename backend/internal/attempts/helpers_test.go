@@ -37,6 +37,7 @@ type fakeGit struct {
 	blobs      map[string][]byte         // object → content, for GET …/blobs/{object}
 	logs       map[string][]repos.Commit // "<from>..<to>" → commits, for GET …/log (none when absent)
 	treeFails  bool                      // GET …/tree answers 503
+	main       string                    // the object of refs/heads/main for GET …/refs; none when ""
 }
 
 // setLog serves commits as the history from..to, for every repository.
@@ -86,6 +87,12 @@ func (f *fakeGit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				cs = []repos.Commit{}
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"commits": cs, "total": len(cs)})
+		case strings.HasSuffix(r.URL.Path, "/refs"):
+			refs := []map[string]string{}
+			if f.main != "" && strings.HasPrefix("refs/heads/main", r.URL.Query().Get("prefix")) {
+				refs = append(refs, map[string]string{"ref": "refs/heads/main", "object": f.main})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"refs": refs})
 		case strings.HasSuffix(r.URL.Path, "/tree") && f.treeFails:
 			w.WriteHeader(http.StatusServiceUnavailable)
 		case strings.HasSuffix(r.URL.Path, "/tree"):

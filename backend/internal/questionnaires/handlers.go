@@ -76,10 +76,17 @@ func (s *Service) view(l *Loaded, isBearer, withAnswers bool) map[string]any {
 	v := map[string]any{
 		"id": l.ID, "url": s.URL(l.ID), "status": l.Status, "title": l.Title, "intro": l.Intro,
 		"questions": l.Questions, "client": l.Client, "attempt": l.AttemptID, "kata": nil,
+		"quiz": l.QuizID, "version": nil, "fetchedAt": nil,
 		"createdAt": l.CreatedAt.UTC(), "expiresAt": l.ExpiresAt.UTC(),
 	}
 	if l.Kata != "" {
 		v["kata"] = l.Kata
+	}
+	if l.Version != "" {
+		v["version"] = l.Version
+	}
+	if l.FetchedAt != nil {
+		v["fetchedAt"] = l.FetchedAt.UTC()
 	}
 	if l.EndedAt != nil {
 		v["endedAt"] = l.EndedAt.UTC()
@@ -109,6 +116,9 @@ func resultView(l *Loaded) map[string]any {
 		v["expiresAt"] = l.ExpiresAt.UTC()
 	case l.Status == StatusSubmitted:
 		v["submittedAt"] = l.EndedAt.UTC()
+		if l.FetchedAt != nil {
+			v["fetchedAt"] = l.FetchedAt.UTC()
+		}
 		answers := l.Answers
 		if answers == nil {
 			answers = map[string]json.RawMessage{}
@@ -137,7 +147,11 @@ func (h handlers) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusCreated, h.s.view(l, bearer(r), true))
+	status := http.StatusCreated
+	if !l.Created {
+		status = http.StatusOK // the open questionnaire of this attempt and kata quiz
+	}
+	httpx.WriteJSON(w, status, h.s.view(l, bearer(r), true))
 }
 
 // get: GET /api/v1/questionnaires/{id}.
@@ -151,7 +165,30 @@ func (h handlers) get(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	if !h.fetched(w, r, l) {
+		return
+	}
 	httpx.WriteJSON(w, http.StatusOK, h.s.view(l, bearer(r), true))
+}
+
+// fetched records a bearer read of a submitted questionnaire's answers (fetchedAt); false after
+// answering an error.
+func (h handlers) fetched(w http.ResponseWriter, r *http.Request, l *Loaded) bool {
+	if !bearer(r) {
+		return true
+	}
+	if err := h.s.MarkFetched(r.Context(), user(r), l); err != nil {
+		fail(w, err)
+		return false
+	}
+	return true
+}
+
+// writeResult answers GET …/result with l, recording a bearer's fetch of its answers.
+func (h handlers) writeResult(w http.ResponseWriter, r *http.Request, l *Loaded) {
+	if h.fetched(w, r, l) {
+		httpx.WriteJSON(w, http.StatusOK, resultView(l))
+	}
 }
 
 // list: GET /api/v1/questionnaires?status=&attempt=&limit=1..100&offset=.

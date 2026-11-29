@@ -57,6 +57,13 @@ type Questionnaire struct {
 	Status    Status
 	ExpiresAt time.Time
 	EndedAt   *time.Time // set exactly when Status is final; the submission time when submitted
+	// QuizID and KataVersionID are set for a questionnaire made from a kata quiz: the quiz's id and
+	// the attempted version it came from (questionnaires-in-git Decision 6).
+	QuizID        *string
+	KataVersionID *uuid.UUID `gorm:"type:uuid"`
+	// FetchedAt is the first bearer read of the answers of the submitted questionnaire; retention
+	// runs from it (Decision 9).
+	FetchedAt *time.Time
 }
 
 func (Questionnaire) TableName() string { return "questionnaires" }

@@ -33,16 +33,16 @@ wave 5:  10 verification; 11 owner tasks
 
 ## 3. Questionnaires: `quiz`, retention — `backend/internal/questionnaires/`
 
-- [ ] 3.1 Create with `quiz`: requires `attempt`; refuses `title`/`intro`/`questions`/`kata`; `unknown_quiz`; body from the attempted version's stored quiz; `expiresIn` body → quiz → default; 200 with the open one (rely on the partial unique index under concurrent posts)
-- [ ] 3.2 Reads carry `quiz`, `kata` (current `<owner>/<name>`), `version` and `fetchedAt`
-- [ ] 3.3 First bearer read returning answers of a submitted questionnaire sets `fetched_at` (single `UPDATE … WHERE fetched_at IS NULL`), on `GET …/{id}` and `…/result`
-- [ ] 3.4 Sweep: delete submitted 7 days after `fetched_at`, or 30 days after submission without it; others unchanged
-- [ ] 3.5 Tests: every scenario of `specs/questionnaires/spec.md`, including "Nothing committed" for a kata quiz
+- [x] 3.1 Create with `quiz`: requires `attempt`; refuses `title`/`intro`/`questions`/`kata`; `unknown_quiz`; body from the attempted version's stored quiz; `expiresIn` body → quiz → default; 200 with the open one (rely on the partial unique index under concurrent posts)
+- [x] 3.2 Reads carry `quiz`, `kata` (current `<owner>/<name>`), `version` and `fetchedAt`
+- [x] 3.3 First bearer read returning answers of a submitted questionnaire sets `fetched_at` (single `UPDATE … WHERE fetched_at IS NULL`), on `GET …/{id}` and `…/result`
+- [x] 3.4 Sweep: delete submitted 7 days after `fetched_at`, or 30 days after submission without it; others unchanged
+- [x] 3.5 Tests: every scenario of `specs/questionnaires/spec.md`, including "Nothing committed" for a kata quiz
 
 ## 4. Attempt detail: `quizzes` — `backend/internal/attempts/`
 
-- [ ] 4.1 Read `answers/<id>.yaml` for each quiz at the tip of `main` through the existing internal tree/blob reads (one tree read, ≤ 10 blobs, a short timeout); check with the manifest package's checker; `state`, `answers`, `submittedAt`, `problems`; `unknown` on any git failure without failing the request
-- [ ] 4.2 Tests: the scenarios of `specs/attempts/spec.md` against a real git service as the other attempt tests do
+- [x] 4.1 Read `answers/<id>.yaml` for each quiz at the tip of `main` through the existing internal tree/blob reads (one tree read, ≤ 10 blobs, a short timeout); check with the manifest package's checker; `state`, `answers`, `submittedAt`, `problems`; `unknown` on any git failure without failing the request
+- [x] 4.2 Tests: the scenarios of `specs/attempts/spec.md` against a real git service as the other attempt tests do
 
 ## 5. Review input: commit list; kata check input — `backend/internal/gitserver/`, `backend/internal/repos/`, `backend/internal/attempts/aireview/`, `backend/internal/katas/katacheck_input.go`
 

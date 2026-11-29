@@ -64,40 +64,43 @@ func TestSweepRetention(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ids := map[string]string{}
-	for _, st := range []string{"declined", "cancelled", "expired", "submitted", "recent"} {
+	cases := map[string]struct {
+		sql  string
+		gone bool
+	}{
+		"declined":  {`UPDATE questionnaires SET status = 'declined', ended_at = now() - interval '31 days' WHERE id = ?`, true},
+		"cancelled": {`UPDATE questionnaires SET status = 'cancelled', ended_at = now() - interval '31 days' WHERE id = ?`, true},
+		"expired":   {`UPDATE questionnaires SET status = 'expired', ended_at = now() - interval '31 days' WHERE id = ?`, true},
+		"recent":    {`UPDATE questionnaires SET status = 'declined', ended_at = now() - interval '29 days' WHERE id = ?`, false},
+		// Submitted (Decision 9): 7 days after the first fetch, or 30 days after submission unfetched.
+		"fetched 8 days ago": {`UPDATE questionnaires SET status = 'submitted', ended_at = now() - interval '9 days', fetched_at = now() - interval '8 days' WHERE id = ?`, true},
+		"fetched 6 days ago": {`UPDATE questionnaires SET status = 'submitted', ended_at = now() - interval '40 days', fetched_at = now() - interval '6 days' WHERE id = ?`, false},
+		"unfetched 31 days":  {`UPDATE questionnaires SET status = 'submitted', ended_at = now() - interval '31 days' WHERE id = ?`, true},
+		"unfetched 29 days":  {`UPDATE questionnaires SET status = 'submitted', ended_at = now() - interval '29 days' WHERE id = ?`, false},
+	}
+	for name, c := range cases {
 		id := f.create(t, f.bob, claudeCode, "")
 		f.answer(t, f.bob, id, "notes", `"n"`)
-		ids[st] = id
-		switch st {
-		case "recent":
-			f.exec(t, `UPDATE questionnaires SET status = 'declined', ended_at = now() - interval '29 days' WHERE id = ?`, id)
-		case "submitted":
-			f.exec(t, `UPDATE questionnaires SET status = 'submitted', ended_at = now() - interval '1 year' WHERE id = ?`, id)
-		default:
-			f.exec(t, `UPDATE questionnaires SET status = ?, ended_at = now() - interval '31 days' WHERE id = ?`, st, id)
-		}
+		ids[name] = id
+		f.exec(t, c.sql, id)
 	}
 	if err := f.s.sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for st, id := range ids {
-		gone := st == "declined" || st == "cancelled" || st == "expired"
+	for name, id := range ids {
+		gone := cases[name].gone
 		r := f.call(t, f.bob, nil, "GET", base+"/"+id, "")
 		if (r.Code == 404) != gone {
-			t.Errorf("%s: %d", st, r.Code)
+			t.Errorf("%s: %d", name, r.Code)
 		}
 		if n := f.notification(t, f.bob, id); n.Exists == gone {
-			t.Errorf("%s: notification exists %v", st, n.Exists)
+			t.Errorf("%s: notification exists %v", name, n.Exists)
 		}
 	}
 	var answers int
-	if err := f.db.Raw(`SELECT count(*) FROM questionnaire_answers WHERE questionnaire_id = ?`, ids["declined"]).Scan(&answers).Error; err != nil || answers != 0 {
+	if err := f.db.Raw(`SELECT count(*) FROM questionnaire_answers WHERE questionnaire_id IN ?`,
+		[]string{ids["declined"], ids["fetched 8 days ago"]}).Scan(&answers).Error; err != nil || answers != 0 {
 		t.Fatalf("answers left %d %v", answers, err)
-	}
-	// Old submitted questionnaire: still listed.
-	r := f.call(t, f.bob, nil, "GET", base+"?status=submitted", "")
-	if items, _ := r.Body["items"].([]any); len(items) != 1 || items[0].(map[string]any)["id"] != ids["submitted"] {
-		t.Fatalf("submitted list %s", r.Raw)
 	}
 }
 

@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/events"
-	"gitlab.rand0m.me/share/katalog/backend/internal/httpx"
 )
 
 const (
@@ -78,7 +77,7 @@ func (h handlers) result(w http.ResponseWriter, r *http.Request) {
 			fail(w, err)
 			return
 		}
-		httpx.WriteJSON(w, http.StatusOK, resultView(l))
+		h.writeResult(w, r, l)
 		return
 	}
 	if !h.s.acquireWait(u.ID) {
@@ -114,14 +113,14 @@ func (h handlers) result(w http.ResponseWriter, r *http.Request) {
 				fail(w, err)
 				return
 			}
-			httpx.WriteJSON(w, http.StatusOK, resultView(l))
+			h.writeResult(w, r, l)
 			return
 		case <-deadline.C:
 			if l, err = h.s.Get(ctx, u, id); err != nil {
 				fail(w, err)
 				return
 			}
-			httpx.WriteJSON(w, http.StatusOK, resultView(l))
+			h.writeResult(w, r, l)
 			return
 		case <-ctx.Done():
 			return // the client gave up
@@ -133,5 +132,5 @@ func (h handlers) result(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	httpx.WriteJSON(w, http.StatusOK, resultView(l))
+	h.writeResult(w, r, l)
 }
