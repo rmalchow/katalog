@@ -36,8 +36,29 @@ async function open(me: Me | null, handle = 'alice') {
   await tick();
   http.expectOne((r) => r.url === '/api/v1/katas').flush({ katas: [] });
   const act = http.expectOne((r) => r.url.startsWith(`/api/v1/users/${handle}/activity`));
-  return { el: harness.routeNativeElement!, act, tick };
+  return { el: harness.routeNativeElement!, act, tick, http };
 }
+
+describe('Profile overview questionnaires (profile-crumbs)', () => {
+  it('own profile: the questionnaires without an attempt or workspace link, naming the kata', async () => {
+    const { el, act, tick, http } = await open({ handle: 'alice' } as Me);
+    act.flush({ error: { code: 'not_found', message: 'x' } }, { status: 404, statusText: 'Not Found' });
+    const req = http.expectOne((r) => r.url === '/api/v1/questionnaires');
+    expect(req.request.params.get('attempt')).toBe('none');
+    expect(req.request.params.get('workspace')).toBe('none');
+    req.flush({ items: [{ id: 'q1', title: 'Reflection', status: 'submitted', kata: 'alice/go-worker-pool', createdAt: '2026-11-26T10:12:00Z', expiresAt: '2026-11-27T10:12:00Z', questions: [] }], total: 1, nextOffset: null });
+    await tick();
+    const section = [...el.querySelectorAll('kt-section')].find((s) => s.querySelector('h2')?.textContent?.includes('Questionnaires'));
+    expect(section?.textContent).toContain('Reflection');
+    expect(section?.textContent).toContain('alice/go-worker-pool');
+  });
+
+  it("another user's profile: no questionnaires requested", async () => {
+    const { act, http } = await open({ handle: 'bob' } as Me);
+    act.flush({ error: { code: 'not_found', message: 'x' } }, { status: 404, statusText: 'Not Found' });
+    http.expectNone((r) => r.url === '/api/v1/questionnaires');
+  });
+});
 
 describe('Profile overview activity', () => {
   it('shows the heatmap with counts per kind in the tooltip, streaks, and sends the browser tz', async () => {

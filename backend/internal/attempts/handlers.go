@@ -88,6 +88,8 @@ type itemRow struct {
 	PassedTrust                  *string
 	SubmissionCount              int
 	AbandonedAt                  *time.Time
+	WorkspaceID                  *uuid.UUID
+	WorkspaceName                *string
 }
 
 // rows lists attempts matching where (over a, ar, kr), newest activity first unless order is set.
@@ -97,8 +99,10 @@ func (h *Handlers) rows(r *http.Request, where, order string, limit any, offset 
 	err := h.S.DB.WithContext(r.Context()).Raw(`SELECT a.id, ar.owner_id AS learner_id, lu.handle AS learner, COALESCE(ku.handle, ?) AS kata_owner,
 			kr.name AS kata_name, kr.owner_id AS kata_owner_id, kr.visibility AS kata_visibility, v.major, v.minor, v.patch, v.manifest, ar.name, a.status, a.objectives_met,
 			a.created_at AS started_at, GREATEST(a.updated_at, ar.pushed_at) AS last_activity_at, a.passed_at, a.passed_trust, a.abandoned_at,
+			a.workspace_id, wr.name AS workspace_name,
 			(SELECT count(*) FROM submissions s WHERE s.attempt_id = a.id) AS submission_count`+attemptsFrom+`
 		JOIN users lu ON lu.id = ar.owner_id
+		LEFT JOIN repositories wr ON wr.id = a.workspace_id
 		WHERE `+where+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(append([]any{repos.PlatformOwner}, args...), limit, offset)...).
 		Scan(&out).Error
 	return out, err
@@ -192,7 +196,7 @@ func attemptFilter(learnerID uuid.UUID, qp url.Values) (string, []any, error) {
 func (h *Handlers) item(r *http.Request, row *itemRow, m *manifest.Manifest) Item {
 	u, _ := identity.UserFrom(r.Context())
 	kata := &repos.Repository{OwnerID: row.KataOwnerID, Visibility: row.KataVisibility}
-	return Item{ID: row.ID, Learner: row.Learner, Kata: KataRef{Owner: row.KataOwner, Name: row.KataName, Title: m.Title,
+	it := Item{ID: row.ID, Learner: row.Learner, Kata: KataRef{Owner: row.KataOwner, Name: row.KataName, Title: m.Title,
 		Summary: m.Summary, Languages: nonNil(m.Languages), Tools: nonNil(m.Tools), Topics: nonNil(m.Topics),
 		Difficulty: string(m.Difficulty), EstimatedMinutes: m.EstimatedMinutes, Available: repos.CanRead(u, kata)},
 		Version: katas.Semver{Major: row.Major, Minor: row.Minor, Patch: row.Patch}.String(),
@@ -200,6 +204,12 @@ func (h *Handlers) item(r *http.Request, row *itemRow, m *manifest.Manifest) Ite
 		Status: Status(row.Status), Progress: Progress{row.ObjectivesMet, len(m.Objectives)},
 		StartedAt: row.StartedAt, LastActivityAt: row.LastActivityAt, PassedAt: row.PassedAt,
 		PassedTrust: row.PassedTrust, SubmissionCount: row.SubmissionCount, AbandonedAt: row.AbandonedAt}
+	// The workspace is private: only its learner reads the link (page-breadcrumbs design.md Decision 6).
+	if u != nil && u.ID == row.LearnerID && row.WorkspaceID != nil && row.WorkspaceName != nil {
+		path := row.Learner + "/" + *row.WorkspaceName
+		it.Workspace, it.WorkspaceID = &path, row.WorkspaceID
+	}
+	return it
 }
 
 func (h *Handlers) items(r *http.Request, rows []itemRow) ([]Item, error) {
@@ -352,15 +362,16 @@ func reviewerHandle(r *Review, handles map[uuid.UUID]string) string {
 // StartHandler: POST /api/v1/attempts.
 func (h *Handlers) StartHandler(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Kata    string `json:"kata"`
-		Version string `json:"version"`
+		Kata      string `json:"kata"`
+		Version   string `json:"version"`
+		Workspace string `json:"workspace"`
 	}
 	if err := httpx.ReadJSON(w, r, &req); err != nil {
 		httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
 	u, _ := identity.UserFrom(r.Context())
-	a, err := h.S.Start(r.Context(), u, req.Kata, req.Version)
+	a, err := h.S.StartIn(r.Context(), u, req.Kata, req.Version, req.Workspace)
 	if fail(w, err) {
 		return
 	}

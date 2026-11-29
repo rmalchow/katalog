@@ -4,7 +4,7 @@
 TBD - created by archiving change questionnaires. Update Purpose after archive.
 ## Requirements
 ### Requirement: Creating questionnaires
-`POST /api/v1/questionnaires`, authenticated by session or bearer token, SHALL create a questionnaire owned by the authenticated user from a body with a plain-text `title` of 1 to 200 characters, an optional Markdown `intro` of at most 4000 characters, an optional `expiresIn` of digits followed by `m`, `h` or `d` between 5 minutes and 7 days (default `24h`), an optional `attempt` or `kata` link, and 1 to 30 `questions`; or, instead of `title`, `intro`, `questions` and `kata`, from a `quiz` with an `attempt` as "Kata quiz questionnaires" defines. It SHALL answer 201 with the questionnaire: its id, its page URL `<public URL>/q/<id>`, status `open`, title, intro, the questions with every default filled in, the label of the creating client, the link, `quiz` (null for other questionnaires), and its creation and expiry times. The client label SHALL be the name of the OAuth client the access token was issued to, `token "<name>"` for a personal access token, and absent for a session; it SHALL be at most 100 characters and SHALL be presented as a label, never as verified. An invalid body SHALL be answered with status 400 and code `bad_request` naming the offending field, and a body over 64 KiB with status 413 and code `too_large`.
+`POST /api/v1/questionnaires`, authenticated by session or bearer token, SHALL create a questionnaire owned by the authenticated user from a body with a plain-text `title` of 1 to 200 characters, an optional Markdown `intro` of at most 4000 characters, an optional `expiresIn` of digits followed by `m`, `h` or `d` between 5 minutes and 7 days (default `24h`), an optional `attempt`, `kata` or `workspace` link, and 1 to 30 `questions`; or, instead of `title`, `intro`, `questions` and `kata`, from a `quiz` with an `attempt` as "Kata quiz questionnaires" defines. It SHALL answer 201 with the questionnaire: its id, its page URL `<public URL>/q/<id>`, status `open`, title, intro, the questions with every default filled in, the label of the creating client, the link, `quiz` (null for other questionnaires), and its creation and expiry times. The client label SHALL be the name of the OAuth client the access token was issued to, `token "<name>"` for a personal access token, and absent for a session; it SHALL be at most 100 characters and SHALL be presented as a label, never as verified. An invalid body SHALL be answered with status 400 and code `bad_request` naming the offending field, and a body over 64 KiB with status 413 and code `too_large`.
 
 #### Scenario: Created by an agent
 - **WHEN** `bob`'s agent, signed in through the OAuth client `Claude Code`, posts a questionnaire with four questions and `expiresIn` `24h`
@@ -136,7 +136,7 @@ A bearer-authenticated read of a questionnaire SHALL include its answers only wh
 - **THEN** it receives status 400 with code `bad_request`
 
 ### Requirement: Listing questionnaires
-`GET /api/v1/questionnaires` SHALL list the authenticated user's questionnaires, newest first, without answers, filtered by `status` and by `attempt` when given, with offset paging answering `items`, `total` and `nextOffset`.
+`GET /api/v1/questionnaires` SHALL list the authenticated user's questionnaires, newest first, without answers, filtered, when given, by `status` and by `attempt` and `workspace`, each an id or `none` for the questionnaires without that link, with offset paging answering `items`, `total` and `nextOffset`.
 
 #### Scenario: Open ones
 - **WHEN** `bob` requests `GET /api/v1/questionnaires?status=open`
@@ -146,8 +146,16 @@ A bearer-authenticated read of a questionnaire SHALL include its answers only wh
 - **WHEN** `bob` requests `GET /api/v1/questionnaires?attempt=0b6f2c1e-…`
 - **THEN** he receives the questionnaires linked to that attempt
 
+#### Scenario: By workspace
+- **WHEN** `bob` requests `GET /api/v1/questionnaires?workspace=<id of go-practice>`
+- **THEN** he receives the questionnaires linked to `go-practice`
+
+#### Scenario: Held by neither
+- **WHEN** `bob` requests `GET /api/v1/questionnaires?attempt=none&workspace=none`
+- **THEN** he receives his questionnaires linked to a kata or to nothing
+
 ### Requirement: Questionnaire links
-A questionnaire MAY be linked to one attempt of its owner, given by id, or to one kata visible to its owner, given as `<owner>/<name>`, not both; a linked kata SHALL be answered with its current `<owner>/<name>`; an attempt of another user or an unknown attempt SHALL be refused with status 400 and code `unknown_attempt`, and an unknown or invisible kata with code `unknown_kata`. A link SHALL NOT give anyone else access, and the api SHALL NOT write answers into any repository; writing them is left to the owner's clients.
+A questionnaire MAY be linked to one attempt of its owner, given by id, to one kata visible to its owner, or to one workspace of its owner, each given as `<owner>/<name>`, to at most one of them; two links SHALL be refused with status 400 and code `bad_request`. A linked kata or workspace SHALL be answered with its current `<owner>/<name>`, a workspace also with `workspaceId`; an attempt of another user or an unknown attempt SHALL be refused with status 400 and code `unknown_attempt`, an unknown or invisible kata with code `unknown_kata`, and a workspace that does not exist or is not the owner's with code `unknown_workspace`. Deleting the workspace SHALL remove the link. A link SHALL NOT give anyone else access, and the api SHALL NOT write answers into any repository; writing them is left to the owner's clients.
 
 #### Scenario: Linked to the attempt
 - **WHEN** `bob`'s agent creates a questionnaire with `attempt` of his attempt at `alice/go-worker-pool`
@@ -164,6 +172,18 @@ A questionnaire MAY be linked to one attempt of its owner, given by id, or to on
 #### Scenario: Nothing committed
 - **WHEN** `bob` submits a questionnaire linked to his attempt, a kata quiz included
 - **THEN** the attempt's repository has no new commit
+
+#### Scenario: Linked to a workspace
+- **WHEN** `bob`'s agent creates a questionnaire with `workspace` `bob/go-practice`
+- **THEN** it receives status 201 with `workspace` `bob/go-practice` and `workspaceId` that workspace's id, and `attempt` and `kata` null
+
+#### Scenario: Someone else's workspace
+- **WHEN** `bob`'s agent links a questionnaire to `alice/go-practice`
+- **THEN** it receives status 400 with code `unknown_workspace`
+
+#### Scenario: Two links
+- **WHEN** a body carries `attempt` and `workspace`
+- **THEN** it receives status 400 with code `bad_request`
 
 ### Requirement: Questionnaire retention and deletion
 The first bearer-authenticated read that returns the answers of a submitted questionnaire SHALL record its time as `fetchedAt`, carried by every read. A submitted questionnaire SHALL be deleted with its answers 7 days after `fetchedAt`, or 30 days after it was submitted when it has no `fetchedAt`. Questionnaires that ended `declined`, `cancelled` or `expired` SHALL be deleted with their answers 30 days after they ended. Every questionnaire SHALL be deleted when the owner's account is deleted. `DELETE /api/v1/questionnaires/{id}` SHALL delete a final questionnaire with its answers, and SHALL answer status 409 with code `questionnaire_open` for an open one.
@@ -189,7 +209,7 @@ The first bearer-authenticated read that returns the answers of a submitted ques
 - **THEN** he receives status 409 with code `questionnaire_open`
 
 ### Requirement: Kata quiz questionnaires
-A body with `quiz` SHALL name a quiz of the attempted version of the linked `attempt` and SHALL create the questionnaire from the stored quiz of that version, its `expiresIn` taken from the body, else from the quiz, else the default. A body with `quiz` and without `attempt`, or with `title`, `intro`, `questions` or `kata`, SHALL be refused with status 400 and code `bad_request`; a quiz the version does not have with status 400 and code `unknown_quiz`. While a questionnaire for the same attempt and quiz is open, the request SHALL answer status 200 with it and create nothing. Every read of a kata quiz questionnaire SHALL carry `quiz`, the kata as its current `<owner>/<name>` and the version.
+A body with `quiz` SHALL name a quiz of the attempted version of the linked `attempt` and SHALL create the questionnaire from the stored quiz of that version, its `expiresIn` taken from the body, else from the quiz, else the default. A body with `quiz` and without `attempt`, or with `title`, `intro`, `questions`, `kata` or `workspace`, SHALL be refused with status 400 and code `bad_request`; a quiz the version does not have with status 400 and code `unknown_quiz`. While a questionnaire for the same attempt and quiz is open, the request SHALL answer status 200 with it and create nothing. Every read of a kata quiz questionnaire SHALL carry `quiz`, the kata as its current `<owner>/<name>` and the version.
 
 #### Scenario: Quiz sent by the agent
 - **WHEN** `bob`'s agent posts `{"attempt":"0b6f2c1e-…","quiz":"prediction"}` for his attempt at `katalog/go-dejava-zero-values` v1.1.0

@@ -400,7 +400,7 @@ func (b *builder) hiddenSection() string {
 // metadataText renders the manifest's metadata.
 func metadataText(m *manifest.Manifest) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "Title: %s\nSummary: %s\nLicence: %s\n", m.Title, m.Summary, m.License)
+	fmt.Fprintf(&sb, "Format version: %d\nTitle: %s\nSummary: %s\nLicence: %s\n", m.FormatVersion, m.Title, m.Summary, m.License)
 	for _, a := range m.Authors {
 		fmt.Fprintf(&sb, "Author: %s", a.Name)
 		if a.URL != "" {
@@ -420,7 +420,7 @@ func metadataText(m *manifest.Manifest) string {
 const QuizzesNote = "The learner's agent sends each quiz at its moment as a questionnaire; the learner's answers " +
 	"arrive in the quiz's answer file in the learner's attempt, written and committed when the learner answers. " +
 	"Platform reviews read answer files like other submission files and see the commits of a submission (short id, " +
-	"time, subject, changed paths), so a check may name an answer file and when it was committed."
+	"time, subject line only, changed paths), so a check may name an answer file and when it was committed."
 
 // quizzesText lists each quiz with its moment, its quiz file and its answer path.
 func quizzesText(m *manifest.Manifest) string {

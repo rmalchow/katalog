@@ -185,22 +185,20 @@ test.describe('questionnaires', () => {
       expect(r2.status).toBe('declined');
       expect(r2.answers).toBeUndefined();
 
-      // The profile tab lists both; Submitted shows one.
-      await page.goto(`/${user.handle}/questionnaires`);
-      const rows = page.locator('kt-list li[ktRow]');
+      // Neither is linked to an attempt or a workspace: the own Overview lists both (profile-crumbs).
+      await page.goto(`/${user.handle}`);
+      const rows = page.getByRole('region', { name: 'Questionnaires' }).locator('li[ktRow]');
       await expect(rows).toHaveCount(2);
-      await page.getByRole('radio', { name: 'Submitted' }).click();
-      await expect(page).toHaveURL(/status=submitted/);
-      await expect(rows).toHaveCount(1);
-      await expect(rows.first()).toContainText('Before we pick a kata');
+      await expect(rows.filter({ hasText: 'Before we pick a kata' })).toContainText('Submitted');
 
-      // Deleting the submitted one from its page leads back to the tab.
-      await rows.first().getByRole('link').first().click();
+      // Its crumb hangs below the Overview; deleting it from its page leads back there.
+      await rows.filter({ hasText: 'Before we pick a kata' }).getByRole('link').first().click();
+      await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('listitem')).toHaveText([`@${user.handle}`, 'Overview', /Before we pick a kata/]);
       await expect(page).toHaveURL(new RegExp(`/q/${q.id}`));
       await page.getByRole('button', { name: 'Delete', exact: true }).click();
       await page.waitForTimeout(600);
       await page.getByRole('button', { name: 'Delete questionnaire' }).click();
-      await expect(page).toHaveURL(new RegExp(`/${user.handle}/questionnaires`));
+      await expect(page).toHaveURL(new RegExp(`/${user.handle}$`));
       await expect(rows).toHaveCount(1);
       await expect(rows.first()).toContainText('A second round');
       expect((await agent.get(`/api/v1/questionnaires/${q.id}`)).status()).toBe(404);
@@ -312,9 +310,9 @@ test.describe('screenshots', () => {
           await shot('submitted');
 
           await create(agent, 'A second round');
-          await page.goto(`/${user.handle}/questionnaires`);
-          await expect(page.locator('kt-list li[ktRow]')).toHaveCount(2);
-          await shot('profile-tab');
+          await page.goto(`/${user.handle}`);
+          await expect(page.getByRole('region', { name: 'Questionnaires' }).locator('li[ktRow]')).toHaveCount(2);
+          await shot('profile-overview');
           await page.goto(`/${user.handle}/inbox`);
           await expect(page.getByRole('region', { name: 'Inbox', exact: true }).locator('li')).toHaveCount(2);
           await shot('inbox');

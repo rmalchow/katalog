@@ -57,7 +57,7 @@ func TestBuildAnswerFileAndCommits(t *testing.T) {
 		}
 		last = i
 	}
-	if !strings.Contains(v, "## Commits from v1.1.0 to submission 1 (oldest first; times and subjects are the learner's)") {
+	if !strings.Contains(v, "## Commits from v1.1.0 to submission 1 (oldest first; subject lines only; times and subjects are the learner's)") {
 		t.Errorf("heading missing:\n%s", v)
 	}
 	// Evidence in the answer file passes the evidence rule.

@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
 /** The drawings of kt-illustration, in the order /_kit shows them. */
-export const ILLUSTRATION_NAMES = ['desk', 'pick', 'work', 'pass', 'empty'] as const;
+export const ILLUSTRATION_NAMES = ['desk', 'pick', 'work', 'pass', 'empty', 'read'] as const;
 export type IllustrationName = (typeof ILLUSTRATION_NAMES)[number];
 
 /**
@@ -68,6 +68,19 @@ export type IllustrationName = (typeof ILLUSTRATION_NAMES)[number];
           <circle cx="116" cy="74" r="18" class="ln f-surface" /><path d="M129 87l14 14" class="ln heavy" />
           <path d="M150 96h22l-3 20h-16z" class="ln f-primary" />
           <path d="M161 96c0-14-8-20-16-22 0 10 6 18 16 22zM161 96c0-16 8-24 16-26 0 12-6 22-16 26z" class="ln f-ok" />
+        </svg>
+      }
+      @case ('read') {
+        <svg viewBox="0 0 200 120" focusable="false" aria-hidden="true">
+          <path d="M8 112h184" class="ln soft" />
+          <rect x="70" y="10" width="84" height="98" rx="8" class="ln f-surface" />
+          <path d="M84 28l9 7-9 7" class="ln a-primary" /><path d="M100 42h20" class="ln a-primary" />
+          <path d="M84 58h52M84 70h38M84 82h46M84 94h28" class="ln soft" />
+          <circle cx="140" cy="78" r="20" class="ln f-surface" /><path d="M128 78h22M132 86h12" class="ln soft" /><path d="M154 92l18 18" class="ln heavy" />
+          <rect x="16" y="40" width="36" height="36" rx="7" class="ln f-primary" />
+          <path d="M25 32v8M34 32v8M43 32v8M25 76v8M34 76v8M43 76v8M8 49h8M8 67h8" class="ln soft" />
+          <path d="M34 48v20M24 58h20M27 51l14 14M41 51l-14 14" class="ln" />
+          <path d="M52 58h18" class="ln soft" stroke-dasharray="3 5" />
         </svg>
       }
     }

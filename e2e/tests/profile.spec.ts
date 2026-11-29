@@ -65,7 +65,7 @@ test.describe('profile hub', () => {
     const bob = await createUser();
     try {
       await own.page.goto(`/${a.user.handle}`);
-      await expect.poll(() => tabNames(own.page)).toEqual(['Overview', 'Katas', 'Inbox', 'Attempts', 'Questionnaires', 'Workspaces', 'Settings']);
+      await expect.poll(() => tabNames(own.page)).toEqual(['Overview', 'Katas', 'Inbox', 'Attempts', 'Workspaces', 'Settings']);
 
       const bapi = await sessionApi(bob);
       const r = await bapi.post('/api/v1/attempts', { data: { kata: `${a.user.handle}/${a.kata.name}`, version: 'v1.0.0' } });

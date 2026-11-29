@@ -906,7 +906,7 @@ The kata page and `/katas/mine` SHALL mark a private kata as private. The attemp
 - **THEN** the page names `alice/go-worker-pool` and its title without a link, says the kata is private, and still shows his objectives, submissions and reviews
 
 ### Requirement: Kata page layout
-The kata page SHALL show below its header one row of tabs and a sidebar of cards, for drafts and published katas alike. The header, the tab row and the tab's content SHALL have the width of the application's regular content column. The header and the tab row SHALL form the page header band, tinted in the kata's lead technology (first language, else first tool), with that technology's tile, a strip in its colour, and the current tab underlined in its ink; a kata without a recognised lead technology SHALL get the neutral band. The breadcrumb SHALL read `Katas` linking to `/katas`, then the kata's name; the line under the title SHALL begin with `by` and the owner's handle with `@`, linking to the owner's profile, followed, when a version is selected, by the version, its publication date and its commit. The control starting an attempt SHALL use the warm accent. Where the viewport leaves room for that column and the sidebar beside it, the sidebar SHALL stand to the right of the column, top-aligned with the tab's content; otherwise it SHALL follow the tab's content, its cards in the same order. The column SHALL NOT be narrowed to make room for the sidebar. Each tab SHALL be a link with its own address and SHALL be either versioned, showing content of the version selected in the header, or not versioned. The header SHALL keep the same controls on every tab: the version control SHALL stay in place and SHALL be disabled, with a text saying the tab covers every version, on a tab that is not versioned; the control starting an attempt SHALL stay enabled. The sidebar SHALL be the same on every tab and SHALL show the latest version's data whatever version is selected.
+The kata page SHALL show below its header one row of tabs and a sidebar of cards, for drafts and published katas alike. The header, the tab row and the tab's content SHALL have the width of the application's regular content column. The header and the tab row SHALL form the page header band, tinted in the kata's lead technology (first language, else first tool), with that technology's tile, a strip in its colour, and the current tab underlined in its ink; a kata without a recognised lead technology SHALL get the neutral band. The breadcrumb SHALL read `Katas` linking to `/katas`, then the kata's name linking to its Overview tab, then the current tab's name; the line under the title SHALL begin with `by` and the owner's handle with `@`, linking to the owner's profile, followed, when a version is selected, by the version, its publication date and its commit. The control starting an attempt SHALL use the warm accent. Where the viewport leaves room for that column and the sidebar beside it, the sidebar SHALL stand to the right of the column, top-aligned with the tab's content; otherwise it SHALL follow the tab's content, its cards in the same order. The column SHALL NOT be narrowed to make room for the sidebar. Each tab SHALL be a link with its own address and SHALL be either versioned, showing content of the version selected in the header, or not versioned. The header SHALL keep the same controls on every tab: the version control SHALL stay in place and SHALL be disabled, with a text saying the tab covers every version, on a tab that is not versioned; the control starting an attempt SHALL stay enabled. The sidebar SHALL be the same on every tab and SHALL show the latest version's data whatever version is selected.
 
 #### Scenario: Tabs of a published kata
 - **WHEN** signed-in `bob` opens `/katas/alice/go-worker-pool`
@@ -938,7 +938,11 @@ The kata page SHALL show below its header one row of tabs and a sidebar of cards
 
 #### Scenario: Breadcrumb and author
 - **WHEN** a visitor opens `/katas/smoke/python-lemonade-stand`, whose `v1.0.0` was published 2026-11-28 at commit `152b67b`
-- **THEN** the breadcrumb reads `Katas / python-lemonade-stand` with `Katas` linking to `/katas`, and the line under the title reads `by @smoke · v1.0.0 · published 2026-11-28 · commit 152b67b` with `@smoke` linking to `/smoke`
+- **THEN** the breadcrumb reads `Katas / python-lemonade-stand / Overview` with `Katas` linking to `/katas` and `python-lemonade-stand` to `/katas/smoke/python-lemonade-stand`, and the line under the title reads `by @smoke · v1.0.0 · published 2026-11-28 · commit 152b67b` with `@smoke` linking to `/smoke`
+
+#### Scenario: Breadcrumb of another tab
+- **WHEN** a visitor opens `/katas/smoke/python-lemonade-stand/files/main.py`
+- **THEN** the breadcrumb reads `Katas / python-lemonade-stand / Files`
 
 ### Requirement: Kata sidebar
 The kata page's sidebar SHALL hold a Stats card followed by an About card. The Stats card SHALL show the number of attempts started and passed from the kata's stats and, from 5 attempts started on, the pass rate as a whole percentage. The About card SHALL show the owner, the author names (linked when they have a URL), the licence, the languages and tools with their technology icons, the topics, the difficulty, the estimated minutes, the short URL with a copy control and, when the kata's metadata has `checked` `true`, a neutral mark saying that the instance's automated kata check reviewed the latest version, and SHALL NOT show the clone command or any kata check outcome, finding or recommendation. These SHALL be shown to signed-out visitors too and SHALL NOT also be shown as badges in the header; the draft and private markers SHALL stay in the header.
@@ -1134,7 +1138,7 @@ Every page of `www` SHALL show in its top bar a search box, labelled as a search
 - **THEN** the search box opens across the top bar with focus in it and the button reports itself as expanded
 
 ### Requirement: Profile page
-`/<handle>` SHALL show the profile the api returns for that handle as one page with a header and a row of link tabs forming the page header band, the header kept in place when switching tabs. The breadcrumb SHALL read `Profiles`, as plain text, then `@` and the handle, on every profile address including the user's own. The header SHALL show the avatar, the display name, the handle and, below them, a line with the tagline as plain text, never interpreted as Markdown or HTML, followed by `|` and `Joined` with the join date as abbreviated month and year; without a tagline the line SHALL show only `Joined` and the date. Everyone who may see the profile SHALL be offered the tabs Overview at `/<handle>` and Katas at `/<handle>/katas`. Overview SHALL show the profile's stats, its owner's three newest katas the api lists, and a link to the Katas tab. Katas SHALL list, inside a section card, the katas the api lists for that owner as kata rows without the owner, marking drafts and private katas, paged as the List paging requirement defines. It SHALL offer the query text, filters and orders of the Own katas page, with suggestions requested from `GET /api/v1/katas/facets` with that owner and the tab's other active filters including the query text, kept in the tab's address with the default order omitted; with active query text or filters and no katas it SHALL say that no katas match and offer to clear them. A handle the api does not return, or that is not a valid handle, and any address below `/<handle>` that is not one of its tabs, SHALL show the not-found page. A handle written with other letter case than the profile's handle SHALL be replaced in the address by the profile's handle without a history entry. Fixed application paths SHALL take precedence over handles.
+`/<handle>` SHALL show the profile the api returns for that handle as one page with a header and a row of link tabs forming the page header band, the header kept in place when switching tabs. Every tab and every page below a tab SHALL carry the breadcrumb the Breadcrumbs of personal pages requirement defines. The header SHALL show the avatar, the display name, the handle and, below them, a line with the tagline as plain text, never interpreted as Markdown or HTML, followed by `|` and `Joined` with the join date as abbreviated month and year; without a tagline the line SHALL show only `Joined` and the date. Everyone who may see the profile SHALL be offered the tabs Overview at `/<handle>` and Katas at `/<handle>/katas`. Overview SHALL show the profile's stats, its owner's three newest katas the api lists, and a link to the Katas tab, and on the user's own profile the questionnaires the Questionnaire lists requirement places there. Katas SHALL list, inside a section card, the katas the api lists for that owner as kata rows without the owner, marking drafts and private katas, paged as the List paging requirement defines. It SHALL offer the query text, filters and orders of the Own katas page, with suggestions requested from `GET /api/v1/katas/facets` with that owner and the tab's other active filters including the query text, kept in the tab's address with the default order omitted; with active query text or filters and no katas it SHALL say that no katas match and offer to clear them. A handle the api does not return, or that is not a valid handle, and any address below `/<handle>` that is not one of its tabs, SHALL show the not-found page. A handle written with other letter case than the profile's handle SHALL be replaced in the address by the profile's handle without a history entry. Fixed application paths SHALL take precedence over handles.
 
 #### Scenario: Visible profile
 - **WHEN** a visitor opens `/alice` and the api returns her profile
@@ -1193,8 +1197,8 @@ Every page of `www` SHALL show in its top bar a search box, labelled as a search
 - **THEN** the catalogue is shown, not a profile
 
 #### Scenario: Profile breadcrumb
-- **WHEN** `bob` opens `/alice/katas`, and then `/bob/settings`
-- **THEN** the breadcrumb reads `Profiles / @alice`, and then `Profiles / @bob`, and `Profiles` is not a link
+- **WHEN** `bob` opens `/alice/katas`, and then `/bob`
+- **THEN** the breadcrumb reads `@alice / Katas`, and then `@bob / Overview`, with `@alice` and `@bob` linking to their profiles
 
 ### Requirement: Profile settings
 `/<handle>/settings` SHALL be, as the Settings tab of the own profile, a second row of tabs Profile, Security, Tokens, Applications and Notifications, in this order, using the profile's tab component and drawn smaller than the profile's tab row, each tab at `/<handle>/settings/<tab>` with `<tab>` one of `profile`, `security`, `tokens`, `applications` and `notifications` and showing only its section. `/<handle>/settings` SHALL redirect to `/<handle>/settings/profile`, and, opened with one of the anchors `#profile`, `#security`, `#tokens`, `#applications`, `#notifications` or `#administration`, to the tab of that name without the anchor; any other address below `/<handle>/settings` SHALL redirect to `/<handle>/settings/profile`. Redirects SHALL keep the query parameters and add no history entry. The settings SHALL have no heading of their own: the profile's heading is the page's first-level heading, and the shown section carries its section heading. Each section SHALL save on its own. In these sections signed-in users SHALL be able to change their handle, display name, tagline and profile visibility, including returning to the instance default whose current value is shown, and switch the sharing of their activity on their profile; change or set their password; link and unlink OIDC identities; create, list and delete personal access tokens; and list and disconnect connected applications. The tagline field SHALL state its 80-character limit, and a cleared field SHALL send an empty tagline. The activity switch SHALL be labelled "Show my activity on my profile" and SHALL state that it shares days and counts but no kata names. After a handle change the address SHALL become `/<new handle>/settings/profile` without a history entry. A created token's value SHALL be shown once with a copy control and SHALL NOT be kept after leaving the tab. Unlinking, deleting a token and disconnecting an application SHALL ask for confirmation.
@@ -1286,11 +1290,11 @@ The Notifications tab of the settings SHALL show every notification type with it
 - **THEN** the section says that emails are sent only to a verified address
 
 ### Requirement: Own profile tabs
-A user's own profile SHALL offer, after Overview and Katas, the tabs Inbox at `/<handle>/inbox`, labelled with the number of unread inbox notifications when there are any, Attempts at `/<handle>/attempts`, Questionnaires at `/<handle>/questionnaires`, Workspaces at `/<handle>/workspaces` and Settings at `/<handle>/settings`. The Attempts tab SHALL show the list of the Katas page's My attempts tab, with its filter and paging kept in the tab's own address. Where the tab row is wider than the viewport it SHALL scroll sideways within itself and SHALL bring the current tab wholly into view whenever a tab becomes current, on load and after a navigation, without scrolling the page. These tabs and every address below them SHALL be offered only to the profile's user: to any other signed-in user they SHALL show the not-found page without the profile's header, exactly as for a handle that does not exist, and a signed-out visitor SHALL be sent to sign-in with the address as `returnTo` whatever the handle.
+A user's own profile SHALL offer, after Overview and Katas, the tabs Inbox at `/<handle>/inbox`, labelled with the number of unread inbox notifications when there are any, Attempts at `/<handle>/attempts`, Workspaces at `/<handle>/workspaces` and Settings at `/<handle>/settings`. The Attempts tab SHALL show the list of the Katas page's My attempts tab, with its filter and paging kept in the tab's own address. Where the tab row is wider than the viewport it SHALL scroll sideways within itself and SHALL bring the current tab wholly into view whenever a tab becomes current, on load and after a navigation, without scrolling the page. These tabs and every address below them SHALL be offered only to the profile's user: to any other signed-in user they SHALL show the not-found page without the profile's header, exactly as for a handle that does not exist, and a signed-out visitor SHALL be sent to sign-in with the address as `returnTo` whatever the handle.
 
 #### Scenario: Own tabs
 - **WHEN** `bob` with 3 unread notifications opens `/bob`
-- **THEN** the tabs Overview, Katas, Inbox (3), Attempts, Questionnaires, Workspaces and Settings are shown in one row
+- **THEN** the tabs Overview, Katas, Inbox (3), Attempts, Workspaces and Settings are shown in one row
 
 #### Scenario: Attempts tab
 - **WHEN** `bob` opens `/bob/attempts?state=open`
@@ -1426,7 +1430,7 @@ The kata page SHALL offer users who may write the kata a Settings tab, not versi
 - **THEN** the findings table shows "Checkability"
 
 ### Requirement: Questionnaire page
-`/q/<id>` SHALL be a signed-in page showing the questionnaire's title as its only top-level heading, the creating client (or "you" when created in the browser), for a kata quiz the quiz id with the kata's `<owner>/<name>` and version, the time left, the number of answered questions and the draft saving state, and its intro. It SHALL show one question per step with a step navigation listing every question by label (or number) with its answered and required state and a final review step, presented as a menu on narrow viewports; the current step SHALL be kept in the page URL and moving to a step SHALL move focus to its heading. Prompts and the intro SHALL be rendered under the Markdown and code block rules, with prompt headings nested below the step heading; titles and every label SHALL be shown as plain text. Choice questions SHALL be answered with a radio or checkbox list that prevents more than `max` choices, scales with a radio group showing its end labels, and text questions with a text field or, when multiline, a text area; no input SHALL be of password type or offer stored credentials. Each answer SHALL be saved as a draft about 500 ms after the last change and when leaving its step, with a retry when saving fails. The review step SHALL list every question and its answer with a control to change it, mark missing required answers and too few choices, and offer submitting only when nothing is missing. After submitting, the page SHALL say that the answers were sent to the agent and show them read-only; for a kata quiz it SHALL add that the agent writes them into `answers/<quiz>.yaml` of the attempt. A "Not now" control SHALL decline after confirmation. Every step SHALL show a fixed notice that the questions were written by the agent, or for a kata quiz by the kata's author, and that passwords, tokens and other secrets must never be entered, and a notice on what happens to the answers: for a kata quiz, that the agent commits them to `answers/<quiz>.yaml` of the attempt, which every signed-in user and every reviewer can read; otherwise, that the agent receives them and may keep them in the learner's private workspace; in both cases, that Katalog deletes its own copy 7 days after the agent fetched it. A final questionnaire SHALL be shown read-only with its state and SHALL offer deleting it after confirmation, after which the browser SHALL show the user's Questionnaires tab. The page SHALL refresh on `questionnaire.*` events for its questionnaire, keeping answers being edited or not yet saved.
+`/q/<id>` SHALL be a signed-in page showing the questionnaire's title as its only top-level heading, the creating client (or "you" when created in the browser), for a kata quiz the quiz id with the kata's `<owner>/<name>` and version, the time left, the number of answered questions and the draft saving state, and its intro. It SHALL show one question per step with a step navigation listing every question by label (or number) with its answered and required state and a final review step, presented as a menu on narrow viewports; the current step SHALL be kept in the page URL and moving to a step SHALL move focus to its heading. Prompts and the intro SHALL be rendered under the Markdown and code block rules, with prompt headings nested below the step heading; titles and every label SHALL be shown as plain text. Choice questions SHALL be answered with a radio or checkbox list that prevents more than `max` choices, scales with a radio group showing its end labels, and text questions with a text field or, when multiline, a text area; no input SHALL be of password type or offer stored credentials. Each answer SHALL be saved as a draft about 500 ms after the last change and when leaving its step, with a retry when saving fails. The review step SHALL list every question and its answer with a control to change it, mark missing required answers and too few choices, and offer submitting only when nothing is missing. After submitting, the page SHALL say that the answers were sent to the agent and show them read-only; for a kata quiz it SHALL add that the agent writes them into `answers/<quiz>.yaml` of the attempt. A "Not now" control SHALL decline after confirmation. Every step SHALL show a fixed notice that the questions were written by the agent, or for a kata quiz by the kata's author, and that passwords, tokens and other secrets must never be entered, and a notice on what happens to the answers: for a kata quiz, that the agent commits them to `answers/<quiz>.yaml` of the attempt, which every signed-in user and every reviewer can read; otherwise, that the agent receives them and may keep them in the learner's private workspace; in both cases, that Katalog deletes its own copy 7 days after the agent fetched it. A final questionnaire SHALL be shown read-only with its state and SHALL offer deleting it after confirmation, after which the browser SHALL show the page its breadcrumb names last before its title. The page SHALL refresh on `questionnaire.*` events for its questionnaire, keeping answers being edited or not yet saved.
 
 #### Scenario: Step in the URL
 - **WHEN** `bob` moves from question 2 to question 3 and presses the browser's Back button
@@ -1461,8 +1465,8 @@ The kata page SHALL offer users who may write the kata a Settings tab, not versi
 - **THEN** the notice "Never enter passwords, tokens or other secrets here." is visible
 
 #### Scenario: Delete a submitted questionnaire
-- **WHEN** `bob` deletes his submitted questionnaire on its page and confirms
-- **THEN** the api receives `DELETE /api/v1/questionnaires/<id>` and the browser shows `/bob/questionnaires`
+- **WHEN** `bob` deletes his submitted questionnaire linked to his workspace `go-practice` on its page and confirms
+- **THEN** the api receives `DELETE /api/v1/questionnaires/<id>` and the browser shows `/bob/workspaces/<id of go-practice>`
 
 #### Scenario: Other user's questionnaire
 - **WHEN** `alice` opens `/q/<id>` of `bob`'s questionnaire
@@ -1475,21 +1479,6 @@ The kata page SHALL offer users who may write the kata a Settings tab, not versi
 #### Scenario: Ad-hoc notice
 - **WHEN** `bob` opens a self-assessment his agent created
 - **THEN** every step says that the agent may keep the answers in his private workspace and that Katalog deletes its copy 7 days after the agent fetched it
-
-### Requirement: Questionnaires tab
-The Questionnaires tab of the own profile, at `/<handle>/questionnaires`, SHALL list the user's questionnaires inside a section card, newest first, each with title, status, creating client (or "you"), number of questions, creation date or time left while open, and linked attempt or kata, linking to its page; with a choice of open, submitted or all questionnaires kept in the tab's address, all by default; paged as the List paging requirement defines; and refreshing on `questionnaire.*` events, keeping the choice and the page. Without questionnaires the tab SHALL say that the user's agent creates them when it asks several questions at once.
-
-#### Scenario: Submitted filter
-- **WHEN** `bob` opens `/bob/questionnaires?status=submitted`
-- **THEN** the page requests `/api/v1/questionnaires` with `status=submitted` and `limit=10` and lists the returned questionnaires with Submitted chosen
-
-#### Scenario: Arrives live
-- **WHEN** `bob` has `/bob/questionnaires` open and his agent creates a questionnaire
-- **THEN** it appears at the top of the list as open without a reload
-
-#### Scenario: None yet
-- **WHEN** `carol` has never had a questionnaire and opens `/carol/questionnaires`
-- **THEN** the tab says that her agent creates questionnaires when it asks several questions at once
 
 ### Requirement: Questionnaire toasts
 Every open tab of `www` with a signed-in user SHALL, on `questionnaire.created`, show a toast naming the creating client and the number of questions with a control that opens the questionnaire's page, unless the tab already shows that page. The toast SHALL stay longer than a toast without a control and SHALL NOT navigate by itself.
@@ -1649,7 +1638,7 @@ Every list in `www` that pages its entries SHALL show one page at a time, reques
 - **THEN** the first page is shown
 
 ### Requirement: AI disclosure page
-`www` SHALL serve at `/legal/ai` a public page "AI on this instance", linked from every page's footer, built from the instance's `ai` block. Without a configured provider it SHALL state that nothing is sent to a language model. Otherwise it SHALL name the provider and the models per task, or state that the model runs on the instance's own infrastructure when `local` is true; state per enabled feature what is sent, that nothing is executed, and the retention implied by the data policy; state what the instance stores and that prompts are not stored; and link the instance's privacy page when one is set.
+`www` SHALL serve at `/legal/ai` a public page "AI on this instance", linked from every page's footer, built from the instance's `ai` block. Without a configured provider it SHALL state that nothing is sent to a language model. Otherwise it SHALL name the provider and the models per task, or state that the model runs on the instance's own infrastructure when `local` is true; state per enabled feature what is sent, that nothing is executed, and the retention implied by the data policy; state what the instance stores and that prompts are not stored; and link the instance's privacy page when one is set. Its page header band SHALL show a one-sentence summary under the heading and a decorative drawing that does not move the heading. Each topic SHALL be a card headed by its name: the provider and models, each enabled feature, and what the instance stores; without a configured provider the page SHALL show a single card in the empty style.
 
 #### Scenario: Off
 - **WHEN** a visitor opens `/legal/ai` on an instance whose `ai.reviews` and `ai.kataChecks` are `off`
@@ -1658,6 +1647,14 @@ Every list in `www` that pages its entries SHALL show one page at a time, reques
 #### Scenario: OpenRouter with zero retention
 - **WHEN** `ai` names provider `OpenRouter`, review model `anthropic/claude-sonnet-5.5`, reviews `on_request` and data policy `zdr`
 - **THEN** the page names OpenRouter and the model, says that a submission's files and the kata's text are sent for platform reviews, and that the provider keeps no copy after answering
+
+#### Scenario: Cards per feature
+- **WHEN** `ai` has reviews `on_request` and kata checks `on`
+- **THEN** the page shows the cards "Provider and models", "Platform reviews", "Kata checks" and "What this instance stores", each with a second-level heading
+
+#### Scenario: Phone width
+- **WHEN** a visitor opens `/legal/ai` 390 px wide
+- **THEN** the drawing stands beside the heading at most 90 px wide, the heading starts where it does on `/katas`, and the page does not scroll sideways
 
 #### Scenario: Footer link
 - **WHEN** a visitor opens `/katas`
@@ -1797,4 +1794,70 @@ When the attempted version has quizzes, the attempt page SHALL show to every rea
 #### Scenario: State unknown
 - **WHEN** the attempt detail carries quizzes with state `unknown`
 - **THEN** the section says the answers cannot be shown right now and the rest of the page works as usual
+
+### Requirement: Breadcrumbs of personal pages
+A profile tab, and a page that shows something a user owns below their profile, SHALL carry a breadcrumb that starts with `@` and the user's handle, linking to the profile, then names the profile tab the page belongs to, also on the tab itself, and follows what contains what: profile, workspace, attempt, questionnaire. A page below a tab that shows one of the tab's own tabs or items SHALL add its name. A workspace SHALL appear below `Workspaces` by its name; an attempt as one crumb with its kata's name, below its workspace when it has one and the viewer is its learner, otherwise below `Attempts`; a questionnaire as its title, below its attempt or its workspace, otherwise below `Overview`. A crumb SHALL link to its page only when the viewer may open that page, and the last crumb, the page itself, SHALL NOT be a link. The breadcrumb row SHALL stay one line, shortening crumbs rather than scrolling the page sideways.
+
+#### Scenario: Profile tabs
+- **WHEN** `bob` opens `/bob`, then `/bob/attempts`, then `/alice/katas`
+- **THEN** the breadcrumb reads `@bob / Overview`, then `@bob / Attempts`, then `@alice / Katas`, with `@bob` and `@alice` linking to `/bob` and `/alice` and the tab not a link
+
+#### Scenario: Settings and inbox
+- **WHEN** `bob` opens `/bob/settings/tokens`, then the notification `Claude Code has 4 questions for you` at `/bob/inbox/<id>`
+- **THEN** the breadcrumb reads `@bob / Settings / Tokens`, then `@bob / Inbox / Claude Code has 4 questions for you`, with `Settings` linking to `/bob/settings` and `Inbox` to `/bob/inbox`
+
+#### Scenario: Attempt in a workspace
+- **WHEN** `bob` opens his attempt at `katalog/go-worker-pool` that is linked to his workspace `go-practice`
+- **THEN** the breadcrumb reads `@bob / Workspaces / go-practice / go-worker-pool`, linking to `/bob`, `/bob/workspaces` and `/bob/workspaces/<id>`
+
+#### Scenario: Attempt without a workspace
+- **WHEN** `bob` opens his attempt at `katalog/go-worker-pool` that has no workspace
+- **THEN** the breadcrumb reads `@bob / Attempts / go-worker-pool`, with `Attempts` linking to `/bob/attempts`
+
+#### Scenario: Someone else's attempt
+- **WHEN** `alice`, the kata's owner, opens that attempt of `bob`'s, linked to his workspace or not
+- **THEN** the breadcrumb reads `@bob / Attempts / go-worker-pool`, with `Attempts` not a link and no workspace named
+
+#### Scenario: Questionnaire of an attempt
+- **WHEN** `bob` opens the kata quiz `Prediction` of that attempt in `go-practice`
+- **THEN** the breadcrumb reads `@bob / Workspaces / go-practice / go-worker-pool / Prediction`, with `go-worker-pool` linking to the attempt page
+
+#### Scenario: Questionnaire of a workspace
+- **WHEN** `bob` opens the questionnaire `Go maps: where am I?` linked to his workspace `go-practice`
+- **THEN** the breadcrumb reads `@bob / Workspaces / go-practice / Go maps: where am I?`
+
+#### Scenario: Questionnaire of a kata or of nothing
+- **WHEN** `bob` opens a questionnaire `Reflection` linked to a kata, or to nothing
+- **THEN** the breadcrumb reads `@bob / Overview / Reflection`, with `Overview` linking to `/bob`
+
+#### Scenario: Workspace pages
+- **WHEN** `bob` opens `/bob/workspaces/<id>` of `go-practice`, then `/bob/workspaces/new`
+- **THEN** the breadcrumb reads `@bob / Workspaces / go-practice`, then `@bob / Workspaces / New workspace`
+
+#### Scenario: Long trail on a phone
+- **WHEN** `bob` opens that kata quiz at a viewport 390 px wide
+- **THEN** the breadcrumb is one line and the page does not scroll horizontally
+
+### Requirement: Questionnaire lists
+The own questionnaires SHALL be listed where they belong, newest first, each with title, status, and creation date or time left while open, linking to its page: those linked to an attempt on the attempt page as the Questionnaires on the attempt page requirement defines, those linked to a workspace in a section of the workspace page, and those linked to neither, a kata link included, in a section of the Overview tab of the own profile, naming the linked kata. These sections SHALL be shown only when they list a questionnaire, SHALL refresh on `questionnaire.*` events, and SHALL NOT be requested on another user's profile. `/<handle>/questionnaires` SHALL redirect to `/<handle>`.
+
+#### Scenario: Workspace questionnaires
+- **WHEN** `bob` opens `/bob/workspaces/<id>` of `go-practice`, to which his open questionnaire `Go maps: where am I?` is linked
+- **THEN** the page requests `/api/v1/questionnaires` with `workspace=<id>` and lists it as open with the time left, linking to `/q/<id>`
+
+#### Scenario: Questionnaires on the Overview
+- **WHEN** `bob` opens `/bob` and has a submitted questionnaire `Reflection` linked to the kata `alice/go-worker-pool`
+- **THEN** the Overview requests `/api/v1/questionnaires` with `attempt=none` and `workspace=none` and lists `Reflection` as submitted, naming `alice/go-worker-pool`
+
+#### Scenario: Another user's Overview
+- **WHEN** `bob` opens `/alice`
+- **THEN** no questionnaires are requested or shown
+
+#### Scenario: None to show
+- **WHEN** `carol` opens `/carol` and each of her questionnaires is linked to an attempt or a workspace
+- **THEN** the Overview shows no questionnaire section
+
+#### Scenario: Old address
+- **WHEN** `bob` opens `/bob/questionnaires?status=open`
+- **THEN** the browser shows `/bob`
 

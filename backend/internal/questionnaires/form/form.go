@@ -83,6 +83,7 @@ type CreateRequest struct {
 	ExpiresIn time.Duration // DefaultExpiresIn when absent; 0 when absent from a quiz request
 	Attempt   *uuid.UUID    // attempt id, or nil
 	Kata      string        // "<owner>/<name>", or ""
+	Workspace string        // "<owner>/<name>" of the caller's workspace, or "" (page-breadcrumbs)
 	Questions []Question    // every default filled in
 	// Quiz names a kata quiz of the attempted version (kata quiz questionnaires): the body then has
 	// Attempt and no Title, Intro, Questions or Kata, which the service takes from the stored quiz.
@@ -117,7 +118,7 @@ func ParseCreate(body []byte) (*CreateRequest, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := knownFields(top, "", []string{"title", "intro", "expiresIn", "attempt", "kata", "questions", "quiz"}, ""); err != nil {
+	if err := knownFields(top, "", []string{"title", "intro", "expiresIn", "attempt", "kata", "workspace", "questions", "quiz"}, ""); err != nil {
 		return nil, err
 	}
 	if _, ok := top["quiz"]; ok {
@@ -158,9 +159,21 @@ func ParseCreate(body []byte) (*CreateRequest, error) {
 	if err != nil {
 		return nil, err
 	}
+	workspace, hasWorkspace, err := str(top, "", "workspace")
+	if err != nil {
+		return nil, err
+	}
 	switch {
 	case hasAttempt && hasKata:
 		return nil, fieldErr("attempt", "give either attempt or kata, not both")
+	case hasWorkspace && (hasAttempt || hasKata):
+		return nil, fieldErr("workspace", "give one link: attempt, kata or workspace")
+	case hasWorkspace:
+		owner, name, found := strings.Cut(workspace, "/")
+		if !found || owner == "" || name == "" || strings.Contains(name, "/") {
+			return nil, fieldErr("workspace", "must be <owner>/<name>")
+		}
+		req.Workspace = workspace
 	case hasAttempt:
 		id, err := uuid.Parse(attempt)
 		if err != nil {
@@ -214,7 +227,7 @@ func parseQuizRequest(top map[string]json.RawMessage) (*CreateRequest, error) {
 	if !idPattern.MatchString(quiz) {
 		return nil, fieldErr("quiz", "1 to 40 of a-z, 0-9 and -")
 	}
-	for _, k := range []string{"title", "intro", "questions", "kata"} {
+	for _, k := range []string{"title", "intro", "questions", "kata", "workspace"} {
 		if _, ok := top[k]; ok {
 			return nil, fieldErr(k, "not allowed with quiz: a kata quiz brings its own")
 		}

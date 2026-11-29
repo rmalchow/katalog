@@ -549,6 +549,12 @@ export interface Attempt {
   submissionCount: number;
   /** Set while the learner has abandoned (hidden) the attempt (attempt-abandon); absent from an older api. */
   abandonedAt?: string | null;
+  /**
+   * The workspace the attempt is worked in, `<owner>/<name>`, and its id (page-breadcrumbs); null without
+   * one and for every viewer but the learner, absent from an older api.
+   */
+  workspace?: string | null;
+  workspaceId?: string | null;
 }
 
 /** GET /api/v1/katas/{owner}/{name}/attempts. */
@@ -1339,6 +1345,9 @@ export interface Questionnaire {
   client: string | null;
   attempt: string | null;
   kata: string | null;
+  /** The workspace an ad-hoc questionnaire is journaled in, `<owner>/<name>`, and its id (page-breadcrumbs). */
+  workspace?: string | null;
+  workspaceId?: string | null;
   createdAt: string;
   expiresAt: string;
   endedAt?: string | null;

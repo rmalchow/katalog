@@ -64,10 +64,11 @@ func New(gdb *gorm.DB, hub *events.Hub, reposSvc *repos.Service, publicURL strin
 // Loaded is a questionnaire with what reads answer besides the row.
 type Loaded struct {
 	Questionnaire
-	Kata    string                     // current "<owner>/<name>" of KataID or of a kata quiz's kata; "" without either
-	Version string                     // the kata quiz's version ("v1.1.0"); "" for other questionnaires
-	Created bool                       // Create made it (false: an open kata quiz questionnaire answered again)
-	Answers map[string]json.RawMessage // stored answers by question id; nil when not loaded (lists)
+	Kata      string                     // current "<owner>/<name>" of KataID or of a kata quiz's kata; "" without either
+	Workspace string                     // current "<owner>/<name>" of WorkspaceID; "" without it
+	Version   string                     // the kata quiz's version ("v1.1.0"); "" for other questionnaires
+	Created   bool                       // Create made it (false: an open kata quiz questionnaire answered again)
+	Answers   map[string]json.RawMessage // stored answers by question id; nil when not loaded (lists)
 }
 
 // URL is the questionnaire's page.
@@ -139,6 +140,9 @@ func (s *Service) Create(ctx context.Context, user *identity.User, client *strin
 		if req.Quiz == "" {
 			kataPath = linked
 		}
+		if q.WorkspaceID, err = s.workspaceLink(ctx, user, req); err != nil {
+			return err
+		}
 		var now time.Time
 		if err := tx.Raw(`SELECT now()`).Scan(&now).Error; err != nil {
 			return err
@@ -164,7 +168,11 @@ func (s *Service) Create(ctx context.Context, user *identity.User, client *strin
 	if client != nil {
 		notifications.Poke()
 	}
-	return &Loaded{Questionnaire: *q, Kata: kataPath, Version: version, Created: true, Answers: map[string]json.RawMessage{}}, nil
+	l := &Loaded{Questionnaire: *q, Kata: kataPath, Version: version, Created: true, Answers: map[string]json.RawMessage{}}
+	if err := fillWorkspaces(ctx, s.DB, []*Loaded{l}); err != nil {
+		return nil, err
+	}
+	return l, nil
 }
 
 // expireDue records every open questionnaire matching where (with args) whose expiry has passed as
@@ -237,6 +245,9 @@ func (s *Service) load(ctx context.Context, tx *gorm.DB, user, id uuid.UUID, loc
 	if err := fillQuizRefs(ctx, tx, []*Loaded{l}); err != nil {
 		return nil, err
 	}
+	if err := fillWorkspaces(ctx, tx, []*Loaded{l}); err != nil {
+		return nil, err
+	}
 	var answers []Answer
 	if err := tx.WithContext(ctx).Where("questionnaire_id = ?", id).Find(&answers).Error; err != nil {
 		return nil, err
@@ -250,9 +261,28 @@ func (s *Service) load(ctx context.Context, tx *gorm.DB, user, id uuid.UUID, loc
 
 // ListFilter selects questionnaires for List.
 type ListFilter struct {
-	Status        Status     // "" for every status
-	Attempt       *uuid.UUID // nil for any
+	Status        Status // "" for every status
+	Attempt       LinkFilter
+	Workspace     LinkFilter
 	Limit, Offset int
+}
+
+// LinkFilter selects by one link: ID set for that one, None for questionnaires without the link,
+// neither for any (profile-crumbs design.md Decision 7).
+type LinkFilter struct {
+	ID   *uuid.UUID
+	None bool
+}
+
+// where adds the filter on column to q.
+func (l LinkFilter) where(q *gorm.DB, column string) *gorm.DB {
+	switch {
+	case l.ID != nil:
+		return q.Where(column+" = ?", *l.ID)
+	case l.None:
+		return q.Where(column + " IS NULL")
+	}
+	return q
 }
 
 // List returns a page of user's questionnaires, newest first, without answers, and the total.
@@ -267,9 +297,8 @@ func (s *Service) List(ctx context.Context, user *identity.User, f ListFilter) (
 	if f.Status != "" {
 		q = q.Where("status = ?", f.Status)
 	}
-	if f.Attempt != nil {
-		q = q.Where("attempt_id = ?", *f.Attempt)
-	}
+	q = f.Attempt.where(q, "attempt_id")
+	q = f.Workspace.where(q, "workspace_id")
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -292,6 +321,9 @@ func (s *Service) List(ctx context.Context, user *identity.User, f ListFilter) (
 		}
 	}
 	if err := fillQuizRefs(ctx, s.DB, ptrs); err != nil {
+		return nil, 0, err
+	}
+	if err := fillWorkspaces(ctx, s.DB, ptrs); err != nil {
 		return nil, 0, err
 	}
 	return out, total, nil

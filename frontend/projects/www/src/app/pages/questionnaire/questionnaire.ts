@@ -25,6 +25,7 @@ import {
   type ChoiceOption,
   type ChoiceValue,
   type NoticeTone,
+  type Attempt,
   type Question,
   type Questionnaire,
   type QuestionnaireStatus,
@@ -32,6 +33,7 @@ import {
 } from '@katalog/shared';
 import { renderMarkdown } from '@katalog/shared/markdown';
 import { PageTitle } from '../../title-strategy';
+import { attemptCrumbs, profileCrumb, refName, workspaceCrumbs } from '../crumbs';
 
 type Local = AnswerValue | null;
 export type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
@@ -114,6 +116,8 @@ export class QuestionnairePage {
   protected readonly FINAL_NOTICE = FINAL_NOTICE;
 
   readonly q = signal<Questionnaire | null>(null);
+  /** The linked attempt, read for the breadcrumb (page-breadcrumbs design.md Decision 5); null before or on failure. */
+  readonly linkedAttempt = signal<Attempt | null>(null);
   readonly answers = signal<Record<string, Local>>({});
   readonly saveState = signal<SaveState>('idle');
   readonly notFound = signal(false);
@@ -209,9 +213,22 @@ export class QuestionnairePage {
     return x ? renderMarkdown(x.prompt, { headingLevel: 3 }) : '';
   });
 
+  /**
+   * page-breadcrumbs design.md Decision 5: below its attempt (wherever that hangs) or its workspace,
+   * otherwise below `@bob / Overview`, where it is listed (profile-crumbs design.md Decision 5); only the
+   * owner ever sees the page. While the attempt is read, or when that fails, below `@bob / Attempts`.
+   */
   protected readonly crumbs = computed(() => {
+    const q = this.q();
     const h = this.session.me()?.handle;
-    return [h ? { label: 'Questionnaires', link: ['/', h, 'questionnaires'] } : { label: 'Questionnaires' }, { label: this.q()?.title ?? 'Questionnaire' }];
+    if (!q) return [];
+    const title = { label: q.title };
+    const a = this.linkedAttempt();
+    if (!h) return [title];
+    if (q.attempt && a?.id === q.attempt) return [...attemptCrumbs(a, h), title];
+    if (q.attempt) return [profileCrumb(h), { label: 'Attempts', link: ['/', h, 'attempts'] }, title];
+    if (q.workspace && q.workspaceId) return [...workspaceCrumbs(h, { id: q.workspaceId, name: refName(q.workspace) }), title];
+    return [profileCrumb(h), { label: 'Overview', link: ['/', h] }, title];
   });
 
   constructor() {
@@ -251,9 +268,20 @@ export class QuestionnairePage {
       const q = await this.api.get<Questionnaire>(`/api/v1/questionnaires/${encodeURIComponent(id)}`);
       this.notFound.set(false);
       this.apply(q, false);
+      void this.loadAttempt(q.attempt);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) this.notFound.set(true);
       else this.error.set(e);
+    }
+  }
+
+  /** The linked attempt for the breadcrumb; a failure leaves the Questionnaires trail. */
+  private async loadAttempt(id: string | null): Promise<void> {
+    if (!id || this.linkedAttempt()?.id === id) return;
+    try {
+      this.linkedAttempt.set(await this.api.get<Attempt>(`/api/v1/attempts/${encodeURIComponent(id)}`));
+    } catch {
+      this.linkedAttempt.set(null);
     }
   }
 
@@ -446,8 +474,12 @@ export class QuestionnairePage {
     this.busy.set(true);
     try {
       await this.api.delete(`/api/v1/questionnaires/${encodeURIComponent(this.id())}`);
+      // profile-crumbs design.md Decision 9: back to where it was listed.
+      const q = this.q();
       const h = this.session.me()?.handle;
-      await this.router.navigate(h ? ['/', h, 'questionnaires'] : ['/dashboard']);
+      if (q?.attempt) await this.router.navigate(['/attempts', q.attempt]);
+      else if (q?.workspaceId && h) await this.router.navigate(['/', h, 'workspaces', q.workspaceId]);
+      else await this.router.navigate(h ? ['/', h] : ['/dashboard']);
     } catch (e) {
       this.error.set(e);
     } finally {

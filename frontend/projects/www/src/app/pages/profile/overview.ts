@@ -3,13 +3,14 @@ import { RouterLink } from '@angular/router';
 import { Action, ApiClient, ApiError, Heatmap, List, Section, Session, Stat, State, type KataSummary, type SharedActivity } from '@katalog/shared';
 import { KINDS } from '../dashboard/dashboard';
 import { KataRow } from '../../lists/kata-row';
+import { QuestionnairesSection } from '../questionnaire/questionnaires-section';
 import { ProfileLayout } from './profile';
 
 const plural = (n: number, one: string) => (n === 1 ? one : `${one}s`);
 
 /** `/:handle`, the Overview tab (profile-hub design.md Decision 6): author stats and the three newest katas. */
 @Component({
-  imports: [Action, Heatmap, KataRow, List, RouterLink, Section, Stat, State],
+  imports: [Action, Heatmap, KataRow, List, QuestionnairesSection, RouterLink, Section, Stat, State],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (layout.profile()?.stats; as s) {
@@ -35,6 +36,8 @@ const plural = (n: number, one: string) => (n === 1 ? one : `${one}s`);
         }
       </kt-section>
     }
+    <!-- profile-crumbs design.md Decision 5: the own questionnaires no attempt or workspace holds; absent while none. -->
+    @if (layout.mine()) { <kt-questionnaires-section [params]="LEFTOVERS" [showKata]="true" /> }
     <kt-section heading="Newest katas" icon="kata">
       <a ktAction kind="text" actions [routerLink]="['/', handle, 'katas']">All katas</a>
       <kt-list label="Newest katas" [state]="state()" [error]="error()" [count]="state() === 'ready' ? katas().length : null"
@@ -62,6 +65,7 @@ export class ProfileOverview {
   protected readonly session = inject(Session);
   protected readonly plural = plural;
   protected readonly KINDS = KINDS;
+  protected readonly LEFTOVERS = { attempt: 'none', workspace: 'none' };
   protected readonly days = (n: number) => `${n} ${plural(n, 'day')}`;
   protected readonly activity = signal<SharedActivity | null>(null);
   protected readonly activityState = signal<'loading' | 'ready' | 'error' | 'hidden'>('loading');

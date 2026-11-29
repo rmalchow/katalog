@@ -69,6 +69,26 @@ describe('workspace pages', () => {
     expect(f.componentInstance.form.controls.agent.value).toBe('katalog/claude-code');
   });
 
+  it('lists the questionnaires linked to the workspace (profile-crumbs)', async () => {
+    const http = setup();
+    const f = TestBed.createComponent(WorkspacePage);
+    f.componentRef.setInput('id', 'w1');
+    await f.whenStable();
+    http.expectOne('/api/v1/workspaces/w1').flush(ws);
+    http.expectOne('/api/v1/personas').flush(personas);
+    http.expectOne('/api/v1/agents').flush(agents);
+    await tick(f);
+    const req = http.expectOne((r) => r.url === '/api/v1/questionnaires');
+    expect(req.request.params.get('workspace')).toBe('w1');
+    req.flush({ items: [{ id: 'q1', title: 'Go maps: where am I?', status: 'open', createdAt: '2026-11-26T10:12:00Z',
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(), questions: [] }], total: 1, nextOffset: null });
+    await tick(f);
+    const el = f.nativeElement as HTMLElement;
+    const row = el.querySelector<HTMLAnchorElement>('kt-questionnaires-section li a');
+    expect(row?.textContent).toContain('Go maps: where am I?');
+    expect(row?.getAttribute('href')).toBe('/q/q1');
+  });
+
   it('shows the install hint and the unchanged message', async () => {
     const http = setup();
     TestBed.inject(InstanceInfo).instance.set({

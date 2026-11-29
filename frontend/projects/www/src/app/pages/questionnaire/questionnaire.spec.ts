@@ -69,11 +69,11 @@ const text = () => el().textContent ?? '';
 const page = () => harness.routeDebugElement!.componentInstance as QuestionnairePage;
 
 /** Opens `/q/<id><query>` and answers the GET with `q`. */
-async function open(q: Questionnaire | null, query = ''): Promise<void> {
+async function open(q: Questionnaire | null, query = '', attempt?: object): Promise<void> {
   ev = fakeEvents();
   TestBed.configureTestingModule({
     providers: [
-      provideRouter([{ path: 'q/:id', component: QuestionnairePage }, { path: ':handle/questionnaires', component: TabStub }], withComponentInputBinding()),
+      provideRouter([{ path: 'q/:id', component: QuestionnairePage }, { path: ':handle', component: TabStub }, { path: ':handle/workspaces/:id', component: TabStub }, { path: 'attempts/:id', component: TabStub }], withComponentInputBinding()),
       provideLocationMocks(),
       provideHttpClient(),
       provideHttpClientTesting(),
@@ -90,6 +90,12 @@ async function open(q: Questionnaire | null, query = ''): Promise<void> {
   if (q) req.flush(q);
   else req.flush({ error: { code: 'not_found', message: 'Not found.' } }, { status: 404, statusText: 'Not Found' });
   await nav;
+  await settle();
+  // The linked attempt, read for the breadcrumb (page-breadcrumbs): answered with `attempt`, else a 404.
+  for (const r of http.match((r) => r.url.startsWith('/api/v1/attempts/'))) {
+    if (attempt) r.flush(attempt);
+    else r.flush({ error: { code: 'not_found', message: 'Not found.' } }, { status: 404, statusText: 'Not Found' });
+  }
   await settle();
 }
 
@@ -352,21 +358,95 @@ describe('questionnaire page', () => {
     expect(el().querySelector('[data-testid="final-notice"]')?.textContent).toContain('You declined');
   });
 
-  it('Delete a submitted questionnaire: DELETE, then /bob/questionnaires', async () => {
-    await open(questionnaire({ status: 'submitted', endedAt: '2026-11-26T10:19:41Z', submittedAt: '2026-11-26T10:19:41Z' }));
-    expect(text()).toContain('Delete');
-    const p = page().remove();
-    await sleep();
-    const del = http.expectOne(URL);
-    expect(del.request.method).toBe('DELETE');
-    del.flush(null, { status: 204, statusText: 'No Content' });
-    await p;
-    await settle();
-    expect(TestBed.inject(Router).url).toBe('/bob/questionnaires');
+  it('Delete a submitted questionnaire: DELETE, then where it was listed (profile-crumbs Decision 9)', async () => {
+    const WS = '0c7a0000-0000-7000-8000-000000000002';
+    const A = '0b6f2c1e-0000-7000-8000-000000000001';
+    for (const [over, url] of [
+      [{}, '/bob'],
+      [{ kata: 'katalog/go-worker-pool' }, '/bob'],
+      [{ workspace: 'bob/go-practice', workspaceId: WS }, `/bob/workspaces/${WS}`],
+      [{ attempt: A }, `/attempts/${A}`],
+    ] as const) {
+      TestBed.resetTestingModule();
+      await open(questionnaire({ status: 'submitted', endedAt: '2026-11-26T10:19:41Z', submittedAt: '2026-11-26T10:19:41Z', ...over }));
+      expect(text()).toContain('Delete');
+      const p = page().remove();
+      await sleep();
+      const del = http.expectOne(URL);
+      expect(del.request.method).toBe('DELETE');
+      del.flush(null, { status: 204, statusText: 'No Content' });
+      await p;
+      await settle();
+      expect(TestBed.inject(Router).url, JSON.stringify(over)).toBe(url);
+    }
   });
 
   it("Other user's questionnaire: the not-found state", async () => {
     await open(null);
     expect(el().querySelector('h1')?.textContent).toContain('Page not found');
+  });
+
+  describe('breadcrumb (page-breadcrumbs)', () => {
+    const A = '0b6f2c1e-0000-7000-8000-000000000001';
+    const WS = '0c7a0000-0000-7000-8000-000000000002';
+    const crumbs = () => {
+      const nav = el().querySelector('nav[aria-label=Breadcrumb]');
+      return [...(nav?.querySelectorAll('li') ?? [])].map((li) => ({
+        label: li.textContent?.trim(),
+        href: li.querySelector('a')?.getAttribute('href') ?? null,
+      }));
+    };
+    const attempt = (over: object = {}) => ({
+      id: A, learner: 'bob', name: 'go-worker-pool-1', kata: { owner: 'katalog', name: 'go-worker-pool', title: 'Worker pool', available: true },
+      workspace: 'bob/go-practice', workspaceId: WS, ...over,
+    });
+
+    it('a questionnaire of an attempt in a workspace hangs below the workspace and the attempt', async () => {
+      await open(questionnaire({ attempt: A, title: 'Prediction' }), '', attempt());
+      expect(crumbs()).toEqual([
+        { label: '@bob', href: '/bob' },
+        { label: 'Workspaces', href: '/bob/workspaces' },
+        { label: 'go-practice', href: `/bob/workspaces/${WS}` },
+        { label: 'go-worker-pool', href: `/attempts/${A}` },
+        { label: 'Prediction', href: null },
+      ]);
+    });
+
+    it('a questionnaire of an attempt without a workspace hangs below Attempts', async () => {
+      await open(questionnaire({ attempt: A, title: 'Prediction' }), '', attempt({ workspace: null, workspaceId: null }));
+      expect(crumbs().map((c) => c.label)).toEqual(['@bob', 'Attempts', 'go-worker-pool', 'Prediction']);
+      expect(crumbs()[1].href).toBe('/bob/attempts');
+    });
+
+    it('a questionnaire of a workspace hangs below the workspace', async () => {
+      await open(questionnaire({ workspace: 'bob/go-practice', workspaceId: WS, title: 'Go maps: where am I?' }));
+      expect(crumbs()).toEqual([
+        { label: '@bob', href: '/bob' },
+        { label: 'Workspaces', href: '/bob/workspaces' },
+        { label: 'go-practice', href: `/bob/workspaces/${WS}` },
+        { label: 'Go maps: where am I?', href: null },
+      ]);
+    });
+
+    it('a questionnaire of a kata or of nothing hangs below Overview (profile-crumbs)', async () => {
+      for (const over of [{ kata: 'katalog/go-worker-pool' }, {}]) {
+        TestBed.resetTestingModule();
+        await open(questionnaire({ ...over, title: 'Reflection' }));
+        expect(crumbs()).toEqual([
+          { label: '@bob', href: '/bob' },
+          { label: 'Overview', href: '/bob' },
+          { label: 'Reflection', href: null },
+        ]);
+      }
+    });
+
+    it('a questionnaire whose attempt cannot be read hangs below Attempts', async () => {
+      await open(questionnaire({ attempt: A, title: 'Reflection' }));
+      expect(crumbs()).toEqual([
+        { label: '@bob', href: '/bob' },
+        { label: 'Attempts', href: '/bob/attempts' },
+        { label: 'Reflection', href: null },
+      ]);
+    });
   });
 });

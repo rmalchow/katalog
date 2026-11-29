@@ -186,7 +186,8 @@ func (s *Service) Resolve(ctx context.Context, u *identity.User, req Request) (p
 	case "workspaces":
 		return "/" + u.Handle + "/workspaces", "Workspaces", nil
 	case "questionnaires":
-		return "/" + u.Handle + "/questionnaires", "Questionnaires", nil
+		// profile-crumbs design.md Decision 8: no Questionnaires tab any more; kept for older clients.
+		return "/" + u.Handle, "@" + u.Handle, nil
 	case "katas":
 		q := strings.TrimSpace(req.Q)
 		if len([]rune(q)) > maxQ {

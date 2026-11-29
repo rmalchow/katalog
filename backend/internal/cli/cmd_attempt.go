@@ -51,6 +51,9 @@ type attemptItem struct {
 	PassedTrust     *string    `json:"passedTrust"` // self_reported | trusted | reviewer; null unless passed
 	SubmissionCount int        `json:"submissionCount"`
 	AbandonedAt     *time.Time `json:"abandonedAt"` // null unless abandoned (hidden from the default listing)
+	// Workspace is the workspace the attempt is worked in ("<owner>/<name>"); nil without one, and
+	// from an api without workspace links (page-breadcrumbs).
+	Workspace *string `json:"workspace"`
 }
 
 type attemptDetail struct {
@@ -469,8 +472,19 @@ func runStart(c *ctx, args []string) error {
 	if version != "" {
 		body["version"] = version
 	}
+	// page-breadcrumbs design.md Decision 11: link the attempt to the workspace it is started in; a
+	// workspace the api does not know (deleted, another account's) must not stop the start.
+	if ws := c.workspaceHere(s); ws != "" {
+		body["workspace"] = ws
+	}
 	var raw json.RawMessage
-	if err := s.do(c.Ctx, http.MethodPost, "/api/v1/attempts", nil, body, &raw); err != nil {
+	err = s.do(c.Ctx, http.MethodPost, "/api/v1/attempts", nil, body, &raw)
+	if e := (*Error)(nil); body["workspace"] != "" && errors.As(err, &e) && e.Code == "unknown_workspace" {
+		c.warn("the attempt is not linked to the workspace %s: the instance does not know it as yours", body["workspace"])
+		delete(body, "workspace")
+		err = s.do(c.Ctx, http.MethodPost, "/api/v1/attempts", nil, body, &raw)
+	}
+	if err != nil {
 		return err
 	}
 	var a attemptDetail
@@ -591,6 +605,7 @@ func runResume(c *ctx, args []string) error {
 	if err != nil {
 		return err
 	}
+	c.linkWorkspace(s, a)
 	target, err := c.cloneTarget(s, a)
 	if err != nil {
 		return err
@@ -629,6 +644,38 @@ func runResume(c *ctx, args []string) error {
 	}
 	opened := c.openWork(s, target, *noEditor)
 	return c.showStatus(s, a, target, map[string]any{"editorOpened": opened})
+}
+
+// workspaceHere is the "<owner>/<name>" of the workspace clone the command runs in when that clone
+// belongs to s's instance, else "".
+func (c *ctx) workspaceHere(s *session) string {
+	_, wf, err := findWorkspace(c.Dir)
+	if err != nil || wf == nil {
+		return ""
+	}
+	if inst, err := normalizeInstance(wf.InstanceURL); err != nil || inst != s.instance {
+		return ""
+	}
+	owner, name, ok := strings.Cut(wf.Workspace, "/")
+	if !ok || !isSlug(owner) || !isSlug(name) {
+		return ""
+	}
+	return wf.Workspace
+}
+
+// linkWorkspace links a, when it has no workspace, to the workspace clone the command runs in
+// (page-breadcrumbs design.md Decision 11); a failure only warns.
+func (c *ctx) linkWorkspace(s *session, a attemptItem) {
+	if a.Workspace != nil {
+		return
+	}
+	ws := c.workspaceHere(s)
+	if ws == "" {
+		return
+	}
+	if err := s.do(c.Ctx, http.MethodPut, "/api/v1/attempts/"+a.ID+"/workspace", nil, map[string]string{"workspace": ws}, nil); err != nil {
+		c.warn("could not link %s to the workspace %s: %s", a.Name, ws, err)
+	}
 }
 
 // afterAttemptClone links the workspace the command runs in and keeps the kata reference, when a

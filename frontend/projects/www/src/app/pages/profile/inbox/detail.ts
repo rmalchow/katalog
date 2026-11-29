@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { Router, RouterLink } from '@angular/router';
 import { Action, ApiClient, ErrorAlert, Icon, Session, State, Time, type Notification } from '@katalog/shared';
 import { NotificationsService } from '../../../shell/notifications';
+import { useProfileCrumbs } from '../profile-crumbs';
 import { ProfileInbox } from './inbox';
 
 /** `/<me>/inbox/<id>`: one notification beside the list; opening it marks it read. */
@@ -61,6 +62,8 @@ export class InboxDetail {
   protected readonly tree = (href: string) => this.router.parseUrl(href);
 
   constructor() {
+    // profile-crumbs design.md Decision 2: `@bob / Inbox / <title>` in the profile band.
+    useProfileCrumbs(() => [{ label: 'Inbox', link: ['/', this.handle(), 'inbox'] }, { label: this.item()?.title ?? 'Notification' }]);
     effect((onCleanup) => {
       const id = this.id();
       untracked(() => {

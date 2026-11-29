@@ -179,10 +179,11 @@ describe('KataPage', () => {
     expect(sections.slice(0, 3).map((x) => x.querySelector('h2')?.textContent?.trim())).toEqual(['Clone', 'Summary', 'README']);
     expect(sections[1].contains(summary)).toBe(true);
     // The selected version's published date and commit stay on the Overview.
-    // page-header-band: the author is linked in that line, the breadcrumb is `Katas / <name>`.
+    // page-header-band: the author is linked in that line; profile-crumbs: the breadcrumb is `Katas / <name> / <Tab>`.
     expect(el.querySelector('[data-testid=version-meta]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('by @alice · v1.2.0 · published 2026-11-20 · commit 5c0ffee');
     expect(el.querySelector('[data-testid=version-meta] a')?.getAttribute('href')).toBe('/alice');
-    expect([...el.querySelectorAll('nav[aria-label=Breadcrumb] li')].map((li) => li.textContent?.trim())).toEqual(['Katas', 'go-worker-pool']);
+    const crumbs = () => [...el.querySelectorAll('nav[aria-label=Breadcrumb] li')].map((li) => [li.textContent?.trim(), li.querySelector('a')?.getAttribute('href') ?? null]);
+    expect(crumbs()).toEqual([['Katas', '/katas'], ['go-worker-pool', '/katas/alice/go-worker-pool'], ['Overview', null]]);
     expect(header.querySelector('.lock, #kata-version-lock')).toBeNull();
     expect(el.querySelector('.lede')).toBeNull(); // no empty lede row under the title
     // The content comes first in the DOM, the sidebar after it (phone order without CSS reordering).
@@ -198,6 +199,7 @@ describe('KataPage', () => {
     http.match(() => true);
     await settle(fixture);
     expect(tabs()[1].getAttribute('aria-current')).toBe('page');
+    expect(crumbs()).toEqual([['Katas', '/katas'], ['go-worker-pool', '/katas/alice/go-worker-pool'], ['Files', null]]);
     expect(select().disabled).toBe(false);
     expect([...el.querySelectorAll('button')].some((b) => b.textContent?.includes('Start attempt'))).toBe(true);
     expect(el.querySelector('aside [data-testid=short-url]')).toBeTruthy();

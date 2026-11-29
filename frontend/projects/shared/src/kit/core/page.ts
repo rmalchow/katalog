@@ -13,7 +13,7 @@ export interface Crumb {
  * sections). The crumbs row is always there, one line high, also without crumbs, and the lede row of a page that
  * binds [lede] keeps its height when empty, so nothing jumps; a page that never sets [lede] or [ledePlaceholder]
  * has no lede row. [media] sits in a box of fixed width, so a tile and an avatar put the title at the same place.
- * [tabs] (a kt-subnav) sits between head and body; [aside] comes above the body, or stands beside it when the
+ * [art] (a kt-illustration) stands at the band's right end, after [actions]. [tabs] (a kt-subnav) sits between head and body; [aside] comes above the body, or stands beside it when the
  * shell's `aside` layout gives room for it beyond the content column.
  *
  * Every head is a band of one geometry (page-header-band design.md Decisions 1–3): a 4px strip on top, a 1px
@@ -62,6 +62,7 @@ export interface Crumb {
           <ng-content select="[meta]" />
         </div>
         <div class="actions"><ng-content select="[actions]" /></div>
+        <div class="art"><ng-content select="[art]" /></div>
       </div>
     </header>
     <div class="tabs"><ng-content select="[tabs]" /></div>
@@ -119,9 +120,11 @@ export interface Crumb {
     }
     /* One line, always (Decision 3): the title below never moves, whether a page has crumbs or not. */
     .crumbs { height: 1.25rem; line-height: 1.25rem; margin-bottom: var(--space-3); font-size: var(--font-size-s); color: var(--color-text-muted); }
-    ol { display: flex; flex-wrap: nowrap; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
-    li { flex: none; }
-    li:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    ol { display: flex; flex-wrap: nowrap; margin: 0; padding: 0; list-style: none; white-space: nowrap; overflow: hidden; }
+    /* Long trails (page-breadcrumbs design.md Decision 12): every crumb may shrink to an ellipsis, the last one
+       least, and the row clips rather than scrolling the page sideways. */
+    li { flex: 0 1 auto; min-width: 3ch; overflow: hidden; text-overflow: ellipsis; }
+    li:last-child { flex-shrink: 0.25; min-width: 6ch; }
     li + li::before { content: '/'; padding: 0 var(--space-2); color: var(--color-text-muted); }
     a { color: var(--color-text-muted); }
     a:hover { color: var(--color-link); }
@@ -138,6 +141,11 @@ export interface Crumb {
     .lede.placeholder { font-style: italic; }
     .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
     .actions:empty { display: none; }
+    /* [art]: a decorative drawing at the band's end (ai-page-cards design.md Decision 1). It never moves the title,
+       and shrinks with the viewport rather than wrapping onto a row of its own. */
+    .art { flex: none; align-self: center; width: clamp(5rem, 22vw, 9rem); }
+    .art > ::ng-deep * { width: 100%; }
+    .art:empty { display: none; }
     /* A wrapper projected as [actions] (<div actions>…</div>) lays its children out like the slot does. */
     .actions > ::ng-deep [actions] { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
     .body { display: flex; flex-direction: column; gap: var(--section-gap); }

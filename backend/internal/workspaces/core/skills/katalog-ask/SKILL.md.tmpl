@@ -196,7 +196,7 @@ that a newer version of the kata asks the same as a quiz.
   rated themselves before and pitch hints accordingly.
 - Katalog keeps a submitted questionnaire only about a week after an agent fetched it:
   `katalog questionnaire list --attempt <attempt> --status submitted` / `list_questionnaires`, then
-  `get` each. All of the learner's questionnaires are at {{.Instance.URL}}/{{.User.Handle}}/questionnaires.
+  `get` each. In the browser, questionnaires linked to an attempt are listed on the attempt's page, those linked to a workspace on the workspace's page, and the rest on the learner's overview, {{.Instance.URL}}/{{.User.Handle}}.
 
 Never ask for passwords, tokens, keys or other secrets. An ad-hoc questionnaire has no "correct
 answer" field: grade quiz questions yourself after the answers arrive, and tell the learner how

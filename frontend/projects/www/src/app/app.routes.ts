@@ -175,14 +175,8 @@ export const routes: Routes = [
         canActivate: [authGuard],
         loadComponent: () => import('./pages/attempts/attempts').then((m) => m.AttemptsPage),
       },
-      {
-        path: 'questionnaires',
-        title: 'Questionnaires',
-        data: { own: true },
-        canMatch: [ownTab],
-        canActivate: [authGuard],
-        loadComponent: () => import('./pages/profile/questionnaires/questionnaires').then((m) => m.QuestionnairesPage),
-      },
+      // profile-crumbs design.md Decision 4: the tab is gone; old links land on the Overview, without the query.
+      { path: 'questionnaires', pathMatch: 'full', redirectTo: ({ params }) => inject(Router).createUrlTree(['/', params['handle']]) },
       {
         path: 'workspaces',
         title: 'Workspaces',

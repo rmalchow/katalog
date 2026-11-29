@@ -1,6 +1,6 @@
 @if (deleted()) {
   <!-- attempt-abandon design.md Decision 4: deleted elsewhere (CLI, another tab) while open. -->
-  <kt-page heading="Attempt deleted" [crumbs]="[{ label: 'Attempts', link: '/katas/attempts' }, { label: attempt()?.name ?? id() }]">
+  <kt-page heading="Attempt deleted" [crumbs]="crumbs()">
     <kt-notice tone="info" icon="info" data-testid="attempt-deleted">
       This attempt was deleted. <a routerLink="/katas/attempts">Your attempts</a>
     </kt-notice>
@@ -12,7 +12,7 @@
   <!-- attempt-summary design.md Decision 1: the kata's title, link and progress live in the summary card. -->
   <kt-page
     [heading]="heading()"
-    [crumbs]="[{ label: 'Attempts', link: '/katas/attempts' }, { label: a?.name ?? id() }]"
+    [crumbs]="crumbs()"
   >
     @if (a?.abandonedAt) {
       <kt-badge badges data-testid="abandoned">Abandoned</kt-badge>
