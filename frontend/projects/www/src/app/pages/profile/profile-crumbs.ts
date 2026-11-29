@@ -4,7 +4,7 @@ import type { Crumb } from '@katalog/shared';
 /**
  * The breadcrumb a page below a profile tab gives the profile layout's band (page-breadcrumbs design.md):
  * provided by ProfileLayout, so the routed children of its outlet share it. null keeps the tab trail
- * `Profiles / @bob`.
+ * `@bob / <Tab>` (profile-crumbs design.md).
  */
 @Injectable()
 export class ProfileCrumbs {

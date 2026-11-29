@@ -43,7 +43,7 @@ import {
 } from '@katalog/shared';
 import { PageTitle } from '../../title-strategy';
 import { attemptCrumbs } from '../crumbs';
-import { QUESTIONNAIRE_STATUS } from '../profile/questionnaires/status';
+import { QUESTIONNAIRE_STATUS } from '../questionnaire/status';
 import { AttemptQuizzes } from './attempt-quizzes';
 import { AttemptSummary } from './attempt-summary';
 import { markPassedSeen, onDay, passedSeen } from './passed-moment';

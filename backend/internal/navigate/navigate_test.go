@@ -93,7 +93,7 @@ func TestResolve(t *testing.T) {
 		{Request{Target: "my-katas"}, "/katas/mine", "My katas"},
 		{Request{Target: "attempts"}, "/katas/attempts", "My attempts"},
 		{Request{Target: "attempt", ID: f.attempt.String()}, "/attempts/" + f.attempt.String(), "Attempt go-worker-pool-1"},
-		{Request{Target: "questionnaires"}, "/bob/questionnaires", "Questionnaires"},
+		{Request{Target: "questionnaires"}, "/bob", "@bob"},
 		{Request{Target: "questionnaire", ID: f.q.String()}, "/q/" + f.q.String(), "Before we start"},
 		{Request{Target: "profile"}, "/bob", "@bob"},
 		{Request{Target: "profile", Handle: "alice"}, "/alice", "@alice"},

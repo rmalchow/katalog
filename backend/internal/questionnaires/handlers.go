@@ -195,7 +195,7 @@ func (h handlers) writeResult(w http.ResponseWriter, r *http.Request, l *Loaded)
 	}
 }
 
-// list: GET /api/v1/questionnaires?status=&attempt=&limit=1..100&offset=.
+// list: GET /api/v1/questionnaires?status=&attempt=<id>|none&workspace=<id>|none&limit=1..100&offset=.
 func (h handlers) list(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := ListFilter{Limit: 20}
@@ -206,13 +206,23 @@ func (h handlers) list(w http.ResponseWriter, r *http.Request) {
 		bad(w, "status must be open, submitted, declined, cancelled or expired")
 		return
 	}
-	if a := q.Get("attempt"); a != "" {
-		id, err := uuid.Parse(a)
-		if err != nil {
-			bad(w, "attempt must be an attempt id")
-			return
+	for _, l := range []struct {
+		name string
+		dst  *LinkFilter
+	}{{"attempt", &f.Attempt}, {"workspace", &f.Workspace}} {
+		v := q.Get(l.name)
+		switch {
+		case v == "":
+		case v == "none":
+			l.dst.None = true
+		default:
+			id, err := uuid.Parse(v)
+			if err != nil {
+				bad(w, l.name+" must be an id or none")
+				return
+			}
+			l.dst.ID = &id
 		}
-		f.Attempt = &id
 	}
 	if l := q.Get("limit"); l != "" {
 		n, err := strconv.Atoi(l)

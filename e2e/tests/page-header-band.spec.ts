@@ -61,18 +61,19 @@ test.describe('page header band', () => {
     });
   }
 
-  test('kata breadcrumb is Katas / <name>, the author is linked in the line under the title', async ({ page, author, published }) => {
+  test('kata breadcrumb is Katas / <name> / <Tab>, the author is linked in the line under the title', async ({ page, author, published }) => {
     await page.goto(`/katas/${published.owner}/${published.name}`);
     const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
-    await expect(crumbs.getByRole('listitem')).toHaveText(['Katas', published.name]);
+    await expect(crumbs.getByRole('listitem')).toHaveText(['Katas', published.name, 'Overview']);
     await expect(crumbs.getByRole('link', { name: 'Katas' })).toHaveAttribute('href', '/katas');
+    await expect(crumbs.getByRole('link', { name: published.name })).toHaveAttribute('href', `/katas/${published.owner}/${published.name}`);
     const meta = page.getByTestId('version-meta');
     await expect(meta).toHaveText(/^\s*by @\S+\s+·\s+v1\.0\.0\s+·\s+published \d{4}-\d{2}-\d{2}\s+·\s+commit [0-9a-f]{7}\s*$/);
     await meta.getByRole('link', { name: `@${author.handle}` }).click();
     await expect(page).toHaveURL(new RegExp(`/${author.handle}$`));
-    // The profile: `Profiles / @handle`, "Profiles" not a link; a neutral band (no technology colour).
-    await expect(crumbs.getByRole('listitem')).toHaveText(['Profiles', `@${author.handle}`]);
-    await expect(crumbs.getByRole('link')).toHaveCount(0);
+    // The profile (profile-crumbs): `@handle / Overview`, `@handle` linking to the profile; a neutral band (no technology colour).
+    await expect(crumbs.getByRole('listitem')).toHaveText([`@${author.handle}`, 'Overview']);
+    await expect(crumbs.getByRole('link')).toHaveAttribute('href', `/${author.handle}`);
     await expect(page.locator('kt-page.tinted')).toHaveCount(0);
   });
 });

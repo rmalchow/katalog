@@ -73,7 +73,7 @@ async function open(q: Questionnaire | null, query = '', attempt?: object): Prom
   ev = fakeEvents();
   TestBed.configureTestingModule({
     providers: [
-      provideRouter([{ path: 'q/:id', component: QuestionnairePage }, { path: ':handle/questionnaires', component: TabStub }], withComponentInputBinding()),
+      provideRouter([{ path: 'q/:id', component: QuestionnairePage }, { path: ':handle', component: TabStub }, { path: ':handle/workspaces/:id', component: TabStub }, { path: 'attempts/:id', component: TabStub }], withComponentInputBinding()),
       provideLocationMocks(),
       provideHttpClient(),
       provideHttpClientTesting(),
@@ -358,17 +358,27 @@ describe('questionnaire page', () => {
     expect(el().querySelector('[data-testid="final-notice"]')?.textContent).toContain('You declined');
   });
 
-  it('Delete a submitted questionnaire: DELETE, then /bob/questionnaires', async () => {
-    await open(questionnaire({ status: 'submitted', endedAt: '2026-11-26T10:19:41Z', submittedAt: '2026-11-26T10:19:41Z' }));
-    expect(text()).toContain('Delete');
-    const p = page().remove();
-    await sleep();
-    const del = http.expectOne(URL);
-    expect(del.request.method).toBe('DELETE');
-    del.flush(null, { status: 204, statusText: 'No Content' });
-    await p;
-    await settle();
-    expect(TestBed.inject(Router).url).toBe('/bob/questionnaires');
+  it('Delete a submitted questionnaire: DELETE, then where it was listed (profile-crumbs Decision 9)', async () => {
+    const WS = '0c7a0000-0000-7000-8000-000000000002';
+    const A = '0b6f2c1e-0000-7000-8000-000000000001';
+    for (const [over, url] of [
+      [{}, '/bob'],
+      [{ kata: 'katalog/go-worker-pool' }, '/bob'],
+      [{ workspace: 'bob/go-practice', workspaceId: WS }, `/bob/workspaces/${WS}`],
+      [{ attempt: A }, `/attempts/${A}`],
+    ] as const) {
+      TestBed.resetTestingModule();
+      await open(questionnaire({ status: 'submitted', endedAt: '2026-11-26T10:19:41Z', submittedAt: '2026-11-26T10:19:41Z', ...over }));
+      expect(text()).toContain('Delete');
+      const p = page().remove();
+      await sleep();
+      const del = http.expectOne(URL);
+      expect(del.request.method).toBe('DELETE');
+      del.flush(null, { status: 204, statusText: 'No Content' });
+      await p;
+      await settle();
+      expect(TestBed.inject(Router).url, JSON.stringify(over)).toBe(url);
+    }
   });
 
   it("Other user's questionnaire: the not-found state", async () => {
@@ -418,16 +428,25 @@ describe('questionnaire page', () => {
       ]);
     });
 
-    it('a questionnaire of a kata, of nothing, or whose attempt cannot be read hangs below Questionnaires', async () => {
-      for (const over of [{ kata: 'katalog/go-worker-pool' }, {}, { attempt: A }]) {
+    it('a questionnaire of a kata or of nothing hangs below Overview (profile-crumbs)', async () => {
+      for (const over of [{ kata: 'katalog/go-worker-pool' }, {}]) {
         TestBed.resetTestingModule();
         await open(questionnaire({ ...over, title: 'Reflection' }));
         expect(crumbs()).toEqual([
           { label: '@bob', href: '/bob' },
-          { label: 'Questionnaires', href: '/bob/questionnaires' },
+          { label: 'Overview', href: '/bob' },
           { label: 'Reflection', href: null },
         ]);
       }
+    });
+
+    it('a questionnaire whose attempt cannot be read hangs below Attempts', async () => {
+      await open(questionnaire({ attempt: A, title: 'Reflection' }));
+      expect(crumbs()).toEqual([
+        { label: '@bob', href: '/bob' },
+        { label: 'Attempts', href: '/bob/attempts' },
+        { label: 'Reflection', href: null },
+      ]);
     });
   });
 });

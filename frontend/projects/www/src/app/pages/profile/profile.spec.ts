@@ -58,19 +58,19 @@ describe('Profile layout', () => {
     expect(el().textContent).toContain('@alice');
     expect(tabs()).toEqual([['Overview', '/alice'], ['Katas', '/alice/katas']]);
     expect(el().querySelector('kt-subnav a[aria-current="page"]')?.textContent?.trim()).toBe('Overview');
-    // page-header-band: `Profiles / @alice`, "Profiles" not a link; the tab row in kt-page's [tabs].
+    // profile-crumbs: `@alice / Overview`, `@alice` linking to the profile; the tab row in kt-page's [tabs].
     const crumbs = el().querySelector('nav[aria-label=Breadcrumb]')!;
-    expect([...crumbs.querySelectorAll('li')].map((li) => li.textContent?.trim())).toEqual(['Profiles', '@alice']);
-    expect(crumbs.querySelector('a')).toBeNull();
+    expect([...crumbs.querySelectorAll('li')].map((li) => [li.textContent?.trim(), li.querySelector('a')?.getAttribute('href') ?? null]))
+      .toEqual([['@alice', '/alice'], ['Overview', null]]);
     expect(el().querySelector('kt-page .tabs kt-subnav')).toBeTruthy();
   });
 
-  it('own profile: seven tabs, Inbox labelled with the unread count', async () => {
+  it('own profile: six tabs, Inbox labelled with the unread count', async () => {
     const { tabs, answer } = await open('/bob', { handle: 'bob' } as Me, 3);
     await answer(profile('bob'));
     expect(tabs()).toEqual([
       ['Overview', '/bob'], ['Katas', '/bob/katas'], ['Inbox (3)', '/bob/inbox'],
-      ['Attempts', '/bob/attempts'], ['Questionnaires', '/bob/questionnaires'], ['Workspaces', '/bob/workspaces'], ['Settings', '/bob/settings'],
+      ['Attempts', '/bob/attempts'], ['Workspaces', '/bob/workspaces'], ['Settings', '/bob/settings'],
     ]);
   });
 
@@ -81,7 +81,7 @@ describe('Profile layout', () => {
   });
 
   it('/alice/inbox as bob: the not-found page, no header, no request', async () => {
-    for (const url of ['/alice/inbox', '/alice/questionnaires', '/alice/settings', '/alice/workspaces/new', '/nobody/inbox']) {
+    for (const url of ['/alice/inbox', '/alice/settings', '/alice/workspaces/new', '/nobody/inbox']) {
       const { el, http, tick } = await open(url, { handle: 'bob' } as Me);
       await tick();
       expect(el().querySelector('kt-not-found')).not.toBeNull();
@@ -306,7 +306,7 @@ describe('breadcrumb below a tab (page-breadcrumbs)', () => {
     }
   };
 
-  it('Workspace pages: `@bob / Workspaces / go-practice`, then `@bob / Workspaces / New workspace`; tabs keep `Profiles / @bob`', async () => {
+  it('Workspace pages: `@bob / Workspaces / go-practice`, then `@bob / Workspaces / New workspace`; the tab `@bob / Workspaces`', async () => {
     const { el, http, tick, router } = await open('/bob/workspaces/w1', { handle: 'bob' } as Me);
     http.expectOne(isProfile('bob')).flush(profile('bob'));
     await tick();
@@ -325,6 +325,54 @@ describe('breadcrumb below a tab (page-breadcrumbs)', () => {
     await tick();
     flushRest(http);
     await tick();
-    expect(crumbs(el())).toEqual([['Profiles', null], ['@bob', null]]);
+    expect(crumbs(el())).toEqual([['@bob', '/bob'], ['Workspaces', null]]);
+  });
+
+  it('profile-crumbs: every tab `@bob / <Tab>`, a settings section `@bob / Settings / <Section>`', async () => {
+    const { el, http, tick, router } = await open('/bob/attempts', { handle: 'bob' } as Me);
+    http.expectOne(isProfile('bob')).flush(profile('bob'));
+    await tick();
+    for (const [url, want] of [
+      ['/bob/attempts', [['@bob', '/bob'], ['Attempts', null]]],
+      ['/bob/katas', [['@bob', '/bob'], ['Katas', null]]],
+      ['/bob/inbox', [['@bob', '/bob'], ['Inbox', null]]],
+      ['/bob/settings/tokens', [['@bob', '/bob'], ['Settings', '/bob/settings'], ['Tokens', null]]],
+      ['/bob', [['@bob', '/bob'], ['Overview', null]]],
+    ] as const) {
+      if (router.url !== url) await router.navigateByUrl(url);
+      await tick();
+      const empty = { items: [], katas: [], attempts: [], workspaces: [], preferences: [], tokens: [], total: 0, nextOffset: null };
+      for (const r of http.match(() => true)) {
+        if (r.request.url.includes('/activity')) r.flush({ error: { code: 'not_found', message: 'x' } }, { status: 404, statusText: 'Not Found' });
+        else r.flush(empty);
+      }
+      await tick();
+      expect(crumbs(el()), url).toEqual(want as unknown as [string, string | null][]);
+    }
+  });
+
+  it('profile-crumbs: an inbox item `@bob / Inbox / <title>`', async () => {
+    const { el, http, tick } = await open('/bob/inbox/n1', { handle: 'bob' } as Me);
+    http.expectOne(isProfile('bob')).flush(profile('bob'));
+    await tick();
+    const n = { id: 'n1', type: 't', title: 'Claude Code has 4 questions for you', text: '', read: true, createdAt: '2026-11-29T10:00:00Z', link: { label: 'Answer', href: '/q/x' }, links: [] };
+    for (const r of http.match(() => true)) {
+      if (r.request.url === '/api/v1/me/notifications/n1') r.flush(n);
+      else if (r.request.url === '/api/v1/me/notifications') r.flush({ items: [n], total: 1, nextOffset: null });
+      else r.flush({});
+    }
+    await tick();
+    await tick();
+    expect(crumbs(el())).toEqual([['@bob', '/bob'], ['Inbox', '/bob/inbox'], ['Claude Code has 4 questions for you', null]]);
+  });
+
+  it('profile-crumbs: /bob/questionnaires redirects to /bob, also for another handle', async () => {
+    const { router, http } = await open('/bob/questionnaires?status=open', { handle: 'bob' } as Me);
+    expect(router.url).toBe('/bob');
+    http.match(() => true);
+    TestBed.resetTestingModule();
+    const other = await open('/alice/questionnaires', { handle: 'bob' } as Me);
+    expect(other.router.url).toBe('/alice');
+    other.http.match(() => true);
   });
 });

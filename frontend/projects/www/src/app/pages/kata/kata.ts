@@ -92,6 +92,9 @@ interface KataTab extends SubnavLink {
   note?: string;
 }
 
+/** A tab's name in the breadcrumb: without the open request count the Reviews tab shows. */
+const TAB_NAMES: Record<KataTab['key'], string> = { overview: 'Overview', files: 'Files', reviews: 'Reviews', settings: 'Settings' };
+
 /**
  * Parent of `/katas/:owner/:name[/files[/<path…>]][?version=]` (kata-files design.md Decision 5): loads the
  * kata once and renders heading, version control, the tab row and the sidebar; the tabs read its state.
@@ -185,8 +188,19 @@ export class KataPage {
     return t ? renderMarkdown(t, { headingLevel: 3 }) : null;
   });
   readonly prerequisites = computed(() => this.meta()?.prerequisites ?? []);
-  /** `Katas / <name>` (page-header-band design.md Decision 4): the author is in the line under the title. */
-  protected readonly crumbs = computed<Crumb[]>(() => [{ label: 'Katas', link: '/katas' }, { label: this.name() }]);
+  /**
+   * `Katas / <name> / <Tab>` (profile-crumbs design.md Decision 3), the name linking to the Overview as its tab
+   * does; the author is in the line under the title (page-header-band design.md Decision 4).
+   */
+  protected readonly crumbs = computed<Crumb[]>(() => {
+    const tabs = this.tabs();
+    const tab = tabs.find((x) => x.key === this.tab());
+    return [
+      { label: 'Katas', link: '/katas' },
+      { label: this.name(), link: tabs[0].link },
+      ...(tab ? [{ label: TAB_NAMES[tab.key] }] : []),
+    ];
+  });
   protected readonly tabs = computed<KataTab[]>(() => {
     const v = this.version() || null;
     const open = this.kata()?.stats?.openReviewRequests ?? 0;

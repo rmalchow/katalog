@@ -10,6 +10,12 @@ import { ProfileCrumbs } from './profile-crumbs';
 /** Handle syntax (identity spec "Users and handles"); compared after lowercasing. */
 const HANDLE = /^(?=.{2,39}$)[a-z0-9]+(-[a-z0-9]+)*$/;
 
+/** The tab a child route's path belongs to (its first segment), as the tab row names it. */
+const TAB_LABELS: Record<string, string> = {
+  '': 'Overview', katas: 'Katas', inbox: 'Inbox', attempts: 'Attempts', workspaces: 'Workspaces', settings: 'Settings',
+};
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 /**
  * `/:handle` and its tabs (profile-hub design.md Decisions 2, 3, 5, 10): the header and the tab row stay
  * while the outlet changes. The api answers 404 for unknown and for not-visible handles alike; the `**`
@@ -62,18 +68,24 @@ export class ProfileLayout {
   protected readonly error = signal<unknown>(null);
   /** The active child is the `**` marker. */
   private readonly missing = signal(this.childMissing());
+  /** The active child's and grandchild's route paths, e.g. `['settings', 'tokens']`. */
+  private readonly section = signal(this.childSection());
   private readonly profileMissing = signal(false);
   protected readonly notFound = computed(() => this.missing() || this.profileMissing() || !HANDLE.test(this.lower()));
 
   private readonly below = inject(ProfileCrumbs).crumbs;
   /**
-   * `Profiles / @alice` on the tabs; "Profiles" is plain text until a profiles directory exists (page-header-band
-   * design.md Decision 5). A page below a tab gives its own trail after `@alice` (page-breadcrumbs design.md).
+   * `@alice / <Tab>` on every tab, Overview included (profile-crumbs design.md Decision 1); a settings section
+   * adds its name (Decision 2). A page below a tab gives its own trail after `@alice` (page-breadcrumbs design.md).
    */
   protected readonly crumbs = computed<Crumb[]>(() => {
     const h = this.profile()?.handle ?? this.lower();
     const below = this.below();
-    return below ? [profileCrumb(h), ...below] : [{ label: 'Profiles' }, { label: '@' + h }];
+    if (below) return [profileCrumb(h), ...below];
+    const [tab, sub] = this.section();
+    if (tab === 'settings' && sub) return [profileCrumb(h), { label: 'Settings', link: ['/', h, 'settings'] }, { label: capitalize(sub) }];
+    const label = TAB_LABELS[tab.split('/')[0]];
+    return label ? [profileCrumb(h), { label }] : [profileCrumb(h)];
   });
   protected readonly tabs = computed<SubnavLink[]>(() => {
     const h = this.profile()?.handle ?? this.lower();
@@ -87,14 +99,17 @@ export class ProfileLayout {
       ...tabs,
       { label: n ? `Inbox (${n})` : 'Inbox', link: ['/', h, 'inbox'] },
       { label: 'Attempts', link: ['/', h, 'attempts'] },
-      { label: 'Questionnaires', link: ['/', h, 'questionnaires'] },
       { label: 'Workspaces', link: ['/', h, 'workspaces'] },
       { label: 'Settings', link: ['/', h, 'settings'] },
     ];
   });
 
   constructor() {
-    const sub = this.router.events.subscribe((e) => e instanceof NavigationEnd && this.missing.set(this.childMissing()));
+    const sub = this.router.events.subscribe((e) => {
+      if (!(e instanceof NavigationEnd)) return;
+      this.missing.set(this.childMissing());
+      this.section.set(this.childSection());
+    });
     inject(DestroyRef).onDestroy(() => sub.unsubscribe());
     effect(() => {
       const handle = this.lower();
@@ -109,6 +124,11 @@ export class ProfileLayout {
         if (m && p?.handle === m.handle) this.profile.set({ ...p, displayName: m.displayName, tagline: m.tagline });
       });
     });
+  }
+
+  private childSection(): [string, string] {
+    const child = this.route.firstChild;
+    return [child?.routeConfig?.path ?? '', child?.firstChild?.routeConfig?.path ?? ''];
   }
 
   private childMissing(): boolean {

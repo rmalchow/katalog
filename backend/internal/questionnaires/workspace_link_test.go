@@ -1,6 +1,7 @@
 package questionnaires
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -53,6 +54,35 @@ func TestWorkspaceLink(t *testing.T) {
 	r = f.call(t, f.bob, nil, "GET", base, "")
 	if items, _ := r.Body["items"].([]any); len(items) == 0 || items[0].(map[string]any)["workspace"] != "bob/go-drills" {
 		t.Errorf("list: %s", r.Raw)
+	}
+
+	// profile-crumbs: listed by workspace id; none selects the questionnaires without the link.
+	attempt := f.create(t, f.bob, claudeCode, `"attempt":"`+f.bobAttempt.String()+`"`)
+	loose := f.create(t, f.bob, claudeCode, "")
+	list := func(query string) []string {
+		t.Helper()
+		r := f.call(t, f.bob, nil, "GET", base+"?"+query, "")
+		items, _ := r.Body["items"].([]any)
+		var out []string
+		for _, it := range items {
+			out = append(out, it.(map[string]any)["id"].(string))
+		}
+		return out
+	}
+	for q, want := range map[string]string{
+		"workspace=" + ws.String():         id,
+		"workspace=" + uuid.NewString():    "",
+		"workspace=none":                   loose + "," + attempt,
+		"attempt=none":                     loose + "," + id,
+		"attempt=none&workspace=none":      loose,
+		"attempt=" + f.bobAttempt.String(): attempt,
+	} {
+		if got := strings.Join(list(q), ","); got != want {
+			t.Errorf("%s: got %s, want %s", q, got, want)
+		}
+	}
+	if r := f.call(t, f.bob, nil, "GET", base+"?workspace=go-drills", ""); r.Code != 400 {
+		t.Errorf("malformed workspace filter: %d", r.Code)
 	}
 
 	// Someone else's workspace, a missing one, a repository of another kind: all unknown_workspace.

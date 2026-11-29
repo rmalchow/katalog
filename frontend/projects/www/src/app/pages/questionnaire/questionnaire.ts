@@ -215,7 +215,8 @@ export class QuestionnairePage {
 
   /**
    * page-breadcrumbs design.md Decision 5: below its attempt (wherever that hangs) or its workspace,
-   * otherwise below `@bob / Questionnaires`; only the owner ever sees the page.
+   * otherwise below `@bob / Overview`, where it is listed (profile-crumbs design.md Decision 5); only the
+   * owner ever sees the page. While the attempt is read, or when that fails, below `@bob / Attempts`.
    */
   protected readonly crumbs = computed(() => {
     const q = this.q();
@@ -223,10 +224,11 @@ export class QuestionnairePage {
     if (!q) return [];
     const title = { label: q.title };
     const a = this.linkedAttempt();
-    if (!h) return [{ label: 'Questionnaires' }, title];
+    if (!h) return [title];
     if (q.attempt && a?.id === q.attempt) return [...attemptCrumbs(a, h), title];
+    if (q.attempt) return [profileCrumb(h), { label: 'Attempts', link: ['/', h, 'attempts'] }, title];
     if (q.workspace && q.workspaceId) return [...workspaceCrumbs(h, { id: q.workspaceId, name: refName(q.workspace) }), title];
-    return [profileCrumb(h), { label: 'Questionnaires', link: ['/', h, 'questionnaires'] }, title];
+    return [profileCrumb(h), { label: 'Overview', link: ['/', h] }, title];
   });
 
   constructor() {
@@ -472,8 +474,12 @@ export class QuestionnairePage {
     this.busy.set(true);
     try {
       await this.api.delete(`/api/v1/questionnaires/${encodeURIComponent(this.id())}`);
+      // profile-crumbs design.md Decision 9: back to where it was listed.
+      const q = this.q();
       const h = this.session.me()?.handle;
-      await this.router.navigate(h ? ['/', h, 'questionnaires'] : ['/dashboard']);
+      if (q?.attempt) await this.router.navigate(['/attempts', q.attempt]);
+      else if (q?.workspaceId && h) await this.router.navigate(['/', h, 'workspaces', q.workspaceId]);
+      else await this.router.navigate(h ? ['/', h] : ['/dashboard']);
     } catch (e) {
       this.error.set(e);
     } finally {

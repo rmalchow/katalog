@@ -261,9 +261,28 @@ func (s *Service) load(ctx context.Context, tx *gorm.DB, user, id uuid.UUID, loc
 
 // ListFilter selects questionnaires for List.
 type ListFilter struct {
-	Status        Status     // "" for every status
-	Attempt       *uuid.UUID // nil for any
+	Status        Status // "" for every status
+	Attempt       LinkFilter
+	Workspace     LinkFilter
 	Limit, Offset int
+}
+
+// LinkFilter selects by one link: ID set for that one, None for questionnaires without the link,
+// neither for any (profile-crumbs design.md Decision 7).
+type LinkFilter struct {
+	ID   *uuid.UUID
+	None bool
+}
+
+// where adds the filter on column to q.
+func (l LinkFilter) where(q *gorm.DB, column string) *gorm.DB {
+	switch {
+	case l.ID != nil:
+		return q.Where(column+" = ?", *l.ID)
+	case l.None:
+		return q.Where(column + " IS NULL")
+	}
+	return q
 }
 
 // List returns a page of user's questionnaires, newest first, without answers, and the total.
@@ -278,9 +297,8 @@ func (s *Service) List(ctx context.Context, user *identity.User, f ListFilter) (
 	if f.Status != "" {
 		q = q.Where("status = ?", f.Status)
 	}
-	if f.Attempt != nil {
-		q = q.Where("attempt_id = ?", *f.Attempt)
-	}
+	q = f.Attempt.where(q, "attempt_id")
+	q = f.Workspace.where(q, "workspace_id")
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err

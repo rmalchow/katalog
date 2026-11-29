@@ -28,13 +28,14 @@ import {
   Workspace,
 } from '@katalog/shared';
 import { NotFoundPage } from '../../not-found/not-found';
+import { QuestionnairesSection } from '../../questionnaire/questionnaires-section';
 import { useProfileCrumbs } from '../profile-crumbs';
 
 const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
 
 @Component({
   selector: 'kt-workspace-page',
-  imports: [NgTemplateOutlet, ReactiveFormsModule, RouterLink, CopyCommand, ErrorAlert, NotFoundPage, Section, Icon, Time, Badge, Field, Action, Notice, Confirm, DangerOp, DangerZone],
+  imports: [NgTemplateOutlet, ReactiveFormsModule, RouterLink, CopyCommand, ErrorAlert, NotFoundPage, Section, Icon, Time, Badge, Field, Action, Notice, Confirm, DangerOp, DangerZone, QuestionnairesSection],
   template: `
     @if (deleted()) {
       <h2>{{ ws()?.name ?? 'Workspace' }}</h2>
@@ -117,6 +118,9 @@ const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
               </ol>
             </ng-template>
           </kt-section>
+
+          <!-- profile-crumbs design.md Decision 5: the questionnaires linked to this workspace; absent while none. -->
+          <kt-questionnaires-section [params]="{ workspace: w.id }" />
 
           <kt-section heading="Objective" icon="edit">
             <form [formGroup]="objectiveForm" (ngSubmit)="saveObjective()" class="kit-form" novalidate>

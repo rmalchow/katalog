@@ -157,13 +157,14 @@ nothing, the Overview of alice is public to bob anyway.
 | workspace | a new Questionnaires section on `/bob/workspaces/<id>` | `@bob / Workspaces / go-practice / Go maps: where am I?` |
 | kata, nothing | a new Questionnaires section on the own `/bob` Overview | `@bob / Overview / Reflection` |
 
-The workspace page and the Overview reuse one section component (`kt-questionnaires-section`), which
-also replaces the attempt page's own markup so that the three lists look and behave alike: each row
-shows the title, the status, and the creation date — or the time left while open — linking to
-`/q/<id>`; the Overview's rows also name the linked kata (`alice/go-worker-pool`). The section asks
+The workspace page and the Overview share one section component (`kt-questionnaires-section`,
+`pages/questionnaire/questionnaires-section.ts`): each row shows the title, the status, and the creation
+date — or the time left while open — linking to `/q/<id>`; the Overview's rows also name the linked kata (`alice/go-worker-pool`). The section asks
 `GET /api/v1/questionnaires` with its filter (`attempt=<id>`, `workspace=<id>`, or `attempt=none&
 workspace=none`) and `limit=100`, refreshes on every `questionnaire.*` event, and is absent when it lists
-nothing — the attempt page already behaved so. On someone else's profile the Overview never asks (the
+nothing — the attempt page already behaved so. The attempt page keeps its own list (same columns but the
+time left): it only refreshes on events for its attempt and only asks for the learner, and rewriting a
+working section was not part of the request. On someone else's profile the Overview never asks (the
 api would answer with the *viewer's* questionnaires, which do not belong on alice's page).
 
 Why the Overview for the leftovers: they belong to no workspace or attempt, so the only thing that holds
@@ -224,6 +225,11 @@ Overview — where the deleted questionnaire was listed.
 - [Leftover questionnaires on the Overview are less visible than a tab] → open ones are announced by
   toast and inbox notification regardless; most questionnaires live in workspaces and attempts.
 - [Sections stop at 100] → said on the page; paging can come when someone has that many.
+- [The generated workspace skill `katalog-ask` still says "All of the learner's questionnaires are at
+  <instance>/<handle>/questionnaires"] → that address now redirects to the Overview, which lists only
+  the unlinked ones. Changing the template would mark every generated workspace outdated (`outdated` is
+  true whenever the core template set changed) for one sentence; it is left for the next template
+  change, as `page-breadcrumbs` did with its own skill nit.
 
 ## Migration Plan
 
