@@ -557,10 +557,13 @@ bodies, the leaf `form` package, the three `when` stages and the idempotent crea
 
 ## Open Questions
 
-Decided here with a recommendation; only the first needs the owner:
+Decided here with a recommendation; only the first needed the owner, and he has decided it:
 
 1. **Commit list in the platform review input** (Decision 12). The brief said "no new input channel". Answers need
    none; but without the history the reviewer cannot see the order the owner wants it to see. Recommended: add the
    list. Alternative: the reviewer relies on `submittedAt` in the answer file and on the learner's statements only.
+   **Resolved (owner, 2026-11-29): yes.** The platform review input carries the commit list from the version to the
+   submission, at most the newest 100, each with short id, author time, subject and changed paths, as the
+   `platform-reviews` delta already says.
 2. Retention periods 7 days after fetch / 30 days unfetched (Decision 9). Recommended as stated.
 3. `katalog kata init` keeps format version 1 (Decision 1). Recommended; switch once a quiz kata exists.

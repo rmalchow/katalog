@@ -184,7 +184,7 @@ func TestPlatformReviewStored(t *testing.T) {
 		rev["trust"] != "trusted" || rev["verdict"] != "passed" || rev["deciding"] != true {
 		t.Fatalf("done state: %v", st)
 	}
-	if det := obj(rev, "details"); det["modelLabel"] != reviewModel+" via OpenRouter" || det["promptVersion"] != "review/2" {
+	if det := obj(rev, "details"); det["modelLabel"] != reviewModel+" via OpenRouter" || det["promptVersion"] != "review/3" {
 		t.Fatalf("details: %v", det)
 	}
 	a := rf.reload(t, rf.a.ID)

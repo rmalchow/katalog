@@ -7,6 +7,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"time"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/ai/untrusted"
 )
@@ -72,10 +73,27 @@ type Material struct {
 	SpecialFiles             []string
 	VersionEntries           []Entry
 	SubmissionEntries        []Entry
+	// Commits are the commits from the version to the submission, oldest first (the newest
+	// MaxCommits of them); CommitsTotal counts them all.
+	Commits      []Commit
+	CommitsTotal int
 	// Blob reads one blob of the attempt repository by id, as bytes.
 	Blob      func(object string) ([]byte, error)
 	Previous  *PreviousReview
 	MaxTokens int
+}
+
+// MaxCommits is the most commits the input lists (questionnaires-in-git Decision 12).
+const MaxCommits = 100
+
+// Commit is one commit of the attempt's history: short id, author time, subject, changed paths and
+// how many changed paths are not listed. Times and subjects are the learner's.
+type Commit struct {
+	Short   string
+	Time    time.Time
+	Subject string
+	Paths   []string
+	More    int
 }
 
 // TooLargeError: the required part does not fit the input limit (job code submission_too_large).
@@ -195,8 +213,8 @@ func (b *builder) fullFile(p, text string) sent {
 // Build turns m into the prompt of one review (design Decision 7): the required part (objectives and
 // every accepted added or modified file in full) must fit m.MaxTokens or Build fails with
 // *TooLargeError before any model call; optional material is then taken whole in order while it
-// fits: the diff, the learner instructions, the teacher instructions, the previous review and the
-// unchanged files in path order. Nothing is cut within a file. Errors of m.Blob are returned as is.
+// fits: the diff, the commit list, the learner instructions, the teacher instructions, the previous
+// review and the unchanged files in path order. Nothing is cut within a file. Errors of m.Blob are returned as is.
 func Build(m Material) (*Input, error) {
 	b := &builder{m: m, nonce: untrusted.Nonce(), files: map[string]*InputFile{}, read: map[string]string{}}
 	in := &Input{Nonce: b.nonce, System: System, Objectives: m.Objectives, Full: map[string]int{}}
@@ -314,6 +332,17 @@ func Build(m Material) (*Input, error) {
 			}
 		}
 	}
+	// (a2) the commits from the version to the submission
+	var commitsBlock string
+	if len(m.Commits) > 0 {
+		commitsBlock = b.fence("commits", b.strip("commits", commitsText(m)))
+		if take(commitsBlock) {
+			in.Info.Parts.Commits = true
+		} else {
+			commitsBlock = ""
+			omit("commit list")
+		}
+	}
 	// (b) learner and (c) teacher instructions
 	var learner, teacher string
 	if t := strings.TrimSpace(m.LearnerInstructions); t != "" {
@@ -376,7 +405,7 @@ func Build(m Material) (*Input, error) {
 	}
 
 	in.Stable = stableText(m, objectives, learner, teacher)
-	in.Volatile = b.volatileText(changed, deleted, stats, changedSent, diffBlock, previous, starters)
+	in.Volatile = b.volatileText(changed, deleted, stats, changedSent, diffBlock, commitsBlock, previous, starters)
 
 	// Info: files in path order, invisible findings, digest over what was sent.
 	paths := make([]string, 0, len(b.files))
@@ -435,6 +464,23 @@ func objectivesText(m Material) string {
 	return b.String()
 }
 
+// commitsText lists the commits one per line: short id, author time, subject and the changed paths in
+// brackets, after a note when older commits are left out.
+func commitsText(m Material) string {
+	var b strings.Builder
+	if m.CommitsTotal > len(m.Commits) {
+		fmt.Fprintf(&b, "(the newest %d of %d commits; %d older ones are not listed)\n", len(m.Commits), m.CommitsTotal, m.CommitsTotal-len(m.Commits))
+	}
+	for _, c := range m.Commits {
+		paths := strings.Join(c.Paths, ", ")
+		if c.More > 0 {
+			paths += fmt.Sprintf(", and %d more", c.More)
+		}
+		fmt.Fprintf(&b, "%s %s %s  [%s]\n", c.Short, c.Time.UTC().Format(time.RFC3339), c.Subject, paths)
+	}
+	return b.String()
+}
+
 func previousText(p *PreviousReview) string {
 	var b strings.Builder
 	unmet := "none"
@@ -465,7 +511,7 @@ func stableText(m Material, objectives, learner, teacher string) string {
 
 // volatileText is the submission part. Paths are learner-chosen, so every list of them is fenced.
 func (b *builder) volatileText(changed, deleted []string, stats map[string]FileDiff, changedSent []sent,
-	diffBlock, previous string, starters []sent) string {
+	diffBlock, commitsBlock, previous string, starters []sent) string {
 	m := b.m
 	var sb strings.Builder
 	commit := m.SubmissionCommit
@@ -500,6 +546,10 @@ func (b *builder) volatileText(changed, deleted []string, stats map[string]FileD
 	}
 	if diffBlock != "" {
 		fmt.Fprintf(&sb, "\n## Diff against %s\n%s\n", m.Version, diffBlock)
+	}
+	if commitsBlock != "" {
+		fmt.Fprintf(&sb, "\n## Commits from %s to submission %d (oldest first; times and subjects are the learner's)\n%s\n",
+			m.Version, m.SubmissionNumber, commitsBlock)
 	}
 	if previous != "" && m.Previous != nil {
 		fmt.Fprintf(&sb, "\n## Previous review (submission %d, deciding, %s, %s)\n%s\n", m.Previous.Number,

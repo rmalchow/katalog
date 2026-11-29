@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -281,4 +282,30 @@ func (c *gitClient) createRef(ctx context.Context, id uuid.UUID, ref, object, re
 		return false, ErrNotReachable
 	}
 	return false, fmt.Errorf("git create-ref %s in %s: status %d %s", ref, id, status, code)
+}
+
+// Commit is one commit of a Log: short id, author time (UTC), subject and the changed paths (at
+// most 20; More counts the rest).
+type Commit struct {
+	Short   string    `json:"short"`
+	Time    time.Time `json:"time"`
+	Subject string    `json:"subject"`
+	Paths   []string  `json:"paths"`
+	More    int       `json:"more"`
+}
+
+func (c *gitClient) log(ctx context.Context, id uuid.UUID, from, to string, max int) ([]Commit, int, error) {
+	resp, err := c.get(ctx, repoPath(id, "/log"), url.Values{"from": {from}, "to": {to}, "max": {strconv.Itoa(max)}})
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	var body struct {
+		Commits []Commit `json:"commits"`
+		Total   int      `json:"total"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return nil, 0, fmt.Errorf("%w: log: %v", ErrGitUnavailable, err)
+	}
+	return body.Commits, body.Total, nil
 }

@@ -33,8 +33,20 @@ type fakeGit struct {
 	fetches    []map[string]string
 	refs       []map[string]string
 	refAnswers []answer
-	trees      map[string][]repos.Entry // rev → entries, for GET …/tree (platform reviews)
-	blobs      map[string][]byte        // object → content, for GET …/blobs/{object}
+	trees      map[string][]repos.Entry  // rev → entries, for GET …/tree (platform reviews)
+	blobs      map[string][]byte         // object → content, for GET …/blobs/{object}
+	logs       map[string][]repos.Commit // "<from>..<to>" → commits, for GET …/log (none when absent)
+	treeFails  bool                      // GET …/tree answers 503
+}
+
+// setLog serves commits as the history from..to, for every repository.
+func (f *fakeGit) setLog(from, to string, commits []repos.Commit) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.logs == nil {
+		f.logs = map[string][]repos.Commit{}
+	}
+	f.logs[from+".."+to] = commits
 }
 
 // setTree serves files (path → content) as the tree of rev, for every repository.
@@ -67,6 +79,15 @@ func (f *fakeGit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet {
 		switch parts := strings.Split(r.URL.Path, "/"); {
+		case strings.HasSuffix(r.URL.Path, "/log"):
+			q := r.URL.Query()
+			cs := f.logs[q.Get("from")+".."+q.Get("to")]
+			if cs == nil {
+				cs = []repos.Commit{}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"commits": cs, "total": len(cs)})
+		case strings.HasSuffix(r.URL.Path, "/tree") && f.treeFails:
+			w.WriteHeader(http.StatusServiceUnavailable)
 		case strings.HasSuffix(r.URL.Path, "/tree"):
 			rev := r.URL.Query().Get("rev")
 			es, ok := f.trees[rev]

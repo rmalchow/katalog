@@ -127,6 +127,18 @@ type VersionView struct {
 	Meta
 	*DetailMeta
 	Instructions InstructionsView `json:"instructions"`
+	// Quizzes are the version's kata quizzes, [] for none (questionnaires-in-git Decision 6).
+	Quizzes []QuizView `json:"quizzes"`
+}
+
+// QuizView is a kata quiz of a version: its manifest entry, the answer file the learner's CLI
+// writes for it, and its questionnaire body.
+type QuizView struct {
+	ID         string        `json:"id"`
+	When       manifest.When `json:"when"`
+	File       string        `json:"file"`
+	AnswerPath string        `json:"answerPath"`
+	manifest.QuizBody
 }
 
 func nz(s []string) []string {
@@ -168,6 +180,10 @@ func newVersionView(v *KataVersion) VersionView {
 		DetailMeta: newDetailMeta(m, true), Instructions: InstructionsView{Learner: m.Instructions.Learner.Content}}
 	if t := m.Instructions.Teacher; t != nil {
 		out.Instructions.Teacher = &t.Content
+	}
+	out.Quizzes = []QuizView{}
+	for _, q := range v.Quizzes {
+		out.Quizzes = append(out.Quizzes, QuizView{ID: q.ID, When: q.When, File: q.File, AnswerPath: manifest.AnswerPath(q.ID), QuizBody: q.QuizBody})
 	}
 	return out
 }

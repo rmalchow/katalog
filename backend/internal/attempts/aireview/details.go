@@ -132,6 +132,7 @@ type InputFile struct {
 // Parts says which optional material was sent.
 type Parts struct {
 	Diff                bool `json:"diff"`
+	Commits             bool `json:"commits"`
 	LearnerInstructions bool `json:"learnerInstructions"`
 	TeacherInstructions bool `json:"teacherInstructions"`
 	PreviousReview      bool `json:"previousReview"`

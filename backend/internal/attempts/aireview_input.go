@@ -80,8 +80,25 @@ func (s *Service) reviewMaterial(ctx context.Context, db *gorm.DB, id uuid.UUID,
 	if mat.VersionEntries, err = read(l.Version.CommitSHA); err != nil {
 		return aireview.Material{}, nil, nil, err
 	}
+	if mat.Commits, mat.CommitsTotal, err = s.commits(ctx, repoID, l.Version.CommitSHA, sub.CommitSHA); err != nil {
+		return aireview.Material{}, nil, nil, err
+	}
 	mat.Blob = func(object string) ([]byte, error) { return s.Repos.Blob(ctx, repoID, object) }
 	return mat, &sub, l, nil
+}
+
+// commits lists the commits of repository repoID from the version commit to the submission commit
+// for the review input (questionnaires-in-git Decision 12).
+func (s *Service) commits(ctx context.Context, repoID uuid.UUID, from, to string) ([]aireview.Commit, int, error) {
+	cs, total, err := s.Repos.Log(ctx, repoID, from, to, aireview.MaxCommits)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]aireview.Commit, len(cs))
+	for i, c := range cs {
+		out[i] = aireview.Commit{Short: c.Short, Time: c.Time, Subject: c.Subject, Paths: c.Paths, More: c.More}
+	}
+	return out, total, nil
 }
 
 // previousReview is the deciding review of the nearest earlier submission of sub's attempt that

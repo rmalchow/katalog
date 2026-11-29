@@ -27,9 +27,9 @@ wave 5:  10 verification; 11 owner tasks
 
 ## 2. Katas: stored quizzes — `backend/internal/katas/{sync.go,models.go,views.go}`, migration
 
-- [ ] 2.1 `backend/migrations/00033_questionnaires_in_git.sql`: `kata_versions.quizzes jsonb NOT NULL DEFAULT '{}'`; `questionnaires.quiz_id text NULL`, `questionnaires.kata_version_id uuid NULL REFERENCES kata_versions ON DELETE SET NULL`, `questionnaires.fetched_at timestamptz NULL`; partial unique index `(attempt_id, quiz_id) WHERE quiz_id IS NOT NULL AND status = 'open'`; `UPDATE questionnaires SET fetched_at = now() WHERE status = 'submitted'` (design.md Migration Plan)
-- [ ] 2.2 Sync stores parsed quizzes per version; the version view returns `quizzes` with `answerPath`; `[]` for version 1
-- [ ] 2.3 Tests: the scenarios of `specs/katas/spec.md`; a version tag with an invalid quiz file is rejected at push with the quiz error
+- [x] 2.1 `backend/migrations/00033_questionnaires_in_git.sql`: `kata_versions.quizzes jsonb NOT NULL DEFAULT '{}'`; `questionnaires.quiz_id text NULL`, `questionnaires.kata_version_id uuid NULL REFERENCES kata_versions ON DELETE SET NULL`, `questionnaires.fetched_at timestamptz NULL`; partial unique index `(attempt_id, quiz_id) WHERE quiz_id IS NOT NULL AND status = 'open'`; `UPDATE questionnaires SET fetched_at = now() WHERE status = 'submitted'` (design.md Migration Plan)
+- [x] 2.2 Sync stores parsed quizzes per version; the version view returns `quizzes` with `answerPath`; `[]` for version 1
+- [x] 2.3 Tests: the scenarios of `specs/katas/spec.md`; a version tag with an invalid quiz file is rejected at push with the quiz error
 
 ## 3. Questionnaires: `quiz`, retention — `backend/internal/questionnaires/`
 
@@ -46,10 +46,10 @@ wave 5:  10 verification; 11 owner tasks
 
 ## 5. Review input: commit list; kata check input — `backend/internal/gitserver/`, `backend/internal/repos/`, `backend/internal/attempts/aireview/`, `backend/internal/katas/katacheck_input.go`
 
-- [ ] 5.1 Git service: `GET /internal/v1/repos/{id}/log?from=&to=&max=` (`git log --reverse --format=%h%x00%aI%x00%s --name-only from..to`, newest `max` kept), validated object ids, bounded time; tests with real git
-- [ ] 5.2 `repos` client method; `aireview/input.go`: the commit list after the diff, optional under the input limit, listed as left out when it does not fit; prompt wording for the good-faith rule on the list (bump the prompt version)
-- [ ] 5.3 Kata check input: quizzes with `when` and answer path plus the fixed explanation sentence; bump the kata check prompt version
-- [ ] 5.4 Tests: the scenarios of `specs/platform-reviews/spec.md` and `specs/kata-checks/spec.md` with the fake provider; evidence in `answers/prediction.yaml` passes the evidence rule
+- [x] 5.1 Git service: `GET /internal/v1/repos/{id}/log?from=&to=&max=` (`git log --reverse --format=%h%x00%aI%x00%s --name-only from..to`, newest `max` kept), validated object ids, bounded time; tests with real git
+- [x] 5.2 `repos` client method; `aireview/input.go`: the commit list after the diff, optional under the input limit, listed as left out when it does not fit; prompt wording for the good-faith rule on the list (bump the prompt version)
+- [x] 5.3 Kata check input: quizzes with `when` and answer path plus the fixed explanation sentence; bump the kata check prompt version
+- [x] 5.4 Tests: the scenarios of `specs/platform-reviews/spec.md` and `specs/kata-checks/spec.md` with the fake provider; evidence in `answers/prediction.yaml` passes the evidence rule
 
 ## 6. CLI — `backend/internal/cli/`
 
@@ -89,7 +89,7 @@ wave 5:  10 verification; 11 owner tasks
 
 ## 11. Owner tasks (manual)
 
-- [ ] 11.1 Owner: decide the open question on the commit list in the platform review input (design.md, Open Questions 1) before group 5
+- [x] 11.1 Owner: decide the open question on the commit list in the platform review input (design.md, Open Questions 1) before group 5
 - [ ] 11.2 Owner: walk through 10.1-10.3 in a real Claude Code session on the local stack and confirm the flow (send, answer, file committed before the fix)
 - [ ] 11.3 Owner: publish `katalog/go-dejava-zero-values` v1.1.0 (format version 2, `quizzes/prediction.yaml` and `quizzes/reflection.yaml`, checks naming `answers/prediction.yaml`, `ANSWERS.md` removed, `TEACHER.md` updated) after the deploy, and check its kata check passes
 - [ ] 11.4 Owner: release note telling users that submitted questionnaires are deleted 7 days after the deploy and how to journal them (`katalog questionnaire get <id> --journal`)
