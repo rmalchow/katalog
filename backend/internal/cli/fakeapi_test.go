@@ -139,6 +139,12 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 	}))
 	mux.HandleFunc("POST /api/v1/workspaces/{id}/regenerate", f.authed(f.regenerate))
 	mux.HandleFunc("POST /api/v1/workspaces", f.authed(f.createWorkspace))
+	mux.HandleFunc("GET /api/v1/personas", f.authed(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 200, map[string]any{"personas": []map[string]string{
+			{"owner": "katalog", "name": "beginner-coach", "title": "Beginner coach"},
+			{"owner": "katalog", "name": "senior-reviewer", "title": "Senior reviewer"},
+			{"owner": "katalog", "name": "socratic-questioner", "title": "Socratic questioner"}}})
+	}))
 	mux.HandleFunc("PATCH /api/v1/workspaces/{id}", f.authed(f.patchWorkspace))
 	mux.HandleFunc("DELETE /api/v1/workspaces/{id}", f.authed(f.deleteWorkspace))
 	mux.HandleFunc("POST /oauth/token", f.token)
@@ -524,15 +530,20 @@ func (f *fakeAPI) addKata() {
 
 // addWorkspace creates bob's workspace repository name from the seed and lists it with agentTitle.
 func (f *fakeAPI) addWorkspace(name, agentTitle string) {
+	f.addWorkspaceFor(name, "claude-code", agentTitle)
+}
+
+// addWorkspaceFor is addWorkspace for the agent katalog/<agent>. Ids count up from …0001.
+func (f *fakeAPI) addWorkspaceFor(name, agent, agentTitle string) {
 	if _, err := f.run("", "clone", "-q", "--bare", f.seed, f.repo("bob", name)); err != nil {
 		f.t.Fatal(err)
 	}
 	f.state(func() {
-		f.workspaces = append(f.workspaces, map[string]any{"id": "0193d7a2-0000-7000-8000-000000000001", "owner": "bob", "name": name,
+		f.workspaces = append(f.workspaces, map[string]any{"id": fmt.Sprintf("0193d7a2-0000-7000-8000-%012d", len(f.workspaces)+1), "owner": "bob", "name": name,
 			"cloneUrl": f.URL + "/git/bob/" + name + ".git", "generatedCommit": "0123456789abcdef0123456789abcdef01234567",
 			"generatedAt": "2026-12-03T10:14:05Z", "outdated": true,
 			"persona": map[string]string{"owner": "katalog", "name": "mentor", "title": "Mentor"},
-			"agent":   map[string]string{"owner": "katalog", "name": "claude-code", "title": agentTitle}})
+			"agent":   map[string]string{"owner": "katalog", "name": agent, "title": agentTitle}})
 	})
 }
 
@@ -566,10 +577,19 @@ func (f *fakeAPI) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	b, _ := io.ReadAll(r.Body)
 	_ = json.Unmarshal(b, &body)
 	f.wsReqs = append(f.wsReqs, "POST "+string(b))
+	if !exists(f.repo("bob", body["name"])) { // generated at once: the seed
+		if _, err := f.run("", "clone", "-q", "--bare", f.seed, f.repo("bob", body["name"])); err != nil {
+			f.t.Error(err)
+		}
+	}
+	agent := strings.TrimPrefix(body["agent"], "katalog/")
 	ws := map[string]any{"id": "0193d7a2-0000-7000-8000-0000000000c1", "owner": "bob", "name": body["name"], "objective": body["objective"],
-		"cloneUrl": f.URL + "/git/bob/" + body["name"] + ".git", "outdated": false,
+		"cloneUrl": f.URL + "/git/bob/" + body["name"] + ".git", "outdated": false, "generatedCommit": "0123456789abcdef0123456789abcdef01234567",
 		"persona": map[string]string{"owner": "katalog", "name": body["persona"], "title": "Persona"},
-		"agent":   map[string]string{"owner": "katalog", "name": body["agent"], "title": "Agent"}}
+		"agent":   map[string]string{"owner": "katalog", "name": agent, "title": "Agent"}}
+	if h, ok := harnessFor(agent); ok {
+		ws["agent"] = map[string]string{"owner": "katalog", "name": agent, "title": h.title}
+	}
 	f.workspaces = append(f.workspaces, ws)
 	writeJSON(w, 201, ws)
 }

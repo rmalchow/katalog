@@ -129,13 +129,14 @@ func (c *ctx) absPath(p string) (string, error) {
 
 // Where a base came from, as setup reports it.
 const (
-	baseFromFlag    = "--base-dir"
-	baseFromEnv     = "KATALOG_BASE_DIR"
-	baseFromConfig  = "remembered"
-	baseFromOther   = "remembered for another instance"
-	baseFromMarker  = "found by its marker"
-	baseFromDefault = "default"
-	baseFromNowhere = ""
+	baseFromFlag     = "--base-dir"
+	baseFromEnv      = "KATALOG_BASE_DIR"
+	baseFromConfig   = "remembered"
+	baseFromOther    = "remembered for another instance"
+	baseFromMarker   = "found by its marker"
+	baseFromDefault  = "default"
+	baseFromQuestion = "asked"
+	baseFromNowhere  = ""
 )
 
 // resolveBase finds instance's base (design.md Decision 2): flag, KATALOG_BASE_DIR, config.json

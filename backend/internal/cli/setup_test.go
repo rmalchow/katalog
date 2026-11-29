@@ -25,14 +25,35 @@ func setupFixture(t *testing.T) (f *fakeAPI, cfg, gitconfig string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// PATH is only katalog and git (plus fakes tests add with fakeBin): no real harness or editor
+	// of the machine running the tests is found, and none of their configuration is touched.
 	bin := t.TempDir()
 	if err := os.Symlink(exe, filepath.Join(bin, progName)); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := os.Symlink(f.git, filepath.Join(bin, "git")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	for _, k := range []string{"VISUAL", "EDITOR", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "KATALOG_BASE_DIR", "KATALOG_INSTANCE"} {
+		t.Setenv(k, "")
+	}
 	cfg = t.TempDir()
 	t.Setenv("KATALOG_CONFIG_DIR", cfg)
 	return f, cfg, os.Getenv("GIT_CONFIG_GLOBAL")
+}
+
+// fakeBin puts an executable name on PATH (the first entry, setupFixture's) that appends its
+// working directory and arguments, one per line, to name.log beside it.
+func fakeBin(t *testing.T, name string) (log string) {
+	t.Helper()
+	dir := filepath.SplitList(os.Getenv("PATH"))[0]
+	log = filepath.Join(dir, name+".log")
+	script := "#!/bin/sh\n{ pwd; for a in \"$@\"; do echo \"$a\"; done; } >>'" + log + "'\n"
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return log
 }
 
 func storeLoginAs(t *testing.T, cfg, inst, handle string) {
@@ -90,7 +111,7 @@ func TestSetup(t *testing.T) {
 	wantAll(t, "fresh stdout", out, "Logged in to "+f.URL+" as bob.\n", "Configured git to use katalog for "+f.URL,
 		"Base folder: "+base+" (remembered for "+f.URL+").\n",
 		"Cloned bob/my-go-workspace into "+clone+".\n", "Linked attempts and katas in the workspace.\n",
-		"\nDone. Open "+clone+" in Claude Code and say: \"start a kata\".\n",
+		"\nDone. "+clone+" is ready for Claude Code. Start it there, or run: "+progName+" learn\n",
 		wantNote(f.URL, "v9.9.9"))
 	if b, _ := os.ReadFile(gitconfig); !strings.Contains(string(b), helperValue) {
 		t.Errorf("~/.gitconfig:\n%s", b)
@@ -127,7 +148,7 @@ func TestSetup(t *testing.T) {
 	}
 	wantAll(t, "again stdout", out, "Already logged in to "+f.URL+" as bob.\n", "git already uses katalog for "+f.URL+".\n",
 		"Base folder: "+base+" (already remembered for "+f.URL+").\n",
-		clone+" is already a clone of bob/my-go-workspace; skipped", "Done. Open "+clone+" in Claude Code")
+		clone+" is already a clone of bob/my-go-workspace; skipped", "Done. "+clone+" is ready for Claude Code")
 	f.state(func() {
 		if f.deviceAuths != 1 {
 			t.Errorf("device authorizations: %d", f.deviceAuths)
@@ -173,33 +194,26 @@ func TestSetup(t *testing.T) {
 	}
 }
 
+// TestSetupWithoutWorkspace: without a terminal and without a workspace to take, setup logs in and
+// configures git, then fails with needs_answer naming --workspace and --create.
 func TestSetupWithoutWorkspace(t *testing.T) {
 	f, _, gitconfig := setupFixture(t)
 	env := Env{Dir: t.TempDir(), Stdin: noStdin{t}}
 	home := t.TempDir()
 	env.Getenv = homeEnv(home)
-	out, errOut, code := run(t, env, "setup", "--json", "--instance", f.URL)
-	var res map[string]any
-	if code != 0 || json.Unmarshal([]byte(out), &res) != nil {
-		t.Fatalf("exit %d\n%s%s", code, out, errOut)
-	}
-	want := map[string]any{"instance": f.URL, "handle": "bob", "login": "new", "git": "configured", "workspace": nil, "dir": nil, "cloned": false,
-		"baseDir": filepath.Join(home, "Katalog")}
-	if len(res) != len(want) {
-		t.Errorf("json %s", out)
-	}
-	for k, v := range want {
-		if res[k] != v {
-			t.Errorf("%s = %v, want %v", k, res[k], v)
+	for _, n := range []int{0, 2} {
+		if n == 2 {
+			f.addWorkspace("one", "Claude Code")
+			f.addWorkspace("two", "Claude Code")
 		}
+		out, errOut, code := run(t, env, "setup", "--json", "--instance", f.URL)
+		if code != 2 || !strings.Contains(out, `"code":"needs_answer"`) {
+			t.Fatalf("%d workspaces: exit %d\n%s%s", n, code, out, errOut)
+		}
+		wantAll(t, "stderr", errOut, "--workspace", "--create")
 	}
 	if b, _ := os.ReadFile(gitconfig); !strings.Contains(string(b), helperValue) {
 		t.Errorf("~/.gitconfig:\n%s", b)
-	}
-	out, _, code = run(t, env, "setup")
-	wantAll(t, "stdout", out, "Done. Create a workspace at "+f.URL+"/workspaces/new, then run katalog setup bob/<name>.")
-	if code != 0 {
-		t.Errorf("exit %d", code)
 	}
 }
 

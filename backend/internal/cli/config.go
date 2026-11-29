@@ -23,16 +23,20 @@ type clientConfig struct {
 // instanceConfig is one instance's remembered settings. UpdatedAt says which instance was written
 // last (the base of another instance is guessed from the most recent one).
 type instanceConfig struct {
-	BaseDir   string
-	UpdatedAt time.Time
-	extra     map[string]json.RawMessage
+	BaseDir string
+	// The answers of setup (guided-setup design.md Decision 3): the harness as its agent ref or
+	// "none", the editor command or "none", the workspace name, whether to grant (nil: not asked).
+	Harness, Editor, Workspace string
+	Grant                      *bool
+	UpdatedAt                  time.Time
+	extra                      map[string]json.RawMessage
 }
 
 const configFile = "config.json"
 
 var (
 	configKeys   = []string{"formatVersion", "instances"}
-	instanceKeys = []string{"baseDir", "updatedAt"}
+	instanceKeys = []string{"baseDir", "harness", "editor", "workspace", "grant", "updatedAt"}
 )
 
 func (c *clientConfig) MarshalJSON() ([]byte, error) {
@@ -57,6 +61,14 @@ func (e *instanceConfig) MarshalJSON() ([]byte, error) {
 	if e.BaseDir != "" {
 		m["baseDir"] = e.BaseDir
 	}
+	for k, v := range map[string]string{"harness": e.Harness, "editor": e.Editor, "workspace": e.Workspace} {
+		if v != "" {
+			m[k] = v
+		}
+	}
+	if e.Grant != nil {
+		m["grant"] = *e.Grant
+	}
 	if !e.UpdatedAt.IsZero() {
 		m["updatedAt"] = e.UpdatedAt.UTC()
 	}
@@ -66,6 +78,10 @@ func (e *instanceConfig) MarshalJSON() ([]byte, error) {
 func (e *instanceConfig) UnmarshalJSON(b []byte) error {
 	var known struct {
 		BaseDir   string    `json:"baseDir"`
+		Harness   string    `json:"harness"`
+		Editor    string    `json:"editor"`
+		Workspace string    `json:"workspace"`
+		Grant     *bool     `json:"grant"`
 		UpdatedAt time.Time `json:"updatedAt"`
 	}
 	extra, err := splitExtra(b, &known, instanceKeys)
@@ -73,6 +89,7 @@ func (e *instanceConfig) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	e.BaseDir, e.UpdatedAt, e.extra = known.BaseDir, known.UpdatedAt, extra
+	e.Harness, e.Editor, e.Workspace, e.Grant = known.Harness, known.Editor, known.Workspace, known.Grant
 	return nil
 }
 
@@ -159,15 +176,33 @@ func updateConfig(dir string, now func() time.Time, fn func(*clientConfig) error
 
 // rememberBase stores base as instance's base directory.
 func rememberBase(dir, instance, base string, now func() time.Time) error {
+	return rememberInstance(dir, instance, now, func(e *instanceConfig) { e.BaseDir = base })
+}
+
+// rememberInstance changes instance's remembered settings with fn and stamps updatedAt.
+func rememberInstance(dir, instance string, now func() time.Time, fn func(*instanceConfig)) error {
 	return updateConfig(dir, now, func(c *clientConfig) error {
 		e := c.Instances[instance]
 		if e == nil {
 			e = &instanceConfig{}
 			c.Instances[instance] = e
 		}
-		e.BaseDir, e.UpdatedAt = base, now()
+		fn(e)
+		e.UpdatedAt = now()
 		return nil
 	})
+}
+
+// instanceSettings is instance's remembered settings; empty when none.
+func instanceSettings(dir, instance string) (instanceConfig, error) {
+	conf, err := loadConfig(dir)
+	if err != nil {
+		return instanceConfig{}, err
+	}
+	if e := conf.Instances[instance]; e != nil {
+		return *e, nil
+	}
+	return instanceConfig{}, nil
 }
 
 // writeFileAtomic replaces dir/name: a temp file in the same directory with mode perm (set before

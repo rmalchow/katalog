@@ -52,7 +52,7 @@ After the user's confirmation, or with `--yes` or `--grant`, the client SHALL wr
 ## MODIFIED Requirements
 
 ### Requirement: Command-line client
-The system SHALL provide a command-line client `katalog`, built from `backend/cmd/katalog`, offering the commands `login`, `logout`, `whoami`, `setup`, `learn` (also as `work`), `search`, `attempts`, `start`, `resume`, `submit`, `status`, `review post`, `review request`, `review requests`, `kata init`, `kata validate`, `kata create`, `kata rename`, `kata delete`, `kata star`, `kata unstar`, `open`, `setup-git`, `git-credential` and `version`. Each command SHALL accept its flags before, between or after its positional arguments, SHALL treat `--` as the end of flags, and SHALL accept the common flags `--json` and `--instance`. `--help` on any command SHALL print its usage to stdout and exit 0. An unknown command, unknown flag or invalid argument SHALL be a usage error.
+The system SHALL provide a command-line client `katalog`, built from `backend/cmd/katalog`, offering the commands `login`, `logout`, `whoami`, `setup`, `learn` (also as `work`), `search`, `attempts`, `start`, `resume`, `submit`, `status`, `review post`, `review request`, `review requests`, `kata init`, `kata validate`, `kata create`, `kata rename`, `kata delete`, `kata star`, `kata unstar`, `open`, `setup-git`, `git-credential`, `update` and `version`. Each command SHALL accept its flags before, between or after its positional arguments, SHALL treat `--` as the end of flags, and SHALL accept the common flags `--json` and `--instance`. `--help` on any command SHALL print its usage to stdout and exit 0. An unknown command, unknown flag or invalid argument SHALL be a usage error.
 
 #### Scenario: Flags after arguments
 - **WHEN** a user runs `katalog search go channels --language go`
@@ -71,15 +71,15 @@ The system SHALL provide a command-line client `katalog`, built from `backend/cm
 - **THEN** the usage of `submit` is printed to stdout and the exit code is 0
 
 ### Requirement: Setup
-`katalog setup [<owner>/<workspace> [<dir>]]` SHALL, idempotently: keep a stored login for the instance that the api accepts, or else log in with the device grant; refuse with code `wrong_account` and exit code 1, before changing anything else, when `<owner>` differs from the logged-in handle; configure git as `setup-git` does; determine the base of the local layout, the harness, the workspace, the editor and whether to grant permission entries; create the workspace through the api when a new one was chosen, with the chosen harness's agent; clone the workspace, configured as every clone, into its workspaces folder of the local layout, or into `<dir>` or `--dir` when given, and create the workspace links; write the permission entries and trust when granted; and finally start the editor and the harness unless `--no-start` is given. Each answer SHALL come from its flag, else from the value remembered for the instance, else, when standard input and standard output are terminals, from a question offering the guess as default, else with `--yes` from the default, else from the default for all but the workspace and the grant, the grant then being declined and a missing workspace failing with code `needs_answer` and exit code 2 naming `--workspace` and `--create`, unless the user has exactly one workspace. `--ask` SHALL ask every question again with the remembered values as defaults. The answers SHALL be remembered for the instance. A harness that is not installed SHALL be shown with its install hint and SHALL NOT be installed. Choosing a workspace generated for another agent SHALL switch to that agent's harness when it is installed, and otherwise regenerate the workspace for the chosen harness only after the user confirms it. An existing clone of the workspace at its place SHALL be left as it is; any other existing non-empty path SHALL fail with code `dir_exists` and stay untouched. Each step already done SHALL be reported as skipped. It SHALL warn when `katalog` is not on `PATH` or when the instance serves a different CLI version; without starting the harness it SHALL end by naming the clone's absolute path, the workspace's agent and `katalog learn`.
+`katalog setup [<owner>/<workspace> [<dir>]]` SHALL, idempotently: keep a stored login for the instance that the api accepts, or else log in with the device grant; refuse with code `wrong_account` and exit code 1, before changing anything else, when `<owner>` differs from the logged-in handle; configure git as `setup-git` does; determine the base of the local layout, the harness, the workspace, the editor and whether to grant permission entries, and remember the base; find the chosen workspace through the api, failing with code `not_found` when the user has none of a given name, or create it through the api when a new one was chosen, with the chosen harness's agent; clone it, configured as every clone, into its workspaces folder of the local layout, or into `<dir>` or `--dir` when given, and create the workspace links; write the permission entries and trust when granted; and finally start the editor and the harness unless `--no-start` is given. Each answer SHALL come from its flag, else from the value remembered for the instance, else, when standard input and standard output are terminals, from a question offering the guess as default, else with `--yes` from the default, else from the default for all but the workspace and the grant, the grant then being declined and a missing workspace failing with code `needs_answer` and exit code 2 naming `--workspace` and `--create`, unless the user has exactly one workspace. `--ask` SHALL ask every question again with the remembered values as defaults. Answers given by a flag, a question or `--yes` SHALL be remembered for the instance. A harness that is not installed SHALL be shown with its install hint, SHALL NOT be chosen in a question and SHALL NOT be installed. Choosing a workspace generated for another agent SHALL switch to that agent's harness when it is installed, and otherwise regenerate the workspace for the chosen harness only after the user confirms it. An existing clone of the workspace at its place SHALL be left as it is; any other existing non-empty path SHALL fail with code `dir_exists` and stay untouched. Each step already done SHALL be reported as skipped. It SHALL warn when `katalog` is not on `PATH` or, in the words of `katalog version --check`, when the instance serves a different CLI version; without starting the harness it SHALL end by naming the clone's absolute path, the workspace's agent and `katalog learn`. It SHALL NOT update the binary.
 
 #### Scenario: Fresh machine
 - **WHEN** `bob`, not logged in, with nothing remembered and `claude` and `code` installed, runs `katalog setup --instance https://www.ktlg.dev` on a terminal, approves the code, accepts the base, harness and editor defaults, creates the workspace `go-practice` and confirms the grant
-- **THEN** he is logged in, `~/.gitconfig` has the helper, `bob/go-practice` exists for agent `katalog/claude-code`, `~/Katalog/ktlg.dev/bob/workspaces/go-practice` is its clone with links and permission entries, VS Code was started on it and `claude` runs in it
+- **THEN** he is logged in, `~/.gitconfig` has the helper for the instance, `~/Katalog/.katalog-base` exists, `bob/go-practice` exists for agent `katalog/claude-code`, `~/Katalog/ktlg.dev/bob/workspaces/go-practice` is its clone with links and permission entries, VS Code was started on it and `claude` runs in it
 
 #### Scenario: Run again
 - **WHEN** `bob` runs `katalog setup --instance https://www.ktlg.dev` again
-- **THEN** no question is asked, no login is started, nothing is cloned or written, and the harness starts in the remembered workspace
+- **THEN** no question is asked, no login is started, nothing is cloned or written, each step is reported as already done, and the harness starts in the remembered workspace
 
 #### Scenario: Workspace from the page
 - **WHEN** `bob` runs `katalog setup bob/go-practice` on a terminal with nothing remembered
@@ -93,6 +93,10 @@ The system SHALL provide a command-line client `katalog`, built from `backend/cm
 - **WHEN** `katalog setup --create ci-ws --persona katalog/beginner-coach --harness none --yes` runs without a terminal
 - **THEN** the workspace `ci-ws` is created and cloned, the grant is not written for harness none, nothing is started and the last line names `katalog learn`
 
+#### Scenario: Explicit directory
+- **WHEN** `bob` runs `katalog setup bob/my-go-workspace --dir /tmp/ws`
+- **THEN** the workspace is cloned into `/tmp/ws`
+
 #### Scenario: Harness not installed
 - **WHEN** only `codex` is installed
 - **THEN** Claude Code and opencode are listed with their install hints and cannot be chosen, and nothing is installed
@@ -104,3 +108,38 @@ The system SHALL provide a command-line client `katalog`, built from `backend/cm
 #### Scenario: Directory taken
 - **WHEN** the workspace's folder in the layout exists and is not a clone of the workspace
 - **THEN** the exit code is 1 and the folder is unchanged
+
+#### Scenario: Newer CLI served
+- **WHEN** a `v0.3.0` binary finishes `katalog setup` against an instance serving `v0.4.0`
+- **THEN** a warning names `v0.4.0` and `katalog update`, and the binary is unchanged
+
+### Requirement: Local layout
+The client SHALL place clones under a base directory as `<base>/<host>/<owner>/workspaces/<name>`, `<base>/<host>/<owner>/attempts/<name>` and `<base>/<host>/<owner>/katas/<name>`, where `<host>` is the instance URL's lowercased host without a leading `www.`, followed by `_<port>` when the URL names a port, and `<owner>` is the repository owner's handle. `setup` SHALL resolve the base from `--base-dir`, else `KATALOG_BASE_DIR`, else the value remembered for the instance, else the value most recently remembered for another instance, else the first of `~/Katalog`, `~/katalog`, the XDG documents directory's `Katalog` and `~/Documents/Katalog` that holds a `.katalog-base` marker, else `~/Katalog`; when neither the flag, the variable nor a value remembered for the instance gives it, or with `--ask`, it SHALL offer the result as the default of a question on a terminal; it SHALL create the base with the marker and remember it for the instance. Other commands SHALL use a base only when one is given by `KATALOG_BASE_DIR` or remembered for the instance. In a workspace clone under `<base>/<host>/<me>/workspaces/`, `setup`, `learn`, `start` and `resume` SHALL create missing relative symlinks `attempts` and `katas` to the learner's attempts and katas folders, and SHALL leave an existing entry of either name that is not such a link untouched and report it.
+
+#### Scenario: Host folder
+- **WHEN** the instance is `https://www.ktlg.dev` and the base `/home/bob/Katalog`
+- **THEN** the learner `bob`'s workspaces are under `/home/bob/Katalog/ktlg.dev/bob/workspaces/`
+
+#### Scenario: Port in the host folder
+- **WHEN** the instance is `http://localhost:8080`
+- **THEN** its host folder is `localhost_8080`
+
+#### Scenario: Second instance shares the base
+- **WHEN** a base is remembered only for `https://www.ktlg.dev` and the user runs `katalog setup --instance https://www.katalog.acmealias.org`
+- **THEN** the same base is used and remembered for `https://www.katalog.acmealias.org`, with its clones under `katalog.acmealias.org/`
+
+#### Scenario: Base found by its marker
+- **WHEN** nothing is remembered and `~/Documents/Katalog/.katalog-base` exists
+- **THEN** `setup` uses `~/Documents/Katalog`
+
+#### Scenario: Base question
+- **WHEN** nothing is remembered and `setup` runs on a terminal
+- **THEN** it asks where to keep the work with `~/Katalog` as the default, and remembers the answer
+
+#### Scenario: Links in the workspace
+- **WHEN** `setup` clones `bob/go-practice` under the base
+- **THEN** the clone has `attempts` linking to `../../attempts` and `katas` linking to `../../katas`, and `git status` in it reports no change
+
+#### Scenario: No base remembered
+- **WHEN** no base is remembered for the instance and `KATALOG_BASE_DIR` is unset
+- **THEN** `start` creates no base folder and clones where it did before this requirement
