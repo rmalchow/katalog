@@ -36,6 +36,7 @@ func doc(clientID, extra string) string {
 }
 
 func TestMetadataClientValid(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	url, hits := metadataServer(t, s, func(u string) (int, string) { return 200, doc(u, `,"token_endpoint_auth_method":"none"`) })
 
@@ -59,6 +60,7 @@ func TestMetadataClientValid(t *testing.T) {
 }
 
 func TestMetadataClientRejects(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func(u string) (int, string){
 		"mismatched client_id": func(string) (int, string) { return 200, doc("https://other.example/c.json", "") },
 		"too large":            func(u string) (int, string) { return 200, doc(u, `,"x":"`+strings.Repeat("a", 10<<10)+`"`) },
@@ -88,6 +90,7 @@ func TestMetadataClientRejects(t *testing.T) {
 }
 
 func TestMetadataClientStaleNotUsed(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	var fail atomic.Bool
 	url, _ := metadataServer(t, s, func(u string) (int, string) {
@@ -107,6 +110,7 @@ func TestMetadataClientStaleNotUsed(t *testing.T) {
 }
 
 func TestMetadataURLShapeCheckedBeforeFetch(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	_, hits := metadataServer(t, s, func(u string) (int, string) { return 200, doc(u, "") })
 	for _, u := range []string{"https://client.example", "https://client.example/", "https://client.example/c.json#x",
@@ -122,6 +126,7 @@ func TestMetadataURLShapeCheckedBeforeFetch(t *testing.T) {
 }
 
 func TestGuardedClientRefusesLoopback(t *testing.T) {
+	t.Parallel()
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer ts.Close()
 	resp, err := guardedClient().Get(ts.URL + "/x") // https://127.0.0.1:<port>/x

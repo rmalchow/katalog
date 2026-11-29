@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"gitlab.rand0m.me/share/katalog/backend/internal/db/dbtest"
 	"gitlab.rand0m.me/share/katalog/backend/internal/events"
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/katas"
@@ -20,7 +20,7 @@ import (
 // subscribe returns subscriptions of users on a running hub, after it listens (Resync consumed).
 func (f *fixture) subscribe(t *testing.T, users ...*identity.User) []*events.Sub {
 	t.Helper()
-	h := events.NewHub(os.Getenv("KATALOG_TEST_DATABASE_URL"), slog.New(slog.DiscardHandler))
+	h := events.NewHub(dbtest.URL(t, f.s.DB), slog.New(slog.DiscardHandler))
 	var subs []*events.Sub
 	for _, u := range users {
 		sub := h.Subscribe(u.ID)
@@ -81,6 +81,7 @@ func (f *fixture) wantNothing(t *testing.T, s *events.Sub, u *identity.User) {
 }
 
 func TestEventsAttemptLifecycle(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	subs := f.subscribe(t, f.bob, f.alice, f.carol)
 	bob, alice, carol := subs[0], subs[1], subs[2]
@@ -116,6 +117,7 @@ func TestEventsAttemptLifecycle(t *testing.T) {
 }
 
 func TestEventsFailedSubmitPublishesNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t)
 	subs := f.subscribe(t, f.bob, f.alice)
@@ -128,6 +130,7 @@ func TestEventsFailedSubmitPublishesNothing(t *testing.T) {
 }
 
 func TestEventsPlatformKataGoesToAdmins(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	admin := createUser(t, f.s.DB, "root", identity.RoleAdmin)
 	r := &repos.Repository{Name: "platform-kata", Kind: repos.KindKata, Visibility: repos.VisibilitySignedIn}

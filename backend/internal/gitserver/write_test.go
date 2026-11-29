@@ -55,6 +55,7 @@ func writeFixture(t *testing.T) (s *Server, src, dst string, c [3]string, srcDir
 }
 
 func TestFetchEndpoint(t *testing.T) {
+	t.Parallel()
 	s, src, dst, c, srcDir, dstDir := writeFixture(t)
 	body := map[string]any{"source": src, "object": c[1], "ref": "refs/heads/main"}
 	code, out := post(s, dst+"/fetch", testSecret, body)
@@ -100,6 +101,7 @@ func TestFetchEndpoint(t *testing.T) {
 }
 
 func TestRefsEndpoint(t *testing.T) {
+	t.Parallel()
 	s, src, _, c, srcDir, _ := writeFixture(t)
 	gitIn(t, srcDir, "", nil, "update-ref", "refs/heads/main", c[1]) // main at C2
 	req := func(ref, obj, from string) (int, map[string]any) {

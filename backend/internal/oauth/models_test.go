@@ -6,6 +6,7 @@ import (
 )
 
 func TestStringListRoundTrip(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	want := stringList{`https://x.test/a,b`, `he said "hi"`, `back\slash`, `plain`}
 	c := Client{ClientID: "rt", Kind: KindDynamic, Name: "rt", RedirectURIs: want}

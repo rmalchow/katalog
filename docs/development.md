@@ -198,6 +198,33 @@ so the browser must ignore certificate errors (Playwright: `ignoreHTTPSErrors`).
 - Links keep `KATALOG_PUBLIC_URL`: emails, clone and short URLs point at `https://www.$BASE_DOMAIN`.
   Follow a mail link on `katalog.localhost` by keeping its path and query.
 
+## Backend tests
+
+`development/dev test` starts `postgres-test` and runs `backend/scripts/test.sh` in the `tools`
+container with `KATALOG_TEST_DATABASE_URL` pointing at it; CI runs the same script against a
+`postgres:17-alpine` service. Without that variable the database tests skip.
+
+- **A database per test.** `dbtest.New(t)` (`backend/internal/db/dbtest`) migrates once into a
+  template database, `katalog_tmpl_<hash of migrations/*.sql>`, and gives each test a copy of it
+  (`CREATE DATABASE … TEMPLATE …`, milliseconds), dropped when the test ends. The template is built
+  under an advisory lock, so the test processes of all packages, which start at once, build it once;
+  a changed migration gets a new template. Templates of older migration sets stay on a long-running
+  `postgres-test` until it restarts (`dev down`); they are small. A test that opens connections of its
+  own (an `events.Hub` listening, say) takes the URL from `dbtest.URL(t, gdb)`, not from the
+  environment: LISTEN/NOTIFY is per database.
+- **Parallel.** Tests call `t.Parallel()` unless they cannot: they use `t.Setenv` (the CLI's git
+  tests), replace a package variable (`version`, `newShortID`, …), or wire process-wide AI
+  dependencies (`UseAI` in attempts and katas). Many packages run their tests in parallel at once,
+  so both test servers allow 500 connections (`max_connections`).
+- **Password hashing.** `internal/identity`'s `TestMain` lowers the argon2id parameters for its
+  tests; `TestPasswordRoundTrip` still hashes with and checks the production (OWASP) parameters.
+  Nothing outside that package's tests can change them.
+- **katalog-dev.** `test.sh` also runs `internal/cli` under `-tags katalogdev`, the only package the
+  tag changes, alongside the main run.
+- **CI caches.** `backend:test` and `backend:check` keep the Go module cache (shared) and a build
+  cache each (`go-build-test` with `-race`, `go-build-check` without) between pipelines, under
+  `deployment/out/.gocache/`.
+
 ## End-to-end tests
 
 `development/dev e2e [playwright args]` runs the Playwright suite in `e2e/` against
@@ -387,7 +414,8 @@ Dev and official binaries never accept each other: a dev build trusts only your 
 `dev-…` versions, an official build only the committed live keys (`backend/internal/cli/trustedkeys/live/`)
 and only `v…` versions. `katalog update` from an official binary against the stack fails with
 `signature_invalid` naming your dev key id. `backend/scripts/check.sh` fails if an official build
-contains the dev-key variable; `test.sh` also runs the CLI tests under `-tags katalogdev`.
+contains the dev-key variable; `test.sh` also runs the CLI tests under `-tags katalogdev` (see
+"Backend tests").
 
 `development/dev cli <args>` builds an unstamped `katalog-dev` (version `dev`, trusting your dev
 key) for quick runs while you work on the CLI. `go install` works for Katalog developers only;

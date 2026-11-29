@@ -38,6 +38,7 @@ func platformRepo(t *testing.T, s *Service, name string, kind repos.Kind) *repos
 }
 
 func TestCatalogRuleAcceptsValid(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	pr := platformRepo(t, s, "socratic-questioner", repos.KindPersona)
 	admin := createUser(t, s.DB, "root", identity.RoleAdmin)
@@ -56,6 +57,7 @@ func TestCatalogRuleAcceptsValid(t *testing.T) {
 }
 
 func TestCatalogRuleOneRejectionPerError(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	pr := platformRepo(t, s, "p", repos.KindPersona)
 	admin := createUser(t, s.DB, "root", identity.RoleAdmin)
@@ -87,6 +89,7 @@ func TestCatalogRuleOneRejectionPerError(t *testing.T) {
 }
 
 func TestCatalogRuleRefsAndOwners(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	pr := platformRepo(t, s, "p", repos.KindPersona)
 	admin := createUser(t, s.DB, "root", identity.RoleAdmin)
@@ -126,6 +129,7 @@ func personaFiles(title string) []repos.File {
 }
 
 func TestSyncUpsertsAndKeepsRowOnInvalidTip(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	pr := platformRepo(t, s, "p", repos.KindPersona)
 	admin := createUser(t, s.DB, "root", identity.RoleAdmin)

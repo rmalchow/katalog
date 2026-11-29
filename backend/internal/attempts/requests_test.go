@@ -72,6 +72,7 @@ func noteID(t *testing.T, f *fixture, typ string, u *identity.User) string {
 
 // TestRequestWalkthrough follows the table of design Decision 3 step by step.
 func TestRequestWalkthrough(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t)
 	// Step 1: bob submits; his agent posts an AI review needs_work.
@@ -171,6 +172,7 @@ func TestRequestWalkthrough(t *testing.T) {
 }
 
 func TestRequestConcurrentDoublePost(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sub := f.submit(t, f.start(t), commit1)
 	var wg sync.WaitGroup
@@ -196,6 +198,7 @@ func TestRequestConcurrentDoublePost(t *testing.T) {
 }
 
 func TestRequestWithdraw(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t)
 	sub := f.submit(t, a, commit1)
@@ -226,6 +229,7 @@ func TestRequestWithdraw(t *testing.T) {
 }
 
 func TestRequestNoReviewer(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a, err := f.s.Start(t.Context(), f.alice, "alice/go-worker-pool", "")
 	if err != nil {
@@ -247,6 +251,7 @@ func TestRequestNoReviewer(t *testing.T) {
 }
 
 func TestRequestPlatformKataOtherAdmins(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	createUser(t, f.s.DB, "root", identity.RoleAdmin)
 	ops := createUser(t, f.s.DB, "ops", identity.RoleAdmin)
@@ -270,6 +275,7 @@ func TestRequestPlatformKataOtherAdmins(t *testing.T) {
 
 // TestRequestRollback: a failure late in the transaction leaves no request, no withdrawal, no answer.
 func TestRequestRollback(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t)
 	sub1 := f.submit(t, a, commit1)
@@ -297,6 +303,7 @@ func TestRequestRollback(t *testing.T) {
 }
 
 func TestRequestHandlers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t)
 	sub1 := f.submit(t, a, commit1)
@@ -437,6 +444,7 @@ func TestRequestHandlers(t *testing.T) {
 }
 
 func TestRequestForMeAdmin(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	root := createUser(t, f.s.DB, "root", identity.RoleAdmin)
 	r := &repos.Repository{Name: "platform-kata", Kind: repos.KindKata, Visibility: repos.VisibilitySignedIn}

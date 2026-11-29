@@ -33,6 +33,7 @@ func addAttempt(t *testing.T, f *fixture, owner *identity.User, v *katas.KataVer
 }
 
 func TestPassedKataIDs(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := t.Context()
 

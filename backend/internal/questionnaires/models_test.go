@@ -12,6 +12,7 @@ import (
 // The models round-trip through migration 00018: normalised questions in jsonb, one answer row per
 // question, and the table's constraints.
 func TestModelsRoundTrip(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	u := &identity.User{Handle: "bob", Role: identity.RoleUser, Status: identity.StatusActive}
 	if err := gdb.Create(u).Error; err != nil {

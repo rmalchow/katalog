@@ -6,6 +6,7 @@ import (
 )
 
 func TestParseScopes(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string][]string{
 		"":                            {"katalog"},
 		"openid profile":              {"katalog"},
@@ -19,6 +20,7 @@ func TestParseScopes(t *testing.T) {
 }
 
 func TestValidScopes(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		in []string
 		ok bool
@@ -34,6 +36,7 @@ func TestValidScopes(t *testing.T) {
 }
 
 func TestHasScope(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		have []string
 		ask  string

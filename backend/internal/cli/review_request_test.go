@@ -59,6 +59,7 @@ func fakeRequestAPI(t *testing.T, submitted bool, answer int, code string, got *
 }
 
 func TestReviewRequest(t *testing.T) {
+	t.Parallel()
 	var got []string
 	srv := fakeRequestAPI(t, true, 201, "", &got)
 	stdout, stderr, code := run(t, loggedIn(t, srv.URL), "review", "request", "go-worker-pool-1", "--message", "second opinion please")
@@ -78,6 +79,7 @@ func TestReviewRequest(t *testing.T) {
 }
 
 func TestReviewRequestRefused(t *testing.T) {
+	t.Parallel()
 	var got []string
 	srv := fakeRequestAPI(t, false, 201, "", &got)
 	_, stderr, code := run(t, loggedIn(t, srv.URL), "review", "request", "go-worker-pool-1")
@@ -92,6 +94,7 @@ func TestReviewRequestRefused(t *testing.T) {
 }
 
 func TestReviewRequestsList(t *testing.T) {
+	t.Parallel()
 	var got []string
 	srv := fakeRequestAPI(t, true, 201, "", &got)
 	stdout, stderr, code := run(t, loggedIn(t, srv.URL), "review", "requests")

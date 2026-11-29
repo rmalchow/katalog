@@ -3,6 +3,7 @@ package katas
 import "testing"
 
 func TestParseTag(t *testing.T) {
+	t.Parallel()
 	good := map[string]Semver{
 		"refs/tags/v1.0.0":         {1, 0, 0},
 		"refs/tags/v0.0.0":         {0, 0, 0},
@@ -35,6 +36,7 @@ func TestParseTag(t *testing.T) {
 }
 
 func TestLess(t *testing.T) {
+	t.Parallel()
 	a, b := Semver{1, 9, 0}, Semver{1, 10, 0}
 	if !a.Less(b) || b.Less(a) || a.Less(a) {
 		t.Error("v1.9.0 must be below v1.10.0")

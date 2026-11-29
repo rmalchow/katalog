@@ -78,6 +78,7 @@ func fv(kv ...any) []FacetValue {
 }
 
 func TestFacetsScenarios(t *testing.T) {
+	t.Parallel()
 	e := newFacetEnv(t)
 	for query, want := range map[string][]FacetValue{
 		// Decision 4 (bob's extra kata adds one concurrency; drafts and private values are absent)
@@ -111,6 +112,7 @@ func TestFacetsScenarios(t *testing.T) {
 }
 
 func TestFacetsForMe(t *testing.T) {
+	t.Parallel()
 	e := newFacetEnv(t)
 	u := &identity.User{Handle: "bob"}
 	u.ID = newID(t)
@@ -123,6 +125,7 @@ func TestFacetsForMe(t *testing.T) {
 
 // Choosing a suggested value with count n yields exactly n results, for every value of every field.
 func TestFacetsCountEqualsResults(t *testing.T) {
+	t.Parallel()
 	e := newFacetEnv(t)
 	for _, ctx := range []string{"", "&topic=concurrency"} {
 		for _, field := range []string{"language", "tool", "topic", "difficulty", "owner"} {

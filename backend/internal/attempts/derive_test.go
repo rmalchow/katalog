@@ -19,6 +19,7 @@ func rev(sub uuid.UUID, k ReviewerKind, v Verdict, met, min int) Review {
 }
 
 func TestDerive(t *testing.T) {
+	t.Parallel()
 	s1 := Submission{Model: db.Model{ID: uuid.New()}, Number: 1}
 	s2 := Submission{Model: db.Model{ID: uuid.New()}, Number: 2}
 	both := []Submission{s2, s1} // any order
@@ -66,6 +67,7 @@ func ptr(t time.Time) *time.Time { return &t }
 
 // TestRanking is the table of platform-reviews design.md Decision 14: human > server_ai > ai.
 func TestRanking(t *testing.T) {
+	t.Parallel()
 	s1 := Submission{Model: db.Model{ID: uuid.New()}, Number: 1}
 	for _, c := range []struct {
 		name    string
@@ -94,6 +96,7 @@ func TestRanking(t *testing.T) {
 
 // TestPassedTrust: the trust of the highest-ranked passing deciding review; passed_at the earliest.
 func TestPassedTrust(t *testing.T) {
+	t.Parallel()
 	s1 := Submission{Model: db.Model{ID: uuid.New()}, Number: 1}
 	s2 := Submission{Model: db.Model{ID: uuid.New()}, Number: 2}
 	both := []Submission{s1, s2}

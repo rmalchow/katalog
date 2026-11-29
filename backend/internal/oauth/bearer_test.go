@@ -103,6 +103,7 @@ func bearerWant(t *testing.T, w *httptest.ResponseRecorder, status int, code str
 }
 
 func TestBearerAuthenticates(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	alice, bob := createUser(t, s, "alice"), createUser(t, s, "bob")
 	_, access, _ := bearerGrant(t, s, bob, nil, ScopeKatalog)
@@ -124,6 +125,7 @@ func TestBearerAuthenticates(t *testing.T) {
 }
 
 func TestBearerRejects(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	u := createUser(t, s, "alice")
 	g, access, refresh := bearerGrant(t, s, u, nil, ScopeKatalog)
@@ -159,6 +161,7 @@ func TestBearerRejects(t *testing.T) {
 }
 
 func TestBearerScopeAndSessionOnly(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	u := createUser(t, s, "alice", func(u *identity.User) { u.Role = identity.RoleAdmin })
 	_, access, _ := bearerGrant(t, s, u, nil, ScopeKatalog)
@@ -182,6 +185,7 @@ func TestBearerScopeAndSessionOnly(t *testing.T) {
 }
 
 func TestBearerQuestionnaires(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	u := createUser(t, s, "alice")
 	_, access, _ := bearerGrant(t, s, u, nil, ScopeKatalog)
@@ -205,6 +209,7 @@ func TestBearerQuestionnaires(t *testing.T) {
 }
 
 func TestClientLabel(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	u := createUser(t, s, "alice")
 	_, access, _ := bearerGrant(t, s, u, nil, ScopeKatalog)
@@ -235,6 +240,7 @@ func TestClientLabel(t *testing.T) {
 }
 
 func TestBearerPATLastUsedHourly(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	u := createUser(t, s, "alice")
 	p, tok := bearerPAT(t, s, u, ScopeGitWrite)
@@ -266,6 +272,7 @@ func TestBearerPATLastUsedHourly(t *testing.T) {
 }
 
 func TestTokenInfo(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	u := createUser(t, s, "alice")
 	mcp := s.resourceMCP()

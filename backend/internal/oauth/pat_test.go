@@ -7,6 +7,7 @@ import (
 )
 
 func TestPATCreate(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	u := createUser(t, s, "alice")
 	h := bearerMux(s, u)
@@ -54,6 +55,7 @@ func TestPATCreate(t *testing.T) {
 }
 
 func TestPATListAndDelete(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	alice, bob := createUser(t, s, "alice"), createUser(t, s, "bob")
 	old, _ := bearerPAT(t, s, alice, ScopeKatalog)
@@ -92,6 +94,7 @@ func TestPATListAndDelete(t *testing.T) {
 }
 
 func TestPATSweep(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	u := createUser(t, s, "alice")
 	long, _ := bearerPAT(t, s, u, ScopeKatalog)

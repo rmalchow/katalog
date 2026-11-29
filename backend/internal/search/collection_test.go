@@ -7,6 +7,7 @@ import (
 )
 
 func TestCollectionName(t *testing.T) {
+	t.Parallel()
 	n := collectionName("nomic-embed-text", "search_document: ")
 	if !regexp.MustCompile(`^katas_nomic_embed_text_[0-9a-f]{8}$`).MatchString(n) {
 		t.Fatal(n)

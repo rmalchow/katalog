@@ -11,6 +11,7 @@ import (
 )
 
 func TestAdminGetFresh(t *testing.T) {
+	t.Parallel()
 	s, _ := newSvc(t, config.AIEnv{}, nil)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
 	w := serve(s, admin, "GET", "/api/v1/admin/ai", "")
@@ -29,6 +30,7 @@ func TestAdminGetFresh(t *testing.T) {
 }
 
 func TestAdminPatch(t *testing.T) {
+	t.Parallel()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
 	patch := func(body string) []byte {
@@ -68,6 +70,7 @@ func TestAdminPatch(t *testing.T) {
 }
 
 func TestAdminKey(t *testing.T) {
+	t.Parallel()
 	logs := captureLogs(t)
 	s, f := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -133,12 +136,14 @@ func TestAdminKey(t *testing.T) {
 }
 
 func TestAdminNoSecretsKey(t *testing.T) {
+	t.Parallel()
 	s, _ := newSvc(t, config.AIEnv{}, nil)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
 	wantCode(t, serve(s, admin, "PATCH", "/api/v1/admin/ai", `{"apiKey":"test-key-not-real"}`), 409, "secrets_key_missing")
 }
 
 func TestAdminLocked(t *testing.T) {
+	t.Parallel()
 	zdr, key := "zdr", "test-key-not-real-env1"
 	s, _ := newSvc(t, config.AIEnv{DataPolicy: &zdr, APIKey: &key}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -158,6 +163,7 @@ func TestAdminLocked(t *testing.T) {
 }
 
 func TestAdminTestConnection(t *testing.T) {
+	t.Parallel()
 	s, f := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
 	wantCode(t, serve(s, admin, "POST", "/api/v1/admin/ai/test", `{}`), 409, "ai_off")
@@ -189,6 +195,7 @@ func TestAdminTestConnection(t *testing.T) {
 }
 
 func TestAdminJobsPaging(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, f := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -222,6 +229,7 @@ func TestAdminJobsPaging(t *testing.T) {
 // Test connection also sends to each distinct escalation model (review-escalation Decision 9). Written,
 // not run.
 func TestAdminTestConnectionEscalationModels(t *testing.T) {
+	t.Parallel()
 	s, f := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
 	f.Fallback = func(provider.Request) (provider.Response, error) {
@@ -244,6 +252,7 @@ func TestAdminTestConnectionEscalationModels(t *testing.T) {
 
 // Batching is gone (ai-cleanups Decision 4): a batch setting or a batch price is an unknown field.
 func TestNoBatchSettings(t *testing.T) {
+	t.Parallel()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
 	for _, body := range []string{`{"batch":{"kataCheck":"off"}}`,

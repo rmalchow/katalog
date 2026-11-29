@@ -157,6 +157,7 @@ func (e *searchEnv) lines(t *testing.T, b searchBody) []string {
 const erikQ = "/api/v1/search/katas?q=concurrency%20for%20someone%20coming%20from%20Python"
 
 func TestSearchWorkedExample(t *testing.T) {
+	t.Parallel()
 	e := newSearchEnv(t, true)
 	code, b, raw := e.do(t, nil, "GET", erikQ)
 	if code != 200 || b.Semantic != "used" {
@@ -194,6 +195,7 @@ func TestSearchWorkedExample(t *testing.T) {
 }
 
 func TestSearchForMe(t *testing.T) {
+	t.Parallel()
 	e := newSearchEnv(t, true)
 	if code, b, _ := e.do(t, nil, "GET", erikQ+"&forMe=true"); code != 401 || b.Error.Code != "unauthorized" {
 		t.Fatalf("anonymous forMe: %d %+v", code, b.Error)
@@ -226,6 +228,7 @@ func TestSearchForMe(t *testing.T) {
 }
 
 func TestSearchSemanticOffAndUnavailable(t *testing.T) {
+	t.Parallel()
 	off := newSearchEnv(t, false)
 	_, b, _ := off.do(t, nil, "GET", erikQ)
 	if b.Semantic != "off" || len(b.Results) != 4 {
@@ -253,6 +256,7 @@ func TestSearchSemanticOffAndUnavailable(t *testing.T) {
 }
 
 func TestSearchRecheckDropsStaleHits(t *testing.T) {
+	t.Parallel()
 	e := newSearchEnv(t, true)
 	draft := insertDraft(t, e.gdb, "erik", "secret")
 	e.qd.order = append([]uuid.UUID{draft, newID(t)}, e.qd.order...)
@@ -275,6 +279,7 @@ func TestSearchRecheckDropsStaleHits(t *testing.T) {
 }
 
 func TestSearchEmptyQuery(t *testing.T) {
+	t.Parallel()
 	e := newSearchEnv(t, true)
 	code, b, raw := e.do(t, nil, "GET", "/api/v1/search/katas?language=go&limit=2")
 	if code != 200 || b.Semantic != "off" || len(b.Results) != 2 || strings.Contains(raw, "ranks") {
@@ -291,6 +296,7 @@ func TestSearchEmptyQuery(t *testing.T) {
 }
 
 func TestSearchBadRequest(t *testing.T) {
+	t.Parallel()
 	e := newSearchEnv(t, false)
 	for _, q := range []string{
 		"q=" + strings.Repeat("x", 501), "difficulty=easy", "maxMinutes=0", "maxMinutes=x",
@@ -304,6 +310,7 @@ func TestSearchBadRequest(t *testing.T) {
 }
 
 func TestReindex(t *testing.T) {
+	t.Parallel()
 	const path = "/api/v1/admin/search/reindex"
 	off := newSearchEnv(t, false)
 	admin := off.user(t, "root", identity.RoleAdmin)
@@ -347,6 +354,7 @@ func TestReindex(t *testing.T) {
 }
 
 func TestSearchPagingWithSemantic(t *testing.T) {
+	t.Parallel()
 	e := newSearchEnv(t, true)
 	_, whole, raw := e.do(t, nil, "GET", erikQ+"&limit=6")
 	// Full text matches 4 katas; the semantic list adds goroutines-for-asyncio-users.
@@ -376,6 +384,7 @@ func TestSearchPagingWithSemantic(t *testing.T) {
 }
 
 func TestNextOffset(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		offset, limit, total int
 		want                 *int

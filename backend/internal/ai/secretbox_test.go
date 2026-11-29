@@ -13,6 +13,7 @@ var serverKey = bytes.Repeat([]byte{7}, 32)
 const plainKey = "test-key-not-real-4f2a"
 
 func TestSealOpenRoundTrip(t *testing.T) {
+	t.Parallel()
 	a, err := Seal(serverKey, []byte(plainKey))
 	if err != nil {
 		t.Fatal(err)
@@ -31,6 +32,7 @@ func TestSealOpenRoundTrip(t *testing.T) {
 }
 
 func TestOpenFails(t *testing.T) {
+	t.Parallel()
 	sealed, _ := Seal(serverKey, []byte(plainKey))
 	other := bytes.Repeat([]byte{8}, 32)
 	if _, err := Open(other, sealed); err == nil {
@@ -54,6 +56,7 @@ func TestOpenFails(t *testing.T) {
 }
 
 func TestSecretNeverPrinted(t *testing.T) {
+	t.Parallel()
 	s := secret(plainKey)
 	var buf bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&buf, nil))

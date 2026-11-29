@@ -13,6 +13,7 @@ import (
 
 // An official build trusts exactly the committed live keys, none of them a dev key.
 func TestLiveKeys(t *testing.T) {
+	t.Parallel()
 	want, err := parseLiveKeys(os.DirFS("."))
 	if err != nil {
 		t.Fatal(err)

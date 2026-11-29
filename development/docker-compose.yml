@@ -73,12 +73,13 @@ services:
 
   # The server `dev test` runs against, apart from the development data.
   # Nothing here outlives a run, so it is in memory and skips fsync. Never
-  # started by `up`.
+  # started by `up`. Parallel tests of all packages at once need more than the
+  # default 100 connections (as the CI service, .gitlab-ci.yml).
   postgres-test:
     image: postgres:17-alpine
     profiles: [tools]
     restart: "no"
-    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=500"]
     environment: *postgres-env
     ports:
       - "127.0.0.1:${DEV_POSTGRES_TEST_PORT:-5453}:5432"

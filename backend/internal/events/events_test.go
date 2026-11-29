@@ -8,6 +8,7 @@ import (
 )
 
 func TestPayloadsSplitAndDeduplicate(t *testing.T) {
+	t.Parallel()
 	var users []uuid.UUID
 	for range 400 {
 		users = append(users, uuid.New())
@@ -47,6 +48,7 @@ func TestPayloadsSplitAndDeduplicate(t *testing.T) {
 }
 
 func TestPayloadsEmpty(t *testing.T) {
+	t.Parallel()
 	bodies, err := payloads(Event{Type: "x.y"})
 	if err != nil || bodies != nil {
 		t.Fatalf("payloads = %v, %v; want nothing", bodies, err)

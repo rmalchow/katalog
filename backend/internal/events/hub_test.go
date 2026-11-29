@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
-	"os"
 	"testing"
 	"time"
 
@@ -15,15 +14,15 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/db/dbtest"
 )
 
-// No t.Parallel: dbtest.New serialises on the migration lock with a 5 s retry.
-// LISTEN/NOTIFY channels are per database, so tests of other packages share Channel: every test uses fresh
-// random user ids and asserts only on its own subscriptions.
+// LISTEN/NOTIFY channels are per database and every test has a database of its own (dbtest.New),
+// so the tests run in parallel; each still uses fresh random user ids and asserts only on its own
+// subscriptions.
 
 // startHub runs a hub with fast backoff until the test ends and waits until it listens. Its
 // connection carries a unique application_name, returned for pg_terminate_backend.
 func startHub(t *testing.T, gdb *gorm.DB) (*Hub, string) {
 	t.Helper()
-	u, err := url.Parse(os.Getenv("KATALOG_TEST_DATABASE_URL"))
+	u, err := url.Parse(dbtest.URL(t, gdb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +82,7 @@ func marker(t *testing.T, gdb *gorm.DB, users ...uuid.UUID) string {
 }
 
 func TestCommittedPublishDelivered(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	h, _ := startHub(t, gdb)
 	bob := uuid.New()
@@ -105,6 +105,7 @@ func TestCommittedPublishDelivered(t *testing.T) {
 }
 
 func TestRolledBackAndMalformedNotDelivered(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	h, _ := startHub(t, gdb)
 	bob := uuid.New()
@@ -124,6 +125,7 @@ func TestRolledBackAndMalformedNotDelivered(t *testing.T) {
 }
 
 func TestTwoHubsBothDeliver(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	h1, _ := startHub(t, gdb)
 	h2, _ := startHub(t, gdb)
@@ -141,6 +143,7 @@ func TestTwoHubsBothDeliver(t *testing.T) {
 }
 
 func TestLargeRecipientListAndNonRecipients(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	h, _ := startHub(t, gdb)
 	var users []uuid.UUID
@@ -171,6 +174,7 @@ func TestLargeRecipientListAndNonRecipients(t *testing.T) {
 }
 
 func TestFullBufferYieldsResync(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	h, _ := startHub(t, gdb)
 	slow, witness := h.Subscribe(uuid.New()), h.Subscribe(uuid.New())
@@ -203,6 +207,7 @@ func TestFullBufferYieldsResync(t *testing.T) {
 }
 
 func TestListenerReconnectResyncs(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	h, app := startHub(t, gdb)
 	s1, s2 := h.Subscribe(uuid.New()), h.Subscribe(uuid.New())
@@ -226,6 +231,7 @@ func TestListenerReconnectResyncs(t *testing.T) {
 }
 
 func TestShutdownAndClose(t *testing.T) {
+	t.Parallel()
 	h := NewHub("", slog.New(slog.DiscardHandler))
 	a, b := h.Subscribe(uuid.New()), h.Subscribe(uuid.New())
 	b.Close()

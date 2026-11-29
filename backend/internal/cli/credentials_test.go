@@ -48,6 +48,7 @@ func errCode(err error) (string, int) {
 }
 
 func TestCredentialsSaveLoad(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "katalog")
 	if c, err := loadCredentials(dir, nil); err != nil || len(c.Instances) != 0 || c.FormatVersion != 1 {
 		t.Fatalf("missing file: %+v %v", c, err)
@@ -83,6 +84,7 @@ func TestCredentialsSaveLoad(t *testing.T) {
 }
 
 func TestCredentialsUnknownVersion(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "credentials.json"), []byte(`{"formatVersion":2,"instances":{}}`), 0o600)
 	_, err := loadCredentials(dir, nil)
@@ -92,6 +94,7 @@ func TestCredentialsUnknownVersion(t *testing.T) {
 }
 
 func TestFreshTokenNoRefreshNeeded(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	var calls atomic.Int32
 	refresh := countingRefresh(&calls, 0, nil)
@@ -116,6 +119,7 @@ func TestFreshTokenNoRefreshNeeded(t *testing.T) {
 }
 
 func TestFreshTokenRefreshes(t *testing.T) {
+	t.Parallel()
 	for name, force := range map[string]bool{"expiring": false, "forced": true} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -141,6 +145,7 @@ func TestFreshTokenRefreshes(t *testing.T) {
 }
 
 func TestFreshTokenConcurrentRefreshOnce(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	saveEntry(t, dir, oauthEntry("katalog_at_a", time.Now().Add(-time.Minute)))
 	var calls atomic.Int32
@@ -164,6 +169,7 @@ func TestFreshTokenConcurrentRefreshOnce(t *testing.T) {
 }
 
 func TestLockStaleTakenOver(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	lock := filepath.Join(dir, "credentials.json.lock")
 	os.WriteFile(lock, []byte("99999\n"), 0o600)
@@ -179,6 +185,7 @@ func TestLockStaleTakenOver(t *testing.T) {
 }
 
 func TestLockGivesUp(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	unlock, err := lockCredentials(dir, time.Now)
 	if err != nil {
@@ -194,6 +201,7 @@ func TestLockGivesUp(t *testing.T) {
 }
 
 func TestFreshTokenRefreshFails(t *testing.T) {
+	t.Parallel()
 	t.Run("invalid_grant", func(t *testing.T) {
 		dir := t.TempDir()
 		saveEntry(t, dir, oauthEntry("katalog_at_a", time.Now().Add(-time.Minute)))

@@ -90,6 +90,7 @@ func helloFollow(t *testing.T, rec string) bool {
 }
 
 func TestStreamFollowFlagAndNavigate(t *testing.T) {
+	t.Parallel()
 	h := idleHub()
 	p := &fakePresence{}
 	f := &fakeSessions{dead: map[uuid.UUID]bool{}}

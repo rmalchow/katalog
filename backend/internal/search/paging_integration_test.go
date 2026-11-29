@@ -40,6 +40,7 @@ func insertAttempt(t *testing.T, gdb *gorm.DB, handle string, kataID uuid.UUID, 
 }
 
 func TestBrowsePages(t *testing.T) {
+	t.Parallel()
 	e := newSearchEnv(t, false)
 	// design.md Decision 2's table.
 	var all []string
@@ -95,6 +96,7 @@ func TestBrowsePages(t *testing.T) {
 }
 
 func TestBrowseTitleFallsBackToName(t *testing.T) {
+	t.Parallel()
 	e := newSearchEnv(t, false)
 	// Case-insensitive ("go for gophers" before "Go for Python…", byte order would not), and a kata
 	// without a title sorts by its name.
@@ -109,6 +111,7 @@ func TestBrowseTitleFallsBackToName(t *testing.T) {
 }
 
 func TestBrowseTotals(t *testing.T) {
+	t.Parallel()
 	e := newSearchEnv(t, false)
 	if _, b, raw := e.do(t, nil, "GET", "/api/v1/search/katas?topic=concurrency"); b.Total != 2 {
 		t.Errorf("topic=concurrency: %s", raw)
@@ -127,6 +130,7 @@ func TestBrowseTotals(t *testing.T) {
 }
 
 func TestFullTextBeyondFifty(t *testing.T) {
+	t.Parallel()
 	e := newSearchEnv(t, false)
 	for i := range 60 {
 		insertKata(t, e.gdb, fixture{Owner: "erik", Name: fmt.Sprintf("zebra-%02d", i), Title: fmt.Sprintf("Zebra %d", i),
@@ -156,6 +160,7 @@ func TestFullTextBeyondFifty(t *testing.T) {
 }
 
 func TestBrowseByStars(t *testing.T) {
+	t.Parallel()
 	e := newSearchEnv(t, false)
 	// The counter is katas/stars.go's; set it directly. python-generators ties go-worker-pool and is newer.
 	for name, n := range map[string]int{"go-worker-pool": 12, "rust-threads": 30, "python-generators": 12} {

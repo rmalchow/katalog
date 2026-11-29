@@ -47,6 +47,7 @@ func run(name, url string, m map[string]string) (int, string) {
 }
 
 func TestHookAccept(t *testing.T) {
+	t.Parallel()
 	var got []pushBody
 	srv := fakeAPI(t, 200, `{"rejections":[]}`, &got)
 	if code, _ := run("pre-receive", srv.URL, nil); code != 0 {
@@ -59,6 +60,7 @@ func TestHookAccept(t *testing.T) {
 }
 
 func TestHookReject(t *testing.T) {
+	t.Parallel()
 	var got []pushBody
 	srv := fakeAPI(t, 200, `{"rejections":[{"ref":"refs/tags/v1","reason":"protected"},{"reason":"nope"}]}`, &got)
 	code, out := run("pre-receive", srv.URL, nil)
@@ -68,6 +70,7 @@ func TestHookReject(t *testing.T) {
 }
 
 func TestHookFailures(t *testing.T) {
+	t.Parallel()
 	var got []pushBody
 	down := httptest.NewServer(nil)
 	down.Close()
@@ -92,6 +95,7 @@ func TestHookFailures(t *testing.T) {
 }
 
 func TestPostReceiveOK(t *testing.T) {
+	t.Parallel()
 	var got []pushBody
 	srv := fakeAPI(t, 204, "", &got)
 	if code, out := run("post-receive", srv.URL, nil); code != 0 || out != "" || len(got) != 1 {
@@ -100,6 +104,7 @@ func TestPostReceiveOK(t *testing.T) {
 }
 
 func TestHookQuarantine(t *testing.T) {
+	t.Parallel()
 	var got []pushBody
 	srv := fakeAPI(t, 200, `{"rejections":[]}`, &got)
 	m := hookEnv(srv.URL)

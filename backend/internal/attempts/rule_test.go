@@ -23,6 +23,7 @@ func rulePush(kind repos.Kind, updates ...repos.RefUpdate) (repos.Push, *identit
 }
 
 func TestSubmissionTagRule(t *testing.T) {
+	t.Parallel()
 	s := New(nil, repos.New(nil, repos.Config{}))
 	create := func(ref string) repos.RefUpdate { return repos.RefUpdate{Ref: ref, Old: zero, New: oidA} }
 

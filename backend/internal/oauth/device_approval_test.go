@@ -16,6 +16,7 @@ func approvalMux(s *Server, u *identity.User) http.Handler {
 }
 
 func TestDeviceApproval(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	bob := createUser(t, s, "bob")
 	h := approvalMux(s, bob)
@@ -79,6 +80,7 @@ func TestDeviceApproval(t *testing.T) {
 }
 
 func TestDeviceLookupLimit(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	bob, eve := createUser(t, s, "bob"), createUser(t, s, "eve")
 	h := approvalMux(s, eve)
@@ -105,6 +107,7 @@ func TestDeviceLookupLimit(t *testing.T) {
 }
 
 func TestTokenCannotApproveDevices(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	u := createUser(t, s, "bob")
 	_, access, _ := bearerGrant(t, s, u, nil, ScopeKatalog)

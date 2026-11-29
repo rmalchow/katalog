@@ -39,6 +39,7 @@ func routesDo(h http.Handler, method, target, auth, ctype, body string, hdr ...s
 const form = "application/x-www-form-urlencoded"
 
 func TestRoutesWorkedExample(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	h := routesHandler(s, createUser(t, s, "ruben"))
 	const cb = "http://127.0.0.1:19876/mcp/oauth/callback"
@@ -92,6 +93,7 @@ func TestRoutesWorkedExample(t *testing.T) {
 }
 
 func TestRoutesBuiltinCLIAndCrossSite(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	h := routesHandler(s, createUser(t, s, "ruben"))
 	q := url.Values{"response_type": {"code"}, "client_id": {"katalog-cli"}, "redirect_uri": {"http://127.0.0.1:49731/callback"},

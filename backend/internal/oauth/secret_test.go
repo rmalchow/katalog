@@ -8,6 +8,7 @@ import (
 )
 
 func TestNewSecret(t *testing.T) {
+	t.Parallel()
 	for _, p := range []string{prefixAccess, prefixRefresh, prefixPAT, ""} {
 		tok, hash := newSecret(p)
 		if !strings.HasPrefix(tok, p) || len(tok) != len(p)+43 {

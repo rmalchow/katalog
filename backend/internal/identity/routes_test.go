@@ -10,6 +10,7 @@ import (
 )
 
 func TestRoutesFullStack(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	inner := http.NewServeMux()
 	Mount(inner, s, NewOIDC(s, nil))
@@ -44,6 +45,7 @@ func TestRoutesFullStack(t *testing.T) {
 // Sibling hosts share the session cookie under a cookie domain, so a same-site (not same-origin)
 // request must still be refused: each app calls /api on its own origin.
 func TestRoutesAdminCrossOrigin(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	inner := http.NewServeMux()
 	Mount(inner, s, NewOIDC(s, nil))

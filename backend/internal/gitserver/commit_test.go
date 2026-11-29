@@ -42,6 +42,7 @@ var generatedPaths = map[string]bool{
 }
 
 func TestValidGeneratedPath(t *testing.T) {
+	t.Parallel()
 	for p, want := range generatedPaths {
 		if err := ValidGeneratedPath(p); (err == nil) != want {
 			t.Errorf("%q: got %v, want valid=%v", p, err, want)
@@ -66,6 +67,7 @@ func countObjects(t *testing.T, repo string) int {
 }
 
 func TestCommitEndpoint(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	id := uuid.NewString()
 	if w := put(s, id, testSecret); w.Code != 201 {
@@ -164,6 +166,7 @@ func TestCommitEndpoint(t *testing.T) {
 
 // TestCommitRace: a push lands between rev-parse and update-ref; the generated commit is laid over it.
 func TestCommitRace(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	id := uuid.NewString()
 	put(s, id, testSecret)

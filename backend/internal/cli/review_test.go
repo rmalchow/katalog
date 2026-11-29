@@ -14,6 +14,7 @@ import (
 )
 
 func TestBuildReviewFlags(t *testing.T) {
+	t.Parallel()
 	b, err := buildReview(&ctx{}, "", "needs_work", "s", []string{"a", "b"}, []string{"c=comment with = inside", "d"})
 	if err != nil {
 		t.Fatal(err)
@@ -30,6 +31,7 @@ func TestBuildReviewFlags(t *testing.T) {
 }
 
 func TestReviewPostUsageErrors(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		stdin string
 		args  []string
@@ -105,6 +107,7 @@ func loggedIn(t *testing.T, inst string) Env {
 }
 
 func TestReviewPostLatestSubmission(t *testing.T) {
+	t.Parallel()
 	var posted []map[string]any
 	srv := fakeAttemptAPI(t, &posted)
 	stdout, stderr, code := run(t, loggedIn(t, srv.URL), "review", "post", "--attempt", "go-worker-pool-1",
@@ -124,6 +127,7 @@ func TestReviewPostLatestSubmission(t *testing.T) {
 }
 
 func TestStatusLayout(t *testing.T) {
+	t.Parallel()
 	srv := fakeAttemptAPI(t, new([]map[string]any))
 	stdout, stderr, code := run(t, loggedIn(t, srv.URL), "status", "--attempt", "go-worker-pool-1")
 	if code != 0 {
@@ -559,6 +563,7 @@ func TestStatusPassedTrust(t *testing.T) {
 }
 
 func TestSubmitNext(t *testing.T) {
+	t.Parallel()
 	reason := func(code, msg string) map[string]any { return map[string]any{"code": code, "message": msg} }
 	own := []string{"Next: review it against the kata's checks (katalog review post), or wait for a review."}
 	request := "Next: request a platform review (katalog review request --ai --wait), or review it yourself (katalog review post)."

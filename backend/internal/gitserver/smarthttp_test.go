@@ -7,6 +7,7 @@ import (
 )
 
 func TestParseRoute(t *testing.T) {
+	t.Parallel()
 	type want struct {
 		ok    bool
 		write bool
@@ -55,6 +56,7 @@ func TestParseRoute(t *testing.T) {
 
 // The server under test has no api: a 404 proves no api call was made, a 401 comes before one.
 func TestGitHandlerBeforeAPI(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	serve := func(method, target, auth string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, target, nil)

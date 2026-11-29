@@ -14,6 +14,7 @@ import (
 )
 
 func TestRefUpdateCreatedDeleted(t *testing.T) {
+	t.Parallel()
 	for _, n := range []int{40, 64} {
 		zero, id := strings.Repeat("0", n), strings.Repeat("a", n)
 		u := RefUpdate{Ref: "refs/heads/main", Old: zero, New: id}
@@ -36,6 +37,7 @@ func user(role identity.Role, status identity.Status) *identity.User {
 }
 
 func TestAccess(t *testing.T) {
+	t.Parallel()
 	owner := user(identity.RoleUser, identity.StatusActive)
 	other := user(identity.RoleUser, identity.StatusActive)
 	admin := user(identity.RoleAdmin, identity.StatusActive)
@@ -86,6 +88,7 @@ var (
 )
 
 func TestCheck(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	owner := user(identity.RoleUser, identity.StatusActive)
 	kata := &Repository{OwnerID: &owner.ID, Kind: KindKata, Visibility: VisibilitySignedIn}
@@ -143,6 +146,7 @@ func TestCheck(t *testing.T) {
 }
 
 func TestProtectBadPatternPanics(t *testing.T) {
+	t.Parallel()
 	defer func() {
 		if recover() == nil {
 			t.Fatal("Protect(\"refs/[\") did not panic")
@@ -153,6 +157,7 @@ func TestProtectBadPatternPanics(t *testing.T) {
 }
 
 func TestPushed(t *testing.T) {
+	t.Parallel()
 	var calls []string
 	var p Policy
 	p.OnPushed(func(context.Context, Push) { calls = append(calls, "first"); panic("boom") })
@@ -171,6 +176,7 @@ func TestPushed(t *testing.T) {
 }
 
 func TestValidate(t *testing.T) {
+	t.Parallel()
 	id := uuid.New()
 	cases := []struct {
 		owner *uuid.UUID

@@ -45,6 +45,7 @@ func tokenCode(t *testing.T, s *Server, redirect string) string {
 }
 
 func TestTokenEndpoint(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	const redirect = "http://127.0.0.1:49731/callback"
 	exchange := func(code string) url.Values {

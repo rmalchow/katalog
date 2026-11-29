@@ -35,6 +35,7 @@ func put(s *Server, id, secret string) *httptest.ResponseRecorder {
 }
 
 func TestCreateRepo(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	id := uuid.Must(uuid.NewV7())
 	if w := put(s, "not-a-uuid", testSecret); w.Code != 400 {
@@ -61,12 +62,14 @@ func TestCreateRepo(t *testing.T) {
 }
 
 func TestNewMissingRoot(t *testing.T) {
+	t.Parallel()
 	if _, err := New(Options{RepoRoot: filepath.Join(t.TempDir(), "nope"), HookCommand: []string{"x"}}); err == nil {
 		t.Fatal("want error")
 	}
 }
 
 func TestHookScriptsAndConfigEnv(t *testing.T) {
+	t.Parallel()
 	s, err := New(Options{RepoRoot: t.TempDir(), HookCommand: []string{"/a b/it's", "hook"}, MaxPushBytes: 5})
 	if err != nil {
 		t.Fatal(err)
@@ -92,6 +95,7 @@ func TestHookScriptsAndConfigEnv(t *testing.T) {
 }
 
 func TestRemoveRepo(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	id := uuid.Must(uuid.NewV7())
 	del := func(id, secret string) int {

@@ -112,6 +112,7 @@ func firstKept(t *testing.T, got Job, r escResult) {
 }
 
 func TestEscalationLowIsEscalated(t *testing.T) {
+	t.Parallel()
 	s, f, job, k, v := escSetup(t, kindEsc, escModel,
 		`,"prices":{"qwen3:4b":{"input":1,"cachedInput":0,"output":0},"big:latest":{"input":10,"cachedInput":0,"output":0}}`,
 		provider.FakeStep{Response: provider.Response{Raw: []byte(`{"ok":true,"confidence":"low"}`), Usage: provider.Usage{Input: 1000}}},
@@ -135,6 +136,7 @@ func TestEscalationLowIsEscalated(t *testing.T) {
 }
 
 func TestEscalationNotTriggered(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, kind, esc string
 		steps           []provider.FakeStep
@@ -160,6 +162,7 @@ func TestEscalationNotTriggered(t *testing.T) {
 }
 
 func TestEscalationAlsoUnsure(t *testing.T) {
+	t.Parallel()
 	s, f, job, k, v := escSetup(t, kindEsc, escModel, "", answer("low"), answer("low"))
 	got, r := runEsc(t, s, f, job, k, v)
 	if got.State != "done" || r.Escalation == nil || provider.Confidence(r.Answer) != "low" || len(f.Requests()) != 2 {
@@ -168,6 +171,7 @@ func TestEscalationAlsoUnsure(t *testing.T) {
 }
 
 func TestEscalationRepaired(t *testing.T) {
+	t.Parallel()
 	s, f, job, k, v := escSetup(t, kindEsc, escModel, "", answer("low"), provider.Answer(`{}`), answer("medium"))
 	got, r := runEsc(t, s, f, job, k, v)
 	if got.State != "done" || r.Escalation == nil || provider.Confidence(r.Answer) != "medium" {
@@ -179,6 +183,7 @@ func TestEscalationRepaired(t *testing.T) {
 }
 
 func TestEscalationFailuresKeepFirstAnswer(t *testing.T) {
+	t.Parallel()
 	t.Run("5xx three times", func(t *testing.T) {
 		s, f, job, k, v := escSetup(t, kindEsc, escModel, "", answer("low"),
 			provider.Fail(provider.KindServer, 503), provider.Fail(provider.KindServer, 503), provider.Fail(provider.KindServer, 503))
@@ -207,6 +212,7 @@ func TestEscalationFailuresKeepFirstAnswer(t *testing.T) {
 }
 
 func TestEscalationBlockedByGate(t *testing.T) {
+	t.Parallel()
 	expensive := `,"prices":{"qwen3:4b":{"input":1000,"cachedInput":0,"output":0}}`
 	usage := provider.FakeStep{Response: provider.Response{Raw: []byte(`{"ok":true,"confidence":"low"}`), Usage: provider.Usage{Input: 100}}}
 	for name, extra := range map[string]string{
@@ -238,6 +244,7 @@ func TestEscalationBlockedByGate(t *testing.T) {
 // The first chain's success closes the breaker, so an open breaker can only come from another
 // process between the two chains: mayEscalate checks it.
 func TestEscalationBreakerOpen(t *testing.T) {
+	t.Parallel()
 	s, _, job, k, v := escSetup(t, kindEsc, escModel, "")
 	res := provider.Result{Raw: []byte(`{"ok":true,"confidence":"low"}`), Requested: "qwen3:4b"}
 	if !s.mayEscalate(t.Context(), v, job, k, res) {
@@ -265,6 +272,7 @@ func (h *hookProvider) Complete(ctx context.Context, r provider.Request) (provid
 }
 
 func TestEscalationJobLost(t *testing.T) {
+	t.Parallel()
 	s, f, job, k, v := escSetup(t, kindEsc, escModel, "", answer("low"), answer("high"))
 	prov := &hookProvider{Provider: f, after: func() {
 		s.DB.Exec(`UPDATE ai_jobs SET tries = tries + 1 WHERE id = ?`, job.ID) // another process took it
@@ -280,6 +288,7 @@ func TestEscalationJobLost(t *testing.T) {
 
 // A job whose earlier try made an escalation call never escalates again.
 func TestEscalationOncePerJob(t *testing.T) {
+	t.Parallel()
 	s, f, job, k, v := escSetup(t, kindEsc, escModel, "", answer("low"), answer("high"))
 	if err := s.DB.Exec(`INSERT INTO ai_calls (id, job_id, job_kind, task, attempt, model, outcome, error_code, cost_source,
 		started_at, ended_at) VALUES (gen_random_uuid(), ?, ?, 'escalation', 1, ?, 'error', 'worker_lost', 'unknown', now(), now())`,

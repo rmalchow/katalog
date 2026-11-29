@@ -17,6 +17,7 @@ import (
 var budgetNow = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 
 func TestBudgetStateByEndedAt(t *testing.T) {
+	t.Parallel()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	s.Now = func() time.Time { return budgetNow }
 	insertCall(t, s, nil, TaskReview, 1.25, budgetNow.Add(-time.Hour)) // today
@@ -49,6 +50,7 @@ func TestBudgetStateByEndedAt(t *testing.T) {
 }
 
 func TestBudgetNotificationKeys(t *testing.T) {
+	t.Parallel()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	s.Now = func() time.Time { return budgetNow }
 	createUser(t, s.DB, identity.RoleAdmin)
@@ -77,6 +79,7 @@ func TestBudgetNotificationKeys(t *testing.T) {
 }
 
 func TestRenderDailyBudget(t *testing.T) {
+	t.Parallel()
 	r := renderBudget(notifications.Row{Data: map[string]any{"period": "day", "day": "2026-11-28", "level": "warning",
 		"spendUsd": 7.21, "capUsd": 9.0, "warnPercent": 80.0}})
 	if r.Text != "AI spend reached 80 % of the daily budget ($7.21 of $9.00, 28 November 2026)" || r.Link.Href != "/admin/ai/usage" {
@@ -96,6 +99,7 @@ func TestRenderDailyBudget(t *testing.T) {
 }
 
 func TestAdminStatusDaySpend(t *testing.T) {
+	t.Parallel()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
 	configure(t, s, admin, `,"budget":{"dailyUsd":10}`)

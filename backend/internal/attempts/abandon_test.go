@@ -17,6 +17,7 @@ func (f *fixture) count(t *testing.T, q string, args ...any) int {
 }
 
 func TestDeleteAttemptWithoutSubmissions(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t) // notifies alice (attempt_started)
 	if err := f.s.DB.Exec(`INSERT INTO questionnaires (id, user_id, title, questions, attempt_id, status, expires_at, created_at, updated_at)
@@ -52,6 +53,7 @@ func TestDeleteAttemptWithoutSubmissions(t *testing.T) {
 }
 
 func TestDeleteAttemptWithSubmissionRefused(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t)
 	f.submit(t, a, strings.Repeat("a", 40))
@@ -64,6 +66,7 @@ func TestDeleteAttemptWithSubmissionRefused(t *testing.T) {
 }
 
 func TestAbandonAndRestore(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t)
 	f.submit(t, a, strings.Repeat("a", 40))
@@ -106,6 +109,7 @@ func TestAbandonAndRestore(t *testing.T) {
 }
 
 func TestReminderSkipsAbandoned(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.idle(t, f.bob, "go-worker-pool-1", "2026-11-20T10:00:00Z")
 	if err := f.s.DB.Exec(`UPDATE attempts SET abandoned_at = now() WHERE id = ?`, id).Error; err != nil {

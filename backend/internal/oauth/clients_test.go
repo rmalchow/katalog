@@ -11,6 +11,7 @@ import (
 )
 
 func TestValidRedirectURI(t *testing.T) {
+	t.Parallel()
 	for uri, ok := range map[string]bool{
 		"https://app.example/cb":                       true,
 		"https:///cb":                                  false,
@@ -35,6 +36,7 @@ func TestValidRedirectURI(t *testing.T) {
 }
 
 func TestMatchRedirectURI(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		registered, requested string
 		want                  bool
@@ -68,6 +70,7 @@ func register(t *testing.T, s *Server, body string) (*httptest.ResponseRecorder,
 }
 
 func TestRegister(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 
 	w, got := register(t, s, `{"client_name":" open\u0007code ","redirect_uris":["http://127.0.0.1:19876/mcp/oauth/callback"],
@@ -113,6 +116,7 @@ func TestRegister(t *testing.T) {
 }
 
 func TestRegisterSweepsOldDynamicClients(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	u := createUser(t, s, "sweeper")
 	old := time.Now().Add(-8 * 24 * time.Hour)
