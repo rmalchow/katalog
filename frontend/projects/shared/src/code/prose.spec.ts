@@ -55,7 +55,10 @@ describe('Prose', () => {
   describe('XSS', () => {
     it('keeps a closing code tag and script in a fence as text', async () => {
       const { f, el } = await render(fence('html', '</code><script>alert(1)</script>'));
-      for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r)).then(() => f.whenStable()); // highlighted too
+      // Highlighting loads its language lazily: wait for it (time-based; the CI runner is slow) instead of a fixed number of ticks.
+      for (const end = Date.now() + 10_000; !el.querySelector('[class^="hljs-"]') && Date.now() < end; ) {
+        await new Promise((r) => setTimeout(r, 20)).then(() => f.whenStable());
+      }
       expect(el.querySelectorAll('kt-code-block')).toHaveLength(1);
       expect(el.querySelector('[class^="hljs-"]')).not.toBeNull();
       expect(el.querySelector('script')).toBeNull();
