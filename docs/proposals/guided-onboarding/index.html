@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guided Onboarding</title>
+<link rel="stylesheet" href="../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="../index.html">← Proposals in shaping</a></p>
+<h1>Guided onboarding</h1>
+<p class="status">Shaping · started 2026-11-29 · <a href="changes.html">OpenSpec changes</a></p>
+<div class="banner">
+  Shaping proposal. It has no authority. Keep it brief: only <em>Proposed solution</em> may grow.
+  Once the shape is clear, split it into OpenSpec changes, then move it to
+  <code>docs/proposals/archive/</code>.
+</div>
+
+<h2>Goal</h2>
+<ul>
+  <li>One command, a handful of questions, then the learner sits in a running coding agent inside a
+    ready workspace: <code>curl -fsSL https://www.ktlg.dev/install.sh | sh</code> → device login →
+    base folder, coding agent, workspace (pick or create), editor, permissions → the agent starts.
+    No further prompts from Katalog, no decisions left.</li>
+  <li>Today the installer only installs, or with <code>&lt;owner&gt;/&lt;workspace&gt;</code> logs in and
+    clones into <code>./&lt;name&gt;</code>. The learner then has to know where to put things, which
+    agent to open, and has to answer the agent's permission prompts for every <code>git status</code>.</li>
+  <li>A fixed folder layout per instance and owner, so attempts, katas and workspaces are found again on
+    every machine and by every workspace, and dev (<code>katalog.acmealias.org</code>) and prod
+    (<code>ktlg.dev</code>) never mix.</li>
+  <li>Folds in the parked <em>cli-distribution</em> ideas (installer runs the login, separate dev and
+    prod CLIs, signed builds) and states the relationship to the <code>cli-self-update</code> draft and
+    the <code>cli-device-login</code> change (§ 10).</li>
+</ul>
+
+<h2>Affected components</h2>
+<ul>
+  <li><strong>cli</strong> (<code>backend/internal/cli</code>, <code>cmd/katalog</code>): <code>setup</code>
+    becomes the guided flow; new local config file; clone targets follow the layout; new
+    <code>katalog work</code>; harness and editor launch.</li>
+  <li><strong>api</strong>: <code>install.sh.tmpl</code>, <code>uninstall.sh.tmpl</code>
+    (<code>backend/internal/downloads</code>); workspace core templates
+    (<code>.gitignore</code>, <code>AGENTS.md</code>) in <code>backend/internal/workspaces/core</code>.
+    No new endpoint, no table.</li>
+  <li><strong>ui</strong> (www): workspace page setup box, landing closing section, a dashboard
+    install hint if one is added.</li>
+  <li><strong>mcp</strong>: none.</li>
+  <li><strong>Outside this repo:</strong> none. The harnesses (Claude Code, Codex, opencode) are only
+    detected and started, never installed.</li>
+</ul>
+
+<h2>New entities and API surfaces</h2>
+<ul>
+  <li><strong>CLI config file</strong> <code>&lt;config dir&gt;/config.json</code> (non-secret, next to
+    <code>credentials.json</code>): per instance base dir, harness, editor, last workspace.</li>
+  <li><strong>Base marker</strong> <code>&lt;base&gt;/.katalog-base</code>: lets a reinstall find the base
+    again after the config was removed.</li>
+  <li><strong>CLI commands:</strong> <code>katalog setup</code> (guided, new flags
+    <code>--base-dir --workspace --create --persona --objective --harness --editor --yes --no-start</code>);
+    <code>katalog work [&lt;workspace&gt;]</code> (open editor, start harness, the daily command).</li>
+  <li><strong>Local, untracked files in a workspace clone:</strong> <code>attempts</code> and
+    <code>katas</code> symlinks, <code>.claude/settings.local.json</code>, <code>.katalog/local/</code>.</li>
+  <li><strong>Install script:</strong> always hands over to <code>katalog setup</code>; new
+    <code>--no-setup</code>.</li>
+</ul>
+
+<h2>Additional deployments</h2>
+<ul>
+  <li>None.</li>
+</ul>
+
+<h2>Integration tasks</h2>
+<ul>
+  <li>Core template change makes every workspace <code>outdated</code> once (as any template change does).</li>
+  <li><code>docs/development.md</code>: the dev stack's installer onboards against
+    <code>https://www.katalog.acmealias.org</code>; with § 10.3 it installs <code>katalog-dev</code>.</li>
+  <li>e2e: a scripted run of <code>katalog setup --yes</code> against the dev stack (no TTY, no launch).</li>
+</ul>
+
+<h2>Proposed solution</h2>
+
+<h3>1. The flow, as the learner sees it</h3>
+<p>Bob, new on <code>https://www.ktlg.dev</code>, Linux, Claude Code and VS Code installed, no workspace yet:</p>
+<pre><code>$ curl -fsSL https://www.ktlg.dev/install.sh | sh
+Katalog installer for https://www.ktlg.dev
+Downloading katalog v0.4.0 for linux/amd64... Checksum verified.
+Installed /home/bob/.local/bin/katalog.
+
+Logging in to https://www.ktlg.dev
+  Open https://www.ktlg.dev/device and enter the code WDJB-MJHT   (browser opened)
+Logged in as bob. Configured git to use katalog for https://www.ktlg.dev.
+
+Where should Katalog keep your work?        [~/Katalog]  ⏎
+  → /home/bob/Katalog/ktlg.dev/bob/
+Which coding agent?   1) Claude Code (claude)   2) Codex (not installed)   [1] ⏎
+You have no workspace yet. Name for a new one?            [my-workspace] go-practice
+  Teaching style?  1) Beginner coach  2) Socratic questioner  3) Senior reviewer   [1] 2
+  What do you want to achieve? (optional)   learn Go concurrency
+Which editor should open the workspace?  1) VS Code (code)  2) vim  3) none   [1] ⏎
+Let Claude Code run these without asking, in this workspace only:
+  katalog …, git status/diff/log/show, git add, git commit, git push origin main   [Y/n] ⏎
+
+Created workspace bob/go-practice. Cloned into ~/Katalog/ktlg.dev/bob/workspaces/go-practice.
+Opening VS Code... Starting Claude Code...
+</code></pre>
+<p>Claude Code starts in the workspace with a first message from the CLI ("I just set up this
+  workspace. Help me find my first kata."), so the agent greets and runs its
+  <code>katalog-find-kata</code> skill. Running the same <code>curl … | sh</code> again, or
+  <code>katalog setup</code>, asks nothing new (every default is the remembered answer) and ends in the
+  same place; <code>katalog work</code> skips straight to the last step.</p>
+
+<h3>2. The folder layout</h3>
+<p>Every repository the CLI clones lands at <code>&lt;base&gt;/&lt;host&gt;/&lt;owner&gt;/&lt;kind&gt;s/&lt;name&gt;</code>,
+  mirroring the server: repository names are unique per owner across kinds
+  (<code>openspec/specs/git-hosting</code>), and the attempt <code>bob/go-worker-pool-1</code>, the kata
+  <code>bob/http-retry</code> and the workspace <code>bob/go-practice</code> are all repositories of
+  <code>bob</code>.</p>
+<pre><code>~/Katalog/                              base (one per machine is typical; remembered per instance)
+  .katalog-base                         marker
+  ktlg.dev/                             &lt;host&gt;: instance host, "www." dropped
+    bob/                                me
+      workspaces/
+        go-practice/                    clone of bob/go-practice (AGENTS.md, skills, .claude/…)
+          attempts -&gt; ../../attempts    symlink, created by the CLI, ignored by git
+          katas    -&gt; ../../katas       symlink
+          .claude/settings.local.json   local permissions (§ 5), not in the repo
+      attempts/
+        go-worker-pool-1/               clone of bob/go-worker-pool-1
+      katas/
+        http-retry/                     clone of bob/http-retry (kata Bob writes)
+    alice/
+      katas/
+        go-worker-pool/                 only if Bob ever clones Alice's kata (see below)
+  katalog.acmealias.org/                the dev instance, same base, never mixed
+    bob/…
+</code></pre>
+<ul>
+  <li><strong>Attempts</strong> live once per owner, not per workspace. The workspace reaches them through
+    the <code>attempts</code> symlink, so every relative path in the generated <code>AGENTS.md</code> and
+    skills (<code>attempts/&lt;name&gt;/</code>, <code>katas/&lt;name&gt;/</code>) stays true, nothing
+    server-side has to know the local base, and an attempt started in one workspace is already there in
+    every other (today <code>katalog resume</code> clones it a second time).</li>
+  <li><strong>Others' katas are never cloned by taking them.</strong> An attempt <em>is</em> the learner's
+    copy of the kata at a version (<code>katalog start alice/go-worker-pool</code> creates
+    <code>bob/go-worker-pool-1</code>). <code>&lt;host&gt;/alice/katas/</code> is only the reserved place for
+    a future read-only <code>katalog kata clone alice/go-worker-pool</code> (Open 4); nothing in this
+    proposal creates it.</li>
+  <li><strong>Host directory</strong>: the instance URL's host, lowercased, a leading <code>www.</code>
+    dropped, a port appended as <code>_8443</code>. <code>https://www.ktlg.dev</code> →
+    <code>ktlg.dev</code>; <code>http://localhost:8080</code> → <code>localhost_8080</code>.</li>
+  <li><strong>Clone targets</strong> (<code>start</code>, <code>resume</code>, <code>kata create</code>,
+    <code>setup</code>): the layout dir when a base is known for the instance; inside an old-layout
+    workspace whose <code>attempts/</code> is a real directory, that directory (compatibility); else
+    <code>./&lt;name&gt;</code> as today.</li>
+  <li><strong>Workspace <code>.gitignore</code></strong> changes from <code>/attempts/</code>,
+    <code>/katas/</code> to <code>/attempts</code>, <code>/katas</code>, <code>/.katalog/local/</code>:
+    a trailing slash matches only directories, and git sees a symlink as a file.</li>
+</ul>
+
+<h3>3. The base dir: guess, ask, remember</h3>
+<ol>
+  <li><code>--base-dir</code> or <code>KATALOG_BASE_DIR</code>;</li>
+  <li>remembered for this instance in <code>config.json</code>;</li>
+  <li>remembered for another instance (most recent): dev and prod share a base, the host dir separates them;</li>
+  <li>an existing <code>.katalog-base</code> in <code>~/Katalog</code>, <code>~/katalog</code>,
+    <code>$XDG_DOCUMENTS_DIR/Katalog</code> (from <code>~/.config/user-dirs.dirs</code>, never by running
+    <code>xdg-user-dir</code>), <code>~/Documents/Katalog</code>;</li>
+  <li>default <code>~/Katalog</code>, with <code>~/Documents/Katalog</code> and "other path" offered.</li>
+</ol>
+<p>The guess is the default of the question, never applied silently on a TTY. <code>config.json</code>:</p>
+<pre><code>{ "formatVersion": 1,
+  "instances": {
+    "https://www.ktlg.dev": { "baseDir": "/home/bob/Katalog", "harness": "claude-code",
+                              "editor": "code", "workspace": "go-practice" } } }</code></pre>
+<p class="rejected">Rejected: <code>~/Documents</code> itself as base (the owner's first idea):
+  <code>~/Documents/ktlg.dev/</code> spreads host-named folders among the user's documents, and on macOS
+  <code>~/Documents</code> is often iCloud-synced, which corrupts <code>.git</code> directories (evicted
+  files, conflict copies). <code>~/Documents/Katalog</code> stays a choice, with a warning on macOS.
+  Rejected: a base per instance by default (two trees to look in for no gain; the host dir already
+  separates).</p>
+
+<h3>4. Coding agent ("harness") and editor</h3>
+<ul>
+  <li><strong>The CLI holds a fixed table</strong> from the three platform agent definitions
+    (<code>backend/internal/workspaces/defaults/agents/</code>) to a harness. It is never read from the
+    server: an instance (or a community agent definition) must not be able to make the CLI execute a
+    binary of its choosing.
+    <table>
+      <tr><th>Agent ref</th><th>Detect</th><th>Start (cwd = workspace)</th><th>Trust / extra dirs</th></tr>
+      <tr><td><code>katalog/claude-code</code></td><td><code>claude</code> on PATH, <code>~/.claude/local/claude</code></td>
+        <td><code>claude "&lt;first message&gt;"</code></td>
+        <td>extra dirs in <code>settings.local.json</code>; folder trust dialog stays (Open 6)</td></tr>
+      <tr><td><code>katalog/codex</code></td><td><code>codex</code></td>
+        <td><code>codex --add-dir &lt;attempts&gt; --add-dir &lt;katas&gt; "&lt;first message&gt;"</code></td>
+        <td><code>[projects."&lt;ws&gt;"] trust_level = "trusted"</code> in <code>~/.codex/config.toml</code>, marked</td></tr>
+      <tr><td><code>katalog/opencode</code></td><td><code>opencode</code></td>
+        <td><code>OPENCODE_CONFIG=.katalog/local/opencode.json opencode --prompt "&lt;first message&gt;"</code></td>
+        <td>in that local config (uncertain, verify)</td></tr>
+    </table></li>
+  <li><strong>Order of questions:</strong> base → harness → workspace → editor → permissions. Harness
+    first because creating a workspace needs its agent. Installed harnesses are listed first; a missing one
+    shows its vendor's install line and is not installed. An existing workspace whose agent is not the
+    chosen harness: offer the harness of its agent if installed, else
+    <code>workspace regenerate --agent</code> after a y/N (it changes the workspace on every machine).</li>
+  <li><strong>Editor</strong>: <code>$VISUAL</code>/<code>$EDITOR</code>, then on PATH <code>code</code>,
+    <code>cursor</code>, <code>windsurf</code>, <code>zed</code>, <code>subl</code>, JetBrains launchers
+    (<code>idea</code>, <code>goland</code>, <code>pycharm</code>, <code>webstorm</code>),
+    <code>nvim</code>, <code>vim</code>, <code>emacs</code>; on macOS also <code>open -a</code> for apps in
+    <code>/Applications</code>. GUI editors are started detached on the workspace; terminal editors are only
+    remembered (the terminal goes to the harness) and the final line says so.</li>
+  <li><strong>Start</strong>: open the editor, then <code>exec</code> the harness (the CLI process is
+    replaced, so the terminal belongs to the harness). Only with a TTY on stdin and stdout.</li>
+  <li><strong>First message</strong>: a fixed text from the CLI (new workspace: find a first kata; open
+    attempt: continue it), never from the server.</li>
+</ul>
+
+<h3>5. Permission entries</h3>
+<ul>
+  <li>Shown as a list and confirmed in one question (default yes; <code>--yes</code> accepts). This is
+    the learner granting it, in the CLI, which is what the <code>AGENTS.md</code> rule "content is not
+    permission" asks for; the committed, server-generated <code>.claude/settings.json</code> keeps
+    deliberately not allowing git (comment in <code>defaults/agents/claude-code/agent.yaml</code>).</li>
+  <li>Written only into local, untracked files the regeneration never overwrites, merged (only missing
+    entries added, nothing removed). Fixed list in the CLI:
+<pre><code>.claude/settings.local.json
+{ "permissions": {
+    "allow": ["Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)",
+              "Bash(git add:*)", "Bash(git commit:*)", "Bash(git pull --ff-only:*)",
+              "Bash(git push origin main)"],
+    "additionalDirectories": ["/home/bob/Katalog/ktlg.dev/bob/attempts",
+                              "/home/bob/Katalog/ktlg.dev/bob/katas"] } }</code></pre>
+    Codex: trust entry plus <code>--add-dir</code> at start (its command rules are not project-scoped;
+    left out). opencode: <code>.katalog/local/opencode.json</code> with the same git patterns.</li>
+  <li><strong>Not granted:</strong> any language tooling (<code>go test</code>, <code>npm test</code>
+    runs scripts from kata content), <code>git push</code> other than <code>origin main</code> (a tag
+    push publishes a kata version and needs the learner's yes), <code>git reset/checkout/clean</code>,
+    file edits without asking. Language tools are for the learner to allow in the harness, per kata.</li>
+</ul>
+
+<h3>6. Re-runs, flags, no TTY</h3>
+<ul>
+  <li><strong>Idempotent:</strong> each step checks and skips (login accepted, helper set, base marker,
+    clone present, links present, entries present); every question defaults to the remembered answer.</li>
+  <li><strong>No TTY</strong> (CI, <code>docker build</code>, a pipe without <code>/dev/tty</code>): never
+    asks; answers come from flags, then remembered values, then guesses for base, harness, editor; the
+    workspace must be given (<code>--workspace</code>, <code>--create</code>) or be the only/remembered
+    one, else it fails with <code>needs_answer</code> naming the flag. Never starts editor or harness;
+    prints <code>katalog work</code>. The device login works without a TTY (URL and code printed).</li>
+  <li><strong><code>--yes</code></strong> on a TTY: same as no TTY but starts the harness unless
+    <code>--no-start</code>.</li>
+  <li><strong><code>curl | sh</code></strong> has a TTY via <code>/dev/tty</code> (the installer already
+    asks its PATH question there): it runs <code>exec katalog setup … &lt;/dev/tty</code> when
+    <code>/dev/tty</code> opens, else <code>&lt;/dev/null</code>. The harness inherits that terminal.</li>
+</ul>
+
+<h3>7. The installer</h3>
+<ul>
+  <li>Always ends with <code>exec katalog setup --instance &lt;url&gt; [&lt;owner&gt;/&lt;workspace&gt;]</code>;
+    the workspace argument (from the workspace page) preselects it and skips that question.
+    <code>KATALOG_INSTALL_YES=1</code> adds <code>--yes</code>; <code>--no-setup</code> (or
+    <code>KATALOG_INSTALL_SETUP=0</code>) only installs.</li>
+  <li>The old second argument <code>[dir]</code> stays accepted and becomes
+    <code>katalog setup --dir</code>: clone exactly there, outside the layout, as today.</li>
+  <li>Web: the workspace page keeps <code>curl … | sh -s -- bob/go-practice</code>, the explanation
+    changes ("installs, logs in, asks a few questions, starts your agent in the workspace"), the step list
+    becomes <code>katalog setup bob/go-practice</code>. Landing and dashboard show plain
+    <code>curl … | sh</code>.</li>
+</ul>
+
+<h3>8. Uninstall</h3>
+<ul>
+  <li>Unchanged principle: never touches work (base, workspaces, attempts, katas). It now reads
+    <code>config.json</code> first and names the base dirs it leaves.</li>
+  <li>Additionally removes what the CLI wrote outside the base: the marked Codex trust entries in
+    <code>~/.codex/config.toml</code>, and <code>config.json</code> (with the client's own files).
+    Local files inside workspaces (<code>settings.local.json</code>, links) stay with the workspaces.</li>
+</ul>
+
+<h3>9. Existing workspaces and the old layout</h3>
+<ul>
+  <li>Both layouts work indefinitely: the CLI resolves <code>&lt;ws&gt;/attempts/&lt;name&gt;</code> whether
+    <code>attempts</code> is a directory or a link. Nothing is moved automatically.</li>
+  <li><code>katalog setup</code> clones a fresh copy into the layout; an old clone such as
+    <code>~/my-go-workspace</code> keeps working and can be deleted once its attempts are pushed
+    (<code>katalog resume</code> brings any attempt back into the layout).</li>
+  <li>Optional: <code>katalog layout adopt &lt;old dir&gt;</code> moving <code>attempts/*</code>,
+    <code>katas/*</code> and the clone into the layout (Open 5).</li>
+</ul>
+
+<h3>10. Relationship to other work</h3>
+<ol>
+  <li><strong><code>cli-device-login</code></strong> (staged in the owner's checkout): prerequisite. The
+    guided setup uses the one device login; no browser-callback path to design around.</li>
+  <li><strong><code>cli-self-update</code></strong> (draft change): independent, lands first or in
+    parallel. Signed manifests and <code>katalog update</code> are the "signed builds" part of the parked
+    cli-distribution idea; <code>install.sh</code> stays trust-on-first-use as its Decision 14 says.
+    Both touch the workspaces "Core template set" requirement: whichever archives second rebases its delta.</li>
+  <li><strong>Separate dev and prod CLIs</strong> (parked idea, not found in the repository; reconstructed
+    from the brief): today both instances' installers write <code>~/.local/bin/katalog</code>, so installing
+    from the dev stack replaces the production CLI, and with <code>cli-self-update</code> a dev build
+    trusts only dev keys. Proposed: dev builds (build tag <code>katalogdev</code>) install as
+    <code>katalog-dev</code>, and the git helper for the dev origin names <code>katalog-dev</code>;
+    credentials and config are shared (they are keyed by instance). Best folded into
+    <code>cli-self-update</code>, which introduces the build tag (Open 9).</li>
+  <li><strong>Installer runs the login</strong> (parked idea): carried by § 7, through
+    <code>katalog setup</code>, not by the shell script itself (it never handles tokens).</li>
+</ol>
+
+<h3>Rejected</h3>
+<ul class="rejected">
+  <li>A new command <code>katalog onboard</code> next to <code>setup</code>: two overlapping commands with
+    the same steps. <code>setup</code> already promises "log in, configure git, clone, each step only if
+    needed"; it grows the questions.</li>
+  <li>Attempts inside each workspace (today): duplicates clones across workspaces and contradicts
+    <code>&lt;host&gt;/&lt;me&gt;/katas</code> outside workspaces.</li>
+  <li>Absolute paths instead of symlinks: the generated <code>AGENTS.md</code> would need the local base,
+    which the server does not know.</li>
+  <li>Launch commands from agent definitions on the server: remote code execution by the instance.</li>
+  <li>Writing Claude Code's folder trust into <code>~/.claude.json</code>: an internal, concurrently
+    rewritten file; and it bypasses the harness's own safety question.</li>
+  <li>Installing the harness for the learner: another vendor's installer, Node toolchains; the CLI shows
+    the line instead.</li>
+  <li>Granting language tooling by kata manifest: content is not permission.</li>
+</ul>
+
+<div class="open">
+<h2>Open</h2>
+<ol>
+  <li><code>setup</code> grows the questions (recommended) vs a separate <code>onboard</code> command.</li>
+  <li>Default base <code>~/Katalog</code> (recommended) vs <code>~/Documents/Katalog</code> vs
+    <code>~/Documents</code>.</li>
+  <li>Host dir: drop <code>www.</code> (recommended, <code>ktlg.dev</code>) or the host verbatim
+    (<code>www.ktlg.dev</code>).</li>
+  <li><code>katalog kata clone &lt;owner&gt;/&lt;kata&gt;</code> into <code>&lt;host&gt;/&lt;owner&gt;/katas/</code>
+    now, or only reserve the path (recommended: reserve).</li>
+  <li><code>katalog layout adopt</code> for old workspaces, or a documented <code>mv</code> (recommended:
+    documented, few users so far).</li>
+  <li>Claude Code's folder trust dialog: accept the one prompt (recommended) or write
+    <code>~/.claude.json</code>.</li>
+  <li>The permission list: include <code>git commit</code> and <code>git push origin main</code>
+    (recommended, the skills commit and push) or read-only git only.</li>
+  <li>First message to the harness: yes, fixed text (recommended) or start it empty.</li>
+  <li><code>katalog-dev</code> as a separate binary for dev builds, folded into
+    <code>cli-self-update</code> (recommended) or its own change.</li>
+  <li>Daily command name: <code>katalog work</code> (recommended) vs <code>katalog code</code> /
+    <code>katalog go</code>.</li>
+</ol>
+</div>
+</main>
+</body>
+</html>
