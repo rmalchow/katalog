@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/ai/tidy"
@@ -162,7 +163,8 @@ func optPath(p *string) *string {
 // evidence beyond 5 per check dropped; recommendations naming an unknown objective or without a hint
 // dropped, an unknown priority medium, an unreadable path or lines null, beyond 8 the lowest
 // priorities dropped; flag notes shortened, beyond 10 flags injection flags kept first; confidence
-// lower-cased, unknown low; an empty summary derived from the checks and comments. Objectives, check
+// lower-cased, unknown low; hints and summary sentences that send the learner to a questionnaire
+// dropped (review-sees-files Decision 3); an empty summary derived from the checks and comments. Objectives, check
 // indices, reasoning and evidence paths are left for Validate to judge.
 func NormalizeAnswer(a Answer, objectives []Objective) Answer {
 	known := map[string]bool{}
@@ -210,7 +212,7 @@ func NormalizeAnswer(a Answer, objectives []Objective) Answer {
 	for _, r := range a.Recommendations {
 		r.Objective = strings.TrimSpace(r.Objective)
 		r.Hint = text(r.Hint, maxHint)
-		if !known[r.Objective] || r.Hint == "" {
+		if !known[r.Objective] || r.Hint == "" || sendsToQuestionnaire(r.Hint, r.Path) {
 			continue
 		}
 		r.Priority = strings.ToLower(strings.TrimSpace(r.Priority))
@@ -238,7 +240,7 @@ func NormalizeAnswer(a Answer, objectives []Objective) Answer {
 		})
 		out.Flags = out.Flags[:maxFlags]
 	}
-	out.Summary = text(a.Summary, maxSummary)
+	out.Summary = dropQuestionnaireSentences(text(a.Summary, maxSummary))
 	if out.Summary == "" {
 		s := fmt.Sprintf("%d of %d checks are marked as satisfied.", satisfied, total)
 		if len(comments) > 0 {
@@ -247,6 +249,55 @@ func NormalizeAnswer(a Answer, objectives []Objective) Answer {
 		out.Summary = tidy.Shorten(s, maxSummary)
 	}
 	return out
+}
+
+// sendsToQuestionnaire reports whether a hint points the learner at a questionnaire, which the
+// reviewer never sees, without naming the answer file under answers/ where its answers land
+// (review-sees-files Decision 3).
+func sendsToQuestionnaire(hint string, path *string) bool {
+	if !strings.Contains(strings.ToLower(hint), "questionnaire") {
+		return false
+	}
+	return !strings.Contains(hint, "answers/") && (path == nil || !strings.HasPrefix(*path, "answers/"))
+}
+
+// dropQuestionnaireSentences removes the sentences of s that send the learner to a questionnaire.
+// A sentence ends at '.', '!' or '?' followed by white space, or at a line break; the white space after
+// a kept sentence is kept, so line breaks and lists survive.
+func dropQuestionnaireSentences(s string) string {
+	if !strings.Contains(strings.ToLower(s), "questionnaire") {
+		return s
+	}
+	var b strings.Builder
+	rs := []rune(s)
+	start := 0
+	flush := func(end int) {
+		// end is the index after the sentence's trailing white space.
+		seg := string(rs[start:end])
+		if !sendsToQuestionnaire(seg, nil) {
+			b.WriteString(seg)
+		}
+		start = end
+	}
+	for i := 0; i < len(rs); i++ {
+		boundary := rs[i] == '\n' || (strings.ContainsRune(".!?", rs[i]) && i+1 < len(rs) && unicode.IsSpace(rs[i+1]))
+		if !boundary {
+			continue
+		}
+		j := i + 1
+		for j < len(rs) && unicode.IsSpace(rs[j]) && rs[j] != '\n' {
+			j++
+		}
+		if rs[i] != '\n' && j < len(rs) && rs[j] == '\n' {
+			j++
+		}
+		flush(j)
+		i = j - 1
+	}
+	if start < len(rs) {
+		flush(len(rs))
+	}
+	return strings.TrimSpace(b.String())
 }
 
 // Validate returns the violations of raw that the server cannot normalise, for the version's

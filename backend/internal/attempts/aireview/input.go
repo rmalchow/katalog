@@ -548,7 +548,7 @@ func (b *builder) volatileText(changed, deleted []string, stats map[string]FileD
 		fmt.Fprintf(&sb, "\n## Diff against %s\n%s\n", m.Version, diffBlock)
 	}
 	if commitsBlock != "" {
-		fmt.Fprintf(&sb, "\n## Commits from %s to submission %d (oldest first; times and subjects are the learner's)\n%s\n",
+		fmt.Fprintf(&sb, "\n## Commits from %s to submission %d (oldest first; subject lines only; times and subjects are the learner's)\n%s\n",
 			m.Version, m.SubmissionNumber, commitsBlock)
 	}
 	if previous != "" && m.Previous != nil {

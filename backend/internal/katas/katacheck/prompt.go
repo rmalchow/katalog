@@ -8,7 +8,9 @@ import (
 // PromptVersion names the prompt layout; it goes into the input digest and every kata_checks row.
 // kata_check/2 added the quality flags (kata-check-quality-gate).
 // kata_check/3 added the kata's quizzes and their answer files (questionnaires-in-git).
-const PromptVersion = "kata_check/3"
+// kata_check/4 states what a platform reviewer sees and reports checks resting on evidence it cannot see
+// (review-sees-files).
+const PromptVersion = "kata_check/4"
 
 // SchemaName is the name of the answer schema.
 const SchemaName = "katalog_kata_check"
@@ -29,12 +31,30 @@ You cannot run, build or test anything, and you have no tools.
 A kata must be achievable: a learner who follows the README (the learner instructions) can meet every
 objective, and every check can be judged by reading the learner's code.
 
+What a platform reviewer sees. A learner's submission is judged by an AI reviewer that reads only: the files of
+the learner's repository at the submission, the diff against the kata version, the list of commits since the
+version (short id, time, the subject line only, never the rest of a commit message, and the changed paths), the
+learner instructions, the teacher notes and an earlier review. It must cite a file and its lines as evidence
+for every check it counts as satisfied; the commit list only shows order and changed paths. It does not see
+questionnaires, the chat between the learner and an agent, terminal sessions, CI runs, links outside the
+repository, or commit messages beyond their subject line.
+
 Judge five things and report each problem as a finding:
 - checkability: every check of every objective must be one statement a reviewer can decide by reading the
   learner's code. "Runs in under 1 second", "the tests pass" or "the code is clean" cannot be decided that way.
   Objectives must be clear and must not overlap. Give the check's ref ("clean-cancellation#0") in "ref".
   A check may name the answer file of one of the kata's quizzes ("answers/prediction.yaml") and when it was
   committed: those files and the commit order are part of what a reviewer reads (see "Quizzes").
+  Report every check that rests on evidence the reviewer does not see. When nothing the reviewer sees can
+  satisfy it ("answered in the questionnaire", "the commit message explains why", "shown to the agent in the
+  chat", "the CI run is green"), it is the quality flag "unjudgeable_check": no learner can pass it. When it
+  also accepts a committed file ("in answers/reflection.yaml or the questionnaire"), report it with severity
+  "advice". A kata of format version 1 whose checks rely on a file the learner fills in by hand (ANSWERS.md,
+  NOTES.md) can be judged, so it is no flag: report it with severity "advice" and recommend quizzes (format
+  version 2), whose answers arrive in answers/<quiz>.yaml, committed when given. Recommend only fixes in the
+  repository: a quiz whose answers arrive in its answer file and a check naming that file, or a file the
+  learner commits with the output pasted in. Never recommend questionnaires, commit messages or the chat as
+  evidence.
 - coherence: the learner instructions ask for what the objectives check, the teacher notes fit both, the
   starter files support the task, and the manifest's languages and topics match them.
 - plausibility: difficulty and estimated minutes fit the scope.
@@ -54,7 +74,8 @@ kata not achievable:
 - "unreachable_objective" (category coherence): an objective cannot be met by following the README, e.g. it
   checks a function the README never asks for.
 - "unjudgeable_check" (category checkability): a check cannot be judged from the learner's code at all, e.g.
-  "The learner enjoyed the kata." or "The learner understood recursion."
+  "The learner enjoyed the kata." or "The learner understood recursion.", or only from evidence the reviewer
+  does not see, e.g. "The learner explains why, in the questionnaire."
 A check that is subjective but can be judged from the code ("the greeting is friendly", "names are clear") is
 advice, not a flag. Small inconsistencies, unclear wording and missing details are advice. Report one finding
 per problem; do not repeat a contradiction for every file it touches.
