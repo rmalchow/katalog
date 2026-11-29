@@ -1,27 +1,23 @@
 ## ADDED Requirements
 
 ### Requirement: Breadcrumbs of personal pages
-A page that shows something a user owns below their profile SHALL carry a breadcrumb that starts with `@` and the user's handle, linking to the profile, and follows what contains what: profile, workspace, attempt, questionnaire. A workspace SHALL appear as `Workspaces` followed by its name; an attempt as the kata's name followed by the attempt page's heading, below its workspace when it has one and the viewer is its learner, otherwise below `Attempts`; a questionnaire as its title, below its attempt or its workspace, otherwise below `Questionnaires`. A crumb SHALL link to its page only when the viewer may open that page, and the last crumb, the page itself, SHALL NOT be a link. The breadcrumb row SHALL stay one line, shortening crumbs rather than scrolling the page sideways.
+A page that shows something a user owns below their profile SHALL carry a breadcrumb that starts with `@` and the user's handle, linking to the profile, and follows what contains what: profile, workspace, attempt, questionnaire. A workspace SHALL appear as `Workspaces` followed by its name; an attempt as one crumb with its kata's name, below its workspace when it has one and the viewer is its learner, otherwise below `Attempts`; a questionnaire as its title, below its attempt or its workspace, otherwise below `Questionnaires`. A crumb SHALL link to its page only when the viewer may open that page, and the last crumb, the page itself, SHALL NOT be a link. The breadcrumb row SHALL stay one line, shortening crumbs rather than scrolling the page sideways.
 
 #### Scenario: Attempt in a workspace
 - **WHEN** `bob` opens his attempt at `katalog/go-worker-pool` that is linked to his workspace `go-practice`
-- **THEN** the breadcrumb reads `@bob / Workspaces / go-practice / go-worker-pool / Your attempt`, linking to `/bob`, `/bob/workspaces`, `/bob/workspaces/<id>` and `/katas/katalog/go-worker-pool`
+- **THEN** the breadcrumb reads `@bob / Workspaces / go-practice / go-worker-pool`, linking to `/bob`, `/bob/workspaces` and `/bob/workspaces/<id>`
 
 #### Scenario: Attempt without a workspace
 - **WHEN** `bob` opens his attempt at `katalog/go-worker-pool` that has no workspace
-- **THEN** the breadcrumb reads `@bob / Attempts / go-worker-pool / Your attempt`, with `Attempts` linking to `/bob/attempts`
+- **THEN** the breadcrumb reads `@bob / Attempts / go-worker-pool`, with `Attempts` linking to `/bob/attempts`
 
 #### Scenario: Someone else's attempt
 - **WHEN** `alice`, the kata's owner, opens that attempt of `bob`'s, linked to his workspace or not
-- **THEN** the breadcrumb reads `@bob / Attempts / go-worker-pool / Attempt by @bob`, with `Attempts` not a link and no workspace named
-
-#### Scenario: Private kata
-- **WHEN** `bob` opens his attempt at a kata its author has made private
-- **THEN** the kata's crumb is not a link
+- **THEN** the breadcrumb reads `@bob / Attempts / go-worker-pool`, with `Attempts` not a link and no workspace named
 
 #### Scenario: Questionnaire of an attempt
 - **WHEN** `bob` opens the kata quiz `Prediction` of that attempt in `go-practice`
-- **THEN** the breadcrumb reads `@bob / Workspaces / go-practice / go-worker-pool / Your attempt / Prediction`, with `Your attempt` linking to the attempt page
+- **THEN** the breadcrumb reads `@bob / Workspaces / go-practice / go-worker-pool / Prediction`, with `go-worker-pool` linking to the attempt page
 
 #### Scenario: Questionnaire of a workspace
 - **WHEN** `bob` opens the questionnaire `Go maps: where am I?` linked to his workspace `go-practice`

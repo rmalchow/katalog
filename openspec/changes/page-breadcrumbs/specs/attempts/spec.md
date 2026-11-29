@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Attempt workspace
-An attempt MAY be linked to one workspace of its learner, the one it is worked in. `POST /api/v1/attempts` SHALL accept an optional `workspace` as `<owner>/<name>`, and `PUT /api/v1/attempts/{id}/workspace` with `{"workspace":"<owner>/<name>"}` SHALL set or replace the link of the caller's own attempt; for another user's attempt it SHALL answer status 404 with code `not_found`. A workspace that does not exist or is not the caller's SHALL be refused with status 400 and code `unknown_workspace`, and a refused start SHALL create nothing. Every read of an attempt SHALL carry `workspace`, the workspace's current `<owner>/<name>`, and `workspaceId`, both null without a link and null for every reader other than the learner. Deleting the workspace SHALL remove the link.
+An attempt MAY be linked to one workspace of its learner, the one it is worked in. `POST /api/v1/attempts` SHALL accept an optional `workspace` as `<owner>/<name>`, and `PUT /api/v1/attempts/{id}/workspace` with `{"workspace":"<owner>/<name>"}` SHALL set or replace the link of the caller's own attempt; for another user's attempt it SHALL answer status 403 with code `forbidden`, as abandoning does. A workspace that does not exist or is not the caller's SHALL be refused with status 400 and code `unknown_workspace`, and a refused start SHALL create nothing. Every read of an attempt SHALL carry `workspace`, the workspace's current `<owner>/<name>`, and `workspaceId`, both null without a link and null for every reader other than the learner. Deleting the workspace SHALL remove the link.
 
 #### Scenario: Started in a workspace
 - **WHEN** `bob` posts `{"kata":"katalog/go-worker-pool","workspace":"bob/go-practice"}`

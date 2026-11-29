@@ -31,9 +31,9 @@ Two facts the server does not know yet stand in the way:
 
 - **Breadcrumbs of personal pages** (web app): every page beneath a learner's profile follows the
   containment profile → workspace → attempt → questionnaire, starting with `@bob`:
-  - attempt worked in a workspace: `@bob / Workspaces / go-practice / go-worker-pool / Your attempt`;
-  - attempt without a workspace (older ones, started on the web): `@bob / Attempts / go-worker-pool / Your attempt`;
-  - someone else viewing it (kata author, reviewer): `@bob / Attempts / go-worker-pool / Attempt by @bob`,
+  - attempt worked in a workspace: `@bob / Workspaces / go-practice / go-worker-pool` (the attempt is one crumb, named after its kata);
+  - attempt without a workspace (older ones, started on the web): `@bob / Attempts / go-worker-pool`;
+  - someone else viewing it (kata author, reviewer): `@bob / Attempts / go-worker-pool`,
     never naming bob's private workspace, and `Attempts` not linked (that tab is bob's own);
   - questionnaire: its attempt's or workspace's trail plus its title, otherwise `@bob / Questionnaires / <title>`;
   - workspace page and new-workspace page: `@bob / Workspaces / go-practice`, `@bob / Workspaces / New workspace`.

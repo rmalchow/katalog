@@ -62,15 +62,18 @@ a `link` except the last, which names the page itself. Who sets what:
 the kata, `go-worker-pool-1` bob's attempt at it. A crumb in *italics* is plain text; every other crumb
 but the last is a link (target in brackets).
 
+The owner fixed the pattern (`|` in his message only marked the crumb boundaries; the kit's `/` stays):
+`<profile> / Workspaces / <workspace> / <attempt>`, `… / <workspace> / <questionnaire>` for an ad-hoc one,
+`… / <workspace> / <attempt> / <questionnaire>` for a kata quiz.
+
 | Page | Viewer | Before | After |
 |---|---|---|---|
-| `/attempts/<id>`, worked in `go-practice` | bob | `Attempts / go-worker-pool-1` | `@bob` [/bob] `/ Workspaces` [/bob/workspaces] `/ go-practice` [/bob/workspaces/<ws id>] `/ go-worker-pool` [/katas/katalog/go-worker-pool] `/ Your attempt` |
-| `/attempts/<id>`, no workspace link | bob | `Attempts / go-worker-pool-1` | `@bob` [/bob] `/ Attempts` [/bob/attempts] `/ go-worker-pool` [kata page] `/ Your attempt` |
-| `/attempts/<id>` (either) | alice | `Attempts / go-worker-pool-1` | `@bob` [/bob] `/ `*`Attempts`*` / go-worker-pool` [kata page] `/ Attempt by @bob` |
-| `/attempts/<id>` at a kata its author made private | bob | — | as above, `go-worker-pool` plain text |
+| `/attempts/<id>`, worked in `go-practice` | bob | `Attempts / go-worker-pool-1` | `@bob` [/bob] `/ Workspaces` [/bob/workspaces] `/ go-practice` [/bob/workspaces/<ws id>] `/ go-worker-pool` |
+| `/attempts/<id>`, no workspace link | bob | `Attempts / go-worker-pool-1` | `@bob` [/bob] `/ Attempts` [/bob/attempts] `/ go-worker-pool` |
+| `/attempts/<id>` (either) | alice | `Attempts / go-worker-pool-1` | `@bob` [/bob] `/ `*`Attempts`*` / go-worker-pool` |
 | `/attempts/<id>` deleted while open | bob | `Attempts / go-worker-pool-1` | the same crumbs as before the deletion |
-| `/q/<id>`, kata quiz or ad-hoc, linked to that attempt | bob | `Questionnaires / Prediction` | `@bob / Workspaces / go-practice / go-worker-pool / Your attempt` [/attempts/<id>] `/ Prediction` |
-| `/q/<id>`, linked to an attempt without a workspace | bob | `Questionnaires / Prediction` | `@bob / Attempts / go-worker-pool / Your attempt / Prediction` |
+| `/q/<id>`, kata quiz or ad-hoc, linked to that attempt | bob | `Questionnaires / Prediction` | `@bob / Workspaces / go-practice / go-worker-pool` [/attempts/<id>] `/ Prediction` |
+| `/q/<id>`, linked to an attempt without a workspace | bob | `Questionnaires / Prediction` | `@bob / Attempts / go-worker-pool` [/attempts/<id>] `/ Prediction` |
 | `/q/<id>`, linked to the workspace `go-practice` | bob | `Questionnaires / Go maps: where am I?` | `@bob / Workspaces / go-practice / Go maps: where am I?` |
 | `/q/<id>`, linked to a kata, or to nothing | bob | `Questionnaires / Reflection` | `@bob / Questionnaires` [/bob/questionnaires] `/ Reflection` |
 | `/bob/workspaces/<id>` | bob | `Profiles / @bob` | `@bob / Workspaces / go-practice` |
@@ -100,26 +103,28 @@ workspace page lives at `/bob/workspaces/<id>`, below the profile's Workspaces t
 address: `@bob / Workspaces / go-practice`. Without the `Workspaces` crumb, `go-practice` would look
 like a sibling of the profile's tabs and there would be no one-click way back to the list.
 
-*Rejected:* `@bob / go-practice / …` (the coordinator's shorter sketch for attempt questionnaires) — it
-breaks the rule "a crumb is a page on the way up" for the list page, and reads differently from the
-workspace page's own trail.
+*Rejected:* `@bob / go-practice / …` without the tab crumb — it breaks the rule "a crumb is a page on
+the way up" for the list page, and reads differently from the workspace page's own trail. The owner
+confirmed the `Workspaces` crumb.
 
-### 3. An attempt is two crumbs: the kata's name, then the page heading
+### 3. An attempt is one crumb, named after its kata
 
-The owner asked for `… > <Kata> > Your Attempt`. The kata crumb says *which* kata (and links to the
-kata page, the most useful target), the last crumb repeats the attempt page's heading: "Your attempt"
-for the learner, "Attempt by @bob" for anyone else. A questionnaire below the attempt keeps both, with
-"Your attempt" linking to `/attempts/<id>`.
+The attempt crumb reads the kata's name (`go-worker-pool`) and links to the attempt page; on the attempt
+page itself it is the last crumb, so it is plain text. The heading below the crumbs still says whose
+attempt it is ("Your attempt", "Attempt by @bob"), as before.
 
-The attempt's repository name `go-worker-pool-1` drops out of the trail; it is still in the resume and
-clone commands on the page and in the browser tab title (`go-worker-pool-1 · bob`).
+The kata's name rather than the attempt's repository name `go-worker-pool-1`: it is what the learner
+recognises. The repository name stays in the resume and clone commands on the page and in the browser tab
+title (`go-worker-pool-1 · bob`). The kata page is one click away in the summary card.
 
 *Rejected:*
-- `@bob's attempt` for other viewers: a handle ending in `s` reads oddly (`@chris's attempt`), and the
-  heading already says "Attempt by @bob"; the last crumb repeats the heading everywhere else too.
-- Linking the kata crumb to `/bob/attempts?q=go-worker-pool` (the Attempts tab filtered): `q` is a word
-  search, not an exact kata, and the tab is own-only, so it could never be a link for alice.
-- One crumb `go-worker-pool-1` for the attempt: the owner asked for the kata and "Your attempt".
+- `… / <kata> / Your attempt` (two crumbs, the owner's first wording, which this change first followed):
+  the owner then fixed the shape to one attempt crumb, `… / <workspace> / <attempt>`. It also made a
+  questionnaire's trail six crumbs long.
+- `Attempts / <kata>` below the workspace: the owner ruled it out; an attempt with a workspace lives in
+  that workspace.
+- Linking the attempt crumb to the kata page: the crumb stands for the attempt, and below it hang the
+  attempt's questionnaires.
 
 ### 4. Where an attempt hangs: its workspace for the learner, `Attempts` otherwise
 
@@ -131,8 +136,8 @@ For anyone but the learner the api never returns the workspace (Decision 6), and
 `@bob / Attempts / …` with `Attempts` as plain text: `/bob/attempts` is bob's own tab, alice would land on
 the not-found page.
 
-*Rejected:* `@bob / go-worker-pool / Attempt by @bob` for other viewers (no `Attempts` at all) — then
-the learner's and the reviewer's trails differ in shape, not just in which crumbs are links.
+*Rejected:* `@bob / go-worker-pool` for other viewers (no `Attempts` at all) — then the learner's and
+the reviewer's trails differ in shape, not just in which crumbs are links.
 
 ### 5. A questionnaire hangs under what holds it, else under the Questionnaires tab
 
@@ -188,7 +193,7 @@ alice's must look like a missing one (the `workspaces` spec's privacy rule). Thi
 - `POST /api/v1/attempts {"kata": "katalog/go-worker-pool", "workspace": "bob/go-practice"}` — at start.
   A bad workspace is refused before the fork, so nothing is created.
 - `PUT /api/v1/attempts/{id}/workspace {"workspace": "bob/go-practice"}` — later, by the learner only
-  (another user's attempt answers `404 not_found`, as for abandon). It replaces a link; the CLI only calls
+  (another user's attempt answers `403 forbidden`, as abandoning does). It replaces a link; the CLI only calls
   it when there is none.
 - Deleting the workspace sets the link to NULL (`ON DELETE SET NULL`); the attempt falls back to the
   `Attempts` trail.
@@ -209,9 +214,8 @@ tool `start_attempt` could not link in one call.
 
 ### 12. Long trails on a phone
 
-`kt-page` draws the crumbs in one line, every crumb but the last at full width. Six crumbs
-(`@bob / Workspaces / go-practice / go-worker-pool / Your attempt / Go maps: where am I?`) do not fit 390
-px. Every crumb may now shrink and ends in an ellipsis, the last one shrinking least, and the row clips
+`kt-page` draws the crumbs in one line, every crumb but the last at full width. Five crumbs
+(`@bob / Workspaces / job-hunt-practice / go-dejava-zero-values / Prediction: what does a nil map print?`) do not fit 390 px. Every crumb may now shrink and ends in an ellipsis, the last one shrinking least, and the row clips
 instead of scrolling the page sideways. The full text stays in the DOM for assistive technology.
 
 *Rejected:* hiding the middle crumbs behind a `…` menu — a new control for a nit.
