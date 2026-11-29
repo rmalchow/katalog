@@ -135,8 +135,8 @@ The cards per configuration:
 
 Details:
 - **Labels in the feature cards** are a `kt-props` list (one column): "When" (reviews only: "On every
-  submission" or "When a learner asks for one", the old parenthesis), "What is sent", "Executed" ("Nothing: …
-  only read, never run", the old one-off sentence now said per feature) and "Retention" (the data policy
+  submission" or "When a learner asks for one", the old parenthesis), "What is sent", "Executed" ("Nothing that is
+  sent is executed: … only read, never run", the old one-off sentence now said per feature) and "Retention" (the data policy
   sentence). The old page had the retention once; it is a property of the provider and applies to each feature,
   so each card states it. Repeating it twice on a page with both features was preferred over a separate
   "Retention" card that a reader of the Kata checks card might miss.

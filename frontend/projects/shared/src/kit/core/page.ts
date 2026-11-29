@@ -13,7 +13,7 @@ export interface Crumb {
  * sections). The crumbs row is always there, one line high, also without crumbs, and the lede row of a page that
  * binds [lede] keeps its height when empty, so nothing jumps; a page that never sets [lede] or [ledePlaceholder]
  * has no lede row. [media] sits in a box of fixed width, so a tile and an avatar put the title at the same place.
- * [tabs] (a kt-subnav) sits between head and body; [aside] comes above the body, or stands beside it when the
+ * [art] (a kt-illustration) stands at the band's right end, after [actions]. [tabs] (a kt-subnav) sits between head and body; [aside] comes above the body, or stands beside it when the
  * shell's `aside` layout gives room for it beyond the content column.
  *
  * Every head is a band of one geometry (page-header-band design.md Decisions 1–3): a 4px strip on top, a 1px
@@ -62,6 +62,7 @@ export interface Crumb {
           <ng-content select="[meta]" />
         </div>
         <div class="actions"><ng-content select="[actions]" /></div>
+        <div class="art"><ng-content select="[art]" /></div>
       </div>
     </header>
     <div class="tabs"><ng-content select="[tabs]" /></div>
@@ -140,6 +141,11 @@ export interface Crumb {
     .lede.placeholder { font-style: italic; }
     .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
     .actions:empty { display: none; }
+    /* [art]: a decorative drawing at the band's end (ai-page-cards design.md Decision 1). It never moves the title,
+       and shrinks with the viewport rather than wrapping onto a row of its own. */
+    .art { flex: none; align-self: center; width: clamp(5rem, 22vw, 9rem); }
+    .art > ::ng-deep * { width: 100%; }
+    .art:empty { display: none; }
     /* A wrapper projected as [actions] (<div actions>…</div>) lays its children out like the slot does. */
     .actions > ::ng-deep [actions] { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
     .body { display: flex; flex-direction: column; gap: var(--section-gap); }

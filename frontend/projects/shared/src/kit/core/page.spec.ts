@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { Avatar } from './avatar';
 import { Badge } from './badge';
 import { Card } from './card';
+import { Illustration } from './illustration';
 import { NotFound } from './not-found';
 import { Page } from './page';
 import { Props } from './props';
@@ -42,6 +43,30 @@ describe('Page', () => {
     fixture.componentRef.setInput('lede', 'Every kata you started');
     await fixture.whenStable();
     expect(el.querySelector('.lede')?.textContent).toBe('Every kata you started');
+  });
+});
+
+@Component({
+  imports: [Page, Illustration],
+  template: `<kt-page heading="AI on this instance"><kt-illustration art name="read" /><p>Body</p></kt-page>`,
+})
+class WithArt {}
+
+describe('Page art', () => {
+  it('puts a projected drawing at the band\'s end, after the title, and nothing on pages without one', async () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+    const fixture = TestBed.createComponent(WithArt);
+    await fixture.whenStable();
+    const el: HTMLElement = fixture.nativeElement;
+    const art = el.querySelector('.head .main > .art');
+    expect(art?.querySelector('kt-illustration[data-name="read"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(art?.previousElementSibling?.classList.contains('actions')).toBe(true);
+    expect(el.querySelector('.body kt-illustration')).toBeNull();
+
+    const plain = TestBed.createComponent(Page);
+    plain.componentRef.setInput('heading', 'x');
+    await plain.whenStable();
+    expect((plain.nativeElement as HTMLElement).querySelector('.art')?.childElementCount).toBe(0);
   });
 });
 
