@@ -80,6 +80,7 @@ func newFixture(t *testing.T) *fixture {
 }
 
 func TestResolve(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	for _, c := range []struct {
 		req         Request
@@ -105,6 +106,7 @@ func TestResolve(t *testing.T) {
 }
 
 func TestResolveRefuses(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	for _, c := range []struct {
 		user *identity.User
@@ -129,6 +131,7 @@ func TestResolveRefuses(t *testing.T) {
 }
 
 func TestShownFollowsPresence(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a, err := f.s.Navigate(t.Context(), f.bob, nil, Request{Target: "dashboard"})
 	if err != nil || a.Shown || a.Tabs != 0 || a.URL != publicURL+"/dashboard" {
@@ -157,6 +160,7 @@ func TestShownFollowsPresence(t *testing.T) {
 }
 
 func TestHandlerRateLimit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	h := http.HandlerFunc(f.s.handle)
 	do := func(body string) int {

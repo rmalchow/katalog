@@ -60,6 +60,7 @@ func (f *fakeNavigateAPI) sent() []map[string]string {
 }
 
 func TestOpenAttemptByNameShown(t *testing.T) {
+	t.Parallel()
 	f := newFakeNavigateAPI(t, 1)
 	env := loggedIn(t, f.URL)
 	env.Browser = func(string) error { t.Error("browser opened although a tab follows"); return nil }
@@ -76,6 +77,7 @@ func TestOpenAttemptByNameShown(t *testing.T) {
 }
 
 func TestOpenDashboardNotShownOpensBrowser(t *testing.T) {
+	t.Parallel()
 	f := newFakeNavigateAPI(t, 0)
 	env := loggedIn(t, f.URL)
 	opened := ""
@@ -93,6 +95,7 @@ func TestOpenDashboardNotShownOpensBrowser(t *testing.T) {
 }
 
 func TestOpenKataTabPrintOnly(t *testing.T) {
+	t.Parallel()
 	f := newFakeNavigateAPI(t, 0)
 	env := loggedIn(t, f.URL)
 	env.Browser = func(string) error { t.Error("browser opened despite --print"); return nil }
@@ -109,6 +112,7 @@ func TestOpenKataTabPrintOnly(t *testing.T) {
 }
 
 func TestOpenUsageErrors(t *testing.T) {
+	t.Parallel()
 	f := newFakeNavigateAPI(t, 0)
 	env := loggedIn(t, f.URL)
 	for _, args := range [][]string{{"open", "settings"}, {"open", "dashboard", "x"}, {"open", "kata"}, {"open", "attempts", "--tab", "files"},
@@ -123,6 +127,7 @@ func TestOpenUsageErrors(t *testing.T) {
 }
 
 func TestQuestionnaireCreateShownInFollowingTab(t *testing.T) {
+	t.Parallel()
 	f := newFakeNavigateAPI(t, 1)
 	env := loggedIn(t, f.URL)
 	env.Stdin = strings.NewReader(`{"title":"t"}`)

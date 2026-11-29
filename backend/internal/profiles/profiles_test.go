@@ -20,6 +20,7 @@ import (
 )
 
 func TestCanSee(t *testing.T) {
+	t.Parallel()
 	id := uuid.New()
 	target := identity.User{Status: identity.StatusActive}
 	target.ID = id
@@ -55,6 +56,7 @@ func TestCanSee(t *testing.T) {
 }
 
 func TestEffective(t *testing.T) {
+	t.Parallel()
 	own := identity.VisibilityPrivate
 	if Effective(identity.User{ProfileVisibility: &own}, identity.VisibilityPublic) != identity.VisibilityPrivate {
 		t.Error("own setting must win")
@@ -134,6 +136,7 @@ func wantStatus(t *testing.T, w *httptest.ResponseRecorder, code int) {
 }
 
 func TestHandler(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, "public")
 	e.user(t, "alice", func(u *identity.User) { u.Tagline = "I like trains" })
 	e.user(t, "sig", vis(identity.VisibilitySignedIn), func(u *identity.User) { u.Tagline = "secret tagline" })
@@ -167,6 +170,7 @@ func TestHandler(t *testing.T) {
 }
 
 func TestInstanceDefaultFollowed(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, "public")
 	e.user(t, "alice")
 	wantStatus(t, e.get(t, "alice", nil), 200)
@@ -215,6 +219,7 @@ func (e *env) kata(t *testing.T, owner, learner *identity.User, name, visibility
 }
 
 func TestStats(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, "public")
 	alice := e.user(t, "alice")
 	bob := e.user(t, "bob")

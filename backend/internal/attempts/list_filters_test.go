@@ -67,6 +67,7 @@ func (f *fixture) listIDs(t *testing.T, u *identity.User, q string) []string {
 }
 
 func TestListFilters(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	// alice/go-worker-pool v1.0.0 ("Worker pool with channels", topic concurrency); v2.0.0 drops it.
 	inProgress := f.startAt(t, f.bob, "alice/go-worker-pool", StatusInProgress).String()
@@ -140,6 +141,7 @@ func (f *fixture) attemptFacets(t *testing.T, u *identity.User, q string) string
 }
 
 func TestAttemptFacets(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	for range 3 {
 		f.startAt(t, f.bob, "alice/go-worker-pool", StatusInProgress)

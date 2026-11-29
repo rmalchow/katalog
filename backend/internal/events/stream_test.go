@@ -153,6 +153,7 @@ func errorCode(t *testing.T, resp *http.Response, status int) string {
 func idleHub() *Hub { return NewHub("", slog.New(slog.DiscardHandler)) }
 
 func TestStreamOpensAndCarriesEvents(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	h, _ := startHub(t, gdb)
 	srv, _ := newStreamServer(t, h, time.Hour)
@@ -179,6 +180,7 @@ func TestStreamOpensAndCarriesEvents(t *testing.T) {
 }
 
 func TestStreamAnonymous(t *testing.T) {
+	t.Parallel()
 	srv, _ := newStreamServer(t, idleHub(), time.Hour)
 	if code := errorCode(t, get(t, srv, uuid.Nil, uuid.Nil), http.StatusUnauthorized); code != "unauthorized" {
 		t.Fatalf("code %q", code)
@@ -186,6 +188,7 @@ func TestStreamAnonymous(t *testing.T) {
 }
 
 func TestStreamSeventeenth(t *testing.T) {
+	t.Parallel()
 	srv, _ := newStreamServer(t, idleHub(), time.Hour)
 	bob := uuid.New()
 	var first *stream
@@ -218,6 +221,7 @@ func TestStreamSeventeenth(t *testing.T) {
 }
 
 func TestStreamPingAndSessionCheck(t *testing.T) {
+	t.Parallel()
 	srv, f := newStreamServer(t, idleHub(), 20*time.Millisecond)
 	session := uuid.New()
 	s := open(t, srv, uuid.New(), session)
@@ -243,6 +247,7 @@ func TestStreamPingAndSessionCheck(t *testing.T) {
 }
 
 func TestStreamSessionEndedOnlyForDeadSession(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	h, _ := startHub(t, gdb)
 	srv, f := newStreamServer(t, h, time.Hour)
@@ -266,6 +271,7 @@ func TestStreamSessionEndedOnlyForDeadSession(t *testing.T) {
 }
 
 func TestStreamResyncSendsHelloAgain(t *testing.T) {
+	t.Parallel()
 	h := idleHub()
 	srv, _ := newStreamServer(t, h, time.Hour)
 	s := open(t, srv, uuid.New(), uuid.New())
@@ -278,6 +284,7 @@ func TestStreamResyncSendsHelloAgain(t *testing.T) {
 }
 
 func TestStreamEndsOnShutdown(t *testing.T) {
+	t.Parallel()
 	h := idleHub()
 	srv, _ := newStreamServer(t, h, time.Hour)
 	s := open(t, srv, uuid.New(), uuid.New())

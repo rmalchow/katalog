@@ -9,6 +9,7 @@ import (
 // A reuse names its original; the original names the versions that reused it; categories are shown
 // by their human names (held-acknowledge Decisions 4 and 7).
 func TestKataCheckReuseNotes(t *testing.T) {
+	t.Parallel()
 	tag := "v1.0.0"
 	v := kataCheckView{Outcome: ptrTo("flagged")}
 	v.Target.Type, v.Target.Version, v.Target.Commit = "version", &tag, "02e5d46000000000000000000000000000000000"

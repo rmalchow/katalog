@@ -57,6 +57,7 @@ func redirected(t *testing.T, rec *httptest.ResponseRecorder) url.Values {
 }
 
 func TestAuthorizeErrorPage(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	createClient(t, s, "app")
 	u := createUser(t, s, "ruben")
@@ -73,6 +74,7 @@ func TestAuthorizeErrorPage(t *testing.T) {
 }
 
 func TestAuthorizeRedirectErrors(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	createClient(t, s, "app")
 	u := createUser(t, s, "ruben")
@@ -95,6 +97,7 @@ func TestAuthorizeRedirectErrors(t *testing.T) {
 }
 
 func TestAuthorizeSignInPage(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	s.Cfg.Providers = []Provider{{ID: "dex", Name: "Dex (dev)"}}
 	createClient(t, s, "app")
@@ -131,6 +134,7 @@ func TestAuthorizeSignInPage(t *testing.T) {
 }
 
 func TestAuthorizeConsentPage(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	createClient(t, s, "app")
 	u := createUser(t, s, "ruben")
@@ -186,6 +190,7 @@ func TestAuthorizeConsentPage(t *testing.T) {
 }
 
 func TestRedirectTarget(t *testing.T) {
+	t.Parallel()
 	for raw, want := range map[string][2]string{
 		"http://127.0.0.1:61489/callback":              {"127.0.0.1:61489", "an app on this computer"},
 		"http://localhost:61489/callback":              {"localhost:61489", "an app on this computer"},
@@ -200,6 +205,7 @@ func TestRedirectTarget(t *testing.T) {
 }
 
 func TestAuthorizeDecision(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	c := createClient(t, s, "app")
 	u := createUser(t, s, "ruben")
@@ -224,6 +230,7 @@ func TestAuthorizeDecision(t *testing.T) {
 }
 
 func TestAssets(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /oauth/assets/{file}", s.Assets)

@@ -59,6 +59,7 @@ func ftIDs(hits []hit, _ int, err error) ([]uuid.UUID, error) {
 func ftSorted(s []string) []string { s = slices.Clone(s); slices.Sort(s); return s }
 
 func TestFullTextWorkedExample(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	ids := workedExample(t, gdb)
 	ctx := t.Context()
@@ -173,6 +174,7 @@ func TestFullTextWorkedExample(t *testing.T) {
 }
 
 func TestFullTextTitleOutranksReadme(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	// Inserted title kata first, so k.id DESC alone would put the README kata first.
 	title, _ := insertKata(t, gdb, fixture{Owner: "ann", Name: "title", Title: "Python decorators",

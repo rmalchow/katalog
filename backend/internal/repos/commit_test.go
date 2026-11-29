@@ -13,6 +13,7 @@ import (
 )
 
 func TestCommit(t *testing.T) {
+	t.Parallel()
 	id := uuid.New()
 	var gotPath, gotAuth, gotBody string
 	status, resp := http.StatusCreated, `{"ref":"refs/heads/main","commit":"a11ce","parent":null,"created":true}`

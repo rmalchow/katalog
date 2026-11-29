@@ -16,6 +16,7 @@ func ids(n int) []uuid.UUID { // ascending ids: higher index = "newer"
 }
 
 func TestFuseWorkedExample(t *testing.T) {
+	t.Parallel()
 	k := ids(5)
 	pyth, gen, pool, rust, asyncio := k[0], k[1], k[2], k[3], k[4]
 	ft := []uuid.UUID{pyth, gen, pool, rust}
@@ -45,6 +46,7 @@ func TestFuseWorkedExample(t *testing.T) {
 }
 
 func TestFuseEdges(t *testing.T) {
+	t.Parallel()
 	k := ids(3)
 	one := fuse(positions(k), nil)
 	for i, r := range one {
@@ -62,6 +64,7 @@ func TestFuseEdges(t *testing.T) {
 }
 
 func TestFuseRanksWithGaps(t *testing.T) {
+	t.Parallel()
 	k := ids(3)
 	// Full text: top 1 fetched, plus a semantic candidate's exact rank 40.
 	got := fuse([]hit{{k[0], 1}, {k[1], 40}}, []hit{{k[2], 1}, {k[1], 2}})
@@ -84,6 +87,7 @@ func TestFuseRanksWithGaps(t *testing.T) {
 // Design Decision 4's worked example: full-text top n plus the semantic ids' exact ranks, fused and
 // sliced per page, gives the same sequence as one unpaged fusion.
 func TestFusePagesAreSlices(t *testing.T) {
+	t.Parallel()
 	k := ids(5) // insertion order of the worked example: higher = newer
 	pyth, pool, gen, rust, asyncio := k[0], k[1], k[2], k[3], k[4]
 	ftAll := []hit{{pool, 1}, {asyncio, 2}, {rust, 3}}

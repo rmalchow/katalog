@@ -72,6 +72,7 @@ func gateCode(err error) string {
 // A repaired review is two rows: review/invalid priced from the price table, then repair/ok with the
 // provider's cost; the job sums both with the weaker source.
 func TestLedgerRowsPerCallWithRepair(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, f := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -112,6 +113,7 @@ func TestLedgerRowsPerCallWithRepair(t *testing.T) {
 
 // The call limit counts every call of the job over all its tries: 2 earlier calls + 1 now = 3.
 func TestGateCallLimitAcrossTries(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, f := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -131,6 +133,7 @@ func TestGateCallLimitAcrossTries(t *testing.T) {
 
 // Both caps reached: the daily one is named; without it the monthly one; Test connection is exempt.
 func TestGateBudgetDailyBeforeMonthly(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -156,6 +159,7 @@ func TestGateBudgetDailyBeforeMonthly(t *testing.T) {
 
 // Two gates on one database share the rate window: the second waits until the first call leaves it.
 func TestGateRateWindowSharedByTwoGates(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -190,6 +194,7 @@ func TestGateRateWindowSharedByTwoGates(t *testing.T) {
 
 // A job claimed again by another process (tries changed) is lost for the first one.
 func TestGateJobLost(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -206,6 +211,7 @@ func TestGateJobLost(t *testing.T) {
 
 // Passing the gate extends the lease.
 func TestGateExtendsLease(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -224,6 +230,7 @@ func TestGateExtendsLease(t *testing.T) {
 
 // reap ends calls left without an end by a stopped process.
 func TestReapEndsAbandonedCalls(t *testing.T) {
+	t.Parallel()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	id := uuid.New()
 	s.DB.Exec(`INSERT INTO ai_calls (id, job_kind, task, attempt, model, started_at)
@@ -256,6 +263,7 @@ func TestReapEndsAbandonedCalls(t *testing.T) {
 
 // Test connection is never refused for the budget and its calls are recorded.
 func TestTestConnectionExemptFromBudget(t *testing.T) {
+	t.Parallel()
 	s, f := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
 	configure(t, s, admin, `,"budget":{"dailyUsd":0.01}`)
@@ -276,6 +284,7 @@ func TestTestConnectionExemptFromBudget(t *testing.T) {
 
 // Test connection at a full rate window reports ai_rate_limited as the model's result.
 func TestTestConnectionRateLimited(t *testing.T) {
+	t.Parallel()
 	s, f := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
 	configure(t, s, admin, `,"limits":{"callsPerMinute":1}`)

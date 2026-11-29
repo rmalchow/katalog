@@ -5,14 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
+	"gitlab.rand0m.me/share/katalog/backend/internal/db/dbtest"
 	"gitlab.rand0m.me/share/katalog/backend/internal/events"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/config"
@@ -62,6 +63,7 @@ func create(t *testing.T, s *Service, u *identity.User, name string) *View {
 }
 
 func TestWorkspaceCreate(t *testing.T) {
+	t.Parallel()
 	s, f, alice := newWorkspaceEnv(t)
 	v := create(t, s, alice, "my-go-workspace")
 
@@ -99,6 +101,7 @@ func TestWorkspaceCreate(t *testing.T) {
 }
 
 func TestWorkspaceCreateRejects(t *testing.T) {
+	t.Parallel()
 	s, f, alice := newWorkspaceEnv(t)
 	ctx := t.Context()
 	for _, tc := range []struct {
@@ -138,6 +141,7 @@ func TestWorkspaceCreateRejects(t *testing.T) {
 }
 
 func TestWorkspaceGenerationFailure(t *testing.T) {
+	t.Parallel()
 	s, f, alice := newWorkspaceEnv(t)
 	f.err = repos.ErrGitUnavailable
 	if _, err := s.Create(t.Context(), alice, "ws", "socratic-questioner", "claude-code", ""); !errors.Is(err, repos.ErrGitUnavailable) {
@@ -163,6 +167,7 @@ func TestWorkspaceGenerationFailure(t *testing.T) {
 }
 
 func TestWorkspaceRegenerate(t *testing.T) {
+	t.Parallel()
 	s, f, alice := newWorkspaceEnv(t)
 	ctx := t.Context()
 	v := create(t, s, alice, "ws")
@@ -211,6 +216,7 @@ func TestWorkspaceRegenerate(t *testing.T) {
 }
 
 func TestWorkspaceOutdated(t *testing.T) {
+	t.Parallel()
 	s, _, alice := newWorkspaceEnv(t)
 	ctx := t.Context()
 	v := create(t, s, alice, "ws")
@@ -258,6 +264,7 @@ func TestWorkspaceOutdatedByTemplates(t *testing.T) {
 }
 
 func TestWorkspaceAccess(t *testing.T) {
+	t.Parallel()
 	s, f, alice := newWorkspaceEnv(t)
 	ctx := t.Context()
 	bob := createUser(t, s.DB, "bob", identity.RoleUser)
@@ -287,9 +294,9 @@ func TestWorkspaceAccess(t *testing.T) {
 
 // subscribe starts a hub on the test database with a subscription of user and waits until it listens.
 // The channel is shared by parallel tests: only user's deliveries are asserted.
-func subscribe(t *testing.T, user uuid.UUID) *events.Sub {
+func subscribe(t *testing.T, gdb *gorm.DB, user uuid.UUID) *events.Sub {
 	t.Helper()
-	h := events.NewHub(os.Getenv("KATALOG_TEST_DATABASE_URL"), slog.New(slog.DiscardHandler))
+	h := events.NewHub(dbtest.URL(t, gdb), slog.New(slog.DiscardHandler))
 	sub := h.Subscribe(user)
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
@@ -323,9 +330,10 @@ func wantUpdated(t *testing.T, sub *events.Sub, id uuid.UUID) {
 }
 
 func TestWorkspaceEmitters(t *testing.T) {
+	t.Parallel()
 	s, _, alice := newWorkspaceEnv(t)
 	bob := createUser(t, s.DB, "bob", identity.RoleUser)
-	asub, bsub := subscribe(t, alice.ID), subscribe(t, bob.ID)
+	asub, bsub := subscribe(t, s.DB, alice.ID), subscribe(t, s.DB, bob.ID)
 
 	v := create(t, s, alice, "ws")
 	wantUpdated(t, asub, v.ID)

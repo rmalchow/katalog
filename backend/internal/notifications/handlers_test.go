@@ -37,6 +37,7 @@ type page struct {
 }
 
 func TestReadingAndMarking(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	for range 5 {
 		f.notify(t, "", f.alice)
@@ -112,7 +113,7 @@ func TestReadingAndMarking(t *testing.T) {
 			t.Errorf("mark all %s: %d, want 400", body, c)
 		}
 	}
-	sub := subscribe(t, f.alice)
+	sub := subscribe(t, f.db, f.alice)
 	if f.call(t, f.alice, "PATCH", "/api/v1/me/notifications", `{"read":true}`, &u); u.Unread != 0 {
 		t.Fatalf("mark all: %+v", u)
 	}
@@ -135,6 +136,7 @@ func TestReadingAndMarking(t *testing.T) {
 }
 
 func TestPreferences(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	type pref struct {
 		Type         string

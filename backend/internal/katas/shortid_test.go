@@ -14,6 +14,7 @@ import (
 var shortIDRe = regexp.MustCompile(`^[0-9abcdefghjkmnpqrstvwxyz]{8}$`)
 
 func TestShortIDFormat(t *testing.T) {
+	t.Parallel()
 	seen := map[string]bool{}
 	for range 1000 {
 		id := newShortID()
@@ -95,6 +96,7 @@ func TestShortIDCollisionRedraws(t *testing.T) {
 }
 
 func TestShortIDInResponses(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	want := func(m map[string]any, id string) {
 		t.Helper()
@@ -126,6 +128,7 @@ func TestShortIDInResponses(t *testing.T) {
 }
 
 func TestShortLinks(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	mux := http.NewServeMux()
 	MountShortLinks(mux, e.s, func(h http.Handler) http.Handler { return h })

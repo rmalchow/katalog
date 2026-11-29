@@ -18,6 +18,7 @@ func hasKataRow(t *testing.T, s *Service, r *repos.Repository) bool {
 }
 
 func TestCreateOwnKata(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	u, r := newKata(t, s)
 	if r.Kind != repos.KindKata || r.Visibility != repos.VisibilityPrivate || r.OwnerID == nil || *r.OwnerID != u.ID {
@@ -34,6 +35,7 @@ func TestCreateOwnKata(t *testing.T) {
 }
 
 func TestCreatePlatformKata(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	admin := createUser(t, s.DB, "root", identity.RoleAdmin)
 	r, err := s.Create(t.Context(), admin, "katalog", "intro")
@@ -53,6 +55,7 @@ func TestCreatePlatformKata(t *testing.T) {
 }
 
 func TestCreateDuplicateAndRecovery(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	u, _ := newKata(t, s)
 	if _, err := s.Create(t.Context(), u, "", "go-worker-pool"); !errors.Is(err, repos.ErrExists) {

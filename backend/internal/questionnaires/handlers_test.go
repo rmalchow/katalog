@@ -10,6 +10,7 @@ import (
 const base = "/api/v1/questionnaires"
 
 func TestCreation(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 
 	// Created by an agent through an OAuth client.
@@ -63,6 +64,7 @@ func TestCreation(t *testing.T) {
 }
 
 func TestOpenLimit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	small := `{"title":"T","questions":[{"id":"q","type":"text","prompt":"?"}]}`
 	var first string
@@ -89,6 +91,7 @@ func TestOpenLimit(t *testing.T) {
 }
 
 func TestOwnership(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.create(t, f.bob, claudeCode, "")
 	for _, u := range []string{"alice", "admin"} {
@@ -122,6 +125,7 @@ func TestOwnership(t *testing.T) {
 }
 
 func TestLifecycle(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 
 	// Agent cancels; a later draft is closed; cancel repeated answers it unchanged.
@@ -168,6 +172,7 @@ func TestLifecycle(t *testing.T) {
 }
 
 func TestAnswering(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.create(t, f.bob, claudeCode, "")
 
@@ -221,6 +226,7 @@ func TestAnswering(t *testing.T) {
 }
 
 func TestAnswersWithheldFromTokens(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.create(t, f.bob, claudeCode, "")
 	f.answer(t, f.bob, id, "goroutines", "2")
@@ -269,6 +275,7 @@ func TestAnswersWithheldFromTokens(t *testing.T) {
 }
 
 func TestListing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	linked := f.create(t, f.bob, claudeCode, `"attempt":"`+f.bobAttempt.String()+`"`)
 	open := f.create(t, f.bob, claudeCode, "")
@@ -314,6 +321,7 @@ func TestListing(t *testing.T) {
 }
 
 func TestLinks(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 
 	// Linked to bob's attempt: listed under it, invisible to alice (the kata's author).
@@ -364,6 +372,7 @@ func TestLinks(t *testing.T) {
 }
 
 func TestDelete(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.create(t, f.bob, nil, "")
 	f.answer(t, f.bob, id, "notes", `"n"`)

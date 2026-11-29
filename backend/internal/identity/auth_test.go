@@ -6,13 +6,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"gitlab.rand0m.me/share/katalog/backend/internal/db/dbtest"
 	"gitlab.rand0m.me/share/katalog/backend/internal/events"
 	"gitlab.rand0m.me/share/katalog/backend/internal/instance"
 	"gitlab.rand0m.me/share/katalog/backend/internal/mail/mailtest"
@@ -90,6 +90,7 @@ func loginBody(email, pw string) string {
 }
 
 func TestAuthSignup(t *testing.T) {
+	t.Parallel()
 	s, rec := newTestService(t)
 
 	if code, _ := authPost(s, s.Signup, signupBody("Ruben", "Ruben@Example.org", authPW), nil); code != 202 {
@@ -127,6 +128,7 @@ func TestAuthSignup(t *testing.T) {
 }
 
 func TestAuthSignupEmailTaken(t *testing.T) {
+	t.Parallel()
 	s, rec := newTestService(t)
 	createUser(t, s, "taken@example.org")
 
@@ -143,6 +145,7 @@ func TestAuthSignupEmailTaken(t *testing.T) {
 }
 
 func TestAuthSignupDisabled(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	s.Cfg.BootstrapAdmins = []string{"ops@example.com"}
 	authSettings(t, s, map[string]any{"self_signup": false})
@@ -168,6 +171,7 @@ func TestAuthSignupDisabled(t *testing.T) {
 }
 
 func TestAuthVerify(t *testing.T) {
+	t.Parallel()
 	s, rec := newTestService(t)
 	authPost(s, s.Signup, signupBody("ruben", "ruben@example.org", authPW), nil)
 	_, tok := authLink(t, rec, "ruben@example.org")
@@ -199,6 +203,7 @@ func TestAuthVerify(t *testing.T) {
 }
 
 func TestAuthResendVerification(t *testing.T) {
+	t.Parallel()
 	s, rec := newTestService(t)
 	authPost(s, s.Signup, signupBody("ruben", "ruben@example.org", authPW), nil)
 	_, first := authLink(t, rec, "ruben@example.org")
@@ -232,6 +237,7 @@ func TestAuthResendVerification(t *testing.T) {
 }
 
 func TestAuthLogin(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	createUser(t, s, "ok@example.org", withPassword(authPW))
 	createUser(t, s, "unverified@example.org", withPassword(authPW), unverified)
@@ -272,6 +278,7 @@ func TestAuthLogin(t *testing.T) {
 }
 
 func TestAuthLogout(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	u := createUser(t, s, "ruben@example.org")
 	c := signedInClient(t, s, u)
@@ -289,6 +296,7 @@ func TestAuthLogout(t *testing.T) {
 }
 
 func TestAuthPasswordReset(t *testing.T) {
+	t.Parallel()
 	s, rec := newTestService(t)
 	u := createUser(t, s, "ruben@example.org", withPassword("old password 123"), unverified)
 	createUser(t, s, "pending@example.org", withStatus(StatusPending))
@@ -346,6 +354,7 @@ func TestAuthPasswordReset(t *testing.T) {
 // TestAuthMalloryRuben is the design.md walkthrough: Mallory signs up with Ruben's address but cannot
 // verify; Ruben's later signup gets him a notice, the reset through it makes the account his.
 func TestAuthMalloryRuben(t *testing.T) {
+	t.Parallel()
 	s, rec := newTestService(t)
 	const ruben = "ruben@example.org"
 
@@ -394,11 +403,10 @@ type watcher struct {
 }
 
 // watch starts a hub on the test database, subscribes the users and waits until it listens (it
-// sends each existing subscription a Resync then). LISTEN/NOTIFY channels are per database, so
-// parallel tests share the channel: assert on your own users only.
+// sends each existing subscription a Resync then). Assert on your own users only.
 func watch(t *testing.T, s *Service, users ...uuid.UUID) []*watcher {
 	t.Helper()
-	h := events.NewHub(os.Getenv("KATALOG_TEST_DATABASE_URL"), slog.New(slog.DiscardHandler))
+	h := events.NewHub(dbtest.URL(t, s.DB), slog.New(slog.DiscardHandler))
 	var ws []*watcher
 	for _, u := range users {
 		ws = append(ws, &watcher{t: t, s: s, user: u, sub: h.Subscribe(u)})
@@ -454,6 +462,7 @@ func (w *watcher) none() {
 }
 
 func TestAuthEmitters(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	admin := createUser(t, s, "admin@example.org", withRole(RoleAdmin))
 	other := createUser(t, s, "other@example.org")
@@ -475,6 +484,7 @@ func TestAuthEmitters(t *testing.T) {
 }
 
 func TestAuthResetEmitsSessionEnded(t *testing.T) {
+	t.Parallel()
 	s, rec := newTestService(t)
 	u := createUser(t, s, "ruben@example.org", withPassword("old password 123"))
 	signedInClient(t, s, u)

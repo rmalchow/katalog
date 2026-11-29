@@ -6,6 +6,7 @@ import (
 )
 
 func TestValidHandle(t *testing.T) {
+	t.Parallel()
 	for h, ok := range map[string]bool{
 		"ab": true, "alice": true, "go-channels": true, "a1": true, strings.Repeat("a", 39): true,
 		"a": false, "": false, strings.Repeat("a", 40): false, "-ab": false, "ab-": false,
@@ -21,6 +22,7 @@ func TestValidHandle(t *testing.T) {
 }
 
 func TestDeriveHandle(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in   []string
 		want string

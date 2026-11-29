@@ -198,6 +198,7 @@ func platformAgent(t *testing.T, s *Service, name string) *Agent {
 
 // TestMigration applies 00009 (via dbtest) and round-trips a workspace row.
 func TestMigration(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	u := createUser(t, s.DB, "alice", identity.RoleUser)
 	r, err := s.Repos.Create(t.Context(), u, "ws", repos.KindWorkspace, repos.VisibilityPrivate)

@@ -25,6 +25,7 @@ func (e *env) list(t *testing.T, u *identity.User, q string) map[string]any {
 }
 
 func TestListOffsetPaging(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for i := range 10 {
 		if _, err := e.s.Create(t.Context(), e.alice, "", fmt.Sprint("extra-", i)); err != nil {
@@ -59,6 +60,7 @@ func TestListOffsetPaging(t *testing.T) {
 }
 
 func TestListWordsOrderAndErrors(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if _, err := e.s.Create(t.Context(), e.alice, "", "rust-lifetimes"); err != nil {
 		t.Fatal(err)
@@ -114,6 +116,7 @@ func TestListWordsOrderAndErrors(t *testing.T) {
 }
 
 func TestListStatementsWithOrder(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var n int
 	count := func(*gorm.DB) { n++ }
@@ -151,6 +154,7 @@ func (e *env) facets(t *testing.T, u *identity.User, q string) map[string]int {
 }
 
 func TestListFacets(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	carol := createUser(t, e.s.DB, "carol", identity.RoleUser)
 	if _, err := e.s.Create(t.Context(), carol, "", "rust-lifetimes"); err != nil {

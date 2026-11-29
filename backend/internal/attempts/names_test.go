@@ -6,6 +6,7 @@ import (
 )
 
 func TestNameBase(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("a", 93) + "-" + strings.Repeat("b", 6) // 100 chars, 94th is a hyphen
 	for in, want := range map[string]string{
 		"go-worker-pool":         "go-worker-pool",
@@ -19,6 +20,7 @@ func TestNameBase(t *testing.T) {
 }
 
 func TestNextNumber(t *testing.T) {
+	t.Parallel()
 	const b = "go-worker-pool"
 	for _, c := range []struct {
 		existing []string

@@ -10,6 +10,7 @@ import (
 )
 
 func TestParseParams(t *testing.T) {
+	t.Parallel()
 	p, err := parseParams(url.Values{})
 	if err != nil || p.Limit != 20 || p.ForMe || p.Q != "" {
 		t.Fatalf("defaults: %+v %v", p, err)
@@ -42,6 +43,7 @@ func TestParseParams(t *testing.T) {
 }
 
 func TestParseOffsetSort(t *testing.T) {
+	t.Parallel()
 	p, err := parseParams(url.Values{})
 	if err != nil || p.Offset != 0 || p.Sort != "newest" {
 		t.Fatalf("defaults: %+v %v", p, err)
@@ -80,6 +82,7 @@ func TestParseOffsetSort(t *testing.T) {
 }
 
 func TestQdrantFilter(t *testing.T) {
+	t.Parallel()
 	if qdrantFilter(filter{}) != nil {
 		t.Fatal("expected nil")
 	}

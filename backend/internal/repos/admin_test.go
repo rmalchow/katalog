@@ -33,6 +33,7 @@ func errCode(out map[string]any) string {
 }
 
 func TestAdminCreate(t *testing.T) {
+	t.Parallel()
 	s := newTestService(t, &fakeGit{})
 	createUser(t, s, "alice")
 	h := adminAPI(s, createUser(t, s, "", asAdmin))
@@ -80,6 +81,7 @@ func TestAdminCreate(t *testing.T) {
 }
 
 func TestAdminCreateForbidden(t *testing.T) {
+	t.Parallel()
 	s := newTestService(t, &fakeGit{})
 	h := adminAPI(s, createUser(t, s, "alice"))
 	if code, _ := postRepo(h, `{"owner":"alice","name":"x","kind":"kata","visibility":"signed_in"}`); code != http.StatusForbidden {
@@ -88,6 +90,7 @@ func TestAdminCreateForbidden(t *testing.T) {
 }
 
 func TestAdminCreateGitUnavailable(t *testing.T) {
+	t.Parallel()
 	for name, s := range map[string]*Service{
 		"disabled": newTestService(t, nil),
 		"git down": newTestService(t, &fakeGit{status: http.StatusBadGateway}),
@@ -113,6 +116,7 @@ func listRepos(h http.Handler, query string) (int, []map[string]any, map[string]
 }
 
 func TestAdminList(t *testing.T) {
+	t.Parallel()
 	s := newTestService(t, &fakeGit{})
 	alice := createUser(t, s, "alice")
 	mustCreate(t, s, alice, "alice-kata", KindKata, VisibilitySignedIn)

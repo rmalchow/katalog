@@ -41,6 +41,7 @@ func countRedirects(t *testing.T, s *Service) int64 {
 }
 
 func TestRenameChain(t *testing.T) {
+	t.Parallel()
 	git := &fakeGit{}
 	s := newTestService(t, git)
 	alice := createUser(t, s, "alice")
@@ -78,6 +79,7 @@ func TestRenameChain(t *testing.T) {
 }
 
 func TestRenameRefused(t *testing.T) {
+	t.Parallel()
 	s := newTestService(t, &fakeGit{})
 	alice, bob := createUser(t, s, "alice"), createUser(t, s, "bob")
 	r := mustCreate(t, s, alice, "go-worker-pool", KindKata, VisibilitySignedIn)
@@ -107,6 +109,7 @@ func TestRenameRefused(t *testing.T) {
 }
 
 func TestRedirectLapsesOnCreate(t *testing.T) {
+	t.Parallel()
 	s := newTestService(t, &fakeGit{})
 	alice := createUser(t, s, "alice")
 	r := mustCreate(t, s, alice, "go-worker-pool", KindKata, VisibilitySignedIn)
@@ -124,6 +127,7 @@ func TestRedirectLapsesOnCreate(t *testing.T) {
 }
 
 func TestRedirectHandleChange(t *testing.T) {
+	t.Parallel()
 	s := newTestService(t, &fakeGit{})
 	alice := createUser(t, s, "alice")
 	r := mustCreate(t, s, alice, "go-worker-pool", KindKata, VisibilitySignedIn)
@@ -138,6 +142,7 @@ func TestRedirectHandleChange(t *testing.T) {
 }
 
 func TestRedirectPlatform(t *testing.T) {
+	t.Parallel()
 	s := newTestService(t, &fakeGit{})
 	alice := createUser(t, s, "alice")
 	plat := mustCreate(t, s, nil, "socratic-questioner", KindPersona, VisibilitySignedIn)
@@ -160,6 +165,7 @@ func TestRedirectPlatform(t *testing.T) {
 }
 
 func TestDelete(t *testing.T) {
+	t.Parallel()
 	git := &fakeGit{}
 	s := newTestService(t, git)
 	alice := createUser(t, s, "alice")
@@ -190,6 +196,7 @@ func TestDelete(t *testing.T) {
 }
 
 func TestDeleteRollsBack(t *testing.T) {
+	t.Parallel()
 	git := &fakeGit{}
 	s := newTestService(t, git)
 	alice := createUser(t, s, "alice")
@@ -216,6 +223,7 @@ func TestDeleteRollsBack(t *testing.T) {
 }
 
 func TestAccessRedirect(t *testing.T) {
+	t.Parallel()
 	s := newTestService(t, &fakeGit{})
 	h := internalMux(s)
 	alice, bob := createUser(t, s, "alice"), createUser(t, s, "bob")

@@ -46,6 +46,7 @@ func adminUsers(t *testing.T, w *httptest.ResponseRecorder) []map[string]any {
 }
 
 func TestAdminAccess(t *testing.T) {
+	t.Parallel()
 	s, h, _, _ := adminSetup(t)
 	meWantCode(t, serve(h, "GET", "/admin/users", "", nil), 401, "unauthorized")
 	u := createUser(t, s, "u@example.com")
@@ -53,6 +54,7 @@ func TestAdminAccess(t *testing.T) {
 }
 
 func TestAdminListPagination(t *testing.T) {
+	t.Parallel()
 	s, h, _, c := adminSetup(t)
 	createUser(t, s, "p1@example.com", withStatus(StatusPending))
 	createUser(t, s, "p2@example.com", withStatus(StatusPending))
@@ -102,6 +104,7 @@ func TestAdminListPagination(t *testing.T) {
 }
 
 func TestAdminApproveReject(t *testing.T) {
+	t.Parallel()
 	s, h, _, c := adminSetup(t)
 	rec := func() int { return 0 }
 	_ = rec
@@ -136,6 +139,7 @@ func TestAdminApproveReject(t *testing.T) {
 }
 
 func TestAdminApproveMail(t *testing.T) {
+	t.Parallel()
 	s, rec := newTestService(t)
 	a := createUser(t, s, "admin@example.com", withRole(RoleAdmin))
 	p := createUser(t, s, "p@example.com", withStatus(StatusPending))
@@ -149,6 +153,7 @@ func TestAdminApproveMail(t *testing.T) {
 }
 
 func TestAdminInviteThenSetPassword(t *testing.T) {
+	t.Parallel()
 	s, rec := newTestService(t)
 	a := createUser(t, s, "admin@example.com", withRole(RoleAdmin))
 	h, c := adminMux(s), signedInClient(t, s, a)
@@ -197,6 +202,7 @@ func TestAdminInviteThenSetPassword(t *testing.T) {
 }
 
 func TestAdminPatch(t *testing.T) {
+	t.Parallel()
 	s, h, a, c := adminSetup(t)
 	u := createUser(t, s, "u@example.com")
 	uc := signedInClient(t, s, u)
@@ -228,6 +234,7 @@ func TestAdminPatch(t *testing.T) {
 }
 
 func TestAdminSearch(t *testing.T) {
+	t.Parallel()
 	s, h, _, c := adminSetup(t)
 	mk := func(email, handle, name string, mods ...func(*User)) {
 		createUser(t, s, email, append(mods, func(u *User) { u.Handle, u.DisplayName = handle, name })...)
@@ -263,6 +270,7 @@ func TestAdminSearch(t *testing.T) {
 }
 
 func TestAdminGetUser(t *testing.T) {
+	t.Parallel()
 	s, h, a, c := adminSetup(t)
 	w := serve(h, "GET", "/admin/users/"+a.ID.String(), "", c)
 	var it map[string]any
@@ -276,6 +284,7 @@ func TestAdminGetUser(t *testing.T) {
 }
 
 func TestAdminEmitters(t *testing.T) {
+	t.Parallel()
 	s, h, a, c := adminSetup(t)
 	user := createUser(t, s, "u@example.com")
 	p := createUser(t, s, "p@example.com", withStatus(StatusPending))
@@ -306,6 +315,7 @@ func TestAdminEmitters(t *testing.T) {
 }
 
 func TestAdminListRoleAndStats(t *testing.T) {
+	t.Parallel()
 	s, h, a, c := adminSetup(t)
 	bob := createUser(t, s, "bob@example.com")
 	quiet := createUser(t, s, "quiet@example.com")

@@ -18,6 +18,7 @@ func apiErr(t *testing.T, err error, code string, exit, status int) {
 }
 
 func TestAPIClient(t *testing.T) {
+	t.Parallel()
 	var auths []string
 	var handler http.HandlerFunc
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

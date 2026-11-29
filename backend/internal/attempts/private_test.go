@@ -14,6 +14,7 @@ const fullReview = `{"id":"all-results","met":true},{"id":"bounded-concurrency",
 
 // Attempts at private katas: the learner keeps working, the author still reviews, nobody starts.
 func TestAttemptsAtPrivateKata(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t)
 	id := a.ID.String()
@@ -89,6 +90,7 @@ func TestAttemptsAtPrivateKata(t *testing.T) {
 
 // A renamed kata: attempts follow it, the attempt keeps its name, old names redirect only in paths.
 func TestAttemptsAtRenamedKata(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t)
 	if err := f.s.Repos.Rename(t.Context(), f.kata.ID, "go-bounded-workers"); err != nil {

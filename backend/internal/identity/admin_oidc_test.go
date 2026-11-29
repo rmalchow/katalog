@@ -8,6 +8,7 @@ import (
 )
 
 func TestAdminProviders(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	o := NewOIDC(s, []config.OIDCProvider{{
 		ID: "dex", Name: "Dex (dev)", Issuer: "http://127.0.0.1:1", ClientID: "katalog", ClientSecret: "s3cr3t-value", Provisioning: "on",

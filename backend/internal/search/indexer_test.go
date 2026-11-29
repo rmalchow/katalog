@@ -215,6 +215,7 @@ func newVersion(t *testing.T, gdb *gorm.DB, kataID uuid.UUID) uuid.UUID {
 }
 
 func TestIndexerPass(t *testing.T) {
+	t.Parallel()
 	e := newIndexEnv(t)
 	ids := workedExample(t, e.gdb)
 	longID, _ := insertKata(t, e.gdb, fixture{Owner: "erin", Name: "long", Title: "Long", Summary: "Long readme.",
@@ -310,6 +311,7 @@ func TestIndexerPass(t *testing.T) {
 }
 
 func TestIndexerFailureBacksOff(t *testing.T) {
+	t.Parallel()
 	e := newIndexEnv(t)
 	id, _ := insertKata(t, e.gdb, fixture{Owner: "katalog", Name: "k", Title: "K", Summary: "S",
 		Languages: []string{"go"}, Topics: []string{"t"}, Difficulty: manifest.Beginner, Minutes: 5})
@@ -335,6 +337,7 @@ func TestIndexerFailureBacksOff(t *testing.T) {
 }
 
 func TestIndexerSkipsHeldLease(t *testing.T) {
+	t.Parallel()
 	e := newIndexEnv(t)
 	id, v := insertKata(t, e.gdb, fixture{Owner: "katalog", Name: "k", Title: "K", Summary: "S",
 		Languages: []string{"go"}, Topics: []string{"t"}, Difficulty: manifest.Beginner, Minutes: 5})
@@ -352,6 +355,7 @@ func TestIndexerSkipsHeldLease(t *testing.T) {
 }
 
 func TestIndexerLostCollection(t *testing.T) {
+	t.Parallel()
 	e := newIndexEnv(t)
 	k := fixture{Owner: "katalog", Name: "a", Title: "A", Summary: "S",
 		Languages: []string{"go"}, Topics: []string{"t"}, Difficulty: manifest.Beginner, Minutes: 5}
@@ -395,6 +399,7 @@ func insertKataNamed(t *testing.T, gdb *gorm.DB, f fixture, name string) uuid.UU
 }
 
 func TestIndexerRunAndPoke(t *testing.T) {
+	t.Parallel()
 	e := newIndexEnv(t)
 	for range 3 {
 		e.ix.Poke() // never blocks

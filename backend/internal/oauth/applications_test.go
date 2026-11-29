@@ -7,6 +7,7 @@ import (
 )
 
 func TestApplications(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	alice, bob := createUser(t, s, "alice"), createUser(t, s, "bob")
 	mcp := s.resourceMCP()

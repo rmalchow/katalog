@@ -17,6 +17,7 @@ func revokePost(s *Server, token, clientID string) *httptest.ResponseRecorder {
 }
 
 func TestRevoke(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	u := createUser(t, s, "rev")
 	api := bearerMux(s, nil)

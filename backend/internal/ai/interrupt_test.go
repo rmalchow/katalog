@@ -14,6 +14,7 @@ import (
 // interrupted; the call is recorded as interrupted, not as a provider failure (ai-cleanups
 // Decision 1).
 func TestInterruptedOnShutdown(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, f := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -57,6 +58,7 @@ func TestInterruptedOnShutdown(t *testing.T) {
 // A running job whose worker's lock no session holds belongs to a process that is gone and fails at
 // once, before its lease expires; the jobs of a live worker stay running (Decision 2).
 func TestOrphansFailedAtOnce(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)

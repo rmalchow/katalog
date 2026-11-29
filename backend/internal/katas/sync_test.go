@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"github.com/google/uuid"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -15,6 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/db/dbtest"
 	"gitlab.rand0m.me/share/katalog/backend/internal/events"
 	"gitlab.rand0m.me/share/katalog/backend/internal/identity"
 	"gitlab.rand0m.me/share/katalog/backend/internal/manifest"
@@ -60,6 +62,7 @@ func visibility(t *testing.T, s *Service, r *repos.Repository) repos.Visibility 
 }
 
 func TestSyncIndexesMissingVersionsOnly(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	_, r := newKata(t, s)
 	f.tag("refs/tags/v1.0.0", kataDir(t, nil))
@@ -97,6 +100,7 @@ func TestSyncIndexesMissingVersionsOnly(t *testing.T) {
 }
 
 func TestSyncSkipsInvalidTag(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	_, r := newKata(t, s)
 	f.tag("refs/tags/v1.0.0", kataDir(t, nil))
@@ -114,6 +118,7 @@ func TestSyncSkipsInvalidTag(t *testing.T) {
 }
 
 func TestSyncLatestByPrecedence(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	_, r := newKata(t, s)
 	f.tag("refs/tags/v2.0.0", kataDir(t, nil))
@@ -130,6 +135,7 @@ func TestSyncLatestByPrecedence(t *testing.T) {
 }
 
 func TestSyncPublishesDraft(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	_, r := newKata(t, s)
 	if err := s.Sync(t.Context(), r); err != nil { // no versions: stays a draft
@@ -148,6 +154,7 @@ func TestSyncPublishesDraft(t *testing.T) {
 }
 
 func TestSyncCreatesMissingKataRow(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	u, _ := newKata(t, s)
 	r, err := s.Repos.Create(t.Context(), u, "admin-made", repos.KindKata, repos.VisibilityPrivate)
@@ -164,6 +171,7 @@ func TestSyncCreatesMissingKataRow(t *testing.T) {
 }
 
 func TestSyncStoresManifestAndInstructions(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	_, r := newKata(t, s)
 	dir := kataDir(t, nil)
@@ -195,6 +203,7 @@ func TestSyncStoresManifestAndInstructions(t *testing.T) {
 }
 
 func TestOnVersionsAddedAndSummaries(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	_, r := newKata(t, s)
 	var got []uuid.UUID
@@ -242,10 +251,11 @@ func jsonEqual(t *testing.T, a, b []byte) bool {
 }
 
 func TestSyncPublishesVersionEvent(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	alice, r := newKata(t, s)
 	bob := createUser(t, s.DB, "bob", identity.RoleUser)
-	h := events.NewHub(os.Getenv("KATALOG_TEST_DATABASE_URL"), slog.New(slog.DiscardHandler))
+	h := events.NewHub(dbtest.URL(t, s.DB), slog.New(slog.DiscardHandler))
 	sa, sb := h.Subscribe(alice.ID), h.Subscribe(bob.ID)
 	defer sa.Close()
 	defer sb.Close()

@@ -67,6 +67,7 @@ func listed(t *testing.T, r reminderRow) (ids []uuid.UUID, more int) {
 }
 
 func TestReminderDue(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	idleID := f.idle(t, f.bob, "go-worker-pool-1", "2026-11-20T10:00:00Z")
 	f.idle(t, f.bob, "go-worker-pool-2", "2026-11-29T10:00:00Z")
@@ -98,6 +99,7 @@ func TestReminderDue(t *testing.T) {
 }
 
 func TestReminderConcurrent(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	now := time.Now()
 	for _, u := range []*identity.User{f.bob, f.carol} {
@@ -128,6 +130,7 @@ func TestReminderConcurrent(t *testing.T) {
 }
 
 func TestReminderTime(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ at, monday, key string }{
 		{"2026-11-30T08:00:00Z", "2026-11-30T08:00:00Z", "attempt_reminder:2026-W49"},
 		{"2026-12-06T23:59:00Z", "2026-11-30T08:00:00Z", "attempt_reminder:2026-W49"},
@@ -167,6 +170,7 @@ func TestReminderTime(t *testing.T) {
 }
 
 func TestReminderContent(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.s.DB.Model(f.bob).Updates(map[string]any{"email": "bob@example.org", "email_verified_at": time.Now()})
 	var ids []uuid.UUID

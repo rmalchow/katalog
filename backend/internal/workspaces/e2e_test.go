@@ -24,6 +24,7 @@ import (
 // real repos and workspaces on a test database. Only the token description endpoint and the user
 // injection are fake. It fails, never skips, without git on PATH.
 func TestWorkspacesWithGit(t *testing.T) {
+	t.Parallel()
 	gitBin, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatalf("git is required on PATH: %v", err)

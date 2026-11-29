@@ -10,6 +10,7 @@ import (
 )
 
 func TestParseArgs(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		args     []string
 		pos      []string
@@ -43,6 +44,7 @@ func TestParseArgs(t *testing.T) {
 }
 
 func TestParseKataRef(t *testing.T) {
+	t.Parallel()
 	o, n, v, err := parseKataRef("alice/go-worker-pool@v1.0.0")
 	if err != nil || o != "alice" || n != "go-worker-pool" || v != "v1.0.0" {
 		t.Errorf("got %q %q %q %v", o, n, v, err)
@@ -59,6 +61,7 @@ func TestParseKataRef(t *testing.T) {
 }
 
 func TestMultiFlag(t *testing.T) {
+	t.Parallel()
 	var m multiFlag
 	fs := newFlags(&ctx{}, "x")
 	fs.Var(&m, "met", "")
@@ -129,6 +132,7 @@ func TestDispatch(t *testing.T) {
 
 // The command listing ends with the uninstall command of the instance the CLI would use.
 func TestHelpUninstall(t *testing.T) {
+	t.Parallel()
 	env := Env{Getenv: func(k string) string {
 		return map[string]string{"KATALOG_INSTANCE": "https://www.katalog.acmealias.org"}[k]
 	}}

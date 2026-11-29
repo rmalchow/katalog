@@ -33,6 +33,7 @@ func (e *env) versionCount(t *testing.T, r *repos.Repository) int64 {
 }
 
 func TestRenameKata(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	draftShort := shortID(t, e.s, e.draft)
 
@@ -82,6 +83,7 @@ func TestRenameKata(t *testing.T) {
 
 // A rename that fails rolls back the visibility change of the same request (design Decision 1).
 func TestPatchAllOrNothing(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	code, m := e.do(e.alice, "PATCH", "/api/v1/katas/alice/go-worker-pool", `{"name":"draft-kata","visibility":"private"}`)
 	if code != 409 || errCode(m) != "repository_exists" {
@@ -93,6 +95,7 @@ func TestPatchAllOrNothing(t *testing.T) {
 }
 
 func TestRenamedKataAddresses(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if code, m := e.do(e.alice, "PATCH", "/api/v1/katas/alice/go-worker-pool", `{"name":"go-bounded-workers"}`); code != 200 {
 		t.Fatalf("rename: %d %v", code, m)
@@ -167,6 +170,7 @@ func TestRenamedKataAddresses(t *testing.T) {
 }
 
 func TestDeleteDraft(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	// Another user: 404 for a draft he cannot see, 403 for a published kata he can.
 	if code, m := e.do(e.bob, "DELETE", "/api/v1/katas/alice/draft-kata", ""); code != 404 || errCode(m) != "not_found" {
@@ -231,6 +235,7 @@ func TestDeleteDraft(t *testing.T) {
 }
 
 func TestPrivateKata(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	mux := http.NewServeMux()
 	MountShortLinks(mux, e.s, func(h http.Handler) http.Handler { return h })
@@ -343,6 +348,7 @@ func (e *env) reload(t *testing.T, r *repos.Repository) *repos.Repository {
 }
 
 func TestSyncFirstPublishOnly(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	_, r := newKata(t, s)
 	// A draft without tags stays private.

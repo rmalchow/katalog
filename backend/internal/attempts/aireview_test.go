@@ -6,17 +6,18 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"gitlab.rand0m.me/share/katalog/backend/internal/ai"
 	"gitlab.rand0m.me/share/katalog/backend/internal/ai/provider"
 	"gitlab.rand0m.me/share/katalog/backend/internal/ai/untrusted"
 	"gitlab.rand0m.me/share/katalog/backend/internal/config"
+	"gitlab.rand0m.me/share/katalog/backend/internal/db/dbtest"
 	"gitlab.rand0m.me/share/katalog/backend/internal/events"
 	"gitlab.rand0m.me/share/katalog/backend/internal/instance"
 )
@@ -46,9 +47,9 @@ func poolSource(extra string) string {
 	return b.String()
 }
 
-func runHub(t *testing.T) *events.Hub {
+func runHub(t *testing.T, gdb *gorm.DB) *events.Hub {
 	t.Helper()
-	h := events.NewHub(os.Getenv("KATALOG_TEST_DATABASE_URL"), slog.New(slog.DiscardHandler))
+	h := events.NewHub(dbtest.URL(t, gdb), slog.New(slog.DiscardHandler))
 	probe := h.Subscribe(uuid.New())
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -61,6 +62,8 @@ func runHub(t *testing.T) *events.Hub {
 	return h
 }
 
+// newReviewFixture wires AI reviews through UseAI, which is process-wide: tests using it are not
+// parallel (t.Parallel), so no two of them run at once.
 func newReviewFixture(t *testing.T, mode string, mods ...func(*config.AIEnv)) *reviewFixture {
 	t.Helper()
 	f := newFixture(t)
@@ -80,7 +83,7 @@ func newReviewFixture(t *testing.T, mode string, mods ...func(*config.AIEnv)) *r
 	fake := provider.NewFake()
 	aiSvc.NewProvider = func(ai.Settings, string) provider.Provider { return fake }
 	aiSvc.Sleep = func(context.Context, time.Duration) error { return nil }
-	hub := runHub(t)
+	hub := runHub(t, f.s.DB)
 	f.s.UseAI(aiSvc, hub, "https://www.katalog.test")
 	t.Cleanup(func() { f.s.UseAI(nil, nil, "") })
 	rf := &reviewFixture{fixture: f, ai: aiSvc, fake: fake, hub: hub}
@@ -460,6 +463,7 @@ func TestPlatformReviewOnSubmit(t *testing.T) {
 }
 
 func TestPlatformReviewConstraints(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t)
 	sub := f.submit(t, a, commit1)

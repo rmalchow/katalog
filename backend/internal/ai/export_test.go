@@ -12,6 +12,7 @@ import (
 )
 
 func TestReviewsOn(t *testing.T) {
+	t.Parallel()
 	on := Settings{Provider: "openai", ReviewMode: "on_request", Models: Models{Review: []string{"qwen3:4b"}}}
 	cases := []struct {
 		name string
@@ -36,6 +37,7 @@ func TestReviewsOn(t *testing.T) {
 }
 
 func TestCurrentAndDisplayName(t *testing.T) {
+	t.Parallel()
 	s, _ := newSvc(t, config.AIEnv{}, nil)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
 	cur, err := s.Current(t.Context(), s.DB)
@@ -51,6 +53,7 @@ func TestCurrentAndDisplayName(t *testing.T) {
 
 // TestJobCounts: CountUserJobs by state and window, CountSubjectJobs by state, LatestSubjectJob.
 func TestJobCounts(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, _ := newSvc(t, config.AIEnv{}, nil)
 	admin := createUser(t, s.DB, identity.RoleAdmin)

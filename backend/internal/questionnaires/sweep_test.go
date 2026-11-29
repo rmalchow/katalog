@@ -16,8 +16,9 @@ import (
 // Expired unseen: two processes sweeping at once record the expiry once, announce it once and
 // resolve the notification once.
 func TestSweepExpires(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
-	f.s.hub = startHub(t)
+	f.s.hub = startHub(t, f.db)
 	id := f.create(t, f.bob, claudeCode, `"attempt":"`+f.bobAttempt.String()+`"`)
 	keep := f.create(t, f.bob, claudeCode, "")
 	sub := f.s.hub.Subscribe(f.bob.ID)
@@ -60,6 +61,7 @@ func TestSweepExpires(t *testing.T) {
 }
 
 func TestSweepRetention(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ids := map[string]string{}
 	for _, st := range []string{"declined", "cancelled", "expired", "submitted", "recent"} {
@@ -101,6 +103,7 @@ func TestSweepRetention(t *testing.T) {
 
 // RunSweep sweeps at once and stops with its context.
 func TestRunSweep(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.create(t, f.bob, nil, "")
 	f.pastExpiry(t, id)

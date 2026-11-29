@@ -30,6 +30,7 @@ func call(t *testing.T, h http.Handler, path string, body any) (int, map[string]
 }
 
 func TestInternalAuth(t *testing.T) {
+	t.Parallel()
 	h := internalMux(newTestService(t, &fakeGit{}))
 	for _, auth := range []string{"", "Bearer wrong-secret-wrong-secret-wrong-secret", "Basic " + testSecret} {
 		w := serve(h, http.MethodPost, "/internal/v1/git/access", `{}`, auth)
@@ -40,6 +41,7 @@ func TestInternalAuth(t *testing.T) {
 }
 
 func TestInternalDisabled(t *testing.T) {
+	t.Parallel()
 	h := internalMux(newTestService(t, nil))
 	if w := serve(h, http.MethodPost, "/internal/v1/git/access", `{}`, "Bearer "+testSecret); w.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", w.Code)
@@ -47,6 +49,7 @@ func TestInternalDisabled(t *testing.T) {
 }
 
 func TestAccessEndpoint(t *testing.T) {
+	t.Parallel()
 	s := newTestService(t, &fakeGit{})
 	h := internalMux(s)
 	alice, bob := createUser(t, s, "alice"), createUser(t, s, "bob")
@@ -94,6 +97,7 @@ const (
 )
 
 func TestPreReceive(t *testing.T) {
+	t.Parallel()
 	s := newTestService(t, &fakeGit{})
 	s.Policy.Protect(KindAttempt, "refs/tags/submission/*")
 	h := internalMux(s)
@@ -148,6 +152,7 @@ func TestPreReceive(t *testing.T) {
 }
 
 func TestPostReceive(t *testing.T) {
+	t.Parallel()
 	s := newTestService(t, &fakeGit{})
 	var seen []Push
 	s.Policy.OnPushed(func(context.Context, Push) { panic("boom") })
@@ -174,6 +179,7 @@ func TestPostReceive(t *testing.T) {
 }
 
 func TestPreReceiveQuarantine(t *testing.T) {
+	t.Parallel()
 	s := newTestService(t, &fakeGit{})
 	var got []string
 	s.Policy.AddRule(func(_ context.Context, p Push) []Rejection {

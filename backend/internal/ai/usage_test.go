@@ -13,6 +13,7 @@ import (
 // no-testing run: compiled by go vet, not run.
 
 func TestParseRangeBuckets(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		v       string
 		n       int
@@ -62,6 +63,7 @@ type usageResp struct {
 }
 
 func TestUsageReport(t *testing.T) {
+	t.Parallel()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	s.Now = func() time.Time { return budgetNow }
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -122,6 +124,7 @@ type callsResp struct {
 }
 
 func TestCallsPaging(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)

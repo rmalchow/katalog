@@ -20,6 +20,7 @@ type quickBody struct {
 
 // TestQuickSearch covers the "Quick search" scenarios of the global-search change.
 func TestQuickSearch(t *testing.T) {
+	t.Parallel()
 	e := newSearchEnv(t, true) // semantic configured: the fake provider must still see no call
 	if err := instance.EnsureSeeded(t.Context(), e.gdb, config.InstanceSeed{Name: "K", ProfileVisibility: "public"}); err != nil {
 		t.Fatal(err)

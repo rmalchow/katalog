@@ -9,6 +9,7 @@ import (
 )
 
 func TestParseFacetParams(t *testing.T) {
+	t.Parallel()
 	for q, ok := range map[string]bool{
 		"field=topic":                       true,
 		"field=topic&term=con&limit=50&q=x": true,
@@ -36,6 +37,7 @@ func TestParseFacetParams(t *testing.T) {
 }
 
 func TestFacetsHandlerErrors(t *testing.T) {
+	t.Parallel()
 	s := &Service{} // both cases answer before touching the database
 	for path, want := range map[string]int{
 		"/x?field=topic&forMe=true": http.StatusUnauthorized,

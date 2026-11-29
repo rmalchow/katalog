@@ -27,6 +27,7 @@ func reasons(rs []repos.Rejection) []string {
 }
 
 func TestPublishRuleAcceptsValidTag(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	u, r := newKata(t, s)
 	id := f.tag("refs/tags/v1.0.0", kataDir(t, nil))
@@ -39,6 +40,7 @@ func TestPublishRuleAcceptsValidTag(t *testing.T) {
 }
 
 func TestPublishRuleMalformedTag(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	u, r := newKata(t, s)
 	rs := s.publishRule(t.Context(), push(r, u, repos.RefUpdate{Ref: "refs/tags/v1.0.0-rc1", Old: zero, New: oid(9)}))
@@ -48,6 +50,7 @@ func TestPublishRuleMalformedTag(t *testing.T) {
 }
 
 func TestPublishRuleInvalidManifest(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	u, r := newKata(t, s)
 	dir := kataDir(t, func(dir string) {
@@ -72,6 +75,7 @@ func TestPublishRuleInvalidManifest(t *testing.T) {
 }
 
 func TestPublishRuleReadFailures(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	u, r := newKata(t, s)
 	up := repos.RefUpdate{Ref: "refs/tags/v1.0.0", Old: zero, New: oid(99)}
@@ -85,6 +89,7 @@ func TestPublishRuleReadFailures(t *testing.T) {
 }
 
 func TestPublishRuleAlreadyPublished(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	u, r := newKata(t, s)
 	f.tag("refs/tags/v1.0.0", kataDir(t, nil))
@@ -99,6 +104,7 @@ func TestPublishRuleAlreadyPublished(t *testing.T) {
 }
 
 func TestPublishRuleIgnores(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	u, r := newKata(t, s)
 	bad := oid(77) // unknown to the reader: reading it would be rejected

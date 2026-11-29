@@ -22,6 +22,7 @@ func metaGet(t *testing.T, h http.Handler, method string) (*httptest.ResponseRec
 }
 
 func TestASMetadata(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	w, m := metaGet(t, cors(s.ASMetadata()), http.MethodGet)
 	const base = "https://www.katalog.test"
@@ -58,6 +59,7 @@ func TestASMetadata(t *testing.T) {
 }
 
 func TestResourceMetadata(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	for _, c := range []struct {
 		resource, suffix string
@@ -79,6 +81,7 @@ func TestResourceMetadata(t *testing.T) {
 }
 
 func TestCORSPreflight(t *testing.T) {
+	t.Parallel()
 	called := false
 	h := cors(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
 	w, _ := metaGet(t, h, http.MethodOptions)

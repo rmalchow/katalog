@@ -18,6 +18,7 @@ import (
 )
 
 func TestEnqueueOffAndDuplicate(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -48,6 +49,7 @@ func TestEnqueueOffAndDuplicate(t *testing.T) {
 }
 
 func TestClaimOnce(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -82,6 +84,7 @@ func TestClaimOnce(t *testing.T) {
 }
 
 func TestLeaseExpiry(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -108,6 +111,7 @@ func TestLeaseExpiry(t *testing.T) {
 }
 
 func TestSettingsChangeRebuildsClient(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -135,6 +139,7 @@ func TestSettingsChangeRebuildsClient(t *testing.T) {
 }
 
 func TestBreaker(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, f := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -166,6 +171,7 @@ func TestBreaker(t *testing.T) {
 }
 
 func TestCost(t *testing.T) {
+	t.Parallel()
 	prices := map[string]Price{"claude-sonnet-5-5": {Input: 2, CachedInput: 0.1, Output: 10}}
 	usd, src := cost([]provider.Call{{Model: "claude-sonnet-5-5", Usage: provider.Usage{Input: 15000, Output: 3000}}}, prices)
 	if usd != 0.06 || src != "prices" {
@@ -184,6 +190,7 @@ func TestCost(t *testing.T) {
 }
 
 func TestBudget(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, f := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -243,6 +250,7 @@ func TestBudget(t *testing.T) {
 }
 
 func TestJobEventsAndOutcome(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, f := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -276,6 +284,7 @@ func TestJobEventsAndOutcome(t *testing.T) {
 // TestInjectionFixture: a file with an instruction and a forged closing tag stays inside the nonce
 // fence, and the system text carries FenceRules.
 func TestInjectionFixture(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	s, f := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
@@ -310,6 +319,7 @@ func TestInjectionFixture(t *testing.T) {
 // Gate refusals in the worker (ai-usage-limits design.md Decision 6). Written for the no-testing run:
 // compiled by go vet, not run.
 func TestWorkerGateRefusals(t *testing.T) {
+	t.Parallel()
 	registerTestKinds()
 	t.Run("rate limited re-queues without using a try", func(t *testing.T) {
 		s, f := newSvc(t, config.AIEnv{}, serverKey)

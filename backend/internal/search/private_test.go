@@ -11,6 +11,7 @@ import (
 // A published kata made private is found neither by full text, nor semantically (Qdrant still
 // returns its vector; the database re-check drops it), nor in facets, also for its owner.
 func TestPrivateKataNotFound(t *testing.T) {
+	t.Parallel()
 	e := newSearchEnv(t, true)
 	id := e.ids["go-for-pythonistas"] // bob's; a full-text and a semantic hit of erikQ
 	if err := e.gdb.Exec(`UPDATE repositories SET visibility = 'private' WHERE id = ?`, id).Error; err != nil {

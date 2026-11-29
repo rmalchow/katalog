@@ -24,6 +24,7 @@ func instanceMux(s *Service) http.Handler {
 }
 
 func TestAdminInstance(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	a := createUser(t, s, "a@example.com", withRole(RoleAdmin))
 	h, c := instanceMux(s), signedInClient(t, s, a)

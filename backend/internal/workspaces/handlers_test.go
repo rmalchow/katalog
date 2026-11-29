@@ -46,6 +46,7 @@ func errCode(m map[string]any) string {
 const createBody = `{"name":"my-ws","persona":"socratic-questioner","agent":"claude-code"}`
 
 func TestHandlersAnonymous(t *testing.T) {
+	t.Parallel()
 	e, _, _ := newHandlersEnv(t)
 	for _, c := range [][2]string{{"GET", "/api/v1/personas"}, {"GET", "/api/v1/personas/katalog/x"}, {"GET", "/api/v1/agents"},
 		{"POST", "/api/v1/workspaces"}, {"GET", "/api/v1/workspaces"}, {"GET", "/api/v1/workspaces/x"}, {"POST", "/api/v1/workspaces/x/regenerate"},
@@ -57,6 +58,7 @@ func TestHandlersAnonymous(t *testing.T) {
 }
 
 func TestHandlersPersonasAgents(t *testing.T) {
+	t.Parallel()
 	e, _, alice := newHandlersEnv(t)
 	code, m := e.do(alice, "GET", "/api/v1/personas", "")
 	ps, _ := m["personas"].([]any)
@@ -80,6 +82,7 @@ func TestHandlersPersonasAgents(t *testing.T) {
 }
 
 func TestHandlersWorkspaceLifecycle(t *testing.T) {
+	t.Parallel()
 	e, _, alice := newHandlersEnv(t)
 	if code, m := e.do(alice, "GET", "/api/v1/workspaces", ""); code != 200 || m["workspaces"] == nil {
 		t.Fatalf("empty list %d %v", code, m)
@@ -113,6 +116,7 @@ func TestHandlersWorkspaceLifecycle(t *testing.T) {
 }
 
 func TestHandlersErrors(t *testing.T) {
+	t.Parallel()
 	e, _, alice := newHandlersEnv(t)
 	bob := createUser(t, e.s.DB, "bob", identity.RoleUser)
 	admin := createUser(t, e.s.DB, "root", identity.RoleAdmin)
@@ -156,6 +160,7 @@ func TestHandlersErrors(t *testing.T) {
 }
 
 func TestHandlersGitUnavailable(t *testing.T) {
+	t.Parallel()
 	e, f, alice := newHandlersEnv(t)
 	_, w := e.do(alice, "POST", "/api/v1/workspaces", createBody)
 	f.mu.Lock()
@@ -168,6 +173,7 @@ func TestHandlersGitUnavailable(t *testing.T) {
 }
 
 func TestHandlersListFiltersAndPages(t *testing.T) {
+	t.Parallel()
 	e, _, alice := newHandlersEnv(t)
 	for _, b := range []string{
 		`{"name":"go-practice","persona":"socratic-questioner","agent":"claude-code"}`,
@@ -220,6 +226,7 @@ func TestHandlersListFiltersAndPages(t *testing.T) {
 // TestHandlersObjective: create with an objective, edit it (outdated, no commit), clear it, search
 // it, reject invalid ones (workspace-objective-delete design.md Decisions 1, 2, 4).
 func TestHandlersObjective(t *testing.T) {
+	t.Parallel()
 	e, f, alice := newHandlersEnv(t)
 	bob := createUser(t, e.s.DB, "bob", identity.RoleUser)
 	code, w := e.do(alice, "POST", "/api/v1/workspaces", `{"name":"py-start","persona":"beginner-coach","agent":"claude-code","objective":"  I want to learn Python  "}`)
@@ -277,6 +284,7 @@ func TestHandlersObjective(t *testing.T) {
 // TestHandlersDelete: owner deletes; afterwards 404 and the name is free; others get 404; a failed
 // storage removal keeps the workspace (design.md Decision 5).
 func TestHandlersDelete(t *testing.T) {
+	t.Parallel()
 	e, _, alice := newHandlersEnv(t)
 	bob := createUser(t, e.s.DB, "bob", identity.RoleUser)
 	_, w := e.do(alice, "POST", "/api/v1/workspaces", createBody)

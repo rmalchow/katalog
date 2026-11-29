@@ -10,6 +10,7 @@ import (
 // Messages naming the budget cap and the call limit (ai-usage-limits design.md Decision 10).
 // Written for the no-testing run: compiled by go vet, not run.
 func TestAIBudgetMessages(t *testing.T) {
+	t.Parallel()
 	e := errAIBudget(ai.CapDaily).(*codedError)
 	if e.code != "ai_budget_exhausted" || e.msg != "The instance's AI budget for today is used up; platform reviews are paused until 00:00 UTC." {
 		t.Fatal(e)
@@ -36,6 +37,7 @@ func TestAIBudgetMessages(t *testing.T) {
 // An interrupted or unreadable review tells the learner what happened and that it was not charged
 // (ai-cleanups Decisions 1 and 3).
 func TestJobErrorMessageInterruptedAndUnreadable(t *testing.T) {
+	t.Parallel()
 	for code, want := range map[string]string{
 		ai.CodeInterrupted:      "The review was interrupted (server restart). Request it again. " + notCharged,
 		"submission_unreadable": "The submission's files could not be read from its repository.",

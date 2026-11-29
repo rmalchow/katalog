@@ -7,6 +7,7 @@ import (
 )
 
 func TestNormalizeInstance(t *testing.T) {
+	t.Parallel()
 	ok := map[string]string{
 		"katalog.acmealias.org":          "https://katalog.acmealias.org",
 		"https://katalog.acmealias.org/": "https://katalog.acmealias.org",
@@ -37,6 +38,7 @@ func writeWS(t *testing.T, dir, content string) {
 }
 
 func TestInstanceOrder(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWS(t, root, `{"formatVersion":1,"instanceUrl":"ws.example.org","workspace":"a/b"}`)
 	deep := filepath.Join(root, "attempts", "x", "sub", "dir")
@@ -65,6 +67,7 @@ func TestInstanceOrder(t *testing.T) {
 }
 
 func TestFindWorkspaceBroken(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{`{`, `{"formatVersion":2,"instanceUrl":"x"}`, `{"formatVersion":1}`} {
 		d := t.TempDir()
 		writeWS(t, d, body)
