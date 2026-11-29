@@ -212,9 +212,7 @@ docker compose exec -T postgres pg_dump -U katalog katalog | gzip > katalog-$(da
 
 ## CI
 
-`.gitlab-ci.yml` runs on every push and merge request (one pipeline per push: a branch with an
-open merge request gets the merge request pipeline, except `mvp`, which keeps its branch pipeline
-because it publishes):
+`.gitlab-ci.yml` runs for merge requests, on `main` after a merge, and for release tags `vX.Y.Z` (work happens on branches from `main`; pushing a branch alone starts no pipeline):
 
 | Stage | Job | What | When |
 |---|---|---|---|
@@ -222,13 +220,13 @@ because it publishes):
 | check | `backend:test` | `backend/scripts/test.sh` against a `postgres:17-alpine` service | always |
 | check | `frontend:check` | `frontend/scripts/check.sh` (both apps: build, unit tests) | always |
 | check | `openspec:validate` | `openspec validate --all --strict` | always |
-| publish | `images` | `deployment/build.sh` with `PUSH=1` | default branch, `mvp`, tags `vX.Y.Z`; after every check passed |
+| publish | `images` | `deployment/build.sh` (pushes only on main and tags; MRs build with `PUSH=0`) | MRs, `main`, tags `vX.Y.Z`; after every check passed |
 
 Tags pushed for each of `katalog-api`, `-mcp`, `-git`, `-web`:
 
 | Ref | Tags |
 |---|---|
-| `mvp` | `:<short sha>` |
+| merge request | nothing pushed (build only) |
 | default branch | `:<short sha>`, `:latest` |
 | tag `v1.2.0` | `:<short sha>`, `:v1.2.0` |
 
@@ -237,7 +235,7 @@ commit column on the pipeline page. The CLI inside the api image is stamped with
 
 Requirements on the GitLab side: runners tagged `shared` with the host's Docker socket mounted,
 and the file variable `CONFIG_JSON` (a Harbor robot account's `config.json` with push rights on
-`public`). If `CONFIG_JSON` is protected, `mvp` must be a protected branch and `v*` protected tags,
+`public`). If `CONFIG_JSON` is protected, `main` must be a protected branch and `v*` protected tags,
 or the `images` job fails at `cp "$CONFIG_JSON"`.
 
 ## Update

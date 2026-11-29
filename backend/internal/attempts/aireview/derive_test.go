@@ -246,7 +246,7 @@ func TestNormalizeAnswer(t *testing.T) {
 	if !strings.HasPrefix(n.Summary, "7 of 7 checks are marked as satisfied.") {
 		t.Errorf("summary %q", n.Summary)
 	}
-	if len([]rune(n.Objectives[0].Comment)) > maxComment || tidy.LongestFence(n.Objectives[0].Checks[0].Reasoning) > maxFenceLines {
+	if len([]rune(n.Objectives[0].Comment)) > maxComment || tidy.LongestFence(n.Objectives[0].Checks[0].Reasoning) > maxFenceLines+1 { // +1: the "…" line marking the cut
 		t.Errorf("comment %d, reasoning %q", len([]rune(n.Objectives[0].Comment)), n.Objectives[0].Checks[0].Reasoning)
 	}
 	// Recommendations: unknown objective and empty hint dropped, unknown priority medium, beyond 8 the lowest go.

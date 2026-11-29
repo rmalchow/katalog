@@ -1,16 +1,19 @@
 # Katalog — GitLab CI. Two stages:
 #
+# Pipelines run for merge requests, on main after a merge, and for release tags vX.Y.Z
+# (work happens on branches from main; pushing a branch alone starts nothing).
+#
 #   check    every pipeline: the same scripts `development/dev check` / `dev test`
 #            run locally (backend/scripts/*.sh, frontend/scripts/check.sh), plus
 #            `openspec validate --strict --all`.
-#   publish  default branch, mvp and release tags (vX.Y.Z) only, after every check
-#            passed: deployment/build.sh builds and pushes the images. All build
+#   publish  after every check passed, deployment/build.sh builds the images; it pushes
+#            them only on main and for release tags vX.Y.Z (MRs build without pushing). All build
 #            logic lives in that script; this job only supplies tag and push flags.
 #
 # Tags pushed by "images" (harbor.rand0m.me/public/katalog-{api,mcp,git,web}):
-#   :<CI_COMMIT_SHORT_SHA>   always — what production pins (TAG= in /docker/katalog/.env)
+#   :<CI_COMMIT_SHORT_SHA>   always
 #   :latest                  default branch only
-#   :<tag>                   release tags vX.Y.Z only
+#   :<tag>                   release tags vX.Y.Z only — what production pins (TAG= in /docker/katalog/.env)
 #
 # Nothing deploys automatically; see deployment/README.md ("Update").
 #
@@ -18,23 +21,19 @@
 # host's /var/run/docker.sock (no dind service, no DOCKER_HOST).
 # CONFIG_JSON: CI file variable with a Harbor robot account's config.json
 # ({"auths":{"harbor.rand0m.me":{"auth":"..."}}}) with push rights on "public".
-# If it is protected, mvp must be a protected branch and v* protected tags.
+# If it is protected, main must be a protected branch and v* protected tags.
 
 workflow:
   # A newer pipeline on the same ref cancels an older one's interruptible jobs, so
   # an older pipeline can never push :latest after a newer one has.
   auto_cancel:
     on_new_commit: interruptible
+  # Pipelines run only for merge requests, on the default branch (main) after a merge, and for
+  # release tags vX.Y.Z. Pushing a work branch alone starts nothing; opening the MR does.
   rules:
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/        # release pipeline
-    # mvp publishes from its branch pipeline, so for mvp the branch pipeline wins
-    # over an MR pipeline; for every other branch the MR pipeline wins.
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "mvp"
-      when: never
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_COMMIT_BRANCH != "mvp"
-      when: never                                    # no duplicate branch+MR pipelines
-    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 default:
   tags: [shared]
@@ -84,7 +83,9 @@ backend:test:
     POSTGRES_DB: katalog
     KATALOG_TEST_DATABASE_URL: postgres://katalog:katalog-ci@postgres:5432/katalog?sslmode=disable
   script:
-    - backend/scripts/test.sh
+    # The runner is far slower than a laptop: the database-backed packages (-race, migrations per
+    # test) take several minutes each there, so Go's default 10-minute package timeout is too short.
+    - backend/scripts/test.sh -timeout 45m
 
 # Both Angular apps: production build, then the unit tests (vitest + jsdom).
 frontend:check:
@@ -120,7 +121,9 @@ images:
       variables: { EXTRA_TAGS: $CI_COMMIT_TAG }
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       variables: { LATEST: "1" }
-    - if: $CI_COMMIT_BRANCH == "mvp"
+    # MRs build the images too (so a broken Dockerfile fails the MR) but push nothing.
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      variables: { PUSH: "0", LATEST: "0" }
   variables:
     REGISTRY: harbor.rand0m.me/public
     PUSH: "1"
@@ -138,6 +141,7 @@ images:
     - apk add --no-cache git docker-cli docker-cli-buildx
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
     - mkdir -p ~/.docker
-    - cp "$CONFIG_JSON" ~/.docker/config.json
+    # The Harbor login is only needed to push (main and tags); MR pipelines may not see a protected CONFIG_JSON.
+    - if [ "$PUSH" = 1 ]; then cp "$CONFIG_JSON" ~/.docker/config.json; fi
   script:
     - deployment/build.sh
