@@ -6,6 +6,7 @@ import (
 )
 
 func TestPasswordRoundTrip(t *testing.T) {
+	useArgon(t, productionArgon) // TestMain lowers the parameters for the other tests
 	h, err := HashPassword("correct horse")
 	if err != nil || !strings.HasPrefix(h, "$argon2id$v=19$m=19456,t=2,p=1$") {
 		t.Fatalf("hash %q, %v", h, err)
