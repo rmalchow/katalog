@@ -16,6 +16,7 @@ import (
 // TestSmartHTTPWithGit drives the real git client against the real handler and a fake api.
 // It fails, never skips, without git on PATH, so CI cannot silently stop testing git hosting.
 func TestSmartHTTPWithGit(t *testing.T) {
+	t.Parallel()
 	gitBin, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatalf("git is required on PATH: %v", err)

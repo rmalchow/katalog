@@ -27,6 +27,7 @@ func TestPasswordRoundTrip(t *testing.T) {
 }
 
 func TestCheckPasswordRejectsBadHashes(t *testing.T) {
+	t.Parallel()
 	for _, h := range []string{
 		"", "plain", "$bcrypt$v=19$m=1,t=1,p=1$YQ$YQ", "$argon2id$v=18$m=19456,t=2,p=1$YQ$YQ",
 		"$argon2id$v=19$m=x,t=2,p=1$YQ$YQ", "$argon2id$v=19$m=19456,t=2,p=1$!!$YQ",
@@ -40,6 +41,7 @@ func TestCheckPasswordRejectsBadHashes(t *testing.T) {
 }
 
 func TestValidPassword(t *testing.T) {
+	t.Parallel()
 	for n, ok := range map[int]bool{0: false, 9: false, 10: true, 256: true, 257: false} {
 		if ValidPassword(strings.Repeat("a", n)) != ok {
 			t.Errorf("length %d: want %v", n, ok)

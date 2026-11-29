@@ -85,6 +85,7 @@ func (f fixture) ok(t *testing.T, path string) *httptest.ResponseRecorder {
 }
 
 func TestReadRefs(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	w := f.ok(t, f.id+"/refs?prefix=refs/tags/")
 	var r struct {
@@ -101,6 +102,7 @@ func TestReadRefs(t *testing.T) {
 }
 
 func TestReadTree(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	w := f.ok(t, f.id+"/tree?rev="+f.annTag) // annotated tag peels to the commit
 	var r struct {
@@ -139,6 +141,7 @@ func TestReadTree(t *testing.T) {
 }
 
 func TestReadBlob(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	if w := f.ok(t, f.id+"/blobs/"+f.blobs["katalog.yaml"]); w.Code != 200 || w.Body.String() != "name: x\n" ||
 		w.Header().Get("Content-Type") != "application/octet-stream" {
@@ -157,6 +160,7 @@ func TestReadBlob(t *testing.T) {
 }
 
 func TestReadBadInput(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	good := strings.Repeat("a", 40)
 	for _, p := range []string{
@@ -186,6 +190,7 @@ func TestReadBadInput(t *testing.T) {
 }
 
 func TestReadQuarantine(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	const q = "tmp_objdir-incoming-test01"
 	dir := filepath.Join(f.repo, "objects", q)

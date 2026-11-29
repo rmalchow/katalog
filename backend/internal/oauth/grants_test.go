@@ -19,6 +19,7 @@ const (
 )
 
 func TestVerifyPKCE(t *testing.T) {
+	t.Parallel()
 	if !verifyPKCE(testVerifier, testChallenge) {
 		t.Error("RFC 7636 vector rejected")
 	}
@@ -85,6 +86,7 @@ func (f grantFixture) count(t *testing.T, model any, where string, args ...any) 
 }
 
 func TestRedeemSuccess(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t)
 	mcp := f.s.resourceMCP()
 	code := f.code(t, []string{ScopeKatalog}, &mcp)
@@ -112,6 +114,7 @@ func TestRedeemSuccess(t *testing.T) {
 }
 
 func TestRedeemTwiceRevokesGrant(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t)
 	code := f.code(t, nil, nil)
 	p, err := f.s.redeemCode(t.Context(), "app", code, testRedirect, testVerifier, nil)
@@ -129,6 +132,7 @@ func TestRedeemTwiceRevokesGrant(t *testing.T) {
 }
 
 func TestRedeemFailures(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t)
 	createClient(t, f.s, "other")
 	api := f.s.resourceAPI()
@@ -178,6 +182,7 @@ func TestRedeemFailures(t *testing.T) {
 }
 
 func TestRedeemDisabledUser(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t)
 	code := f.code(t, nil, nil)
 	f.s.DB.Model(f.user).Update("status", identity.StatusDisabled)
@@ -186,6 +191,7 @@ func TestRedeemDisabledUser(t *testing.T) {
 }
 
 func TestRefreshRotates(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t)
 	p := f.redeem(t, []string{ScopeKatalog, ScopeGitWrite})
 	p2, err := f.s.refresh(t.Context(), "app", p.Refresh, nil, []string{ScopeGitRead}) // narrower scope
@@ -205,6 +211,7 @@ func TestRefreshRotates(t *testing.T) {
 }
 
 func TestRefreshReuseDeletesGrant(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t)
 	p := f.redeem(t, nil)
 	p2, err := f.s.refresh(t.Context(), "app", p.Refresh, nil, nil)
@@ -221,6 +228,7 @@ func TestRefreshReuseDeletesGrant(t *testing.T) {
 }
 
 func TestRefreshFailures(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t)
 	createClient(t, f.s, "other")
 	p := f.redeem(t, []string{ScopeKatalog})
@@ -242,6 +250,7 @@ func TestRefreshFailures(t *testing.T) {
 }
 
 func TestSweepAndRevoke(t *testing.T) {
+	t.Parallel()
 	f := newGrantFixture(t)
 	dead := f.redeem(t, nil)
 	f.s.DB.Model(&Token{}).Where("token_hash IN ?", [][]byte{hashSecret(dead.Access), hashSecret(dead.Refresh)}).

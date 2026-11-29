@@ -81,6 +81,7 @@ func (f *fixture) wantNothing(t *testing.T, s *events.Sub, u *identity.User) {
 }
 
 func TestEventsAttemptLifecycle(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	subs := f.subscribe(t, f.bob, f.alice, f.carol)
 	bob, alice, carol := subs[0], subs[1], subs[2]
@@ -116,6 +117,7 @@ func TestEventsAttemptLifecycle(t *testing.T) {
 }
 
 func TestEventsFailedSubmitPublishesNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t)
 	subs := f.subscribe(t, f.bob, f.alice)
@@ -128,6 +130,7 @@ func TestEventsFailedSubmitPublishesNothing(t *testing.T) {
 }
 
 func TestEventsPlatformKataGoesToAdmins(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	admin := createUser(t, f.s.DB, "root", identity.RoleAdmin)
 	r := &repos.Repository{Name: "platform-kata", Kind: repos.KindKata, Visibility: repos.VisibilitySignedIn}

@@ -184,6 +184,7 @@ func (e *oidcEnv) oidcUserBySub(t *testing.T, sub string) *User {
 const oidcSignin = "http://katalog.test/signin?error="
 
 func TestSafeReturnTo(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"/settings?x=1": "/settings?x=1", "": "/", "settings": "/", "https://evil.example/": "/",
 		"//evil.example/": "/", `/\evil.example`: "/", "/a\x00b": "/",
@@ -198,6 +199,7 @@ func TestSafeReturnTo(t *testing.T) {
 // TestSafeReturnToAdmin is design.md Decision 2's table. Its TypeScript twin is in
 // frontend/projects/shared/src/return-to.spec.ts: change both together.
 func TestSafeReturnToAdmin(t *testing.T) {
+	t.Parallel()
 	const admin = "https://admin.katalog.acmealias.org"
 	for _, tc := range []struct{ in, want string }{
 		{"/katas", "/katas"},
@@ -216,6 +218,7 @@ func TestSafeReturnToAdmin(t *testing.T) {
 }
 
 func TestSafeReturnToExtraOrigins(t *testing.T) {
+	t.Parallel()
 	origins := []string{"https://admin.katalog.acmealias.org", "https://www.katalog.localhost", "https://admin.katalog.localhost"}
 	for _, tc := range []struct{ in, want string }{
 		{"https://www.katalog.localhost/katas/mine", "https://www.katalog.localhost/katas/mine"},
@@ -233,6 +236,7 @@ func TestSafeReturnToExtraOrigins(t *testing.T) {
 }
 
 func TestOIDCReturnToAdminPath(t *testing.T) {
+	t.Parallel()
 	e := newOIDCEnv(t, "off")
 	u := createUser(t, e.s, "known@example.com")
 	e.oidcLink(t, u, "sub-1")
@@ -245,6 +249,7 @@ func TestOIDCReturnToAdminPath(t *testing.T) {
 }
 
 func TestOIDCReturnToExtraOrigin(t *testing.T) {
+	t.Parallel()
 	e := newOIDCEnv(t, "off")
 	e.s.Cfg.CookieDomain = "katalog.acmealias.org"
 	e.s.Cfg.ExtraOrigins = []string{"https://www.katalog.localhost"}
@@ -258,6 +263,7 @@ func TestOIDCReturnToExtraOrigin(t *testing.T) {
 }
 
 func TestOIDCKnownIdentitySignsIn(t *testing.T) {
+	t.Parallel()
 	e := newOIDCEnv(t, "off")
 	u := createUser(t, e.s, "known@example.com")
 	e.oidcLink(t, u, "sub-1")
@@ -274,6 +280,7 @@ func TestOIDCKnownIdentitySignsIn(t *testing.T) {
 }
 
 func TestOIDCStateMismatch(t *testing.T) {
+	t.Parallel()
 	e := newOIDCEnv(t, "on")
 	_, flow, _ := e.oidcStart(t, "", nil)
 	r := httptest.NewRequest("GET", "/api/v1/auth/oidc/dex/callback?code=good-code&state=forged", nil)
@@ -287,6 +294,7 @@ func TestOIDCStateMismatch(t *testing.T) {
 }
 
 func TestOIDCNonceMismatch(t *testing.T) {
+	t.Parallel()
 	e := newOIDCEnv(t, "on")
 	w := e.oidcLogin(t, "", map[string]any{"sub": "sub-n", "nonce": "other"}, nil)
 	oidcExpect(t, w, oidcSignin+"idp_error", false)
@@ -296,12 +304,14 @@ func TestOIDCNonceMismatch(t *testing.T) {
 }
 
 func TestOIDCOpenRedirect(t *testing.T) {
+	t.Parallel()
 	e := newOIDCEnv(t, "on")
 	w := e.oidcLogin(t, "returnTo="+url.QueryEscape("//evil.example/"), map[string]any{"sub": "sub-r"}, nil)
 	oidcExpect(t, w, "http://katalog.test/", true)
 }
 
 func TestOIDCProvisioningOff(t *testing.T) {
+	t.Parallel()
 	e := newOIDCEnv(t, "off")
 	w := e.oidcLogin(t, "", map[string]any{"sub": "sub-off", "preferred_username": "bob"}, nil)
 	oidcExpect(t, w, oidcSignin+"not_provisioned", false)
@@ -311,6 +321,7 @@ func TestOIDCProvisioningOff(t *testing.T) {
 }
 
 func TestOIDCProvisioningOnSuffixesHandle(t *testing.T) {
+	t.Parallel()
 	e := newOIDCEnv(t, "on")
 	createUser(t, e.s, "", func(u *User) { u.Handle = "alice" })
 	w := e.oidcLogin(t, "", map[string]any{"sub": "sub-a", "preferred_username": "alice",
@@ -324,6 +335,7 @@ func TestOIDCProvisioningOnSuffixesHandle(t *testing.T) {
 }
 
 func TestOIDCProvisioningApproval(t *testing.T) {
+	t.Parallel()
 	e := newOIDCEnv(t, "approval")
 	w := e.oidcLogin(t, "", map[string]any{"sub": "sub-p", "preferred_username": "carol"}, nil)
 	oidcExpect(t, w, oidcSignin+"account_pending", false)
@@ -333,6 +345,7 @@ func TestOIDCProvisioningApproval(t *testing.T) {
 }
 
 func TestOIDCUnverifiedEmailNotStored(t *testing.T) {
+	t.Parallel()
 	e := newOIDCEnv(t, "on")
 	w := e.oidcLogin(t, "", map[string]any{"sub": "sub-u", "email": "dave@example.com", "email_verified": false}, nil)
 	oidcExpect(t, w, "http://katalog.test/", true)
@@ -343,6 +356,7 @@ func TestOIDCUnverifiedEmailNotStored(t *testing.T) {
 }
 
 func TestOIDCVerifiedEmailInUse(t *testing.T) {
+	t.Parallel()
 	e := newOIDCEnv(t, "on")
 	createUser(t, e.s, "ruben@example.org")
 	w := e.oidcLogin(t, "", map[string]any{"sub": "sub-e", "email": "ruben@example.org", "email_verified": true}, nil)
@@ -353,6 +367,7 @@ func TestOIDCVerifiedEmailInUse(t *testing.T) {
 }
 
 func TestOIDCPendingUser(t *testing.T) {
+	t.Parallel()
 	e := newOIDCEnv(t, "on")
 	u := createUser(t, e.s, "pending@example.com", withStatus(StatusPending))
 	e.oidcLink(t, u, "sub-pu")
@@ -360,6 +375,7 @@ func TestOIDCPendingUser(t *testing.T) {
 }
 
 func TestOIDCLinkMode(t *testing.T) {
+	t.Parallel()
 	e := newOIDCEnv(t, "off")
 	u := createUser(t, e.s, "me@example.com")
 	session := signedInClient(t, e.s, u)
@@ -386,6 +402,7 @@ func TestOIDCLinkMode(t *testing.T) {
 }
 
 func TestOIDCDiscoveryRetried(t *testing.T) {
+	t.Parallel()
 	e := newOIDCEnv(t, "on")
 	e.fake.down.Store(true)
 	w, flow, _ := e.oidcStart(t, "", nil)
@@ -397,6 +414,7 @@ func TestOIDCDiscoveryRetried(t *testing.T) {
 }
 
 func TestOIDCProvidersList(t *testing.T) {
+	t.Parallel()
 	e := newOIDCEnv(t, "approval")
 	w := serve(e.mux, "GET", "/api/v1/auth/providers", "", nil)
 	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"providers":[{"id":"dex","name":"Dex (dev)"}]}` {
@@ -405,6 +423,7 @@ func TestOIDCProvidersList(t *testing.T) {
 }
 
 func TestOIDCProvisioningEmitsAdminEvent(t *testing.T) {
+	t.Parallel()
 	e := newOIDCEnv(t, "on")
 	admin := createUser(t, e.s, "admin@example.org", withRole(RoleAdmin))
 	ws := watch(t, e.s, admin.ID)

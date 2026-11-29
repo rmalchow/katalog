@@ -57,6 +57,7 @@ func (f *fixture) retryIn(t *testing.T) int {
 }
 
 func TestEmail(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	rec := &flaky{fails: 1}
 	s := New(f.db, rec, "https://www.katalog.acmealias.org/")
@@ -124,6 +125,7 @@ func TestEmail(t *testing.T) {
 }
 
 func TestEmailConcurrentSenders(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.setPref(t, f.alice, false, true)
 	for range 30 {
@@ -151,6 +153,7 @@ func TestEmailConcurrentSenders(t *testing.T) {
 }
 
 func TestRetention(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.notify(t, "", f.alice)
 	f.notify(t, "", f.alice)

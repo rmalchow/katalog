@@ -29,6 +29,7 @@ func startedRows(t *testing.T, f *fixture) []startedRow {
 }
 
 func TestNotifyAttemptStarted(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t)
 	rows := startedRows(t, f)
@@ -43,6 +44,7 @@ func TestNotifyAttemptStarted(t *testing.T) {
 }
 
 func TestNotifyOwnAttemptNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	if _, err := f.s.Start(t.Context(), f.alice, "alice/go-worker-pool", ""); err != nil {
 		t.Fatal(err)
@@ -53,6 +55,7 @@ func TestNotifyOwnAttemptNothing(t *testing.T) {
 }
 
 func TestNotifyPlatformKataAdmins(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	root := createUser(t, f.s.DB, "root", identity.RoleAdmin)
 	ops := createUser(t, f.s.DB, "ops", identity.RoleAdmin)

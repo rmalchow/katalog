@@ -8,6 +8,7 @@ import (
 )
 
 func TestStars(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	const star = "/api/v1/katas/alice/go-worker-pool/star"
 	check := func(name string, u *identity.User, method, path string, code, stars int, starred bool) {
@@ -85,6 +86,7 @@ func TestStars(t *testing.T) {
 }
 
 func TestStarNotifies(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	const star = "/api/v1/katas/alice/go-worker-pool/star"
 	count := func() (n int64) {

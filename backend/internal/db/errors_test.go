@@ -9,6 +9,7 @@ import (
 )
 
 func TestUniqueViolation(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	if err := gdb.Exec(`CREATE TABLE uniq (name text CONSTRAINT uniq_name_key UNIQUE)`).Error; err != nil {
 		t.Fatal(err)

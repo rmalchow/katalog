@@ -117,6 +117,7 @@ func treeService(t *testing.T, h http.Handler) *Service {
 }
 
 func TestTree(t *testing.T) {
+	t.Parallel()
 	git := newKataGit(t, false)
 	s := treeService(t, git)
 	const q = "tmp_objdir-incoming-Qm3xZa"
@@ -172,6 +173,7 @@ func TestTree(t *testing.T) {
 }
 
 func TestTreeSymlinkedInstructions(t *testing.T) {
+	t.Parallel()
 	s := treeService(t, newKataGit(t, true))
 	tree, _, err := s.Tree(t.Context(), uuid.New(), testCommit, "")
 	if err != nil {
@@ -183,6 +185,7 @@ func TestTreeSymlinkedInstructions(t *testing.T) {
 }
 
 func TestTreeErrors(t *testing.T) {
+	t.Parallel()
 	s := treeService(t, newKataGit(t, false))
 	if _, _, err := s.Tree(t.Context(), uuid.New(), "1111111111111111111111111111111111111111", ""); !errors.Is(err, ErrNotCommit) {
 		t.Errorf("422: %v", err)
@@ -201,6 +204,7 @@ func TestTreeErrors(t *testing.T) {
 }
 
 func TestRefs(t *testing.T) {
+	t.Parallel()
 	git := newKataGit(t, false)
 	refs, err := treeService(t, git).Refs(t.Context(), uuid.New(), "refs/tags/")
 	if err != nil || len(refs) != 1 || refs[0] != (Ref{Name: "refs/tags/v1.0.0", Object: testCommit}) {
@@ -212,6 +216,7 @@ func TestRefs(t *testing.T) {
 }
 
 func TestSetVisibility(t *testing.T) {
+	t.Parallel()
 	s := newTestService(t, &fakeGit{})
 	alice := createUser(t, s, "alice")
 	kata := mustCreate(t, s, alice, "go-worker-pool", KindKata, VisibilityPrivate)

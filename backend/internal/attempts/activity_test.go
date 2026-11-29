@@ -36,6 +36,7 @@ func days(ds ...string) []event {
 }
 
 func TestBucketWindowAndZones(t *testing.T) {
+	t.Parallel()
 	var a Activity
 	bucket(&a, []event{
 		{"submitted", ts("2026-11-24T23:30:00Z")},
@@ -73,6 +74,7 @@ func TestBucketWindowAndZones(t *testing.T) {
 }
 
 func TestBucketStreaks(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name             string
 		events           []event
@@ -186,6 +188,7 @@ func newActivityFixture(t *testing.T) *fixture {
 }
 
 func TestActivityDayInLearnersZone(t *testing.T) {
+	t.Parallel()
 	f := newActivityFixture(t)
 	a := f.attempt(t, f.bob, f.v1, "2026-11-01T10:00:00Z", "")
 	f.submission(t, a, 1, "2026-11-24T23:30:00Z")
@@ -197,6 +200,7 @@ func TestActivityDayInLearnersZone(t *testing.T) {
 }
 
 func TestActivitySeveralKindsOnOneDay(t *testing.T) {
+	t.Parallel()
 	f := newActivityFixture(t)
 	a := f.attempt(t, f.bob, f.v1, "2026-11-20T08:00:00Z", "2026-11-20T11:00:00Z")
 	f.submission(t, a, 1, "2026-11-20T09:00:00Z")
@@ -213,6 +217,7 @@ func TestActivitySeveralKindsOnOneDay(t *testing.T) {
 }
 
 func TestActivityWindow(t *testing.T) {
+	t.Parallel()
 	f := newActivityFixture(t)
 	f.attempt(t, f.bob, f.v1, "2025-11-23T12:00:00Z", "")
 	f.attempt(t, f.bob, f.v1, "2025-11-24T12:00:00Z", "")
@@ -229,6 +234,7 @@ func TestActivityWindow(t *testing.T) {
 
 // An abandoned attempt keeps its days but is no open attempt.
 func TestActivityAbandonedNotOpen(t *testing.T) {
+	t.Parallel()
 	f := newActivityFixture(t)
 	a := f.attempt(t, f.bob, f.v1, "2026-11-20T12:00:00Z", "")
 	f.attempt(t, f.bob, f.v1, "2026-11-21T12:00:00Z", "")
@@ -241,6 +247,7 @@ func TestActivityAbandonedNotOpen(t *testing.T) {
 }
 
 func TestActivityAuthorAndReviewer(t *testing.T) {
+	t.Parallel()
 	f := newActivityFixture(t)
 	a := f.attempt(t, f.bob, f.v1, "2026-11-10T10:00:00Z", "")
 	sub := f.submission(t, a, 1, "2026-11-10T11:00:00Z")
@@ -264,6 +271,7 @@ func TestActivityAuthorAndReviewer(t *testing.T) {
 }
 
 func TestActivityOwnAIReviewNotCounted(t *testing.T) {
+	t.Parallel()
 	f := newActivityFixture(t)
 	a := f.attempt(t, f.bob, f.v1, "2026-11-10T10:00:00Z", "")
 	sub := f.submission(t, a, 1, "2026-11-10T11:00:00Z")
@@ -276,6 +284,7 @@ func TestActivityOwnAIReviewNotCounted(t *testing.T) {
 }
 
 func TestActivityKataPassedTwice(t *testing.T) {
+	t.Parallel()
 	f := newActivityFixture(t)
 	setManifest(t, f, f.v1, func(m *manifest.Manifest) { m.EstimatedMinutes = 45 })
 	v11 := addVersion(t, f.s.DB, f.kata, katas.Semver{Major: 1, Minor: 1}, strings.Repeat("2", 40), true) // 60 min
@@ -289,6 +298,7 @@ func TestActivityKataPassedTwice(t *testing.T) {
 }
 
 func TestActivityCoverage(t *testing.T) {
+	t.Parallel()
 	f := newActivityFixture(t)
 	_, v2 := publishKata(t, f.s.DB, f.alice, "other-go")
 	_, v3 := publishKata(t, f.s.DB, f.alice, "typed-events")
@@ -316,6 +326,7 @@ func TestActivityCoverage(t *testing.T) {
 }
 
 func TestActivityHTTP(t *testing.T) {
+	t.Parallel()
 	f := newActivityFixture(t)
 
 	// Nothing passed: carol's coverage is empty lists and zero counts, never null.

@@ -19,6 +19,7 @@ type widget struct {
 }
 
 func TestModelAssignsV7ID(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	if err := gdb.Exec(`CREATE TABLE widgets (id uuid PRIMARY KEY, name text NOT NULL,
 		created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL)`).Error; err != nil {
@@ -48,6 +49,7 @@ func TestModelAssignsV7ID(t *testing.T) {
 }
 
 func TestMigrateIsIdempotent(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t) // already migrated once
 	sqlDB, err := gdb.DB()
 	if err != nil {
@@ -72,6 +74,7 @@ func TestMigrateIsIdempotent(t *testing.T) {
 }
 
 func TestInstanceSettingsExists(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	if !gdb.Migrator().HasTable("instance_settings") {
 		t.Fatal("instance_settings missing after dbtest.New")
@@ -79,6 +82,7 @@ func TestInstanceSettingsExists(t *testing.T) {
 }
 
 func TestDatabaseNameFitsLimit(t *testing.T) {
+	t.Parallel()
 	got := dbtest.DatabaseName("TestEnsureSeeded/keeps stored " + string(make([]byte, 100)))
 	if len(got) > 63 {
 		t.Fatalf("len(%q) = %d, want <= 63", got, len(got))
@@ -90,6 +94,7 @@ func TestDatabaseNameFitsLimit(t *testing.T) {
 
 // TestKataShortIDBackfill: katas from before 00011 end with distinct, well-formed short ids.
 func TestKataShortIDBackfill(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	sqlDB, err := gdb.DB()
 	if err != nil {

@@ -45,6 +45,7 @@ func pollError(t *testing.T, s *Server, code string) string {
 }
 
 func TestUserCodes(t *testing.T) {
+	t.Parallel()
 	re := regexp.MustCompile(`^[BCDFGHJKLMNPQRSTVWXZ]{8}$`)
 	for range 100 {
 		if c := newUserCode(); !re.MatchString(c) {
@@ -64,6 +65,7 @@ func TestUserCodes(t *testing.T) {
 }
 
 func TestDeviceAuthorizationEndpoint(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	w := tokenPost(s, s.DeviceAuthorization, url.Values{"client_id": {"katalog-cli"}, "scope": {"katalog git:write"}, "resource": {"https://www.katalog.test/api"}})
 	b := tokenBody(t, w, 200)
@@ -141,6 +143,7 @@ func TestDeviceUserCodeRetry(t *testing.T) {
 }
 
 func TestDeviceCodeExchange(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	bob := createUser(t, s, "bob")
 	ago := func(d time.Duration) time.Time { return time.Now().Add(-d) }
@@ -244,6 +247,7 @@ func TestDeviceCodeExchange(t *testing.T) {
 }
 
 func TestDeviceConcurrentPolls(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	bob := createUser(t, s, "bob")
 	b, d := startDevice(t, s)
@@ -270,6 +274,7 @@ func TestDeviceConcurrentPolls(t *testing.T) {
 }
 
 func TestDeviceSweep(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	_, old := startDevice(t, s)
 	_, recent := startDevice(t, s)
@@ -284,6 +289,7 @@ func TestDeviceSweep(t *testing.T) {
 }
 
 func TestDeviceRoutes(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	h := routesHandler(s, createUser(t, s, "bob"))
 	w := routesDo(h, "POST", "/oauth/device_authorization", "", form, "client_id=katalog-cli&scope=katalog+git%3Awrite")

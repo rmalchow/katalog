@@ -125,6 +125,7 @@ func recv(t *testing.T, s *events.Sub) events.Delivery {
 }
 
 func TestNotify(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sub := subscribe(t, f.db, f.alice)
 
@@ -197,6 +198,7 @@ func TestNotify(t *testing.T) {
 }
 
 func TestRenderFollowsRename(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.notify(t, "", f.alice)
 	if err := f.db.Exec(`UPDATE repositories SET name = 'go-bounded-workers' WHERE id = ?`, f.kata).Error; err != nil {
@@ -213,6 +215,7 @@ func TestRenderFollowsRename(t *testing.T) {
 }
 
 func TestResolveAndDeleteKey(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.setPref(t, f.alice, true, true) // inbox and email: the email is pending
 	sub := subscribe(t, f.db, f.alice)

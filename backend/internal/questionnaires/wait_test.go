@@ -74,6 +74,7 @@ func pending(t *testing.T, c <-chan res, d time.Duration) {
 }
 
 func TestWaitImmediate(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.s.hub = startHub(t, f.db)
 	id := f.create(t, f.bob, claudeCode, "")
@@ -110,6 +111,7 @@ func TestWaitImmediate(t *testing.T) {
 
 // The wait sits on process A; drafts and the submit go through process B with its own hub.
 func TestWaitAcrossProcesses(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := New(f.db, startHub(t, f.db), repos.New(f.db, repos.Config{}), publicURL)
 	b := New(f.db, startHub(t, f.db), repos.New(f.db, repos.Config{}), publicURL)
@@ -139,6 +141,7 @@ func TestWaitAcrossProcesses(t *testing.T) {
 }
 
 func TestWaitExpires(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.s.hub = startHub(t, f.db)
 	id := f.create(t, f.bob, claudeCode, "")
@@ -156,6 +159,7 @@ func TestWaitExpires(t *testing.T) {
 // A Resync (here: the hub's listener reconnects) makes the wait re-read, so a change whose event
 // was lost still ends it.
 func TestWaitResync(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u, err := url.Parse(dbtest.URL(t, f.db))
 	if err != nil {
@@ -191,6 +195,7 @@ func TestWaitResync(t *testing.T) {
 }
 
 func TestWaitEndsOnShutdown(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.s.hub = startHub(t, f.db)
 	id := f.create(t, f.bob, claudeCode, "")
@@ -205,6 +210,7 @@ func TestWaitEndsOnShutdown(t *testing.T) {
 }
 
 func TestWaitLimitAndDisconnect(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.s.hub = startHub(t, f.db)
 	id := f.create(t, f.bob, claudeCode, "")

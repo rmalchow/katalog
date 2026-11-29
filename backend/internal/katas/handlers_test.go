@@ -89,6 +89,7 @@ func names(m map[string]any) []string {
 func same(got, want []string) bool { return strings.Join(got, ",") == strings.Join(want, ",") }
 
 func TestListVisibilityAndFilters(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	list := func(u *identity.User, q string) []string {
 		code, m := e.do(u, "GET", "/api/v1/katas"+q, "")
@@ -145,6 +146,7 @@ func TestListVisibilityAndFilters(t *testing.T) {
 }
 
 func TestListSummaryAndDraft(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, m := e.do(e.alice, "GET", "/api/v1/katas?owner=alice", "")
 	byName := map[string]map[string]any{}
@@ -173,6 +175,7 @@ func TestListSummaryAndDraft(t *testing.T) {
 }
 
 func TestDetail(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	code, anon := e.do(nil, "GET", "/api/v1/katas/alice/go-worker-pool", "")
 	if code != 200 {
@@ -228,6 +231,7 @@ func TestDetail(t *testing.T) {
 }
 
 func TestVersions(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	code, m := e.do(nil, "GET", "/api/v1/katas/alice/go-worker-pool/versions", "")
 	vs := m["versions"].([]any)
@@ -244,6 +248,7 @@ func TestVersions(t *testing.T) {
 }
 
 func TestVersionContent(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	p := "/api/v1/katas/alice/go-worker-pool/versions/"
 	if code, m := e.do(nil, "GET", p+"v1.0.0", ""); code != 401 || m["error"].(map[string]any)["code"] != "unauthorized" {
@@ -283,6 +288,7 @@ func TestVersionContent(t *testing.T) {
 }
 
 func TestSyncPermissions(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, tc := range []struct {
 		name string
@@ -318,6 +324,7 @@ func TestSyncPermissions(t *testing.T) {
 }
 
 func TestCreateHandler(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	post := func(u *identity.User, body string) (int, map[string]any) {
 		return e.do(u, "POST", "/api/v1/katas", body)
@@ -353,6 +360,7 @@ func TestCreateHandler(t *testing.T) {
 }
 
 func TestDetailStats(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	// bob starts at v1.0.0 and passes, carol at v1.0.1: every version counts.
 	carol := createUser(t, e.s.DB, "carol", identity.RoleUser)
@@ -403,6 +411,7 @@ func TestDetailStats(t *testing.T) {
 // TestListStats: listing items and Summaries (the search's results) carry the detail's stats in a
 // number of statements that does not grow with the rows; a private kata's counts reach only writers.
 func TestListStats(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	// 47 attempts by bob at go-worker-pool v1.0.0, 19 of them passed.
 	for i := range 47 {

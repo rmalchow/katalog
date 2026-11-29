@@ -11,6 +11,7 @@ import (
 
 // TestShippedDefaultsValid: a broken default fails CI, not only a log line at runtime.
 func TestShippedDefaultsValid(t *testing.T) {
+	t.Parallel()
 	ds := shippedDefaults()
 	if len(ds) != 6 {
 		t.Fatalf("want 3 agents + 3 personas, got %d", len(ds))
@@ -32,6 +33,7 @@ func TestShippedDefaultsValid(t *testing.T) {
 }
 
 func TestSeed(t *testing.T) {
+	t.Parallel()
 	s, f := newTestService(t)
 	ctx := t.Context()
 

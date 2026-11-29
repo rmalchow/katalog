@@ -15,6 +15,7 @@ func defaults() Settings {
 }
 
 func TestMergeAndLocks(t *testing.T) {
+	t.Parallel()
 	st := defaults()
 	st.DataPolicy = "none"
 	zdr, prov, url := "zdr", "openai", "https://openrouter.ai/api/v1"
@@ -39,6 +40,7 @@ func TestMergeAndLocks(t *testing.T) {
 }
 
 func TestValidate(t *testing.T) {
+	t.Parallel()
 	ok := defaults()
 	ok.Provider, ok.BaseURL = "openai", "http://ollama:11434/v1"
 	ok.Models = Models{[]string{"qwen3:4b"}, []string{"qwen3:4b"}}
@@ -89,6 +91,7 @@ func TestValidate(t *testing.T) {
 }
 
 func TestDerivedNameAndLocal(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		provider, url, name string
 		local               bool
@@ -110,6 +113,7 @@ func TestDerivedNameAndLocal(t *testing.T) {
 }
 
 func TestPublicBlock(t *testing.T) {
+	t.Parallel()
 	if b := public(defaults()); b != publicOff {
 		t.Fatalf("%+v", b)
 	}
@@ -131,6 +135,7 @@ func TestPublicBlock(t *testing.T) {
 }
 
 func TestChanges(t *testing.T) {
+	t.Parallel()
 	a := defaults()
 	b := a
 	b.Provider = "openai"
@@ -147,6 +152,7 @@ func TestChanges(t *testing.T) {
 // Daily cap and call limits (ai-usage-limits design.md Decisions 9, 11). Written for the no-testing
 // run: compiled by go vet, not run.
 func TestSafetyLimitSettings(t *testing.T) {
+	t.Parallel()
 	d := defaults()
 	if d.Budget.DailyUSD != nil || d.Limits.CallsPerMinute != 20 || d.Limits.CallsPerJob != 12 {
 		t.Fatalf("defaults %+v %+v", d.Budget, d.Limits)
@@ -204,6 +210,7 @@ func TestSafetyLimitSettings(t *testing.T) {
 }
 
 func TestPatchSafetyLimits(t *testing.T) {
+	t.Parallel()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
 	v := decode[adminView](t, serve(s, admin, "GET", "/api/v1/admin/ai", ""))
@@ -235,6 +242,7 @@ func TestPatchSafetyLimits(t *testing.T) {
 // Escalation settings (review-escalation design.md Decision 2). Written, not run.
 
 func TestEscalationSettings(t *testing.T) {
+	t.Parallel()
 	// Validation: one model-list entry or empty, with its own path.
 	s := defaults()
 	for _, bad := range []string{"has space", "a,b", string(make([]byte, 201))} {
@@ -284,6 +292,7 @@ func TestEscalationSettings(t *testing.T) {
 }
 
 func TestPatchEscalation(t *testing.T) {
+	t.Parallel()
 	s, _ := newSvc(t, config.AIEnv{}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)
 	get := func() Escalation {
@@ -314,6 +323,7 @@ func TestPatchEscalation(t *testing.T) {
 }
 
 func TestPatchEscalationLocked(t *testing.T) {
+	t.Parallel()
 	off := ""
 	s, _ := newSvc(t, config.AIEnv{EscalateReview: &off}, serverKey)
 	admin := createUser(t, s.DB, identity.RoleAdmin)

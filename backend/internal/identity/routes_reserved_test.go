@@ -59,6 +59,7 @@ var traefikPath = regexp.MustCompile("Path(?:Prefix)?\\(`/([^/`]*)")
 // TestRouteSegmentsAreNoHandles: no first path segment of the web app or of Traefik may be a valid
 // handle, or a user could take it and shadow the page at /<handle> (profile-hub Decision 1).
 func TestRouteSegmentsAreNoHandles(t *testing.T) {
+	t.Parallel()
 	read := func(p string) string {
 		b, err := os.ReadFile(p)
 		if err != nil {
@@ -89,6 +90,7 @@ func TestRouteSegmentsAreNoHandles(t *testing.T) {
 }
 
 func TestTopLevelPaths(t *testing.T) {
+	t.Parallel()
 	src := "export const routes: Routes = [\n" +
 		"  { path: 'a', data: { path: 'x' }, title: `${'{'}`, children: [{ path: 'child' }] }, // path: 'c'\n" +
 		"  { path: 'b/:id', canActivate: [() => true] },\n];"

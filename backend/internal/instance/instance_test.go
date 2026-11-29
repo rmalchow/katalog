@@ -22,6 +22,7 @@ import (
 )
 
 func TestSeeding(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	ctx := context.Background()
 	first := config.InstanceSeed{Name: "Dojo", PasswordAuth: true, SelfSignup: true, ProfileVisibility: "private"}
@@ -38,6 +39,7 @@ func TestSeeding(t *testing.T) {
 }
 
 func TestConcurrentSeed(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	var wg sync.WaitGroup
 	for range 2 {
@@ -58,6 +60,7 @@ func TestConcurrentSeed(t *testing.T) {
 }
 
 func TestCheckConstraint(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	err := EnsureSeeded(context.Background(), gdb, config.InstanceSeed{Name: "X", PasswordAuth: false, SelfSignup: true, ProfileVisibility: "public"})
 	if err == nil {
@@ -66,6 +69,7 @@ func TestCheckConstraint(t *testing.T) {
 }
 
 func TestVisibilityCheck(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	err := EnsureSeeded(context.Background(), gdb, config.InstanceSeed{Name: "X", PasswordAuth: true, ProfileVisibility: "friends"})
 	if err == nil {
@@ -74,6 +78,7 @@ func TestVisibilityCheck(t *testing.T) {
 }
 
 func TestHandler(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	seed := config.InstanceSeed{Name: "Dojo", PasswordAuth: true, ImprintURL: "https://e.x/i", ProfileVisibility: "signed_in"}
 	if err := EnsureSeeded(context.Background(), gdb, seed); err != nil {
@@ -88,6 +93,7 @@ func TestHandler(t *testing.T) {
 }
 
 func TestHandlerNoAdmin(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	if err := EnsureSeeded(context.Background(), gdb, config.InstanceSeed{Name: "D", PasswordAuth: true, ProfileVisibility: "public"}); err != nil {
 		t.Fatal(err)
@@ -100,6 +106,7 @@ func TestHandlerNoAdmin(t *testing.T) {
 }
 
 func TestHandlerServedCLI(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	if err := EnsureSeeded(context.Background(), gdb, config.InstanceSeed{Name: "D", PasswordAuth: true, ProfileVisibility: "public"}); err != nil {
 		t.Fatal(err)
@@ -160,6 +167,7 @@ func learners(t *testing.T, h http.Handler) string {
 }
 
 func TestHandlerLearnerThreshold(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	if err := EnsureSeeded(context.Background(), gdb, config.InstanceSeed{Name: "D", PasswordAuth: true, ProfileVisibility: "public"}); err != nil {
 		t.Fatal(err)
@@ -177,6 +185,7 @@ func TestHandlerLearnerThreshold(t *testing.T) {
 }
 
 func TestHandlerLearnerCache(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	if err := EnsureSeeded(context.Background(), gdb, config.InstanceSeed{Name: "D", PasswordAuth: true, ProfileVisibility: "public"}); err != nil {
 		t.Fatal(err)

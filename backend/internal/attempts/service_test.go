@@ -88,6 +88,7 @@ func review(kind, verdict string, met ...bool) ReviewInput {
 }
 
 func TestStartNamesAndSeeds(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t)
 	if got := f.repoName(t, a.ID); got != "go-worker-pool-1" {
@@ -118,6 +119,7 @@ func TestStartNamesAndSeeds(t *testing.T) {
 }
 
 func TestStartSkipsTakenName(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	publishKata(t, f.s.DB, f.bob, "go-worker-pool-1") // a kata of bob's with an attempt-like name
 	if got := f.repoName(t, f.start(t).ID); got != "go-worker-pool-2" {
@@ -126,6 +128,7 @@ func TestStartSkipsTakenName(t *testing.T) {
 }
 
 func TestStartVersions(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	v11 := addVersion(t, f.s.DB, f.kata, katas.Semver{Major: 1, Minor: 1}, strings.Repeat("2", 40), true)
 	if a := f.start(t); a.KataVersionID != v11.ID {
@@ -141,6 +144,7 @@ func TestStartVersions(t *testing.T) {
 }
 
 func TestStartErrors(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	other := createUser(t, f.s.DB, "dave", identity.RoleUser)
 	noVersion := &repos.Repository{OwnerID: &other.ID, Name: "empty", Kind: repos.KindKata, Visibility: repos.VisibilitySignedIn}
@@ -177,6 +181,7 @@ func TestStartErrors(t *testing.T) {
 }
 
 func TestSubmit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t)
 	var bad *BadRequestError
@@ -229,6 +234,7 @@ func TestSubmit(t *testing.T) {
 }
 
 func TestSubmitSkipsStrayTag(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t)
 	f.git.answerRefs(answer{status: http.StatusConflict, code: "ref_exists"})
@@ -245,6 +251,7 @@ func TestSubmitSkipsStrayTag(t *testing.T) {
 }
 
 func TestReviewPermissions(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	admin := createUser(t, f.s.DB, "root", identity.RoleAdmin)
 	sub := f.submit(t, f.start(t), commit1)
@@ -273,6 +280,7 @@ func TestReviewPermissions(t *testing.T) {
 }
 
 func TestReviewPlatformKataByAdmin(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	admin := createUser(t, f.s.DB, "root", identity.RoleAdmin)
 	r := &repos.Repository{Name: "platform-kata", Kind: repos.KindKata, Visibility: repos.VisibilitySignedIn}
@@ -292,6 +300,7 @@ func TestReviewPlatformKataByAdmin(t *testing.T) {
 }
 
 func TestReviewValidation(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sub := f.submit(t, f.start(t), commit1)
 	edit := func(mod func(*ReviewInput)) ReviewInput {
@@ -344,6 +353,7 @@ func TestReviewValidation(t *testing.T) {
 
 // The worked example of design.md: status and progress after each step.
 func TestWorkedExample(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t)
 	f.wantState(t, a.ID, StatusInProgress, 0, false)

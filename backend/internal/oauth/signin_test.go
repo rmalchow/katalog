@@ -31,6 +31,7 @@ func (f *fakeSessions) SignOut(w http.ResponseWriter, _ *http.Request) error {
 }
 
 func TestSignInForm(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	createClient(t, s, "app")
 	fake := &fakeSessions{err: identity.ErrInvalidCredentials}
@@ -70,6 +71,7 @@ func TestSignInForm(t *testing.T) {
 }
 
 func TestSignOutForm(t *testing.T) {
+	t.Parallel()
 	s := newTestServer(t)
 	createClient(t, s, "app")
 	fake := &fakeSessions{}

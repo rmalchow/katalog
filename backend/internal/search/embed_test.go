@@ -27,6 +27,7 @@ func fakeEmbedder(t *testing.T, status int, resp string, r *embedRec) *httptest.
 }
 
 func TestEmbed(t *testing.T) {
+	t.Parallel()
 	var r embedRec
 	s := fakeEmbedder(t, 200, `{"data":[{"index":1,"embedding":[3,4]},{"index":0,"embedding":[1,2]}]}`, &r)
 	defer s.Close()
@@ -54,6 +55,7 @@ func TestEmbed(t *testing.T) {
 }
 
 func TestEmbedErrors(t *testing.T) {
+	t.Parallel()
 	var r embedRec
 	cases := map[string]struct {
 		status int
@@ -79,6 +81,7 @@ func TestEmbedErrors(t *testing.T) {
 }
 
 func TestTruncateUTF8(t *testing.T) {
+	t.Parallel()
 	if got := truncateUTF8("abc", 5); got != "abc" {
 		t.Fatal(got)
 	}

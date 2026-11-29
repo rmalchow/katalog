@@ -21,6 +21,7 @@ func backdate(s *Service, u *User) {
 }
 
 func TestTokenIssueConsume(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	u := createUser(t, s, "a@example.com")
 	tok := issue(t, s, u, PurposeVerifyEmail, time.Hour)
@@ -40,6 +41,7 @@ func TestTokenIssueConsume(t *testing.T) {
 }
 
 func TestTokenExpired(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	u := createUser(t, s, "a@example.com")
 	tok := issue(t, s, u, PurposeResetPassword, -time.Second)
@@ -49,6 +51,7 @@ func TestTokenExpired(t *testing.T) {
 }
 
 func TestTokenNewerVoidsOlderAndThrottle(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	u := createUser(t, s, "a@example.com")
 	old := issue(t, s, u, PurposeVerifyEmail, time.Hour)
@@ -70,6 +73,7 @@ func TestTokenNewerVoidsOlderAndThrottle(t *testing.T) {
 }
 
 func TestTokenEmailMismatch(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	u := createUser(t, s, "a@example.com")
 	tok := issue(t, s, u, PurposeVerifyEmail, time.Hour)

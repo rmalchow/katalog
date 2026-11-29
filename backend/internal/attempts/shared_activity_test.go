@@ -54,6 +54,7 @@ func newSharedFixture(t *testing.T) (f *fixture, dave, pat, admin *identity.User
 }
 
 func TestSharedActivityVisibility(t *testing.T) {
+	t.Parallel()
 	f, dave, pat, admin := newSharedFixture(t)
 	_, nobody := f.raw(nil, "/api/v1/users/nobody/activity")
 	if !strings.Contains(nobody, `"not_found"`) {
@@ -82,6 +83,7 @@ func TestSharedActivityVisibility(t *testing.T) {
 }
 
 func TestSharedActivityOptOut(t *testing.T) {
+	t.Parallel()
 	f, _, _, admin := newSharedFixture(t)
 	erin := createUser(t, f.s.DB, "erin", identity.RoleUser)
 	share := func(on bool) {
@@ -106,6 +108,7 @@ func TestSharedActivityOptOut(t *testing.T) {
 }
 
 func TestSharedActivityNoKataData(t *testing.T) {
+	t.Parallel()
 	f, _, _, _ := newSharedFixture(t)
 	when := time.Now().Add(-48 * time.Hour).UTC()
 	at := when.Format(time.RFC3339)
@@ -187,6 +190,7 @@ func keys(m map[string]any) []string {
 }
 
 func TestSharedActivityMatchesOwn(t *testing.T) {
+	t.Parallel()
 	f, dave, _, _ := newSharedFixture(t)
 	now := time.Now().UTC()
 	for _, d := range []int{1, 2, 3, 9} {

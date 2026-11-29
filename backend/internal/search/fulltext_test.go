@@ -6,6 +6,7 @@ import (
 )
 
 func TestAnyWordQuery(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"concurrency for someone coming from Python": "concurrency | for | someone | coming | from | Python",
 		`"go" & rust! c:* a\b 'x' (y|z) <-> -no`:     "go | rust | c | a | b | x | y | z | no",

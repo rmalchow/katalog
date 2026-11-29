@@ -65,6 +65,7 @@ func meSessions(t *testing.T, s *Service, u *User) int64 {
 }
 
 func TestMeGetAndAuth(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	h := meMux(s)
 	meWantCode(t, serve(h, "GET", "/me", "", nil), 401, "unauthorized")
@@ -83,6 +84,7 @@ func TestMeGetAndAuth(t *testing.T) {
 }
 
 func TestMePatch(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	h := meMux(s)
 	u := createUser(t, s, "a@example.com")
@@ -116,6 +118,7 @@ func TestMePatch(t *testing.T) {
 }
 
 func TestMePatchTagline(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	h := meMux(s)
 	u := createUser(t, s, "a@example.com")
@@ -142,6 +145,7 @@ func TestMePatchTagline(t *testing.T) {
 }
 
 func TestMePassword(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	h := meMux(s)
 	u := createUser(t, s, "a@example.com", withPassword("old password 123"))
@@ -167,6 +171,7 @@ func TestMePassword(t *testing.T) {
 }
 
 func TestMeFirstPassword(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	h := meMux(s)
 	u := createUser(t, s, "a@example.com")
@@ -192,6 +197,7 @@ func TestMeFirstPassword(t *testing.T) {
 }
 
 func TestMeUnlink(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	h := meMux(s)
 	u := createUser(t, s, "a@example.com")
@@ -223,6 +229,7 @@ func TestMeUnlink(t *testing.T) {
 }
 
 func TestMePasswordEmitsSessionEnded(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	h := meMux(s)
 	u := createUser(t, s, "a@example.com", withPassword("old password 123"))
@@ -278,6 +285,7 @@ func streamNext(t *testing.T, ch <-chan string) (string, bool) {
 
 // Changing the password ends the other session's stream at once; the own session's stream carries on.
 func TestMePasswordEndsOtherStreams(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	u := createUser(t, s, "a@example.com", withPassword("old password 123"))
 	own, other := signedInClient(t, s, u), signedInClient(t, s, u)
@@ -319,6 +327,7 @@ func TestMePasswordEndsOtherStreams(t *testing.T) {
 }
 
 func TestMePatchShowActivity(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	h := meMux(s)
 	u := createUser(t, s, "a@example.com")

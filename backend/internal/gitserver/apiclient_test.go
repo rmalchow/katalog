@@ -12,6 +12,7 @@ import (
 )
 
 func TestTokenInfo(t *testing.T) {
+	t.Parallel()
 	uid := uuid.Must(uuid.NewV7())
 	var status int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,6 +43,7 @@ func TestTokenInfo(t *testing.T) {
 }
 
 func TestAccess(t *testing.T) {
+	t.Parallel()
 	rid := uuid.Must(uuid.NewV7())
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+testSecret {
@@ -65,6 +67,7 @@ func TestAccess(t *testing.T) {
 }
 
 func TestHasScope(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		scopes      []string
 		write, want bool

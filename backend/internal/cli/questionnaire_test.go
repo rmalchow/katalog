@@ -151,6 +151,7 @@ func writeTemp(t *testing.T, dir, name, content string) {
 }
 
 func TestQuestionnaireCreateYAML(t *testing.T) {
+	t.Parallel()
 	f := newFakeQuestionnaireAPI(t)
 	dir := t.TempDir()
 	writeTemp(t, dir, "concurrency.yaml", qYAML)
@@ -185,6 +186,7 @@ func TestQuestionnaireCreateYAML(t *testing.T) {
 }
 
 func TestQuestionnaireCreateNoOpen(t *testing.T) {
+	t.Parallel()
 	f := newFakeQuestionnaireAPI(t)
 	dir := t.TempDir()
 	writeTemp(t, dir, "q.json", `{"title":"t","questions":[]}`)
@@ -197,6 +199,7 @@ func TestQuestionnaireCreateNoOpen(t *testing.T) {
 }
 
 func TestQuestionnaireBrowserFailureIsANote(t *testing.T) {
+	t.Parallel()
 	f := newFakeQuestionnaireAPI(t)
 	env := loggedIn(t, f.URL)
 	env.Stdin = strings.NewReader(`{"title":"t"}`)
@@ -211,6 +214,7 @@ func TestQuestionnaireBrowserFailureIsANote(t *testing.T) {
 }
 
 func TestQuestionnaireCreateAttemptWins(t *testing.T) {
+	t.Parallel()
 	f := newFakeQuestionnaireAPI(t)
 	env := loggedIn(t, f.URL)
 	env.Stdin = strings.NewReader("title: Reflection\nkata: alice/other\nattempt: 0193d1aa-0000-7000-8000-0000000000ff\nquestions: []\n")
@@ -228,6 +232,7 @@ func TestQuestionnaireCreateAttemptWins(t *testing.T) {
 }
 
 func TestQuestionnaireInvalidInput(t *testing.T) {
+	t.Parallel()
 	f := newFakeQuestionnaireAPI(t)
 	dir := t.TempDir()
 	writeTemp(t, dir, "bad.yaml", "title: [unclosed\n  - : :\n")
@@ -247,6 +252,7 @@ func TestQuestionnaireInvalidInput(t *testing.T) {
 }
 
 func TestQuestionnaireCreateRefused(t *testing.T) {
+	t.Parallel()
 	f := newFakeQuestionnaireAPI(t)
 	env := loggedIn(t, f.URL)
 	env.Stdin = strings.NewReader(`{"title":"bad"}`)
@@ -257,6 +263,7 @@ func TestQuestionnaireCreateRefused(t *testing.T) {
 }
 
 func TestQuestionnaireCreateWaitJSON(t *testing.T) {
+	t.Parallel()
 	f := newFakeQuestionnaireAPI(t)
 	f.result = map[string]any{"id": fqID, "status": "submitted", "submittedAt": time.Now(), "answers": map[string]any{"goroutines": 3}}
 	env := loggedIn(t, f.URL)
@@ -278,6 +285,7 @@ func TestQuestionnaireCreateWaitJSON(t *testing.T) {
 }
 
 func TestQuestionnaireGet(t *testing.T) {
+	t.Parallel()
 	f := newFakeQuestionnaireAPI(t)
 	stdout, stderr, code := run(t, loggedIn(t, f.URL), "questionnaire", "get", fqID)
 	if code != 0 {
@@ -296,6 +304,7 @@ func TestQuestionnaireGet(t *testing.T) {
 }
 
 func TestQuestionnaireList(t *testing.T) {
+	t.Parallel()
 	f := newFakeQuestionnaireAPI(t)
 	stdout, stderr, code := run(t, loggedIn(t, f.URL), "questionnaire", "list", "--attempt", "go-worker-pool-1", "--status", "submitted", "--limit", "5")
 	if code != 0 {
@@ -316,6 +325,7 @@ func TestQuestionnaireList(t *testing.T) {
 }
 
 func TestQuestionnaireWaitStillOpen(t *testing.T) {
+	t.Parallel()
 	f := newFakeQuestionnaireAPI(t)
 	f.delay = 300 * time.Millisecond
 	start := time.Now()
@@ -342,6 +352,7 @@ func TestQuestionnaireWaitStillOpen(t *testing.T) {
 }
 
 func TestQuestionnaireWaitDefaultRound(t *testing.T) {
+	t.Parallel()
 	f := newFakeQuestionnaireAPI(t)
 	f.result = map[string]any{"id": fqID, "status": "declined", "endedAt": time.Now()}
 	stdout, _, code := run(t, loggedIn(t, f.URL), "questionnaire", "wait", fqID)
@@ -354,6 +365,7 @@ func TestQuestionnaireWaitDefaultRound(t *testing.T) {
 }
 
 func TestQuestionnaireWaitInterrupted(t *testing.T) {
+	t.Parallel()
 	f := newFakeQuestionnaireAPI(t)
 	f.delay = time.Minute
 	ctx, cancel := context.WithCancel(t.Context())
@@ -372,6 +384,7 @@ func TestQuestionnaireWaitInterrupted(t *testing.T) {
 }
 
 func TestQuestionnaireCancel(t *testing.T) {
+	t.Parallel()
 	f := newFakeQuestionnaireAPI(t)
 	stdout, stderr, code := run(t, loggedIn(t, f.URL), "questionnaire", "cancel", fqID)
 	if code != 0 || !strings.Contains(stdout, "Cancelled") || !f.hasRequest("POST /api/v1/questionnaires/"+fqID+"/cancel") {
@@ -380,6 +393,7 @@ func TestQuestionnaireCancel(t *testing.T) {
 }
 
 func TestQuestionnaireNeedsLogin(t *testing.T) {
+	t.Parallel()
 	_, _, code := run(t, Env{Stdin: strings.NewReader(`{"title":"t"}`)}, "questionnaire", "create", "-")
 	if code == 0 {
 		t.Error("create without a login succeeded")
@@ -387,6 +401,7 @@ func TestQuestionnaireNeedsLogin(t *testing.T) {
 }
 
 func TestQuestionnaireHelp(t *testing.T) {
+	t.Parallel()
 	for _, sub := range []string{"create", "get", "list", "wait", "cancel"} {
 		stdout, stderr, code := run(t, Env{}, "questionnaire", sub, "--help")
 		if code != 0 || !strings.Contains(stdout, "usage: "+progName+" questionnaire "+sub) || !strings.Contains(stdout, "-json") {
@@ -402,6 +417,7 @@ func TestQuestionnaireHelp(t *testing.T) {
 // TestQuestionnaireReal runs create, a learner's submit and wait through the CLI against the real
 // questionnaires handlers on a test database (only authentication is faked).
 func TestQuestionnaireReal(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	bob := &identity.User{Handle: "bob", Role: identity.RoleUser, Status: identity.StatusActive}
 	if err := gdb.Create(bob).Error; err != nil {

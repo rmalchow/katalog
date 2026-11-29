@@ -37,6 +37,7 @@ type page struct {
 }
 
 func TestReadingAndMarking(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	for range 5 {
 		f.notify(t, "", f.alice)
@@ -135,6 +136,7 @@ func TestReadingAndMarking(t *testing.T) {
 }
 
 func TestPreferences(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	type pref struct {
 		Type         string

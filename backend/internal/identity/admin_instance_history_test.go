@@ -9,6 +9,7 @@ import (
 )
 
 func TestInstanceHistory(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	a := createUser(t, s, "a@example.com", withRole(RoleAdmin))
 	c := signedInClient(t, s, a)

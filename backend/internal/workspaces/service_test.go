@@ -63,6 +63,7 @@ func create(t *testing.T, s *Service, u *identity.User, name string) *View {
 }
 
 func TestWorkspaceCreate(t *testing.T) {
+	t.Parallel()
 	s, f, alice := newWorkspaceEnv(t)
 	v := create(t, s, alice, "my-go-workspace")
 
@@ -100,6 +101,7 @@ func TestWorkspaceCreate(t *testing.T) {
 }
 
 func TestWorkspaceCreateRejects(t *testing.T) {
+	t.Parallel()
 	s, f, alice := newWorkspaceEnv(t)
 	ctx := t.Context()
 	for _, tc := range []struct {
@@ -139,6 +141,7 @@ func TestWorkspaceCreateRejects(t *testing.T) {
 }
 
 func TestWorkspaceGenerationFailure(t *testing.T) {
+	t.Parallel()
 	s, f, alice := newWorkspaceEnv(t)
 	f.err = repos.ErrGitUnavailable
 	if _, err := s.Create(t.Context(), alice, "ws", "socratic-questioner", "claude-code", ""); !errors.Is(err, repos.ErrGitUnavailable) {
@@ -164,6 +167,7 @@ func TestWorkspaceGenerationFailure(t *testing.T) {
 }
 
 func TestWorkspaceRegenerate(t *testing.T) {
+	t.Parallel()
 	s, f, alice := newWorkspaceEnv(t)
 	ctx := t.Context()
 	v := create(t, s, alice, "ws")
@@ -212,6 +216,7 @@ func TestWorkspaceRegenerate(t *testing.T) {
 }
 
 func TestWorkspaceOutdated(t *testing.T) {
+	t.Parallel()
 	s, _, alice := newWorkspaceEnv(t)
 	ctx := t.Context()
 	v := create(t, s, alice, "ws")
@@ -259,6 +264,7 @@ func TestWorkspaceOutdatedByTemplates(t *testing.T) {
 }
 
 func TestWorkspaceAccess(t *testing.T) {
+	t.Parallel()
 	s, f, alice := newWorkspaceEnv(t)
 	ctx := t.Context()
 	bob := createUser(t, s.DB, "bob", identity.RoleUser)
@@ -324,6 +330,7 @@ func wantUpdated(t *testing.T, sub *events.Sub, id uuid.UUID) {
 }
 
 func TestWorkspaceEmitters(t *testing.T) {
+	t.Parallel()
 	s, _, alice := newWorkspaceEnv(t)
 	bob := createUser(t, s.DB, "bob", identity.RoleUser)
 	asub, bsub := subscribe(t, s.DB, alice.ID), subscribe(t, s.DB, bob.ID)

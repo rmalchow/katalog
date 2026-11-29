@@ -22,6 +22,7 @@ import (
 // git, real gitserver, real repos, katas and attempts on a test database. Only the token
 // description endpoint and the user injection are fake. It fails, never skips, without git on PATH.
 func TestE2EAttemptWithGit(t *testing.T) {
+	t.Parallel()
 	gitBin, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatalf("git is required on PATH: %v", err)

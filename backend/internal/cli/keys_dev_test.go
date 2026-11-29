@@ -16,6 +16,7 @@ import (
 
 // A dev build trusts only dev keys, never a committed live key.
 func TestDevKeys(t *testing.T) {
+	t.Parallel()
 	var live []release.PublicKey
 	files, _ := filepath.Glob(filepath.Join("trustedkeys", "live", "*.pub"))
 	for _, f := range files {

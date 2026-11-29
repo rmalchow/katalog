@@ -31,6 +31,7 @@ func fakeQdrant(status int, resp string, got *[]qreq) *httptest.Server {
 }
 
 func TestQdrantCreateCollection(t *testing.T) {
+	t.Parallel()
 	var got []qreq
 	s := fakeQdrant(200, `{}`, &got)
 	defer s.Close()
@@ -72,6 +73,7 @@ func TestQdrantCreateCollection(t *testing.T) {
 }
 
 func TestQdrantExistsUpsertQueryDelete(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	id := uuid.New()
 	var got []qreq

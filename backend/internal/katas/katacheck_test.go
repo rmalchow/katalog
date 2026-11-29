@@ -89,7 +89,8 @@ type checkEnv struct {
 }
 
 // newCheckEnv wires katas with an ai.Service whose every client is a provider.Fake; configured says
-// whether kata checks are configured (openai at Ollama, one check model).
+// whether kata checks are configured (openai at Ollama, one check model). UseAI is process-wide,
+// so tests using it are not parallel (t.Parallel).
 func newCheckEnv(t *testing.T, configured bool) *checkEnv {
 	t.Helper()
 	s, f := newTestService(t)
@@ -583,6 +584,7 @@ func TestCheckRecheckNeverEscalates(t *testing.T) {
 }
 
 func TestCheckEscalatesByTrigger(t *testing.T) {
+	t.Parallel()
 	for trigger, want := range map[string]bool{TriggerPublish: true, TriggerDryRun: true, TriggerRecheck: false, TriggerDeferred: false} {
 		p, _ := json.Marshal(checkPayload{Trigger: trigger})
 		if got := checkEscalates(ai.Job{Payload: p}); got != want {

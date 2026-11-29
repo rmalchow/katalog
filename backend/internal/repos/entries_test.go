@@ -11,6 +11,7 @@ import (
 // TestEntriesAndBlob: Entries lists every entry with its blob id without reading a blob; Blob reads
 // one by id (platform-reviews design.md Decision 7).
 func TestEntriesAndBlob(t *testing.T) {
+	t.Parallel()
 	git := newKataGit(t, false)
 	s := treeService(t, git)
 	commit, entries, err := s.Entries(t.Context(), uuid.New(), testCommit)
@@ -40,6 +41,7 @@ func TestEntriesAndBlob(t *testing.T) {
 }
 
 func TestEntriesDisabled(t *testing.T) {
+	t.Parallel()
 	s := New(nil, Config{PublicURL: testPublicURL})
 	if _, _, err := s.Entries(t.Context(), uuid.New(), testCommit); !errors.Is(err, ErrGitUnavailable) {
 		t.Fatalf("Entries without git: %v", err)

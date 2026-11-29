@@ -29,6 +29,7 @@ func signInRecorded(t *testing.T, s *Service, u *User) (*httptest.ResponseRecord
 }
 
 func TestSignInSetsCookie(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	u := createUser(t, s, "a@example.com")
 	for _, tc := range []struct {
@@ -63,6 +64,7 @@ func sessionCookies(w *httptest.ResponseRecorder) []*http.Cookie {
 }
 
 func TestCookieDomain(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	u := createUser(t, s, "a@example.com")
 	logout := Authenticate(s, http.HandlerFunc(s.Logout))
@@ -97,6 +99,7 @@ func TestCookieDomain(t *testing.T) {
 // TestCookieDomainByHost: a sign-in on a host outside the cookie domain (an extra origin such as
 // www.katalog.localhost) gets a host-only cookie, which the browser would otherwise reject.
 func TestCookieDomainByHost(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	s.Cfg.CookieDomain = "katalog.test"
 	u := createUser(t, s, "a@example.com")
@@ -117,6 +120,7 @@ func TestCookieDomainByHost(t *testing.T) {
 }
 
 func TestStaleAndLiveCookies(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	s.Cfg.CookieDomain = "katalog.test"
 	u := createUser(t, s, "a@example.com")
@@ -133,6 +137,7 @@ func TestStaleAndLiveCookies(t *testing.T) {
 }
 
 func TestAnonymousSessions(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 
 	expired := createUser(t, s, "e@example.com")
@@ -160,6 +165,7 @@ func TestAnonymousSessions(t *testing.T) {
 }
 
 func TestSlidingRefresh(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	u := createUser(t, s, "a@example.com")
 	c := signedInClient(t, s, u)
@@ -183,6 +189,7 @@ func TestSlidingRefresh(t *testing.T) {
 }
 
 func TestSignInRefusesPendingAndDisabled(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	for st, want := range map[Status]error{StatusPending: ErrPending, StatusDisabled: ErrDisabled} {
 		u := createUser(t, s, string(st)+"@example.com", withStatus(st))
@@ -199,6 +206,7 @@ func TestSignInRefusesPendingAndDisabled(t *testing.T) {
 }
 
 func TestBootstrapAdmin(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	s.Cfg.BootstrapAdmins = []string{"ops@example.com", "second@example.com"}
 	role := func(u *User) Role {
@@ -235,6 +243,7 @@ func TestBootstrapAdmin(t *testing.T) {
 }
 
 func TestRequireUserAndAdmin(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	user := signedInClient(t, s, createUser(t, s, "u@example.com"))
@@ -259,6 +268,7 @@ func TestRequireUserAndAdmin(t *testing.T) {
 }
 
 func TestDeleteSessions(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	u := createUser(t, s, "a@example.com")
 	keep, drop := signedInClient(t, s, u), signedInClient(t, s, u)
@@ -283,6 +293,7 @@ func TestDeleteSessions(t *testing.T) {
 }
 
 func TestWithUser(t *testing.T) {
+	t.Parallel()
 	u := &User{Handle: "x"}
 	r := httptest.NewRequest("GET", "/", nil).WithContext(WithUser(t.Context(), u))
 	if got, ok := UserFrom(r.Context()); !ok || got != u {
@@ -296,6 +307,7 @@ func TestWithUser(t *testing.T) {
 }
 
 func TestAliveAndCurrent(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	u := createUser(t, s, "a@example.com")
 	w, err := signInRecorded(t, s, u)
@@ -359,6 +371,7 @@ func TestAliveAndCurrent(t *testing.T) {
 }
 
 func TestActiveAdminIDs(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	a := createUser(t, s, "", withRole(RoleAdmin))
 	off := createUser(t, s, "", withRole(RoleAdmin), withStatus(StatusDisabled))

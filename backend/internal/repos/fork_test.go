@@ -37,6 +37,7 @@ func (g *writeGit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func TestFork(t *testing.T) {
+	t.Parallel()
 	git := &writeGit{postStatus: http.StatusCreated, postBody: `{"created":true}`}
 	s := newTestService(t, git)
 	bob := createUser(t, s, "bob")
@@ -60,6 +61,7 @@ func TestFork(t *testing.T) {
 }
 
 func TestForkFetchFailure(t *testing.T) {
+	t.Parallel()
 	git := &writeGit{}
 	s := newTestService(t, git)
 	bob := createUser(t, s, "bob")
@@ -84,6 +86,7 @@ func TestForkFetchFailure(t *testing.T) {
 }
 
 func TestForkTransportFailure(t *testing.T) {
+	t.Parallel()
 	// The git binary dies after the PUT: the fetch hits a closed connection.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
@@ -109,6 +112,7 @@ func TestForkTransportFailure(t *testing.T) {
 }
 
 func TestCreateRef(t *testing.T) {
+	t.Parallel()
 	git := &writeGit{}
 	s := newTestService(t, git)
 	id := uuid.New()

@@ -68,6 +68,7 @@ func keys(m map[string]string) []string {
 }
 
 func TestRenderDefaults(t *testing.T) {
+	t.Parallel()
 	skills := []string{"katalog-ask", "katalog-contribute", "katalog-create-kata", "katalog-find-kata", "katalog-resume", "katalog-review", "katalog-start", "katalog-submit", "katalog-update"}
 	tree := func(skillsDir string, extra ...string) []string {
 		ps := append([]string{".gitignore", ".katalog/workspace.json", "AGENTS.md"}, extra...)
@@ -247,6 +248,7 @@ func TestRenderDefaults(t *testing.T) {
 }
 
 func TestRenderJSONEscaping(t *testing.T) {
+	t.Parallel()
 	data := SampleData()
 	data.Instance.Name = `Dojo "Nord" <&>`
 	out, err := Render([]TemplateFile{{Path: "x.json", Name: "t/x.json.tmpl", Text: `{"name": {{json .Instance.Name}}}`}}, data)
@@ -260,6 +262,7 @@ func TestRenderJSONEscaping(t *testing.T) {
 }
 
 func TestRenderErrors(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		files []TemplateFile
@@ -300,6 +303,7 @@ func bigFiles(n int) []TemplateFile {
 }
 
 func TestCheckAgent(t *testing.T) {
+	t.Parallel()
 	agent := func(skillsDir string, paths ...string) *manifest.Agent {
 		a := &manifest.Agent{SkillsDir: skillsDir}
 		for _, p := range paths {
@@ -351,6 +355,7 @@ func TestCheckAgent(t *testing.T) {
 }
 
 func TestCore(t *testing.T) {
+	t.Parallel()
 	d := CoreDigest()
 	if len(d) != 64 || CoreDigest() != d {
 		t.Errorf("CoreDigest unstable or malformed: %q", d)
@@ -370,6 +375,7 @@ func TestCore(t *testing.T) {
 // TestObjectiveTemplates: the objective reaches workspace.json (always present, "" when none) and the
 // skills that read it say so (workspace-objective-delete design.md Decision 2).
 func TestObjectiveTemplates(t *testing.T) {
+	t.Parallel()
 	data := SampleData()
 	for _, objective := range []string{"", `Learn "Go" & <Rust>`} {
 		data.Workspace.Objective = objective
@@ -400,6 +406,7 @@ func TestObjectiveTemplates(t *testing.T) {
 // TestCLIUpdateGuidance: AGENTS.md and the update skill name katalog update, and the skill treats a
 // refused update as a stop (cli-self-update design.md Decision 20).
 func TestCLIUpdateGuidance(t *testing.T) {
+	t.Parallel()
 	data := SampleData()
 	out, err := Render(nil, data)
 	if err != nil {
@@ -423,6 +430,7 @@ func TestCLIUpdateGuidance(t *testing.T) {
 // TestObjectiveInDigest: changing only the objective changes the inputs digest, so the workspace
 // reads as outdated.
 func TestObjectiveInDigest(t *testing.T) {
+	t.Parallel()
 	a, b := SampleData(), SampleData()
 	b.Workspace.Objective = "I want to learn Python"
 	if inputsDigest("c0ffee", a) == inputsDigest("c0ffee", b) {
@@ -431,6 +439,7 @@ func TestObjectiveInDigest(t *testing.T) {
 }
 
 func TestNormalizeObjective(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"":                           "",
 		"   ":                        "",

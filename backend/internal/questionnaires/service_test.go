@@ -268,6 +268,7 @@ func (f *fixture) notification(t *testing.T, u *identity.User, id string) notifi
 }
 
 func TestEventsOfEachStateChange(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.s.hub = startHub(t, f.db)
 	bobSub, aliceSub := f.s.hub.Subscribe(f.bob.ID), f.s.hub.Subscribe(f.alice.ID)
@@ -343,6 +344,7 @@ func TestEventsOfEachStateChange(t *testing.T) {
 }
 
 func TestInboxNotification(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.s.hub = startHub(t, f.db)
 	sub := f.s.hub.Subscribe(f.bob.ID)
@@ -418,6 +420,7 @@ func TestInboxNotification(t *testing.T) {
 }
 
 func TestPendingEmailDropped(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.exec(t, `INSERT INTO notification_preferences (user_id, type, inbox, email) VALUES (?, ?, true, true)`, f.bob.ID, TypeQuestionnaireCreated)
 	id := f.create(t, f.bob, claudeCode, "")
@@ -431,6 +434,7 @@ func TestPendingEmailDropped(t *testing.T) {
 }
 
 func TestNothingCommitted(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.create(t, f.bob, nil, `"attempt":"`+f.bobAttempt.String()+`"`)
 	f.answer(t, f.bob, id, "goroutines", "1")

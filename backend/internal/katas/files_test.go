@@ -52,6 +52,7 @@ func errCode(m map[string]any) any {
 }
 
 func TestTreeOfVersionAndDefault(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	code, m := e.do(e.bob, "GET", wp+"tree?ref=v1.0.0", "")
 	want := "README.md:1580:file TEACHER.md:1931:file go.mod:39:file katalog.yaml:2042:file pool.go:542:file"
@@ -67,6 +68,7 @@ func TestTreeOfVersionAndDefault(t *testing.T) {
 }
 
 func TestTreeOfMain(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	main := e.f.pushMain(os.DirFS(kataDir(t, func(d string) {
 		if err := os.WriteFile(d+"/worker_test.go", []byte("package pool\n"), 0o644); err != nil {
@@ -89,6 +91,7 @@ func TestTreeOfMain(t *testing.T) {
 }
 
 func TestDraftFiles(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	d := "/api/v1/katas/alice/draft-kata/"
 	// nothing pushed yet
@@ -117,6 +120,7 @@ func TestDraftFiles(t *testing.T) {
 }
 
 func TestTextFile(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	want, err := os.ReadFile(exampleDir + "/pool.go")
 	if err != nil {
@@ -133,6 +137,7 @@ func TestTextFile(t *testing.T) {
 }
 
 func TestSpecialFiles(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	large := strings.Repeat("word\n", 3<<20/5+1)
 	e.f.pushMain(fstest.MapFS{
@@ -178,6 +183,7 @@ func TestSpecialFiles(t *testing.T) {
 // handler is 404. Literal dot segments and "//" never reach it: ServeMux answers them with a redirect
 // to the cleaned URL, as a browser would have cleaned it before sending.
 func TestFilePathTraversal(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, p := range []string{"%2Fpool.go", "%2F%2Fpool.go", "..%2Fpool.go", "%2E%2E%2Fgo-worker-pool%2Fpool.go",
 		".%2Fpool.go", "docs%2F..%2Fpool.go", "%2E%2E", "pool.go/", "pool.go%2F"} {
@@ -193,6 +199,7 @@ func TestFilePathTraversal(t *testing.T) {
 }
 
 func TestTreeTruncated(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	big := fstest.MapFS{}
 	for i := range maxTreeEntries + 1 {
@@ -206,6 +213,7 @@ func TestTreeTruncated(t *testing.T) {
 }
 
 func TestFilesRefsAndAuth(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.f.pushMain(os.DirFS(kataDir(t, nil)))
 	for _, ref := range []string{"feature-x", "v9.9.9", "1.0.0", "refs/heads/main", "HEAD", oid(1), "latest"} {
@@ -226,6 +234,7 @@ func TestFilesRefsAndAuth(t *testing.T) {
 }
 
 func TestPushPublishesKataUpdated(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestService(t)
 	alice, r := newKata(t, s)
 	bob := createUser(t, s.DB, "bob", identity.RoleUser)

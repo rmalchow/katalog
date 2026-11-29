@@ -37,6 +37,7 @@ func opts(n int) string {
 }
 
 func TestParseCreateRejects(t *testing.T) {
+	t.Parallel()
 	long := func(n int) string { return strings.Repeat("x", n) }
 	many := make([]string, 31)
 	for i := range many {
@@ -133,6 +134,7 @@ func TestParseCreateRejects(t *testing.T) {
 }
 
 func TestParseCreateTooLarge(t *testing.T) {
+	t.Parallel()
 	big := body(map[string]string{"intro": `"` + strings.Repeat("x", 70<<10) + `"`}, qScale)
 	if _, err := ParseCreate(big); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("err = %v, want ErrTooLarge", err)
@@ -140,6 +142,7 @@ func TestParseCreateTooLarge(t *testing.T) {
 }
 
 func TestParseCreateDefaults(t *testing.T) {
+	t.Parallel()
 	req, err := ParseCreate([]byte(`{
 		"title": "  Before we pick a kata  ",
 		"questions": [
@@ -178,6 +181,7 @@ func TestParseCreateDefaults(t *testing.T) {
 }
 
 func TestParseCreateFull(t *testing.T) {
+	t.Parallel()
 	req, err := ParseCreate([]byte(`{
 		"title": "Go concurrency", "intro": "Four **quick** questions.", "expiresIn": "2d",
 		"attempt": "0193d1aa-0000-7000-8000-000000000001",
@@ -212,6 +216,7 @@ func TestParseCreateFull(t *testing.T) {
 }
 
 func TestParseExpiresIn(t *testing.T) {
+	t.Parallel()
 	for s, want := range map[string]time.Duration{"5m": 5 * time.Minute, "30m": 30 * time.Minute, "24h": 24 * time.Hour, "168h": 7 * 24 * time.Hour, "7d": 7 * 24 * time.Hour, "10080m": 7 * 24 * time.Hour} {
 		req, err := ParseCreate(body(map[string]string{"expiresIn": `"` + s + `"`}, qScale))
 		if err != nil || req.ExpiresIn != want {
@@ -226,6 +231,7 @@ func TestParseExpiresIn(t *testing.T) {
 }
 
 func TestParseCreateBounds(t *testing.T) {
+	t.Parallel()
 	// Exactly at every upper bound is accepted.
 	thirty := make([]string, 30)
 	for i := range thirty {
@@ -255,6 +261,7 @@ func mustQuestions(t *testing.T, questions ...string) []Question {
 }
 
 func TestCheckDraft(t *testing.T) {
+	t.Parallel()
 	qs := mustQuestions(t,
 		`{"id":"pick","type":"single","prompt":"P","options":`+opts(3)+`}`,
 		`{"id":"other","type":"single","prompt":"P","other":true,"options":`+opts(2)+`}`,
@@ -326,6 +333,7 @@ func TestCheckDraft(t *testing.T) {
 }
 
 func TestCheckComplete(t *testing.T) {
+	t.Parallel()
 	qs := mustQuestions(t,
 		`{"id":"goroutines","type":"scale","prompt":"P","min":1,"max":5,"required":true}`,
 		`{"id":"focus","type":"multiple","prompt":"P","min":2,"options":`+opts(3)+`}`,
@@ -373,6 +381,7 @@ func TestCheckComplete(t *testing.T) {
 }
 
 func TestStatusFinal(t *testing.T) {
+	t.Parallel()
 	if StatusOpen.Final() {
 		t.Error("open is final")
 	}

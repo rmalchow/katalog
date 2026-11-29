@@ -82,6 +82,7 @@ func marker(t *testing.T, gdb *gorm.DB, users ...uuid.UUID) string {
 }
 
 func TestCommittedPublishDelivered(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	h, _ := startHub(t, gdb)
 	bob := uuid.New()
@@ -104,6 +105,7 @@ func TestCommittedPublishDelivered(t *testing.T) {
 }
 
 func TestRolledBackAndMalformedNotDelivered(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	h, _ := startHub(t, gdb)
 	bob := uuid.New()
@@ -123,6 +125,7 @@ func TestRolledBackAndMalformedNotDelivered(t *testing.T) {
 }
 
 func TestTwoHubsBothDeliver(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	h1, _ := startHub(t, gdb)
 	h2, _ := startHub(t, gdb)
@@ -140,6 +143,7 @@ func TestTwoHubsBothDeliver(t *testing.T) {
 }
 
 func TestLargeRecipientListAndNonRecipients(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	h, _ := startHub(t, gdb)
 	var users []uuid.UUID
@@ -170,6 +174,7 @@ func TestLargeRecipientListAndNonRecipients(t *testing.T) {
 }
 
 func TestFullBufferYieldsResync(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	h, _ := startHub(t, gdb)
 	slow, witness := h.Subscribe(uuid.New()), h.Subscribe(uuid.New())
@@ -202,6 +207,7 @@ func TestFullBufferYieldsResync(t *testing.T) {
 }
 
 func TestListenerReconnectResyncs(t *testing.T) {
+	t.Parallel()
 	gdb := dbtest.New(t)
 	h, app := startHub(t, gdb)
 	s1, s2 := h.Subscribe(uuid.New()), h.Subscribe(uuid.New())
@@ -225,6 +231,7 @@ func TestListenerReconnectResyncs(t *testing.T) {
 }
 
 func TestShutdownAndClose(t *testing.T) {
+	t.Parallel()
 	h := NewHub("", slog.New(slog.DiscardHandler))
 	a, b := h.Subscribe(uuid.New()), h.Subscribe(uuid.New())
 	b.Close()

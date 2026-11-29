@@ -463,6 +463,7 @@ func TestPlatformReviewOnSubmit(t *testing.T) {
 }
 
 func TestPlatformReviewConstraints(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.start(t)
 	sub := f.submit(t, a, commit1)

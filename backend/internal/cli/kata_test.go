@@ -11,6 +11,7 @@ import (
 const exampleKata = "../../../examples/katas/go-worker-pool"
 
 func TestKataInitValidate(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "go-channels")
 	env := Env{Dir: t.TempDir()}
 	if _, se, code := run(t, env, "kata", "init", dir); code != 0 {
@@ -47,6 +48,7 @@ func TestKataInitValidate(t *testing.T) {
 }
 
 func TestKataInitLicenseValid(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	env := Env{Dir: dir}
 	if _, se, code := run(t, env, "kata", "init", "--license", "MIT", "--title", "Odd: title"); code != 0 {
@@ -59,6 +61,7 @@ func TestKataInitLicenseValid(t *testing.T) {
 }
 
 func TestKataValidateExample(t *testing.T) {
+	t.Parallel()
 	out, se, code := run(t, Env{Dir: exampleKata}, "kata", "validate", "--json")
 	if code != 0 || strings.TrimSpace(out) != `{"file":"katalog.yaml","valid":true}` {
 		t.Fatalf("%d %s %s", code, out, se)

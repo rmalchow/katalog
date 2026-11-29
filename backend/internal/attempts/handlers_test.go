@@ -35,6 +35,7 @@ func errCode(m map[string]any) string {
 }
 
 func TestHandlersShapesAndFlow(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	c1, c2 := strings.Repeat("a", 40), strings.Repeat("b", 40)
 
@@ -133,6 +134,7 @@ func TestHandlersShapesAndFlow(t *testing.T) {
 }
 
 func TestHandlersListAndStates(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a1 := f.start(t)
 	a2 := f.start(t)
@@ -171,6 +173,7 @@ func TestHandlersListAndStates(t *testing.T) {
 }
 
 func TestHandlersKataAttempts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a1, _, a3 := f.start(t), f.start(t), f.start(t)
 	f.submit(t, a1, strings.Repeat("a", 40))
@@ -215,6 +218,7 @@ func (f *fixture) submitID(t *testing.T, a *Attempt) (id uuid.UUID) {
 }
 
 func TestHandlersNotFoundAndAnonymous(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	for _, c := range [][2]string{{"GET", "/api/v1/attempts/not-a-uuid"}, {"GET", "/api/v1/attempts/00000000-0000-0000-0000-000000000000"},
 		{"POST", "/api/v1/attempts/not-a-uuid/submissions"}, {"POST", "/api/v1/submissions/00000000-0000-0000-0000-000000000000/reviews"}} {
@@ -243,6 +247,7 @@ func TestHandlersNotFoundAndAnonymous(t *testing.T) {
 // TestHandlersListPaging: offset/limit paging with total and nextOffset, unpaged without limit
 // (design Decision 5), and the kata fields of the attempted version (Decision 7).
 func TestHandlersListPaging(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	first := f.start(t) // at v1.0.0
 	v := addVersion(t, f.s.DB, f.kata, katas.Semver{Major: 1, Minor: 1}, strings.Repeat("2", 40), true)

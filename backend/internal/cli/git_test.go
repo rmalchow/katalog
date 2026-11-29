@@ -38,6 +38,7 @@ func mustGit(t *testing.T, c *ctx, dir string, args ...string) string {
 }
 
 func TestParseOrigin(t *testing.T) {
+	t.Parallel()
 	const inst = "https://k.example"
 	for _, tc := range []struct {
 		url, owner, name string
@@ -186,6 +187,7 @@ func TestCheckGitVersions(t *testing.T) {
 }
 
 func TestGitHint(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for i, tc := range []struct{ goos, osRelease, want string }{
 		{"darwin", "", "xcode-select --install (or: brew install git)"},

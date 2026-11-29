@@ -20,6 +20,7 @@ func countRepos(t *testing.T, s *Service) int64 {
 }
 
 func TestCreate(t *testing.T) {
+	t.Parallel()
 	git := &fakeGit{}
 	s := newTestService(t, git)
 	alice := createUser(t, s, "alice")
@@ -35,6 +36,7 @@ func TestCreate(t *testing.T) {
 }
 
 func TestCreateInvalid(t *testing.T) {
+	t.Parallel()
 	git := &fakeGit{}
 	s := newTestService(t, git)
 	alice := createUser(t, s, "alice")
@@ -68,6 +70,7 @@ func TestCreateInvalid(t *testing.T) {
 }
 
 func TestCreateDuplicate(t *testing.T) {
+	t.Parallel()
 	git := &fakeGit{}
 	s := newTestService(t, git)
 	alice, bob := createUser(t, s, "alice"), createUser(t, s, "bob")
@@ -88,6 +91,7 @@ func TestCreateDuplicate(t *testing.T) {
 }
 
 func TestCreateGitFailure(t *testing.T) {
+	t.Parallel()
 	git := &fakeGit{status: http.StatusInternalServerError}
 	s := newTestService(t, git)
 	alice := createUser(t, s, "alice")
@@ -106,6 +110,7 @@ func TestCreateGitFailure(t *testing.T) {
 }
 
 func TestCreateDisabled(t *testing.T) {
+	t.Parallel()
 	s := newTestService(t, nil)
 	if s.Enabled() {
 		t.Fatal("Enabled() = true without git config")
@@ -117,6 +122,7 @@ func TestCreateDisabled(t *testing.T) {
 }
 
 func TestLookup(t *testing.T) {
+	t.Parallel()
 	s := newTestService(t, &fakeGit{})
 	alice := createUser(t, s, "alice")
 	mine := mustCreate(t, s, alice, "shared-name", KindKata, VisibilitySignedIn)
@@ -136,6 +142,7 @@ func TestLookup(t *testing.T) {
 }
 
 func TestCloneURL(t *testing.T) {
+	t.Parallel()
 	s := New(nil, Config{PublicURL: testPublicURL})
 	if got, want := s.CloneURL("alice", "go-worker-pool"), "https://www.katalog.test/git/alice/go-worker-pool.git"; got != want {
 		t.Errorf("CloneURL = %q, want %q", got, want)
