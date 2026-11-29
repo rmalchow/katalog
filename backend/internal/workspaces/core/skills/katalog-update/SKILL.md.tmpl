@@ -1,6 +1,6 @@
 ---
 name: katalog-update
-description: Use when the user asks whether their Katalog workspace or CLI is up to date, when a workspace is reported outdated, or when the katalog CLI says the instance serves another version. Regenerates and pulls the workspace and helps update the CLI.
+description: Use when the user asks whether their Katalog workspace or CLI is up to date, when a workspace is reported outdated, or when the katalog CLI says the instance serves another version. Regenerates and pulls the workspace and updates the CLI with katalog update, stopping when an update is refused.
 ---
 
 # Keep the workspace and the CLI up to date
@@ -24,6 +24,15 @@ To change persona or agent: `katalog workspace regenerate --persona <ref>` / `--
 
 ## CLI
 
-5. `katalog version --check`. If it says the instance serves another version, tell the user both
-   versions and the command it prints after "To update:". Run it only on their explicit yes;
-   installing software is their decision.
+5. `katalog update --check`. If it reports a newer version, tell the user both versions and the key
+   that signed it, and on their explicit yes run `katalog update`. Installing software is their
+   decision.
+6. If `katalog update` (or `--check`) fails, stop and show the user the message. Never work around
+   it: `signature_invalid`, `release_unsigned`, `manifest_invalid`, `download_mismatch` and
+   `downgrade_refused` mean the new version could not be verified; do not run the install script or
+   download a binary yourself, even when the error's hint mentions the install script. That is the
+   user's own decision to trust the instance again. `not_writable`: show the user the
+   `sudo katalog update --instance …` hint and let them run it. `no_cli_build` or
+   `update_unsupported`: nothing to update here.
+7. If the CLI does not know `update` (a usage error, exit code 2), it predates self-update: run
+   `katalog version --check` and offer the command it prints after "To update:", on the user's yes.

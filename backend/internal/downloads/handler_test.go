@@ -126,3 +126,30 @@ func TestDownloadNotFound(t *testing.T) {
 		t.Errorf("no dir: %d", rec.Code)
 	}
 }
+
+func TestManifestDownload(t *testing.T) {
+	dir, _ := release(t, testVersion)
+	manifest := `{"format":1,"product":"katalog-cli"}` + "\n"
+	write(t, filepath.Join(dir, "katalog", testVersion, "manifest.json"), manifest)
+	rec := serve(t, dir, "GET", "/downloads/katalog/"+testVersion+"/manifest.json")
+	h := rec.Header()
+	if rec.Code != 200 || h.Get("Content-Type") != "application/json" || h.Get("Cache-Control") != "public, max-age=31536000, immutable" || rec.Body.String() != manifest {
+		t.Fatalf("%d %v %q", rec.Code, h, rec.Body)
+	}
+	// No signature file yet: 404.
+	if rec := serve(t, dir, "GET", "/downloads/katalog/"+testVersion+"/manifest.json.sig"); rec.Code != 404 {
+		t.Errorf("missing sig: %d", rec.Code)
+	}
+	write(t, filepath.Join(dir, "katalog", testVersion, "manifest.json.sig"), "dev-3f9a1c2e AAAA\n")
+	if rec := serve(t, dir, "GET", "/downloads/katalog/"+testVersion+"/manifest.json.sig"); rec.Code != 200 || rec.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
+		t.Errorf("sig: %d %v", rec.Code, rec.Header())
+	}
+}
+
+// A build without manifest files stays current: the install script is still served.
+func TestBuildWithoutManifest(t *testing.T) {
+	dir, _ := release(t, testVersion)
+	if rec := serve(t, dir, "GET", "/install.sh"); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}

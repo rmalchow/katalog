@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"slices"
 	"text/template"
+
+	clirelease "gitlab.rand0m.me/share/katalog/backend/internal/release" // aliased: the tests have a helper named release
 )
 
 //go:embed install.sh.tmpl
@@ -30,7 +32,7 @@ var instanceRe = regexp.MustCompile(`^https?://[A-Za-z0-9._~:/\[\]-]+$`)
 // on the root mux.
 func Mount(mux *http.ServeMux, s Store, publicURL string) {
 	mux.HandleFunc("GET /install.sh", func(w http.ResponseWriter, r *http.Request) { serveScript(w, s, publicURL) })
-	mux.HandleFunc("GET /uninstall.sh", func(w http.ResponseWriter, r *http.Request) { serveUninstall(w, publicURL) })
+	mux.HandleFunc("GET /uninstall.sh", func(w http.ResponseWriter, r *http.Request) { serveUninstall(w, s, publicURL) })
 	mux.HandleFunc("GET /downloads/katalog/{version}/{file}", func(w http.ResponseWriter, r *http.Request) {
 		serveFile(w, r, s, r.PathValue("version"), r.PathValue("file"))
 	})
@@ -50,17 +52,31 @@ func Render(publicURL string, rel *Release) ([]byte, error) {
 		}
 	}
 	var buf bytes.Buffer
-	err := script.Execute(&buf, map[string]any{"Instance": publicURL, "Version": rel.Version, "Sums": rel.Sums})
+	err := script.Execute(&buf, map[string]any{"Instance": publicURL, "Version": rel.Version, "Sums": rel.Sums, "Name": ClientName(rel.Version)})
 	return buf.Bytes(), err
 }
 
-// RenderUninstall returns the uninstall script. It needs no build: it removes whatever is installed.
-func RenderUninstall(publicURL string) ([]byte, error) {
+// ClientName is the name the CLI of version is installed under: katalog-dev for a development
+// build, katalog otherwise (cli-self-update design.md Decision 21).
+func ClientName(version string) string {
+	if clirelease.KindOf(version) == clirelease.KindDev {
+		return "katalog-dev"
+	}
+	return "katalog"
+}
+
+// RenderUninstall returns the uninstall script for the client called name (ClientName). It needs
+// no build: it removes whatever of that client is installed.
+func RenderUninstall(publicURL, name string) ([]byte, error) {
 	if !instanceRe.MatchString(publicURL) {
 		return nil, fmt.Errorf("downloads: public URL %q cannot go into the uninstall script", publicURL)
 	}
+	if name != "katalog" && name != "katalog-dev" {
+		return nil, fmt.Errorf("downloads: %q is not a client name", name)
+	}
+	other := map[string]string{"katalog": "katalog-dev", "katalog-dev": "katalog"}[name]
 	var buf bytes.Buffer
-	err := uninstallScript.Execute(&buf, map[string]any{"Instance": publicURL})
+	err := uninstallScript.Execute(&buf, map[string]any{"Instance": publicURL, "Name": name, "Other": other})
 	return buf.Bytes(), err
 }
 
@@ -91,8 +107,14 @@ func serveScript(w http.ResponseWriter, s Store, publicURL string) {
 	w.Write(body)
 }
 
-func serveUninstall(w http.ResponseWriter, publicURL string) {
-	body, err := RenderUninstall(publicURL)
+// serveUninstall renders the uninstaller for the client the current build installs; without a
+// (valid) current build, for katalog.
+func serveUninstall(w http.ResponseWriter, s Store, publicURL string) {
+	name := "katalog"
+	if rel, err := s.Current(); err == nil && rel != nil {
+		name = ClientName(rel.Version)
+	}
+	body, err := RenderUninstall(publicURL, name)
 	if err != nil {
 		slog.Error("uninstall.sh", "err", err)
 		plain(w, http.StatusInternalServerError, "The uninstall script cannot be rendered on this instance.")
@@ -104,11 +126,20 @@ func serveUninstall(w http.ResponseWriter, publicURL string) {
 	w.Write(body)
 }
 
-// serveFile opens only <Dir>/katalog/<version>/<one of five names>; version cannot contain a slash
+// otherFiles are the files besides the binaries a version directory may hold, with their types.
+// The api never parses or verifies the manifest files (cli-self-update design.md Decision 17).
+var otherFiles = map[string]string{
+	"SHA256SUMS":        "text/plain; charset=utf-8",
+	"manifest.json":     "application/json",
+	"manifest.json.sig": "text/plain; charset=utf-8",
+}
+
+// serveFile opens only <Dir>/katalog/<version>/<one of seven names>; version cannot contain a slash
 // or start with a dot, so nothing outside the version directories is reachable.
 func serveFile(w http.ResponseWriter, r *http.Request, s Store, version, file string) {
 	isBin := slices.Contains(Binaries, file)
-	if s.Dir == "" || !versionRe.MatchString(version) || (!isBin && file != "SHA256SUMS") {
+	ct, isOther := otherFiles[file]
+	if s.Dir == "" || !versionRe.MatchString(version) || (!isBin && !isOther) {
 		plain(w, http.StatusNotFound, "not found")
 		return
 	}
@@ -123,7 +154,6 @@ func serveFile(w http.ResponseWriter, r *http.Request, s Store, version, file st
 		plain(w, http.StatusNotFound, "not found")
 		return
 	}
-	ct := "text/plain; charset=utf-8"
 	if isBin {
 		ct = "application/octet-stream"
 	}

@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenSpec Changes</title>
-<link rel="stylesheet" href="../proposal.css">
+<link rel="stylesheet" href="../../proposal.css">
 </head>
 <body>
 <main>
 <p class="back"><a href="index.html">← Guided onboarding</a></p>
 <h1>OpenSpec changes</h1>
-<p class="status">Split of <a href="index.html">Guided onboarding</a> · 2026-11-29 · all three changes opened in <code>openspec/changes/</code> (validated)</p>
+<p class="status">Split of <a href="index.html">Guided onboarding</a> · 2026-11-29 · all three changes opened in <code>openspec/changes/</code> (validated) · <code>katalog-dev</code> carried by <code>cli-self-update</code> (amended 2026-11-29)</p>
 <div class="banner">
   Shaping proposal. It has no authority. Where this page and the <a href="index.html">index</a> disagree,
   the index wins.
@@ -32,7 +32,7 @@
 <pre><code>cli-device-login ──┐
                    ├──► A2 guided-setup ──► A3 installer-hands-over
 A1 local-layout ───┘
-cli-self-update (+ katalog-dev, Open 9) ──► A3   (A3's uninstall names katalog-dev)
+cli-self-update (+ katalog-dev, Open 9: carried) ──► A3   (A3's uninstall names katalog-dev)
 </code></pre>
 <table>
   <tr><th>Wave</th><th>Changes</th><th>Notes</th></tr>
@@ -109,7 +109,7 @@ cli-self-update (+ katalog-dev, Open 9) ──► A3   (A3's uninstall names kat
       <code>/dev/tty</code> (else <code>/dev/null</code>); workspace argument preselects; <code>[dir]</code>
       → <code>--dir</code>; <code>KATALOG_INSTALL_YES</code> → <code>--yes</code>; <code>--no-setup</code>.</li>
     <li><code>uninstall.sh</code>: reads <code>config.json</code> to name the bases it leaves, removes the
-      marked Codex trust entries and <code>config.json</code>; <code>katalog-dev</code> binary if Open 9 lands.</li>
+      marked Codex trust entries and <code>config.json</code>; the <code>katalog-dev</code> client name itself is already handled by <code>cli-self-update</code> (rendered <code>Name</code>); A3 keeps it when rewriting both scripts.</li>
     <li>Web: workspace page explanation and step list; dashboard Installation section (merged to main, now specified) becomes the one line plus uninstall.</li>
     <li><code>docs/development.md</code>.</li>
   </ul></dd>
@@ -127,7 +127,7 @@ cli-self-update (+ katalog-dev, Open 9) ──► A3   (A3's uninstall names kat
   <tr><td>Goal 1 (one command to a running agent)</td><td>A2, A3</td></tr>
   <tr><td>Goal 2 (today's gaps)</td><td>A2, A3</td></tr>
   <tr><td>Goal 3 (layout, dev/prod apart on disk)</td><td>A1</td></tr>
-  <tr><td>Goal 4 (parked cli-distribution ideas)</td><td>login: A3 via A2; signing: <code>cli-self-update</code>; dev/prod CLIs: <code>cli-self-update</code> extension (Open 9)</td></tr>
+  <tr><td>Goal 4 (parked cli-distribution ideas)</td><td>login: A3 via A2; signing: <code>cli-self-update</code>; dev/prod CLIs: <code>cli-self-update</code> (Decision 21, amended)</td></tr>
   <tr><td>Affected components: cli</td><td>A1, A2</td></tr>
   <tr><td>Affected components: api (install/uninstall scripts, core templates)</td><td>A3; A1</td></tr>
   <tr><td>Affected components: ui</td><td>A3</td></tr>
@@ -141,7 +141,7 @@ cli-self-update (+ katalog-dev, Open 9) ──► A3   (A3's uninstall names kat
   <tr><td>§ 4 harness and editor, § 5 permissions, § 6 re-runs and flags</td><td>A2</td></tr>
   <tr><td>§ 7 installer, § 8 uninstall</td><td>A3</td></tr>
   <tr><td>§ 9 old layout (no migration)</td><td>A1</td></tr>
-  <tr><td>§ 10 relationships</td><td>10.1–10.2 external; 10.3 <code>cli-self-update</code> once amended (<strong>not yet</strong>); 10.4 A3</td></tr>
+  <tr><td>§ 10 relationships</td><td>10.1–10.2 external; 10.3 <code>cli-self-update</code> (Decision 21; ADDED cli "Development client", MODIFIED cli-distribution "Install script behaviour", "Uninstall script behaviour"); 10.4 A3</td></tr>
   <tr><td>Rejected alternatives</td><td>A2 design.md (onboard command, launch table, trust file, harness
     install, kata grants); A1 design.md (attempts per workspace, absolute paths, Documents base)</td></tr>
 </table>
@@ -151,7 +151,7 @@ cli-self-update (+ katalog-dev, Open 9) ──► A3   (A3's uninstall names kat
 <table>
   <tr><th>Question</th><th>State</th></tr>
   <tr><td>1–8, 10</td><td>Settled by the owner on 2026-11-29 and applied in A1/A2 (see the index).</td></tr>
-  <tr><td>9 <code>katalog-dev</code> binary for dev builds</td><td>Owner: fold into <code>cli-self-update</code>. That change is not amended yet; until it is, § 10.3 is the one part of this proposal no change carries, so the proposal stays out of <code>archive/</code>.</td></tr>
+  <tr><td>9 <code>katalog-dev</code> binary for dev builds</td><td>Owner: fold into <code>cli-self-update</code>. <strong>Carried:</strong> that change was amended on 2026-11-29 (design.md Decision 21): a <code>katalogdev</code> build is <code>katalog-dev</code> with its own config dir and git helper; both scripts take the name from the served build. Deviation from § 10.3: config is <em>not</em> shared (owner: own config dir).</td></tr>
 </table>
 </div>
 </main>

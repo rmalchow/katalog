@@ -41,7 +41,8 @@ const (
 	lockGiveUp      = 10 * time.Second
 )
 
-// configDir is $KATALOG_CONFIG_DIR, else os.UserConfigDir()/katalog.
+// configDir is $KATALOG_CONFIG_DIR, else os.UserConfigDir()/<progName> (katalog, or katalog-dev
+// for a dev build, so the two clients never share logins).
 func configDir(getenv func(string) string) (string, error) {
 	if d := getenv("KATALOG_CONFIG_DIR"); d != "" {
 		return d, nil
@@ -50,7 +51,7 @@ func configDir(getenv func(string) string) (string, error) {
 	if err != nil {
 		return "", failErr("error", "no configuration directory: %s", err.Error()).withHint("set KATALOG_CONFIG_DIR")
 	}
-	return filepath.Join(d, "katalog"), nil
+	return filepath.Join(d, progName), nil
 }
 
 // loadCredentials reads dir/credentials.json; a missing file is empty credentials. warn (may be

@@ -3,19 +3,22 @@
 #
 #   curl -fsSL {{.Instance}}/uninstall.sh | sh                       remove the CLI, its logins and settings
 #   curl -fsSL {{.Instance}}/uninstall.sh | sh -s -- --dry-run       only print what it would do
-#   curl -fsSL {{.Instance}}/uninstall.sh | sh -s -- --keep-config   only remove the katalog binary
+#   curl -fsSL {{.Instance}}/uninstall.sh | sh -s -- --keep-config   only remove the {{.Name}} binary
 #
 # To read it first:
 #   curl -fsSL {{.Instance}}/uninstall.sh -o katalog-uninstall.sh
 #   less katalog-uninstall.sh
 #   sh katalog-uninstall.sh --dry-run
 #
-# It undoes what install.sh and the katalog CLI changed outside your workspaces, printing every step:
-#   1. "katalog logout" for every instance the CLI is logged in to (revokes the login; offline is fine)
-#   2. katalog as git's credential helper ("katalog setup" / "setup-git") in the global git config
-#   3. the PATH line install.sh added to a shell startup file (marked "# added by the Katalog installer")
-#   4. the CLI's login file in $KATALOG_CONFIG_DIR or your user config directory + /katalog
-#   5. the katalog binary in $KATALOG_INSTALL_DIR or ~/.local/bin, and the one "command -v katalog" finds
+# It undoes what install.sh and the {{.Name}} CLI changed outside your workspaces, printing every step:
+#   1. "{{.Name}} logout" for every instance the CLI is logged in to (revokes the login; offline is fine)
+#   2. {{.Name}} as git's credential helper ("{{.Name}} setup" / "setup-git") in the global git config
+#   3. the PATH line install.sh added to a shell startup file (marked "# added by the Katalog installer"),
+#      unless {{.Other}} is still installed in the same directory and needs it
+#   4. the CLI's login file in $KATALOG_CONFIG_DIR or your user config directory + /{{.Name}}
+#   5. the {{.Name}} binary in $KATALOG_INSTALL_DIR or ~/.local/bin, and the one "command -v {{.Name}}" finds
+# It leaves {{.Other}} (the other Katalog CLI: katalog is the official one, katalog-dev a development
+# build) and its logins alone.
 # Workspace and attempt folders are never touched. It never asks anything and never uses sudo.
 #
 # Everything is in functions; the last line runs them. A download cut off half way runs nothing.
@@ -23,7 +26,9 @@ set -eu
 
 instance='{{.Instance}}'
 marker='# added by the Katalog installer'
-helper='!katalog git-credential'
+name='{{.Name}}'
+other='{{.Other}}'
+helper="!$name git-credential"
 nl='
 '
 dry=0
@@ -42,7 +47,7 @@ usage() {
 	say "usage: curl -fsSL $instance/uninstall.sh | sh -s -- [--dry-run] [--keep-config]"
 	say ""
 	say "  --dry-run      print what would be done, change nothing"
-	say "  --keep-config  only remove the katalog binary; keep logins, git and shell settings"
+	say "  --keep-config  only remove the $name binary; keep logins, git and shell settings"
 }
 
 # step VERB ING WHAT: prints "Would VERB WHAT." in a dry run and returns 1, so the caller skips
@@ -56,16 +61,16 @@ step() {
 	return 0
 }
 
-# is_katalog FILE: an executable file that answers "version" with "katalog <version>".
+# is_katalog FILE: an executable file that answers "version" with "<name> <version>".
 is_katalog() {
 	[ -f "$1" ] && [ -x "$1" ] || return 1
 	case $("$1" version </dev/null 2>/dev/null || true) in
-	'katalog '*) return 0 ;;
+	"$name "*) return 0 ;;
 	esac
 	return 1
 }
 
-# find_binaries sets bins: the install location install.sh uses and what "command -v katalog"
+# find_binaries sets bins: the install location install.sh uses and what "command -v <name>"
 # finds, each once, as newline-separated absolute paths.
 find_binaries() {
 	bins=
@@ -74,7 +79,7 @@ find_binaries() {
 	else
 		bindir=$HOME/.local/bin
 	fi
-	for b in "$bindir/katalog" "$(command -v katalog 2>/dev/null || true)"; do
+	for b in "$bindir/$name" "$(command -v "$name" 2>/dev/null || true)"; do
 		case $b in
 		/*) ;;
 		*) continue ;;
@@ -89,7 +94,7 @@ find_binaries() {
 }
 
 # config_dir sets cfg the way the CLI finds it: $KATALOG_CONFIG_DIR, else Go's os.UserConfigDir()
-# followed by /katalog. Empty when the CLI could not have one either.
+# followed by /<name>. Empty when the CLI could not have one either.
 config_dir() {
 	cfg=
 	if [ -n "${KATALOG_CONFIG_DIR-}" ]; then
@@ -97,12 +102,12 @@ config_dir() {
 		return 0
 	fi
 	if [ "$(uname -s 2>/dev/null || true)" = Darwin ]; then
-		cfg=$HOME/Library/Application\ Support/katalog
+		cfg="$HOME/Library/Application Support/$name"
 		return 0
 	fi
 	case ${XDG_CONFIG_HOME-} in
-	'') cfg=$HOME/.config/katalog ;;
-	/*) cfg=$XDG_CONFIG_HOME/katalog ;;
+	'') cfg=$HOME/.config/$name ;;
+	/*) cfg=$XDG_CONFIG_HOME/$name ;;
 	*) warn "XDG_CONFIG_HOME is a relative path ($XDG_CONFIG_HOME), so the CLI had no configuration directory." ;;
 	esac
 }
@@ -137,19 +142,19 @@ logout_all() {
 	done
 	for inst in $list; do
 		if [ -z "$kbin" ]; then
-			warn "no working katalog binary to log out of $inst with; its login is deleted below but stays valid on the server: disconnect \"Katalog CLI\" under connected applications in your account settings there."
+			warn "no working $name binary to log out of $inst with; its login is deleted below but stays valid on the server: disconnect \"Katalog CLI\" under connected applications in your account settings there."
 			continue
 		fi
-		step run Running "katalog logout --instance $inst (revokes the login on the server)" || continue
+		step run Running "$name logout --instance $inst (revokes the login on the server)" || continue
 		if ! KATALOG_CONFIG_DIR=$cfg "$kbin" logout --instance "$inst" </dev/null; then
 			warn "logging out of $inst failed; its login is deleted below anyway."
 		fi
 	done
 }
 
-# undo_git removes katalog as credential helper from the global git config: every
-# credential.<origin>.helper key holding "!katalog git-credential", with the empty value before it
-# that "katalog setup" writes to reset git's helper list. Other values of such a key are kept.
+# undo_git removes <name> as credential helper from the global git config: every
+# credential.<origin>.helper key holding "!<name> git-credential", with the empty value before it
+# that "<name> setup" writes to reset git's helper list. Other values of such a key are kept.
 undo_git() {
 	if ! has git; then
 		say "git is not installed, so there are no git settings to undo."
@@ -169,12 +174,12 @@ undo_git() {
 		fi
 	done
 	if [ -z "$keys" ]; then
-		say "git does not use katalog as credential helper in the global git config."
+		say "git does not use $name as credential helper in the global git config."
 		return 0
 	fi
 	for k in $keys; do
 		step remove Removing "$k = $helper from the global git config" || continue
-		git config --global --unset-all "$k" '^!katalog git-credential$' || true
+		git config --global --unset-all "$k" "^!$name git-credential\$" || true
 		rest=$(git config --global --get-all "$k" 2>/dev/null || true)
 		case $rest in
 		*[![:space:]]*) say "  kept the other helpers of $k." ;;
@@ -190,7 +195,12 @@ undo_git() {
 }
 
 # undo_path removes the lines install.sh appended to shell startup files: they end with the marker.
+# Both CLIs share the line (same directory), so it stays while the other one is installed there.
 undo_path() {
+	if [ -e "$bindir/$other" ]; then
+		say "Kept the installer's PATH line: $other is still installed in $bindir."
+		return 0
+	fi
 	found=0
 	for rc in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.zshrc" "${ZDOTDIR:-$HOME}/.zshrc" "$HOME/.config/fish/conf.d/katalog.fish"; do
 		[ -f "$rc" ] || continue
@@ -250,7 +260,7 @@ undo_config() {
 
 undo_binaries() {
 	if [ -z "$bins" ]; then
-		say "No katalog binary found in $bindir or on PATH."
+		say "No $name binary found in $bindir or on PATH."
 		return 0
 	fi
 	for b in $bins; do
@@ -309,12 +319,12 @@ main() {
 	undo_binaries
 	say ""
 	if [ "$keep" = 1 ]; then
-		say "Kept (--keep-config): the logins in ${cfg:-the configuration directory}, katalog as git's credential helper and the installer's PATH line."
+		say "Kept (--keep-config): the logins in ${cfg:-the configuration directory}, $name as git's credential helper and the installer's PATH line."
 	fi
-	say "Not touched: your workspaces and attempts. \"katalog setup\" clones a workspace into the folder it"
+	say "Not touched: your workspaces and attempts. \"$name setup\" clones a workspace into the folder it"
 	say "ran in (./<workspace>, or the folder you gave it), and attempts are cloned into <workspace>/attempts/"
 	say "(or the current folder outside a workspace). Delete those folders yourself if you no longer need"
-	say "them; git in them still names katalog as credential helper, so it will ask for a password instead."
+	say "them; git in them still names $name as credential helper, so it will ask for a password instead."
 	if [ "$failed" = 1 ]; then
 		warn "some steps could not be done; see above."
 		exit 1
@@ -322,7 +332,7 @@ main() {
 	if [ "$dry" = 1 ]; then
 		say "Dry run done. Run it again without --dry-run to do this."
 	else
-		say "Done. The Katalog CLI is uninstalled."
+		say "Done. The Katalog CLI $name is uninstalled."
 	fi
 }
 

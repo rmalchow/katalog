@@ -389,7 +389,7 @@ func TestQuestionnaireNeedsLogin(t *testing.T) {
 func TestQuestionnaireHelp(t *testing.T) {
 	for _, sub := range []string{"create", "get", "list", "wait", "cancel"} {
 		stdout, stderr, code := run(t, Env{}, "questionnaire", sub, "--help")
-		if code != 0 || !strings.Contains(stdout, "usage: katalog questionnaire "+sub) || !strings.Contains(stdout, "-json") {
+		if code != 0 || !strings.Contains(stdout, "usage: "+progName+" questionnaire "+sub) || !strings.Contains(stdout, "-json") {
 			t.Errorf("%s --help: exit %d %q %q", sub, code, stdout, stderr)
 		}
 	}

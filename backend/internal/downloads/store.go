@@ -3,6 +3,8 @@
 //
 //	<Dir>/katalog/current                  one line: the current version
 //	<Dir>/katalog/<version>/katalog-<os>-<arch>, SHA256SUMS
+//	<Dir>/katalog/<version>/manifest.json, manifest.json.sig   the signed release manifest; optional:
+//	                                                           a build without them is still current
 package downloads
 
 import (

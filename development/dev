@@ -56,6 +56,19 @@ prepare() {
 	fi
 }
 
+# devkey prints the local dev signing key as <id>:<base64 public key> (the value for
+# -X …/internal/cli.devKey), creating it in development/data/keys/ on first use. Builds from this
+# stack are dev builds (katalog-dev) signed with and trusting only this key; nothing here ever
+# reads a key from .env, the environment or a flag (cli-self-update design.md Decisions 6, 7).
+devkey() {
+	if [ ! -f "$dev/data/keys/katalog-dev.key" ]; then fresh=1; else fresh=0; fi
+	key=$(compose --profile tools run --rm --no-deps -T tools go run ./cmd/katalog-dist devkey) || exit 1
+	if [ "$fresh" = 1 ]; then
+		echo "created dev signing key ${key%%:*} in development/data/keys/ (private; never commit it)" >&2
+	fi
+	printf '%s\n' "$key"
+}
+
 # setting NAME DEFAULT: a value from development/.env.
 setting() {
 	v=$(sed -n "s/^$1=//p" "$dev/.env" 2>/dev/null | tail -n 1)
@@ -81,8 +94,10 @@ usage: development/dev <command>
                         its users are created per run and deleted at its end; report in e2e/playwright-report/
   e2e-clean [--older-than 3h] [--emails FILE] [--dry-run]
                         delete e2e users (*@e2e.katalog.test) and all they own: db, git dirs, qdrant, mailpit
-  cli [args...]        build the katalog CLI into development/data/bin/ and run it
-  downloads             cross-build the CLI (linux, darwin x amd64, arm64) into development/data/downloads/
+  cli [args...]        build the dev CLI into development/data/bin/katalog-dev and run it
+  downloads             cross-build the dev CLI (linux, darwin x amd64, arm64) into development/data/downloads/;
+                        builds are katalog-dev, signed with and trusting only the local dev key
+                        in development/data/keys/ (created on first use, never committed)
                         for /install.sh; `up` runs it when no build exists
 USAGE
 }
@@ -252,8 +267,11 @@ e2e-clean)
 cli)
 	prepare
 	mkdir -p "$dev/data/bin"
-	compose --profile tools run --rm --no-deps -e CGO_ENABLED=0 tools go build -o /app/development/data/bin/katalog ./cmd/katalog
-	exec "$dev/data/bin/katalog" "$@"
+	key=$(devkey)
+	compose --profile tools run --rm --no-deps -e CGO_ENABLED=0 tools go build -tags katalogdev \
+		-ldflags "-X gitlab.rand0m.me/share/katalog/backend/internal/cli.devKey=$key" \
+		-o /app/development/data/bin/katalog-dev ./cmd/katalog
+	exec "$dev/data/bin/katalog-dev" "$@"
 	;;
 downloads)
 	prepare
@@ -262,21 +280,26 @@ downloads)
 	v="dev-$(date -u +%Y%m%dT%H%M%S)-$(git rev-parse --short HEAD)"
 	[ -z "$(git status --porcelain)" ] || v="$v-dirty"
 	out="$dev/data/downloads/katalog"
+	key=$(devkey)
 	mkdir -p "$out/$v"
 	for os in linux darwin; do
 		for arch in amd64 arm64; do
 			compose --profile tools run --rm --no-deps -e CGO_ENABLED=0 -e GOOS=$os -e GOARCH=$arch tools \
-				go build -trimpath -ldflags "-s -w -X gitlab.rand0m.me/share/katalog/backend/internal/cli.version=$v" \
+				go build -trimpath -tags katalogdev \
+				-ldflags "-s -w -X gitlab.rand0m.me/share/katalog/backend/internal/cli.version=$v -X gitlab.rand0m.me/share/katalog/backend/internal/cli.devKey=$key" \
 				-o "/app/development/data/downloads/katalog/$v/katalog-$os-$arch" ./cmd/katalog
 		done
 	done
 	(cd "$out/$v" && sha256sum katalog-* >SHA256SUMS)
+	# The signed release manifest, before current names the build.
+	compose --profile tools run --rm --no-deps tools sh -c \
+		"go run ./cmd/katalog-dist manifest '/app/development/data/downloads/katalog/$v' && go run ./cmd/katalog-dist devsign '/app/development/data/downloads/katalog/$v'"
 	# Through a temp file and mv, so the api never reads a half-written pointer.
 	echo "$v" >"$out/current.tmp"
 	mv "$out/current.tmp" "$out/current"
 	# Keep the three newest builds (older ones may still be fetched by scripts in flight).
 	ls -1d "$out"/dev-* | sort -r | tail -n +4 | xargs -r rm -rf
-	echo "built $v"
+	echo "built $v (katalog-dev, signed by ${key%%:*})"
 	echo "install    curl -fsSL https://www.$(setting BASE_DOMAIN katalog.acmealias.org)/install.sh | sh"
 	echo "uninstall  curl -fsSL https://www.$(setting BASE_DOMAIN katalog.acmealias.org)/uninstall.sh | sh   (-s -- --dry-run to preview)"
 	;;

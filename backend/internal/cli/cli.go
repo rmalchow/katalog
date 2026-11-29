@@ -17,6 +17,8 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/release"
 )
 
 // Env is everything the CLI takes from the outside world, so tests can replace all of it.
@@ -103,7 +105,9 @@ type ctx struct {
 // CLI codes: usage, no_instance (2); not_logged_in, session_expired, login_failed (3);
 // unreachable (4); not_in_attempt, wrong_branch, git_failed, git_missing, git_too_old,
 // invalid_manifest, exists, wrong_account, dir_exists, device_unsupported, not_in_workspace,
-// not_in_kata, not_confirmed, no_submission, no_platform_review (1).
+// not_in_kata, not_confirmed, no_submission, no_platform_review, no_cli_build, release_unsigned,
+// signature_invalid, manifest_invalid, downgrade_refused, download_mismatch, not_writable,
+// update_unsupported (1).
 type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -160,17 +164,30 @@ func fetchInstanceInfo(c *ctx, inst string) (*instanceInfo, error) {
 	return &info, nil
 }
 
-// versionNote is the line saying inst serves another CLI version and how to install it, or ""
-// when it serves this one or none.
+// versionNote is the line saying inst serves another CLI version and what to do about it, or ""
+// when it serves this one or none (cli-self-update design.md Decision 16): katalog update for a
+// newer version of this build's kind, the install script for the other kind. It fetches nothing;
+// katalog update --check is the verified answer.
 func versionNote(inst string, info *instanceInfo) string {
-	if info == nil || info.CLIVersion == "" || info.CLIVersion == buildVersion() {
+	running := buildVersion()
+	if info == nil || info.CLIVersion == "" || info.CLIVersion == running {
 		return ""
 	}
-	script := info.InstallScript
-	if script == "" {
-		script = inst + "/install.sh"
+	served := info.CLIVersion
+	if release.KindOf(served) != buildKind {
+		script := info.InstallScript
+		if script == "" {
+			script = inst + "/install.sh"
+		}
+		return fmt.Sprintf("%s serves katalog %s, a different kind of build; reinstall with: curl -fsSL %s | sh", inst, served, script)
 	}
-	return fmt.Sprintf("%s serves katalog %s. To update: curl -fsSL %s | sh", inst, info.CLIVersion, script)
+	if newer, err := release.Newer(running, served, buildKind); err == nil && !newer {
+		if c, err := release.Compare(served, running); err == nil && c == 0 {
+			return ""
+		}
+		return fmt.Sprintf("%s serves katalog %s, older than this one.", inst, served)
+	}
+	return fmt.Sprintf("%s serves katalog %s. To update: %s update", inst, served, progName)
 }
 
 func runVersion(c *ctx, args []string) error {
@@ -187,7 +204,7 @@ func runVersion(c *ctx, args []string) error {
 		if c.json {
 			return c.printJSON(map[string]string{"version": buildVersion()})
 		}
-		fmt.Fprintln(c.Stdout, "katalog", buildVersion())
+		fmt.Fprintln(c.Stdout, progName, buildVersion())
 		return nil
 	}
 
@@ -219,7 +236,7 @@ func runVersion(c *ctx, args []string) error {
 		}
 		return c.printJSON(map[string]any{"version": buildVersion(), "instance": ij})
 	}
-	fmt.Fprintln(c.Stdout, "katalog", buildVersion())
+	fmt.Fprintln(c.Stdout, progName, buildVersion())
 	switch note := versionNote(inst, info); {
 	case info == nil:
 		fmt.Fprintln(c.Stdout, "No Katalog instance known; pass --instance <url> to compare.")
@@ -352,7 +369,7 @@ func (c *ctx) printHelp(w io.Writer) {
 		return
 	}
 	args, summary, _ := strings.Cut(cmd.usage, "\t")
-	fmt.Fprintf(w, "usage: katalog %s [flags]\n", strings.TrimSpace(c.name+" "+args))
+	fmt.Fprintf(w, "usage: %s %s [flags]\n", progName, strings.TrimSpace(c.name+" "+args))
 	if summary != "" {
 		fmt.Fprintf(w, "\n%s\n", summary)
 	}
@@ -365,9 +382,9 @@ func (c *ctx) printHelp(w io.Writer) {
 // printUsage lists the commands, or those of the group prefix.
 func (c *ctx) printUsage(w io.Writer, prefix string) {
 	if prefix == "" {
-		fmt.Fprintln(w, "usage: katalog <command> [arguments] [flags]")
+		fmt.Fprintf(w, "usage: %s <command> [arguments] [flags]\n", progName)
 	} else {
-		fmt.Fprintf(w, "usage: katalog %s <command> [arguments] [flags]\n", prefix)
+		fmt.Fprintf(w, "usage: %s %s <command> [arguments] [flags]\n", progName, prefix)
 	}
 	fmt.Fprintln(w, "\ncommands:")
 	names := make([]string, 0, len(commands))
@@ -384,7 +401,7 @@ func (c *ctx) printUsage(w io.Writer, prefix string) {
 	}
 	tw.Flush()
 	fmt.Fprintln(w, "\nFlags go after the command. Every command takes --json (one JSON value on stdout)")
-	fmt.Fprintln(w, "and --instance <url>. Run katalog help <command> for its flags.")
+	fmt.Fprintf(w, "and --instance <url>. Run %s help <command> for its flags.\n", progName)
 	if prefix == "" {
 		fmt.Fprintf(w, "\nTo uninstall (logins, git settings and this binary): curl -fsSL %s/uninstall.sh | sh\n", c.knownInstance())
 	}

@@ -128,7 +128,7 @@ func TestKataRenameDelete(t *testing.T) {
 	out, _ = k(Env{}, 0, "kata", "--help")
 	wantAll(t, "kata --help", out, "kata rename", "kata delete")
 	out, _ = k(Env{}, 0, "kata", "delete", "--help")
-	wantAll(t, "kata delete --help", out, "usage: katalog kata delete <owner>/<name> [flags]", "-yes")
+	wantAll(t, "kata delete --help", out, "usage: "+progName+" kata delete <owner>/<name> [flags]", "-yes")
 }
 
 func TestKataStar(t *testing.T) {

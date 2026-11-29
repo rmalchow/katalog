@@ -14,7 +14,8 @@ import (
 	"strings"
 )
 
-const helperValue = "!katalog git-credential"
+// helperValue is git's credential helper entry: this client, by the name it is installed as.
+const helperValue = "!" + progName + " git-credential"
 
 // git runs git in dir ("" = the current directory) and returns its stdout; git's stderr goes to
 // c.Stderr. Use it for commands whose output is parsed (rev-parse, status, remote get-url).

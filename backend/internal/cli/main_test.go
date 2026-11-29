@@ -13,13 +13,14 @@ import (
 	"gitlab.rand0m.me/share/katalog/backend/internal/gitserver"
 )
 
-// TestMain lets the test binary act as the katalog CLI when started through a symlink named
-// katalog: e2e_test.go puts one on PATH so git's "!katalog git-credential" runs this code.
+// TestMain lets the test binary act as the CLI when started through a symlink named progName
+// (katalog, or katalog-dev under -tags katalogdev): e2e_test.go puts one on PATH so git's helper
+// "!<progName> git-credential" runs this code.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 2 && os.Args[1] == "hook" { // the real git service's hook, see e2e_real_test.go
 		os.Exit(gitserver.RunHook(os.Args[2], os.Stdin, os.Stderr, os.Getenv, nil))
 	}
-	if filepath.Base(os.Args[0]) == "katalog" {
+	if filepath.Base(os.Args[0]) == progName {
 		os.Exit(Main(os.Args[1:], OS()))
 	}
 	os.Exit(m.Run())
@@ -29,7 +30,7 @@ func TestVersionStamped(t *testing.T) {
 	old := version
 	version = "dev-20261125T101200-a1b2c3d"
 	t.Cleanup(func() { version = old })
-	if out, _, code := run(t, Env{}, "version"); code != 0 || out != "katalog dev-20261125T101200-a1b2c3d\n" {
+	if out, _, code := run(t, Env{}, "version"); code != 0 || out != progName+" dev-20261125T101200-a1b2c3d\n" {
 		t.Errorf("exit %d: %q", code, out)
 	}
 }
@@ -51,7 +52,7 @@ func TestVersionCheck(t *testing.T) {
 	env := Env{Getenv: func(k string) string { return map[string]string{"KATALOG_INSTANCE": srv.URL}[k] }}
 
 	out, errOut, code := run(t, env, "version", "--check")
-	if code != 0 || out != "katalog v0.3.0\n"+srv.URL+" serves katalog v0.4.0. To update: curl -fsSL "+srv.URL+"/install.sh | sh\n" {
+	if code != 0 || out != progName+" v0.3.0\n"+wantNote(srv.URL, "v0.4.0")+"\n" {
 		t.Errorf("exit %d: %q %s", code, out, errOut)
 	}
 	out, _, _ = run(t, env, "version", "--check", "--json")

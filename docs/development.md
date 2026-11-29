@@ -269,19 +269,36 @@ Routing on `www.$BASE_DOMAIN`:
 ## The katalog CLI
 
 `development/dev cli <args>` builds the CLI (a static binary, no cgo) into
-`development/data/bin/katalog` and runs it with your arguments: `development/dev cli version`.
+`development/data/bin/katalog-dev` and runs it with your arguments: `development/dev cli version`
+prints `katalog-dev dev`.
 
-Git runs the credential helper as `!katalog git-credential`, so the binary must be on `PATH`:
+Everything built from the stack is a **dev build** (`-tags katalogdev`) and calls itself
+`katalog-dev`, so it lives next to a production `katalog` instead of replacing it:
+
+| | official `katalog` | dev build `katalog-dev` |
+|---|---|---|
+| installed as | `~/.local/bin/katalog` | `~/.local/bin/katalog-dev` |
+| logins | `~/.config/katalog/credentials.json` | `~/.config/katalog-dev/credentials.json` |
+| git helper | `!katalog git-credential` | `!katalog-dev git-credential` |
+| trusts updates signed by | the live release keys | only your local dev key |
+
+Git runs the credential helper as `!katalog-dev git-credential` for the stack's origin, so the
+binary must be on `PATH`:
 
 ```
-ln -s "$PWD/development/data/bin/katalog" ~/.local/bin/katalog
+ln -s "$PWD/development/data/bin/katalog-dev" ~/.local/bin/katalog-dev
 ```
 
 Rebuild it with `development/dev cli version` after changing the code. Then log in:
 
 ```
-katalog login --instance https://www.$BASE_DOMAIN
+katalog-dev login --instance https://www.$BASE_DOMAIN
 ```
+
+Other messages of the CLI and the workspace texts still say `katalog …`; with the dev build, type
+`katalog-dev …` instead. A CLI installed from the stack before dev builds were renamed sits at
+`~/.local/bin/katalog`: remove it (or reinstall the production CLI over it) and log in again with
+`katalog-dev`.
 
 It prints a code and opens `https://www.$BASE_DOMAIN/device?user_code=…`: check the code there and
 approve. The CLI only ever logs in this way (the device grant); it opens no local port, so it works
@@ -291,8 +308,9 @@ Without `development/traefik.env` Traefik serves a self-signed certificate and t
 trust it: either create `traefik.env` (see "Traefik and the certificate") or export
 `SSL_CERT_FILE` pointing at that certificate.
 
-Credentials are stored in `~/.config/katalog/credentials.json`. Set `KATALOG_CONFIG_DIR` to another
-directory for a throwaway login that leaves your real one alone.
+Credentials are stored in `~/.config/katalog-dev/credentials.json` (the official CLI:
+`~/.config/katalog/`). Set `KATALOG_CONFIG_DIR` to another directory for a throwaway login that
+leaves your real one alone; it overrides the directory of either CLI.
 
 ## CLI downloads and the installer
 
@@ -306,11 +324,20 @@ development/data/downloads/katalog/
   dev-20261125T101200-a1b2c3d/
     katalog-linux-amd64  katalog-linux-arm64  katalog-darwin-amd64  katalog-darwin-arm64
     SHA256SUMS                  sha256sum format
+    manifest.json               the release manifest: version, and per binary its size and SHA-256
+    manifest.json.sig           "<key id> <base64 Ed25519 signature>" per line, over manifest.json's exact bytes
+development/data/keys/
+  katalog-dev.key               your private dev signing key (base64 seed, mode 0600); never commit it
+  katalog-dev.pub               "dev-3f9a1c2e <base64 public key>"
 ```
 
-`development/dev downloads` cross-builds the four binaries (static, stamped with the version
-`dev-<UTC time>-<short commit>[-dirty]`), writes `SHA256SUMS`, switches `current` atomically and keeps
-the three newest builds. `dev up` runs it when there is no `current` yet. The api reads the directory on
+`development/dev downloads` cross-builds the four binaries as dev builds (static, `-tags katalogdev`,
+stamped with the version `dev-<UTC time>-<short commit>[-dirty]` and your dev public key), writes
+`SHA256SUMS`, writes and signs `manifest.json` with `backend/cmd/katalog-dist` (`manifest`, `devsign`),
+switches `current` atomically and keeps the three newest builds. The dev key is created on first use
+(`katalog-dist devkey`; the script says so) and is yours alone: it is per developer, never committed,
+and if you lose it (`rm -rf development/data`) the next build makes a new one; installed dev binaries
+then refuse newer builds with `signature_invalid`, so reinstall them once with the one-liner. `dev up` runs it when there is no `current` yet. The api reads the directory on
 each request, so a rebuild needs no restart. Traefik sends `/install.sh` and `/downloads/` on the www
 host to the api (router `katalog-downloads`).
 
@@ -321,8 +348,87 @@ curl -fsSL https://www.$BASE_DOMAIN/install.sh | head -20     # read it first
 curl -fsSL https://www.$BASE_DOMAIN/install.sh | sh
 ```
 
-`development/dev cli <args>` still builds a plain `dev` binary for quick runs while you work on the
-CLI. `go install` works for Katalog developers only; learners always use the installer.
+Because the stack serves a dev build, its `install.sh` installs `katalog-dev` (next to a production
+`katalog`, which it leaves alone) and its `uninstall.sh` removes only `katalog-dev`, its logins and
+its git helper entries; the installer's `PATH` line stays while `katalog` is still installed there.
+
+Self-update against the stack: install with the one-liner, change some CLI code, run
+`development/dev downloads` again, then
+
+```sh
+katalog-dev version --check      # names the new version and "katalog-dev update"
+katalog-dev update --check       # verifies the signed manifest, downloads nothing
+katalog-dev update               # verifies, downloads, checks size and SHA-256, replaces the binary
+```
+
+Dev and official binaries never accept each other: a dev build trusts only your dev key and only
+`dev-…` versions, an official build only the committed live keys (`backend/internal/cli/trustedkeys/live/`)
+and only `v…` versions. `katalog update` from an official binary against the stack fails with
+`signature_invalid` naming your dev key id. `backend/scripts/check.sh` fails if an official build
+contains the dev-key variable; `test.sh` also runs the CLI tests under `-tags katalogdev`.
+
+`development/dev cli <args>` builds an unstamped `katalog-dev` (version `dev`, trusting your dev
+key) for quick runs while you work on the CLI. `go install` works for Katalog developers only;
+learners always use the installer.
+
+## Release keys
+
+Official releases are signed by the Katalog project with a **live release key**; instances only host
+them. `katalog update` in an official binary accepts a release only if a line of its
+`manifest.json.sig` verifies with one of the public keys in `backend/internal/cli/trustedkeys/live/`
+(see the `README.md` there).
+
+**The live private key never exists in the development environment**: not in the repository, not in
+`development/.env` or any file `development/dev` reads, not in a dev container, and never on a
+machine that runs `development/dev`. Nothing in this repository signs with it or asks for it;
+`katalog-dist` signs only with the dev key and refuses a dev key equal to a live one.
+
+Creating a key (once per key, offline or with the CI secret store's tooling):
+
+```sh
+openssl genpkey -algorithm ed25519 -out katalog-release-1.pem          # private: offline storage or protected CI secret
+openssl pkey -in katalog-release-1.pem -pubout -outform DER | tail -c 32 | base64
+# → commit as backend/internal/cli/trustedkeys/live/katalog-release-1.pub:
+#   a "# Katalog release key 1, created <date> by <who>" line, then the base64 line
+```
+
+(The DER form of an Ed25519 public key is a fixed 12-byte header plus the 32 key bytes, hence
+`tail -c 32`.) Until the first key is committed, official builds trust no key and `katalog update`
+says so.
+
+Signing a release (the future release pipeline, per tag `vX.Y.Z`): build the four binaries without
+`katalogdev` and with `-X …/internal/cli.version=vX.Y.Z`, write `SHA256SUMS`, run
+`go run ./cmd/katalog-dist manifest <dir>` (keyless), then
+
+```sh
+sig=$(openssl pkeyutl -sign -rawin -inkey "$SIG" -in manifest.json | base64 -w0)
+printf 'katalog-release-1 %s\n' "$sig" > manifest.json.sig
+# check it against the committed public key before publishing:
+printf '%s' "$sig" | base64 -d > sig.bin
+{ printf '302a300506032b6570032100' | xxd -r -p; grep -v '^#' backend/internal/cli/trustedkeys/live/katalog-release-1.pub | base64 -d; } > pub.der
+openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey pub.der -in manifest.json -sigfile sig.bin
+```
+
+(`302a…2100` is that 12-byte DER header, put back in front of the committed key.) The private
+key of `katalog-release-1` is the GitLab CI/CD variable `SIG`, of type *File* (so `$SIG` is the path
+to a temporary file holding the PEM). It must stay *protected*, so that only pipelines on protected
+refs (the default branch and `v*` tags) can read it, and *hidden*.
+The alternative is signing by hand offline and uploading only `manifest.json.sig`.
+
+**Rotation** is two ordinary releases, so no installed CLI is stranded:
+
+1. Create `katalog-release-2` as above, commit `katalog-release-2.pub`, and sign every release with
+   both keys (two lines in `manifest.json.sig`). CLIs trusting either key accept it.
+2. After a generous overlap (say six months), delete `katalog-release-1.pub`; keep signing with
+   `-1` as well for that release so old CLIs can jump straight to it; then drop the `-1` line.
+
+A CLI that skipped the whole overlap gets `signature_invalid` and reinstalls with `install.sh` once.
+
+**A stolen key**: release at once a version that no longer embeds it (signed with both keys, so every
+CLI accepts it), and publish a notice. Whoever holds the stolen key can sign anything for CLIs that
+still trust it, but only reaches them through an instance the learner uses (or broken TLS) and only
+when the learner runs `katalog update`. There is no online revocation; a learner who installed a
+malicious build reinstalls with `install.sh`.
 
 ## Git locally
 
