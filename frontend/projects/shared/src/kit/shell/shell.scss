@@ -59,10 +59,9 @@
   justify-content: center;
   width: 1.75rem;
   height: 1.75rem;
-  color: var(--color-primary);
 }
-// The dumbbell on its own, no tile behind it, a little larger than an inline icon.
-.mark kt-icon { width: 1.625rem; height: 1.625rem; }
+// The pixel-art bust (logo/), kept crisp when scaled.
+.mark img { width: 1.75rem; height: 1.75rem; image-rendering: pixelated; }
 .name, .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub { min-width: 0; color: var(--color-text-muted); }
 // Phones: the brand keeps its room; the sub-label (instance name) is the first thing to go.
