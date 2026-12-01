@@ -31,6 +31,8 @@ interface Figure {
     <div class="screen">
       <section class="hero" aria-labelledby="home-title">
         <div class="pitch">
+          <!-- Experiment: the pixel-art bust (logo/) as the hero's mascot. -->
+          <img class="mascot" src="logo.svg" alt="" width="96" height="96" />
           <p class="eyebrow">Coding katas · with your AI</p>
           <h1 id="home-title" tabindex="-1">Learn to code by doing, with <em>your AI</em> at your side.</h1>
           <p class="sub">
@@ -145,6 +147,14 @@ interface Figure {
       padding: 4.5rem 3.5rem 4rem;
       background: radial-gradient(1100px 420px at 85% 10%, var(--color-primary-subtle), transparent 70%), var(--color-surface);
     }
+    .mascot {
+      display: block;
+      width: 6rem;
+      height: 6rem;
+      margin-bottom: 1.25rem;
+      image-rendering: pixelated;
+      filter: drop-shadow(4px 4px 0 var(--color-primary-subtle));
+    }
     .eyebrow {
       display: inline-flex;
       align-items: center;
@@ -248,6 +258,7 @@ interface Figure {
     }
     @media (max-width: 45rem) {
       .hero { gap: 1.75rem; padding: 2.25rem var(--space-4) 2rem; }
+      .mascot { width: 4rem; height: 4rem; }
       .sub { font-size: var(--font-size-l); }
       .how, .strip, .closing { padding: 2.25rem var(--space-4); }
       .steps { grid-template-columns: minmax(0, 1fr); gap: 1.75rem; }
