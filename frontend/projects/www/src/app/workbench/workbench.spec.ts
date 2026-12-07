@@ -28,6 +28,7 @@ function fakeMachine() {
     agentSignIn: signal({ state: 'unknown', url: null as string | null }),
     agentLoggedIn: signal<boolean | null>(null),
     agentExit: signal<{ code: number | null } | null>(null),
+    warmed: signal(false),
     terminals: signal<{ kind: string }[]>([{ kind: 'agent' }]),
     restartAgent: vi.fn(),
     signOutAgent: vi.fn(),

@@ -210,6 +210,8 @@ export class MachineSession {
   readonly agentSignIn = signal<AgentSignIn>({ state: 'unknown', url: null });
   /** The agent's program ended (crashed or quit), with its exit status; null while it runs. */
   readonly agentExit = signal<{ code: number | null } | null>(null);
+  /** The agent and tools were read ahead (WARM_SCRIPT): they keep working offline. */
+  readonly warmed = signal(false);
   /**
    * Whether the agent holds a login (its credentials in its home): null until checked after the boot. Typed prompts
    * wait for true (workbench-katas-and-questions Decision 1): typed into a theme or sign-in screen they would pick
@@ -336,6 +338,7 @@ export class MachineSession {
     this.terminals.set([]);
     this.agentSignIn.set({ state: 'unknown', url: null });
     this.agentExit.set(null);
+    this.warmed.set(false);
     this.agentLoggedIn.set(null);
     this.storageFull.set(false);
     this.bootMs.set(null);
@@ -850,6 +853,7 @@ export class MachineSession {
     const s = performance.now();
     try {
       await this.vm.exec('sh', ['-c', WARM_SCRIPT], { env: this.env });
+      if (gen === this.generation) this.warmed.set(true);
       if (gen === this.generation) this.log(`read the agent and tools ahead in ${((performance.now() - s) / 1000).toFixed(1)} s (they keep working offline)\n`);
     } catch {
       // the machine stopped meanwhile

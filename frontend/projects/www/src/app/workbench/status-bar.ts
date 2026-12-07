@@ -12,6 +12,7 @@ import { WorkbenchUi } from './workbench-ui';
   selector: 'kt-status-bar',
   imports: [Icon, Menu],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '[attr.data-warmed]': 'machine.warmed()' },
   template: `
     <button type="button" class="item sync" [class]="place()" data-testid="sync-status" (click)="ui.view.set('sync')">
       <span class="dot"></span>{{ syncText() }}
