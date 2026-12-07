@@ -241,3 +241,52 @@ more. Two places mattered for katas:
   takes 4 s. The next lever would be a resident Maven (mvnd), which would change the Maven
   version and memory use; not done.
 
+
+## Known issues
+
+### git repositories corrupt under detached background repacking (unkernel, draft upstream report)
+
+Not filed. Workaround in the image: `/etc/gitconfig` sets `gc.autoDetach = false` and
+`maintenance.autoDetach = false` (the page sets both in its clones too), so git's housekeeping
+runs in the foreground of the command that triggered it. With that, 600 commits stay intact.
+
+**Draft report for unkernel 0.3.0-261202-b033dc7**
+
+Summary: with git's automatic housekeeping running detached (the default), a repository on a
+host mount (`--mount H:G`, 9p) loses objects after about 440 commits: `git commit` fails with
+`error: invalid object 100644 <sha> for 'g2'` / `Error building trees`, and `git fsck` then reports
+`missing blob` / `missing tree` for objects that were written moments before. The same loop with
+the housekeeping in the foreground does not corrupt.
+
+Reproduction (unkernel's CLI, Alpine 3.24 aarch64 guest, git from Alpine, `--mount /host/dir:/work`,
+`--no-net`, 1 CPU):
+
+```sh
+mkdir /work/b && cd /work/b && git init -q && git config user.email a@b && git config user.name a
+git config gc.auto 0            # no gc; git maintenance's own auto repack still runs, detached
+i=0; while [ $i -lt 600 ]; do
+  echo $i >> f; echo $i > g$((i % 7)); git add -A; git commit -qm c$i || { echo "fail at $i"; break; }
+  i=$((i + 1))
+done
+git fsck --full
+```
+
+| Variant | Result |
+|---|---|
+| `/work` (9p), housekeeping detached (`gc.auto 20` or `0`) | fails at commit 439–456, three runs out of three; leftover `tmp_pack_*` and `bitmap-ref-tips_*` files |
+| `/work` (9p), `gc.autoDetach false`, `gc.auto 20` | 600 commits, `fsck` clean |
+| overlay root `/tmp`, detached | 300 commits clean (one run); the storage investigation saw corruption on the root too in the browser |
+| `/work`, detached repack killed with SIGKILL every third commit | 300 commits clean |
+
+What it is not (checked): clock or mtime skew between guest and host (file times on `/work`
+match the guest clock); inode or directory aliasing on 9p (3000 files and two 256-directory
+fan-outs, no duplicate inode numbers, every file reads back its own content).
+
+Suspects, not verified: the detached child is daemonized (fork, `setsid`, parent exits) and
+repacks while the next `git commit` runs. It writes a new pack, renames it into place,
+deletes the old packs and loose objects (`repack -d`, `prune-packed`) while the other
+process has those packs open and mmapped. A difference to Linux in how the 9p server (or the
+guest's 9p client with `cache=0x3`) handles unlink or rename of a file another process still
+has open or mapped, or in the ordering of rename and unlink between two processes, would match:
+it only shows when two git processes overlap. The leftover temporary files also suggest that
+detached children do not always finish.

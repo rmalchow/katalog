@@ -5,3 +5,10 @@
 	directory = /work/*
 [init]
 	defaultBranch = main
+# git's background housekeeping in the foreground: a detached gc/maintenance (a
+# daemonized child outliving the git command) corrupts repositories under unkernel
+# (vm/README.md, Known issues). Foreground gc costs a pause now and then, nothing else.
+[gc]
+	autoDetach = false
+[maintenance]
+	autoDetach = false

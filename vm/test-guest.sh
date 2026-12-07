@@ -54,6 +54,8 @@ must javac -version
 must mvn -v
 for p in xdg-open; do command -v $p >/dev/null && [ "$(command -v $p)" != /run/kw/bin/$p ] && fail "$p is in the image"; done
 
+[ "$(git config --system gc.autoDetach)" = false ] && [ "$(git config --system maintenance.autoDetach)" = false ] || fail "git housekeeping may detach (gc/maintenance.autoDetach)"
+
 echo "== go"
 cd /work/kata || fail "no /work/kata"
 must git init -q
