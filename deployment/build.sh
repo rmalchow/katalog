@@ -20,11 +20,11 @@
 #                     production runs CI-built images of committed source only.
 #   DRY_RUN     1 = print what would be built and pushed, then exit
 #
-# Targets: api mcp git web ("all", the default, = every one).
+# Targets: api mcp git relay web ("all", the default, = every one).
 #
 # Every image is a target of deployment/Dockerfile (context: the repository root);
 # the compiling happens in its build stages, so the only tools needed here are git
-# (for the clean-tree check) and docker with BuildKit. The api, mcp and git targets
+# (for the clean-tree check) and docker with BuildKit. The api, mcp, git and relay targets
 # share one Go build stage, so BuildKit compiles once. The api image carries the CLI
 # build of this same commit (four platforms + SHA256SUMS), stamped with TAG, as its
 # KATALOG_DOWNLOADS_DIR, so a deployment serves /install.sh with no extra volume.
@@ -70,12 +70,12 @@ fi
 
 targets=${*:-all}
 case " $targets " in
-*" all "*) targets="api mcp git web" ;;
+*" all "*) targets="api mcp git relay web" ;;
 esac
 
 for t in $targets; do
 	case $t in
-	api | mcp | git | web) ;;
+	api | mcp | git | relay | web) ;;
 	*)
 		echo "unknown target: $t" >&2
 		exit 2

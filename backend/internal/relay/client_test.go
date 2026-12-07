@@ -26,9 +26,9 @@ type wispClient struct {
 	err     error
 }
 
-// dialWisp opens a tunnel; header carries Origin and Cookie.
-func dialWisp(ctx context.Context, url string, header http.Header) (*wispClient, *http.Response, error) {
-	c, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: header})
+// dialWisp opens a tunnel; header carries Origin and Cookie; hc may be nil.
+func dialWisp(ctx context.Context, url string, header http.Header, hc *http.Client) (*wispClient, *http.Response, error) {
+	c, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: header, HTTPClient: hc})
 	if err != nil {
 		return nil, resp, err
 	}

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# Every production image, one file, one target each: api, mcp, git, web.
+# Every production image, one file, one target each: api, mcp, git, relay, web.
 # deployment/build.sh builds them (`docker build --target <name>`); CI calls that script.
 #
 #   docker build -f deployment/Dockerfile --target api --build-arg VERSION=dev .
@@ -9,11 +9,11 @@
 # by Dockerfile.dockerignore next to this file.
 #
 # Stages:
-#   gobuild   compiles api, mcp and git (static, linux/amd64) and the CLI for the four
+#   gobuild   compiles api, mcp, git and relay (static, linux/amd64) and the CLI for the four
 #             installer platforms, stamped with VERSION, plus SHA256SUMS and `current`.
-#             The three Go targets share it, so BuildKit compiles once per build.
+#             The four Go targets share it, so BuildKit compiles once per build.
 #   webbuild  builds both Angular apps.
-#   api/mcp/git/web   minimal runtime images that only COPY from those stages.
+#   api/mcp/git/relay/web   minimal runtime images that only COPY from those stages.
 
 FROM golang:1.26-alpine AS gobuild
 ARG VERSION=dev
@@ -24,7 +24,7 @@ RUN --mount=type=cache,target=/root/go/pkg/mod go mod download
 COPY backend/ ./
 RUN --mount=type=cache,target=/root/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build <<'EOF'
 set -eu
-for c in api mcp git; do
+for c in api mcp git relay; do
 	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "/out/bin/$c" "./cmd/$c"
 done
 dl=/out/downloads/katalog
@@ -89,6 +89,18 @@ USER katalog
 EXPOSE 8082
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD wget -qO- http://127.0.0.1:8082/readyz >/dev/null || exit 1
 ENTRYPOINT ["/usr/local/bin/katalog-git"]
+
+# relay: the browser workbench's network relay (Wisp tunnels, egress policy, auth bridge).
+# Reaches Katalog only through the api; no database credentials, no internal secret.
+FROM alpine:3.22 AS relay
+RUN apk add --no-cache ca-certificates \
+ && adduser -D -u 1000 katalog
+COPY --from=gobuild /out/bin/relay /usr/local/bin/relay
+ENV KATALOG_LISTEN_ADDR=:8083
+USER katalog
+EXPOSE 8083
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD wget -qO- http://127.0.0.1:8083/readyz >/dev/null || exit 1
+ENTRYPOINT ["/usr/local/bin/relay"]
 
 # web: both Angular apps, served by nginx as static files with SPA fallback.
 #   /          the public app (www)

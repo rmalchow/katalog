@@ -1,6 +1,6 @@
 name: katalog
 
-# The local stack: PostgreSQL, Mailpit, the api, mcp and git binaries built from
+# The local stack: PostgreSQL, Mailpit, the api, mcp, git and relay binaries built from
 # source and hot-reloaded by air, the Angular dev servers (www, and admin at /admin), and
 # Traefik in front at https://www.${BASE_DOMAIN} (the former admin host redirects to /admin).
 # Plus Qdrant (vector database) and Ollama (embedding model server) for
@@ -310,6 +310,39 @@ services:
     healthcheck:
       <<: *go-healthcheck
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8082/readyz"]
+    depends_on:
+      api:
+        condition: service_started
+
+  # The browser workbench's network relay (cmd/relay): Wisp tunnels at /relay/wisp for the
+  # Linux machine in the tab, and the auth bridge for katalog.internal inside it. It talks to
+  # the api with the learner's session only: no database URL, no internal secret. Its egress
+  # allowlist is the built-in default unless KATALOG_RELAY_EGRESS is set in development/.env.
+  relay:
+    <<: *go-service
+    command: air -c ../development/air/relay.toml
+    environment:
+      <<: *go-env
+      KATALOG_LISTEN_ADDR: ":8083"
+      KATALOG_PUBLIC_URL: https://www.${BASE_DOMAIN}
+      # The page may also be on the browser-automation host (see the api).
+      KATALOG_EXTRA_ORIGINS: https://www.katalog.localhost
+      KATALOG_API_INTERNAL_URL: http://api:8080
+      KATALOG_GIT_INTERNAL_URL: http://git:8082
+      KATALOG_MCP_INTERNAL_URL: http://mcp:8081
+      KATALOG_RELAY_EGRESS: ${KATALOG_RELAY_EGRESS:-}
+    ports:
+      - "127.0.0.1:${DEV_RELAY_PORT:-8285}:8083"
+    labels:
+      - "traefik.enable=true"
+      # On the www hosts, so the browser sends the session cookie with the WebSocket upgrade.
+      - "traefik.http.routers.katalog-relay.rule=(Host(`www.${BASE_DOMAIN}`) || Host(`www.katalog.localhost`)) && PathPrefix(`/relay/`)"
+      - "traefik.http.routers.katalog-relay.tls=true"
+      - "traefik.http.routers.katalog-relay.service=katalog-relay"
+      - "traefik.http.services.katalog-relay.loadbalancer.server.port=8083"
+    healthcheck:
+      <<: *go-healthcheck
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8083/readyz"]
     depends_on:
       api:
         condition: service_started

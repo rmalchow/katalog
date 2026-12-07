@@ -237,7 +237,7 @@ func (h *harness) open(sess string) (*wispClient, uuid.UUID) {
 	id := uuid.New()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	c, _, err := dialWisp(ctx, h.url+id.String(), hdr(testOrigin, sess))
+	c, _, err := dialWisp(ctx, h.url+id.String(), hdr(testOrigin, sess), nil)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func (h *harness) status(url string, header http.Header) int {
 	h.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	c, resp, err := dialWisp(ctx, url, header)
+	c, resp, err := dialWisp(ctx, url, header, nil)
 	if err == nil {
 		c.close()
 		return http.StatusSwitchingProtocols

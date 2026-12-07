@@ -11,7 +11,7 @@
 #            them only on main and for release tags vX.Y.Z (MRs build without pushing). All build
 #            logic lives in that script; this job only supplies tag and push flags.
 #
-# Tags pushed by "images" (harbor.rand0m.me/public/katalog-{api,mcp,git,web}):
+# Tags pushed by "images" (harbor.rand0m.me/public/katalog-{api,mcp,git,relay,web}):
 #   :<CI_COMMIT_SHORT_SHA>   always
 #   :latest                  default branch only
 #   :<tag>                   release tags vX.Y.Z only — what production pins (TAG= in /docker/katalog/.env)
@@ -119,7 +119,7 @@ openspec:validate:
   script:
     - npx -y @fission-ai/openspec@1.5.0 validate --all --strict
 
-# The four images, through the one build definition: deployment/build.sh builds the
+# The five images, through the one build definition: deployment/build.sh builds the
 # targets of deployment/Dockerfile, which compiles in its own build stages. So this job
 # needs only docker, buildx and git, which the shared ci-tools image ships (as in the
 # sibling projects). build.sh refuses to push from a dirty tree.

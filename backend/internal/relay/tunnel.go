@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -199,7 +200,7 @@ func (t *tunnel) connect(p packet) {
 	}
 	if len(t.streams) >= t.lim.StreamsPerTunnel {
 		t.smu.Unlock()
-		t.log.Info("stream refused", "host", ci.Host, "port", ci.Port, "close", reasonThrottled)
+		t.log.Info("stream refused", "host", ci.Host, "port", ci.Port, "close", fmt.Sprintf("%#02x", reasonThrottled))
 		_ = t.send(encodeClose(p.Stream, reasonThrottled))
 		return
 	}
@@ -386,7 +387,7 @@ func (s *stream) finish(reason byte, notify bool) {
 		}
 		s.t.log.Info("stream closed", "stream", s.id, "host", s.host, "port", s.port,
 			"bytes_up", s.bytesUp.Load(), "bytes_down", s.bytesDown.Load(),
-			"duration", time.Since(s.started).Round(time.Millisecond), "close", reason)
+			"duration", time.Since(s.started).Round(time.Millisecond), "close", fmt.Sprintf("%#02x", reason))
 	})
 }
 

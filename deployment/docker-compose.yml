@@ -8,12 +8,12 @@
 #
 # Every published port is bound to ${KATALOG_BIND} (loopback by default). On the
 # production server it is the host-only interface 10.254.0.1 (proxy0), which only the
-# reverse proxy's bridge can reach; Traefik routes by path to 10.254.0.1:3020-3023, see
+# reverse proxy's bridge can reach; Traefik routes by path to 10.254.0.1:3020-3024, see
 # traefik-katalog.example.yml. Inside, the services reach each other by name.
 #
 # Each service gets only the variables it reads: the database password reaches
 # postgres and the api, the internal secret the api and git, the mail settings
-# the api. There is no shared env_file.
+# the api; the relay gets neither secret. There is no shared env_file.
 #
 # Not deployed (yet): Qdrant + Ollama. Without KATALOG_EMBEDDINGS_URL and
 # KATALOG_QDRANT_URL the api serves keyword search only. No OIDC providers:
@@ -112,6 +112,26 @@ services:
       - ${KATALOG_DATA:-./data}/git:/var/lib/katalog/git
     ports:
       - "${KATALOG_BIND:-127.0.0.1}:${KATALOG_GIT_PORT:-3022}:8082"
+    depends_on:
+      api:
+        condition: service_started
+
+  # The browser workbench's network relay: Wisp tunnels at /relay/wisp and the auth bridge
+  # for katalog.internal. It reaches Katalog only through the api, with the learner's session:
+  # no database password, no internal secret. Egress allowlist: the built-in default
+  # (Claude Code, Go modules, Alpine packages) unless KATALOG_RELAY_EGRESS is set in .env.
+  relay:
+    image: ${REGISTRY:-harbor.rand0m.me/public}/katalog-relay:${TAG:-latest}
+    restart: unless-stopped
+    environment:
+      <<: *go-env
+      KATALOG_PUBLIC_URL: https://www.${BASE_DOMAIN}
+      KATALOG_API_INTERNAL_URL: http://api:8080
+      KATALOG_GIT_INTERNAL_URL: http://git:8082
+      KATALOG_MCP_INTERNAL_URL: http://mcp:8081
+      KATALOG_RELAY_EGRESS: ${KATALOG_RELAY_EGRESS:-}
+    ports:
+      - "${KATALOG_BIND:-127.0.0.1}:${KATALOG_RELAY_PORT:-3024}:8083"
     depends_on:
       api:
         condition: service_started

@@ -23,6 +23,7 @@ append any setting new in `.env.example` to your `.env`.
 | `api` | 8280 | `backend/cmd/api`, hot-reloaded by air |
 | `mcp` | 8281 | `backend/cmd/mcp`, hot-reloaded by air; serves MCP at `/mcp`, reaches data only through the api, gets no DB credentials |
 | `git` | 8282 | `backend/cmd/git`, hot-reloaded by air; smart-HTTP git server, repositories in `development/data/git/`; reaches data only through the api |
+| `relay` | 8285 | `backend/cmd/relay`, hot-reloaded by air; the browser workbench's network relay at `/relay/` (Wisp tunnels, egress allowlist, auth bridge for `katalog.internal`); reaches Katalog only through the api with the learner's session, gets no DB credentials and no internal secret |
 | `ui` | 4400 | `ng serve www` (public app) of `frontend/`; joins automatically once `frontend/package.json` exists |
 | `admin-ui` | 4401 | `ng serve admin` (admin app) of the same workspace; shares `node_modules`, waits for `ui`'s install |
 | `qdrant` | 8283 | vector database for semantic search, data in `development/data/qdrant/`; dashboard at `/dashboard` |
@@ -292,6 +293,46 @@ Routing on `www.$BASE_DOMAIN`:
 | `/.well-known/oauth-authorization-server`, `/oauth/*` | `katalog-oauth` | api |
 | `/api/*` | `katalog-api` | api |
 | `/k/*` | `katalog-shortlinks` | api |
+
+## Workbench relay
+
+`relay` carries the network of the Linux machine the browser workbench boots in the tab
+(openspec change `workbench-relay`). The page opens one WebSocket per tab:
+
+```
+wss://www.$BASE_DOMAIN/relay/wisp?tunnel=<fresh UUID>     (or www.katalog.localhost)
+```
+
+- **Admission**: `Origin` must be `https://www.$BASE_DOMAIN` or `https://www.katalog.localhost`
+  (else 403), the tunnel id a fresh UUID (400), the request must carry a session cookie for which
+  the api issues a workbench token (401; 503 when the api is down), at most 2 tunnels per user (429).
+- **Protocol**: Wisp v1, TCP only. The relay sends `CONTINUE(128)` on stream 0 right after the
+  upgrade; a `CONNECT` names a host and port.
+- **Egress**: port 443 of allowlisted hosts with public addresses only (default list in
+  `backend/internal/relay/policy.go`; override with `KATALOG_RELAY_EGRESS=a.example,*.b.example`
+  in `development/.env`, then `development/dev up`). Everything else is closed with reason `0x48`.
+- **Bridge**: `katalog.internal:80` is answered by the relay itself: `/api/…`, `/git/…` and `/mcp`
+  are forwarded to api, git and mcp with the learner's workbench token (OAuth client
+  `katalog-workbench`, listed as "Browser workbench" under connected applications); other paths 404.
+- `GET /relay/v1/ping` answers 204 (health); `POST /relay/v1/tunnels/<id>/session` re-attaches a
+  tunnel to a new session of the same user after sign-in (204, 409 for another user).
+
+Watch it:
+
+```sh
+development/dev logs relay          # "tunnel opened/closed", one "stream closed" line per connection
+                                    # (host, port, bytes, close reason), one "bridge request" line per
+                                    # katalog.internal request; never contents, cookies or tokens
+curl -s -o /dev/null -w '%{http_code}\n' https://www.katalog.localhost/relay/v1/ping -k   # 204
+```
+
+The scenario test against the running stack (a real e2e user, a real tunnel through Traefik:
+`GET /api/v1/me`, an allowed and a refused host, a clone and a push through the bridge):
+
+```sh
+KATALOG_RELAY_E2E_SESSION=<session cookie of a *.localhost e2e user> \
+  go test -tags relaye2e -run E2E -v ./internal/relay/      # from backend/, on the host
+```
 
 ## The katalog CLI
 
