@@ -1,0 +1,836 @@
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
+import { Subject } from 'rxjs';
+import { ApiClient, ApiError, InstanceInfo, Session, Toasts, type Workspace, type WorkspaceListPage } from '@katalog/shared';
+import type { MemoryFs, Pty, WorkerKernel } from 'unkernel/web';
+import { MachinePresence } from '../../shell/machine-presence';
+import { DeviceStore, dataDiskName } from './device-store';
+import { HealthMonitor, reattachTunnel, relayDownLine, relayUpLine } from './health';
+import { CHANNEL, acquire, broadcast, lockName, waitFor, type ChannelMessage, type HeldLock } from './locks';
+import { describeUnpushed, layout, parsePorcelainV2, repoState, worstPlace } from './sync';
+import type {
+  AgentSignIn,
+  Blocker,
+  BootStep,
+  BootStepId,
+  ExecResult,
+  FileChange,
+  Health,
+  MachineState,
+  MachineTerminal,
+  MachineWorkspace,
+  RepoState,
+} from './types';
+import { UNKERNEL_VERSION, loadUnkernel, machineCpus, unsupportedReason, type UnkernelModule } from './unkernel';
+import { WorkMirror } from './work-mirror';
+
+// The machine of this tab (design.md Decision 2): one root service, so in-app navigation never stops it. It owns the
+// unkernel instance, the /work MemoryFs and its OPFS mirror, the terminals, the boot steps, sync state and health.
+// Components read its signals; nothing else talks to unkernel.
+
+/** Agents with a browser build (workbench-images): the CLI harness and the program the agent terminal runs. */
+export const BROWSER_AGENTS: Record<string, { harness: string; command: string; title: string }> = {
+  'katalog/claude-code': { harness: 'claude-code', command: 'claude', title: 'Claude Code' },
+};
+
+/** The image index at /vm/index.json (workbench-images design.md Decision 4). */
+export interface VmIndex {
+  format: number;
+  version: string;
+  unkernel: string;
+  images: { name: string; role: 'distro' | 'layer'; label: string; file: string; size: number; unpacked: number; sha256: string }[];
+}
+
+export class WorkspaceNotFoundError extends Error {}
+
+const MEMORY_MIB = 2048;
+const DATA_DISK_BYTES = 4 * 1024 ** 3;
+const CONSOLE_MAX = 256 * 1024;
+const HISTORY_MAX = 2 * 1024 * 1024;
+/** Exit status of the bridged CLI when the Katalog session ended (workbench-bridged-cli). */
+const EXIT_SESSION_EXPIRED = 3;
+/** How often the agent's home is checked for a login while the connect strip shows. */
+const LOGIN_POLL_MS = 1500;
+/**
+ * Claude Code keeps its OAuth tokens in ~/.claude/.credentials.json and the account in .claude.json (oauthAccount),
+ * in $HOME or in $CLAUDE_CONFIG_DIR when set.
+ */
+const AGENT_LOGIN_CHECK =
+  'd="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; test -s "$d/.credentials.json" || grep -qs \'"oauthAccount"\' "$HOME/.claude.json" "$d/.claude.json"';
+const SIGN_IN_URL = /https:\/\/(?:claude\.ai|console\.anthropic\.com|platform\.claude\.com)\/oauth\/authorize\?[^\s\x07\x1b"'<>]+/;
+
+export async function fetchVmIndex(): Promise<VmIndex> {
+  const r = await fetch('/vm/index.json', { cache: 'no-cache' });
+  if (!r.ok) throw new Error(`The machine images are not available on this site (GET /vm/index.json: ${r.status}).`);
+  return (await r.json()) as VmIndex;
+}
+
+const STEP_LABELS: Record<BootStepId, string> = {
+  download: 'Download Linux',
+  kernel: 'Start the machine',
+  workspace: 'Get your workspace from Katalog',
+  attempt: 'Get your attempt from Katalog',
+  agent: 'Start the agent',
+};
+
+/** A terminal in the machine: reads its pty all the time (the guest blocks otherwise) and keeps a replay history. */
+class Terminal implements MachineTerminal {
+  private readonly chunks: Uint8Array[] = [];
+  private size = 0;
+  private readonly listeners = new Set<(b: Uint8Array) => void>();
+  ended = false;
+  readonly exited: Promise<number | null>;
+
+  constructor(
+    readonly id: number,
+    readonly kind: 'agent' | 'shell',
+    readonly title: string,
+    private readonly pty: Pty,
+    onBytes?: (b: Uint8Array) => void,
+  ) {
+    this.exited = pty.ended.then(
+      (e) => (e.type === 'exit' ? e.code : null),
+      () => null,
+    );
+    void this.exited.then(() => (this.ended = true));
+    void (async () => {
+      const reader = pty.output.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          this.chunks.push(value);
+          this.size += value.length;
+          while (this.size > HISTORY_MAX && this.chunks.length > 1) this.size -= this.chunks.shift()!.length;
+          onBytes?.(value);
+          for (const l of this.listeners) l(value);
+        }
+      } catch {
+        // the session ended
+      }
+    })();
+  }
+
+  history(): Uint8Array[] {
+    return [...this.chunks];
+  }
+
+  subscribe(listener: (bytes: Uint8Array) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  write(data: string | Uint8Array): void {
+    if (!this.ended) void this.pty.write(data).catch(() => undefined);
+  }
+
+  resize(cols: number, rows: number): void {
+    if (!this.ended && cols > 0 && rows > 0) this.pty.resize(cols, rows);
+  }
+
+  async close(): Promise<void> {
+    await this.pty.close().catch(() => undefined);
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class MachineSession {
+  private readonly api = inject(ApiClient);
+  private readonly session = inject(Session);
+  private readonly instance = inject(InstanceInfo);
+  private readonly device = inject(DeviceStore);
+  private readonly toasts = inject(Toasts);
+
+  readonly state = signal<MachineState>('idle');
+  readonly workspace = signal<MachineWorkspace | null>(null);
+  readonly steps = signal<BootStep[]>([]);
+  readonly console = signal('');
+  readonly health = signal<Health>({ online: true, relay: 'unknown', katalog: 'up' });
+  readonly repos = signal<RepoState[]>([]);
+  readonly cpus = signal(1);
+  readonly memory = signal({ usedMiB: 0, totalMiB: MEMORY_MIB });
+  /** What keeps the machine from running (ux.html § 8 blocking cards), or null. */
+  readonly blocker = signal<Blocker | null>(null);
+  readonly agentSignIn = signal<AgentSignIn>({ state: 'unknown', url: null });
+  private loginTimer: ReturnType<typeof setInterval> | null = null;
+  private loginChecking = false;
+  readonly terminals = signal<MachineTerminal[]>([]);
+  /** The /work mirror cannot be written (storage full): ux.html "Storage full". */
+  readonly storageFull = signal(false);
+  /** Persistent storage was refused: ux.html "Storage may be evicted". */
+  readonly persisted = signal<boolean | null>(null);
+  /** Boot took this long (ms), for the record. */
+  readonly bootMs = signal<number | null>(null);
+  /** The agent's display name (e.g. "Claude Code"). */
+  readonly agentTitle = computed(() => BROWSER_AGENTS[this.workspace()?.agent ?? '']?.title ?? 'Agent');
+  readonly running = computed(() => this.state() === 'running' || this.state() === 'starting');
+  readonly unpushed = computed(() => this.repos().filter((r) => r.place !== 'katalog'));
+
+  /** /work as the page sees it; null before the first launch. */
+  files: MemoryFs | null = null;
+  readonly fileChanges = new Subject<FileChange>();
+  readonly openUrl = new Subject<string>();
+
+  private vm: WorkerKernel | null = null;
+  private mirror: WorkMirror | null = null;
+  private lock: HeldLock | null = null;
+  private diskName: string | null = null;
+  private tunnel: string | null = null;
+  private env: Record<string, string> = {};
+  private readonly pullRefused = new Set<string>();
+  private readonly healthMonitor = new HealthMonitor((h) => this.health.set(h));
+  private repoTimer: ReturnType<typeof setTimeout> | null = null;
+  private refreshing: Promise<void> | null = null;
+  private refreshAgain = false;
+  private memoryTimer: ReturnType<typeof setInterval> | null = null;
+  private nextTerminalId = 1;
+  private outdatedChoice: ((regenerate: boolean) => void) | null = null;
+  private launching: Promise<void> | null = null;
+  private generation = 0;
+  private agentText = '';
+
+  constructor() {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(CHANNEL);
+      ch.onmessage = (e: MessageEvent<ChannelMessage>) => void this.onChannel(e.data);
+    }
+    addEventListener('pagehide', () => void this.mirror?.flush());
+    // Coming back to the tab is a good moment to notice an ended session or a returned network.
+    addEventListener('focus', () => {
+      if (!this.vm) return;
+      void this.healthMonitor.checkKatalog();
+      void this.checkAgentLogin();
+    });
+    addEventListener('beforeunload', (e) => {
+      // design.md Decision 7: armed while a repository's work is not on Katalog.
+      if (this.running() && this.unpushed().length) e.preventDefault();
+    });
+    const presence = inject(MachinePresence);
+    effect(() => presence.active.set(this.state() === 'running' || this.state() === 'starting' || this.state() === 'stopping' || this.state() === 'crashed'));
+    // A 401 anywhere in the app signs the shell out; while a machine runs that is the "session ended" notice.
+    effect(() => {
+      if (this.session.me() === null && this.running()) this.healthMonitor.update({ katalog: 'signed-out' });
+    });
+  }
+
+  // ---- launching ---------------------------------------------------------------------------------------------
+
+  /** The signed-in user's own workspace of that name, or WorkspaceNotFoundError. */
+  async findWorkspace(name: string): Promise<Workspace> {
+    const me = this.session.me();
+    if (!me) throw new WorkspaceNotFoundError(name);
+    const page = await this.api.get<WorkspaceListPage>('/api/v1/workspaces', { q: name, limit: 100 });
+    const ws = page.workspaces.find((w) => w.name === name && w.owner === me.handle);
+    if (!ws) throw new WorkspaceNotFoundError(name);
+    return ws;
+  }
+
+  /** Boot the workspace in this tab; a no-op when it already runs (or starts) here. */
+  launch(workspaceName: string, opts: { takeOver?: boolean } = {}): Promise<void> {
+    const cur = this.workspace();
+    if (cur?.name === workspaceName && (this.state() === 'running' || this.state() === 'starting') && this.launching) return this.launching;
+    if (cur?.name === workspaceName && this.state() === 'running') return Promise.resolve();
+    this.launching = this.boot(workspaceName, opts).finally(() => (this.launching = null));
+    return this.launching;
+  }
+
+  /** The learner's answer to the outdated-workspace offer (design.md Decision 3 step 6). */
+  resolveOutdated(regenerate: boolean): void {
+    this.outdatedChoice?.(regenerate);
+  }
+
+  private async boot(name: string, opts: { takeOver?: boolean }): Promise<void> {
+    if (this.vm) await this.stop();
+    const gen = ++this.generation;
+    const t0 = performance.now();
+    this.blocker.set(null);
+    this.console.set('');
+    this.repos.set([]);
+    this.terminals.set([]);
+    this.agentSignIn.set({ state: 'unknown', url: null });
+    this.storageFull.set(false);
+    this.bootMs.set(null);
+    this.pullRefused.clear();
+    this.agentText = '';
+    this.steps.set((['download', 'kernel', 'workspace', 'agent'] as const).map((id) => ({ id, label: STEP_LABELS[id], state: 'pending' })));
+
+    const me = this.session.me();
+    if (!me) throw new WorkspaceNotFoundError(name);
+    const ws = await this.findWorkspace(name);
+    const agent = `${ws.agent.owner}/${ws.agent.name}`;
+    const browserAgent = BROWSER_AGENTS[agent];
+    const instance = this.instance.instance()?.urls.public ?? location.origin;
+    const paths = layout(instance, me.handle);
+    this.workspace.set({ id: ws.id, owner: ws.owner, name: ws.name, agent, dir: paths.workspace(ws.name) });
+    if (browserAgent) this.setStepLabel('agent', `Start ${browserAgent.title}`);
+
+    const unsupported = unsupportedReason() ?? (browserAgent ? null : `${ws.agent.title} cannot run in the browser yet.`);
+    if (unsupported) {
+      this.block({ kind: 'unsupported', reason: unsupported });
+      return;
+    }
+
+    // Decision 6: one machine per workspace per browser.
+    const lock = await acquire(lockName(me.id, ws.id), !!opts.takeOver);
+    if (!lock) {
+      this.block({ kind: 'in-use', what: 'workspace' });
+      return;
+    }
+    this.lock = lock;
+    this.state.set('starting');
+    this.log(`workbench: ${ws.owner}/${ws.name} (${agent}), unkernel ${UNKERNEL_VERSION}\n`);
+
+    try {
+      // Step 1–2: downloads and the index check.
+      this.step('download', { state: 'active' });
+      const sDownload = performance.now();
+      const index = await fetchVmIndex();
+      if (index.unkernel !== UNKERNEL_VERSION) {
+        this.step('download', { state: 'failed', hint: 'The machine images were built for another version of this page.' });
+        this.block({ kind: 'version', index: index.unkernel, bundled: UNKERNEL_VERSION });
+        return this.release();
+      }
+      const uk = await loadUnkernel();
+      if (gen !== this.generation) return;
+
+      // Step 3: restore /work from the mirror into a new MemoryFs.
+      const mem = new uk.MemoryFs();
+      this.files = mem;
+      const mirror = new WorkMirror(await this.device.mirrorDir(me.id, ws.id), mem as unknown as ConstructorParameters<typeof WorkMirror>[1]);
+      mirror.onError = (e) => this.storageFull.set((e as { name?: string }).name === 'QuotaExceededError');
+      const restored = await mirror.load();
+      this.mirror = mirror;
+      this.log(`restored ${restored} file(s) of /work from this browser\n`);
+      void navigator.storage?.persisted?.().then((p) => this.persisted.set(p));
+      mem.onChange((c) => {
+        mirror.mark(c.path);
+        if (c.type === 'rename' && c.to) mirror.mark(c.to);
+        this.fileChanges.next({ path: c.path, type: c.type, by: 'guest', to: c.type === 'rename' ? c.to : undefined });
+        this.scheduleRepoRefresh();
+      });
+
+      // Step 4: the kernel.
+      const base = index.images.find((i) => i.role === 'distro');
+      if (!base) throw new Error('The image index names no distro.');
+      const layers = index.images.filter((i) => i.role === 'layer');
+      const cpus = machineCpus();
+      this.cpus.set(cpus);
+      this.tunnel = crypto.randomUUID();
+      this.diskName = dataDiskName(me.id, agent);
+      const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/relay/wisp?tunnel=${this.tunnel}`;
+      this.env = {
+        KATALOG_INSTANCE: instance,
+        KATALOG_BRIDGE: 'http://katalog.internal',
+        KATALOG_BASE_DIR: '/work',
+        KATALOG_MCP_URL: 'http://katalog.internal/mcp',
+        BROWSER: 'xdg-open',
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+        DISABLE_AUTOUPDATER: '1',
+      };
+      this.healthMonitor.update({ relay: 'unknown', katalog: 'up', online: navigator.onLine });
+      this.healthMonitor.start();
+      const sKernel = performance.now();
+      let downloadDone = false;
+      const finishDownload = () => {
+        if (downloadDone) return;
+        downloadDone = true;
+        const s = (performance.now() - sDownload) / 1000;
+        this.step('download', { state: s < 1.5 ? 'cached' : 'done', seconds: s, progress: undefined });
+        this.step('kernel', { state: 'active' });
+      };
+      const vm = await this.createKernel(uk, {
+        worker: true,
+        cpus,
+        memoryMiB: MEMORY_MIB,
+        distro: `/vm/${base.file}`,
+        disks: [
+          { kind: 'data', template: 'bundled', backend: 'opfs', name: this.diskName, size: DATA_DISK_BYTES },
+          ...layers.map((l) => ({ kind: 'http' as const, url: new URL(`/vm/${l.file}`, location.href).href, readOnly: true })),
+        ],
+        net: { kind: 'net', backend: { kind: 'wisp', servers: wsUrl } },
+        mounts: { '/work': mem },
+        commands: { 'xdg-open': (ctx) => this.xdgOpen(ctx.args[0]) },
+        onProgress: (p) => {
+          if (p.stage === 'download' && p.total) this.step('download', { progress: { done: p.loaded, total: p.total } });
+          if (p.stage === 'memory' || p.stage === 'instantiate' || p.stage === 'start') finishDownload();
+        },
+        onOutput: (b) => this.log(new TextDecoder().decode(b)),
+        log: (m) => this.onKernelLog(m),
+      });
+      if (!vm) return;
+      if (gen !== this.generation) {
+        void vm.stop();
+        return;
+      }
+      finishDownload();
+      this.vm = vm;
+      void vm.exited.then((r) => this.onExited(gen, r.reason));
+      // The terminal server answers once the image's init ran (katalog-home, katalog-layers).
+      await vm.exec('true', [], { env: this.env });
+      this.step('kernel', { state: 'done', seconds: (performance.now() - sKernel) / 1000 });
+      this.startMemoryPoll();
+      await this.ensureGitIdentity();
+
+      // Step 6: the workspace, through the bridged CLI.
+      if (ws.outdated && !(await this.askOutdated(ws))) return;
+      await this.setUpWorkspace(ws, browserAgent);
+      if (gen !== this.generation) return;
+
+      // Step 7: the agent.
+      this.step('agent', { state: 'active' });
+      const sAgent = performance.now();
+      await this.spawnTerminal('agent', browserAgent.title, browserAgent.command, []);
+      this.step('agent', { state: 'done', seconds: (performance.now() - sAgent) / 1000 });
+      this.state.set('running');
+      this.bootMs.set(performance.now() - t0);
+      this.log(`ready in ${((performance.now() - t0) / 1000).toFixed(1)} s\n`);
+      void this.device.persist().then((p) => this.persisted.set(p));
+    } catch (e) {
+      if (gen !== this.generation) return;
+      const message = e instanceof Error ? e.message : String(e);
+      const active = this.steps().find((s) => s.state === 'active');
+      if (active) this.step(active.id, { state: 'failed', hint: message });
+      this.log(`boot failed: ${message}\n`);
+      this.block({ kind: 'failed', message });
+      await this.teardown();
+    }
+  }
+
+  /** createKernel, mapping a held agent disk to the in-use blocker. */
+  private async createKernel(uk: UnkernelModule, opts: Parameters<UnkernelModule['createKernel']>[0] & { worker: true }): Promise<WorkerKernel | null> {
+    try {
+      return await uk.createKernel(opts);
+    } catch (e) {
+      const name = (e as { name?: string } | null)?.name ?? '';
+      if (name === 'DiskInUseError' || /in use|DiskInUse/i.test(String((e as Error)?.message ?? e))) {
+        this.step('kernel', { state: 'failed', hint: 'The agent’s home is in use by another tab.' });
+        this.block({ kind: 'in-use', what: 'agent-home' });
+        this.healthMonitor.stop();
+        await this.release();
+        return null;
+      }
+      throw e;
+    }
+  }
+
+  private askOutdated(ws: Workspace): Promise<boolean> {
+    this.step('workspace', { state: 'active', hint: 'This workspace has newer templates.' });
+    this.blocker.set({ kind: 'outdated' });
+    return new Promise<boolean>((resolve) => {
+      this.outdatedChoice = (regenerate) => {
+        this.outdatedChoice = null;
+        this.blocker.set(null);
+        if (!regenerate) return resolve(true);
+        this.api.post<Workspace>(`/api/v1/workspaces/${ws.id}/regenerate`, {}).then(
+          () => resolve(true),
+          (e: unknown) => {
+            this.toasts.error(e instanceof ApiError ? e.message : 'Regenerating failed; continuing with the current templates.');
+            resolve(true);
+          },
+        );
+      };
+    });
+  }
+
+  /**
+   * git refuses to commit without an author. On a learner's computer that is their own setting; in the machine the
+   * page sets it once from the Katalog account (in the agent's home on the data disk), unless one is already set.
+   * Without an email on the account the address is <handle>@users.noreply.<host>, as forges do.
+   */
+  private async ensureGitIdentity(): Promise<void> {
+    const me = this.session.me();
+    if (!me) return;
+    const email = me.email ?? `${me.handle}@users.noreply.${location.hostname.replace(/^www\./, '')}`;
+    const r = await this.exec('sh', [
+      '-c',
+      'git config --global user.name >/dev/null || git config --global user.name "$1"; git config --global user.email >/dev/null || git config --global user.email "$2"',
+      'sh',
+      me.displayName || me.handle,
+      email,
+    ]);
+    if (r.exitCode !== 0) this.log(`git identity: ${r.stderr}\n`);
+  }
+
+  private async setUpWorkspace(ws: Workspace, agent: { harness: string }): Promise<void> {
+    this.step('workspace', { state: 'active', hint: undefined });
+    const s = performance.now();
+    const slow = setTimeout(() => this.step('workspace', { hint: 'Getting your workspace is taking long. Katalog may be slow; still trying.' }), 20_000);
+    try {
+      const ref = `${ws.owner}/${ws.name}`;
+      this.log(`$ katalog setup ${ref} --harness ${agent.harness} --editor none --grant --yes --no-start\n`);
+      const r = await this.exec('katalog', ['setup', ref, '--harness', agent.harness, '--editor', 'none', '--grant', '--yes', '--no-start'], { cwd: '/work' });
+      this.log(r.stdout + r.stderr);
+      if (r.exitCode === EXIT_SESSION_EXPIRED) throw new Error('You were signed out of Katalog. Sign in again, then restart.');
+      if (r.exitCode !== 0) throw new Error(`katalog setup failed (exit ${r.exitCode}): ${(r.stderr || r.stdout).trim().split('\n').pop() ?? ''}`);
+      // Fast-forward every repository from Katalog; a refusal marks it conflict (ux.html § 8).
+      for (const repo of await this.discoverRepos()) {
+        const p = await this.exec('git', ['-C', repo.path, 'pull', '--ff-only', '--quiet'], {});
+        if (p.exitCode !== 0) {
+          this.pullRefused.add(repo.path);
+          this.log(`git pull --ff-only in ${repo.path} refused: ${p.stderr.trim()}\n`);
+        }
+      }
+      await this.refreshRepos();
+      this.step('workspace', { state: 'done', seconds: (performance.now() - s) / 1000, hint: undefined });
+    } finally {
+      clearTimeout(slow);
+    }
+  }
+
+  // ---- stopping ----------------------------------------------------------------------------------------------
+
+  async stop(): Promise<void> {
+    if (!this.vm && this.state() !== 'starting') {
+      await this.release();
+      if (this.state() !== 'idle') this.state.set('stopped');
+      return;
+    }
+    this.generation++;
+    this.state.set('stopping');
+    await this.teardown();
+    this.state.set('stopped');
+  }
+
+  async restart(): Promise<void> {
+    const name = this.workspace()?.name;
+    await this.stop();
+    if (name) await this.launch(name);
+  }
+
+  private async teardown(): Promise<void> {
+    await this.mirror?.flush().catch(() => undefined);
+    const vm = this.vm;
+    this.vm = null;
+    if (vm) {
+      for (const t of this.terminals()) await t.close();
+      await Promise.race([vm.stop().catch(() => undefined), new Promise((r) => setTimeout(r, 5000))]);
+    }
+    this.terminals.set([]);
+    this.healthMonitor.stop();
+    if (this.memoryTimer) clearInterval(this.memoryTimer);
+    this.memoryTimer = null;
+    this.stopLoginPoll();
+    await this.release();
+  }
+
+  private async release(): Promise<void> {
+    this.lock?.release();
+    this.lock = null;
+  }
+
+  private block(b: Blocker): void {
+    this.blocker.set(b);
+    if (this.state() === 'starting') this.state.set('idle');
+  }
+
+  private onExited(gen: number, reason: string): void {
+    if (gen !== this.generation) return;
+    this.log(`\nthe machine stopped: ${reason}\n`);
+    this.vm = null;
+    void this.mirror?.flush();
+    this.healthMonitor.stop();
+    this.terminals.set([]);
+    void this.release();
+    this.state.set('crashed');
+  }
+
+  // ---- handover between tabs (Decision 6) --------------------------------------------------------------------
+
+  /** Ask the tab running this workspace to come to the front. */
+  switchToOther(): void {
+    const me = this.session.me();
+    const ws = this.workspace();
+    if (me && ws) broadcast({ type: 'focus', lock: lockName(me.id, ws.id) });
+  }
+
+  /** Ask the other tab to store its files and stop, then boot here. */
+  async runHereInstead(): Promise<void> {
+    const me = this.session.me();
+    const ws = this.workspace();
+    if (!me || !ws) return;
+    const what = this.blocker()?.kind === 'in-use' && (this.blocker() as { what: string }).what === 'agent-home' ? 'disk' : 'lock';
+    const msg: ChannelMessage = what === 'disk' ? { type: 'release', disk: dataDiskName(me.id, ws.agent) } : { type: 'release', lock: lockName(me.id, ws.id) };
+    const released = waitFor((m) => m.type === 'released', 15_000);
+    broadcast(msg);
+    await released;
+    await this.launch(ws.name, { takeOver: true });
+  }
+
+  private async onChannel(m: ChannelMessage): Promise<void> {
+    if (m.type === 'katalog-signed-in') return this.onSignedIn();
+    const mine = (m.type === 'focus' || m.type === 'release') && ((m.lock && m.lock === this.lock?.name) || (m.type === 'release' && m.disk && m.disk === this.diskName && this.vm));
+    if (!mine) return;
+    if (m.type === 'focus') {
+      window.focus();
+      this.toasts.info(`Another tab asked for ${this.workspace()?.name}: it runs here.`);
+      return;
+    }
+    if (m.type === 'release') {
+      this.toasts.info(`${this.workspace()?.name} moved to another tab. Your files are stored in this browser.`);
+      await this.stop();
+      broadcast({ type: 'released', lock: m.lock, disk: m.disk });
+    }
+  }
+
+  // ---- Katalog session (Decision 8) --------------------------------------------------------------------------
+
+  /** Sign in again in a popup; /signin/done tells this tab, which re-attaches the tunnel. */
+  openSignIn(): void {
+    const w = window.open('/signin?returnTo=%2Fsignin%2Fdone', 'katalog-signin', 'popup,width=520,height=720');
+    if (!w) this.toasts.error('The sign-in window was blocked. Allow pop-ups for this site, or sign in in another tab.');
+  }
+
+  private async onSignedIn(): Promise<void> {
+    const before = this.session.me()?.id ?? null;
+    await this.session.load();
+    if (!this.tunnel || !this.vm) return;
+    const r = await reattachTunnel(this.tunnel);
+    if (r === 'other-user' || (before && this.session.me() && this.session.me()!.id !== before)) {
+      await this.stop();
+      this.blocker.set({ kind: 'signed-in-as-other' });
+      return;
+    }
+    if (r === 'ok') this.toasts.success('Signed in again. The machine kept running.');
+    await this.healthMonitor.checkKatalog();
+  }
+
+  // ---- terminals ---------------------------------------------------------------------------------------------
+
+  /** The agent terminal, or a new shell terminal. */
+  async terminal(kind: 'agent' | 'shell'): Promise<MachineTerminal> {
+    if (kind === 'agent') {
+      const t = this.terminals().find((x) => x.kind === 'agent' && !x.ended);
+      if (t) return t;
+      const a = BROWSER_AGENTS[this.workspace()?.agent ?? ''];
+      return this.spawnTerminal('agent', a?.title ?? 'Agent', a?.command ?? 'bash', []);
+    }
+    const n = this.terminals().filter((x) => x.kind === 'shell').length + 1;
+    return this.spawnTerminal('shell', n === 1 ? 'shell' : `shell ${n}`, 'bash', []);
+  }
+
+  /** Close a terminal and drop it from the panel. */
+  async closeTerminal(t: MachineTerminal): Promise<void> {
+    await t.close();
+    this.terminals.update((ts) => ts.filter((x) => x !== t));
+  }
+
+  private async spawnTerminal(kind: 'agent' | 'shell', title: string, file: string, args: string[]): Promise<MachineTerminal> {
+    if (!this.vm) throw new Error('The machine is not running.');
+    const cwd = this.workspace()?.dir;
+    const pty = await this.vm.spawn(file, args, { cwd, env: this.env, cols: 120, rows: 30 });
+    const decoder = new TextDecoder();
+    const t = new Terminal(this.nextTerminalId++, kind, title, pty, (b) => {
+      const text = decoder.decode(b, { stream: true });
+      // The bridged CLI's words when the Katalog session ended (workbench-bridged-cli, exit 3 session_expired).
+      if (text.includes('session in the browser ended')) this.healthMonitor.update({ katalog: 'signed-out' });
+      if (kind === 'agent') this.readAgent(text);
+    });
+    this.terminals.update((ts) => (kind === 'agent' ? [t, ...ts.filter((x) => x.kind !== 'agent' || !x.ended)] : [...ts, t]));
+    if (kind === 'agent') void t.exited.then(() => this.checkAgentLogin());
+    return t;
+  }
+
+  /** Types into the agent's prompt; never presses Enter. */
+  typeIntoAgent(text: string): void {
+    this.terminals().find((t) => t.kind === 'agent' && !t.ended)?.write(text);
+  }
+
+  /** Claude Code's sign-in, read from its output (ux.html § 4): the OAuth URL (also inside OSC 8), then "Login successful". */
+  private readAgent(text: string): void {
+    this.agentText = (this.agentText + text).slice(-16_384);
+    const url = SIGN_IN_URL.exec(this.agentText)?.[0];
+    if (url && this.agentSignIn().url !== url && this.agentSignIn().state !== 'connected') this.signInUrl(url);
+    // eslint-disable-next-line no-control-regex
+    const plain = this.agentText.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '');
+    if (/Login\s*successful/i.test(plain.replace(/\s+/g, '')) && this.agentSignIn().state === 'url') this.agentConnected();
+  }
+
+  /**
+   * The agent printed (or opened) its sign-in URL. Its output alone is not a reliable signal for the end of the
+   * sign-in (a full-screen TUI redraws in pieces), so the credentials in the agent's home are polled while the
+   * strip shows, and checked again when the agent exits and when the tab gets focus.
+   */
+  private signInUrl(url: string): void {
+    this.agentSignIn.set({ state: 'url', url });
+    if (this.loginTimer) return;
+    this.loginTimer = setInterval(() => void this.checkAgentLogin(), LOGIN_POLL_MS);
+  }
+
+  private agentConnected(): void {
+    this.agentSignIn.set({ state: 'connected', url: null });
+    this.agentText = '';
+    this.stopLoginPoll();
+  }
+
+  private stopLoginPoll(): void {
+    if (this.loginTimer) clearInterval(this.loginTimer);
+    this.loginTimer = null;
+  }
+
+  /** While a sign-in is pending: does the agent's home hold a login now? */
+  async checkAgentLogin(): Promise<void> {
+    if (!this.vm || this.agentSignIn().state !== 'url' || this.loginChecking) return;
+    this.loginChecking = true;
+    try {
+      const r = await this.vm.exec('sh', ['-c', AGENT_LOGIN_CHECK], { env: this.env });
+      if (r.exitCode === 0 && this.agentSignIn().state === 'url') this.agentConnected();
+    } catch {
+      // the machine stopped meanwhile
+    } finally {
+      this.loginChecking = false;
+    }
+  }
+
+  private xdgOpen(url: string | undefined): number {
+    if (!url) return 1;
+    if (SIGN_IN_URL.test(url) && this.agentSignIn().state !== 'connected') this.signInUrl(url);
+    this.openUrl.next(url);
+    return 0;
+  }
+
+  // ---- running programs --------------------------------------------------------------------------------------
+
+  async exec(file: string, args: string[], opts: { cwd?: string } = {}): Promise<ExecResult> {
+    if (!this.vm) throw new Error('The machine is not running.');
+    const r = await this.vm.exec(file, args, { cwd: opts.cwd, env: this.env });
+    const out = { stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode ?? -1 };
+    if (out.exitCode === EXIT_SESSION_EXPIRED && file === 'katalog') this.healthMonitor.update({ katalog: 'signed-out' });
+    if (/session_expired/.test(out.stderr)) this.healthMonitor.update({ katalog: 'signed-out' });
+    return out;
+  }
+
+  /** Commit every change with the message and push (design.md Decision 7). Throws with git's words on failure. */
+  async commitAndPush(repoPath: string, message: string): Promise<void> {
+    const script = 'git add -A && { git diff --cached --quiet || git commit -q -m "$1"; } && git push -q 2>&1';
+    const r = await this.exec('sh', ['-c', script, 'sh', message], { cwd: repoPath });
+    this.pullRefused.delete(repoPath);
+    await this.refreshRepos();
+    if (r.exitCode !== 0) throw new Error((r.stdout + r.stderr).trim() || `git exited with ${r.exitCode}`);
+  }
+
+  /** Fast-forward every repository from Katalog (the Sync view's ⟳). */
+  async pull(): Promise<void> {
+    for (const repo of await this.discoverRepos()) {
+      const p = await this.exec('git', ['-C', repo.path, 'pull', '--ff-only', '--quiet'], {});
+      if (p.exitCode === 0) this.pullRefused.delete(repo.path);
+      else this.pullRefused.add(repo.path);
+    }
+    await this.refreshRepos();
+  }
+
+  /** Write a file from the editor into /work (the guest sees it within a second). `path` is inside /work. */
+  writeFile(path: string, text: string): void {
+    const fs = this.files;
+    if (!fs) return;
+    const mode = fs.stat(path)?.mode;
+    fs.writeFile(path, new TextEncoder().encode(text), mode === undefined ? undefined : { mode });
+    this.mirror?.mark(path);
+    this.fileChanges.next({ path, type: 'write', by: 'page' });
+    this.scheduleRepoRefresh();
+  }
+
+  /** Store the /work mirror now (before leaving, a handover, a reload). */
+  async flush(): Promise<void> {
+    await this.mirror?.flush();
+  }
+
+  // ---- sync state --------------------------------------------------------------------------------------------
+
+  /** The workspace clone and every attempt checkout under /work (MemoryFs paths are /work-relative). */
+  private async discoverRepos(): Promise<{ path: string; kind: RepoState['kind'] }[]> {
+    const ws = this.workspace();
+    const fs = this.files;
+    if (!ws || !fs) return [];
+    const rel = (p: string) => p.slice('/work'.length);
+    const out: { path: string; kind: RepoState['kind'] }[] = [];
+    if (fs.exists(`${rel(ws.dir)}/.git`)) out.push({ path: ws.dir, kind: 'workspace' });
+    const attempts = ws.dir.replace(/\/workspaces\/[^/]+$/, '/attempts');
+    if (fs.stat(rel(attempts))?.type === 'dir') {
+      for (const n of fs.list(rel(attempts)).sort()) if (fs.exists(`${rel(attempts)}/${n}/.git`)) out.push({ path: `${attempts}/${n}`, kind: 'attempt' });
+    }
+    return out;
+  }
+
+  private scheduleRepoRefresh(): void {
+    if (this.repoTimer) clearTimeout(this.repoTimer);
+    this.repoTimer = setTimeout(() => {
+      this.repoTimer = null;
+      if (this.state() === 'running') void this.refreshRepos();
+    }, 2000);
+  }
+
+  /** `git status --porcelain=v2 --branch` in every repository; --no-optional-locks so it writes nothing itself. */
+  refreshRepos(): Promise<void> {
+    if (this.refreshing) {
+      this.refreshAgain = true;
+      return this.refreshing;
+    }
+    this.refreshing = (async () => {
+      const repos: RepoState[] = [];
+      for (const r of await this.discoverRepos()) {
+        if (!this.vm) return;
+        const s = await this.exec('git', ['--no-optional-locks', '-C', r.path, 'status', '--porcelain=v2', '--branch'], {});
+        if (s.exitCode !== 0) continue;
+        repos.push(repoState(r.path, r.kind, parsePorcelainV2(s.stdout), this.pullRefused.has(r.path)));
+      }
+      this.repos.set(repos);
+      const me = this.session.me();
+      const ws = this.workspace();
+      if (me && ws) this.device.setLocalCopySummary(me.id, ws.id, { place: worstPlace(repos), text: describeUnpushed(repos.filter((x) => x.place !== 'katalog')), at: new Date().toISOString() });
+    })()
+      .catch(() => undefined)
+      .finally(() => {
+        this.refreshing = null;
+        if (this.refreshAgain) {
+          this.refreshAgain = false;
+          void this.refreshRepos();
+        }
+      });
+    return this.refreshing;
+  }
+
+  // ---- misc --------------------------------------------------------------------------------------------------
+
+  private startMemoryPoll(): void {
+    const poll = async () => {
+      try {
+        const r = await this.exec('cat', ['/proc/meminfo']);
+        const kb = (k: string) => Number(new RegExp(`^${k}:\\s+(\\d+)`, 'm').exec(r.stdout)?.[1] ?? 0);
+        const total = kb('MemTotal');
+        if (total) this.memory.set({ usedMiB: Math.round((total - kb('MemAvailable')) / 1024), totalMiB: Math.round(total / 1024) });
+      } catch {
+        // the machine is going away
+      }
+    };
+    void poll();
+    this.memoryTimer = setInterval(() => void poll(), 15_000);
+  }
+
+  private onKernelLog(m: string): void {
+    this.log(`${m}\n`);
+    if (relayDownLine(m)) {
+      this.healthMonitor.update({ relay: 'down' });
+      void this.healthMonitor.checkRelay().then(() => {
+        // The ping may answer while the tunnel itself was refused (401/403/429 at the upgrade): keep it down then.
+        if (relayDownLine(m) && /unavailable/.test(m)) this.healthMonitor.update({ relay: 'down' });
+      });
+    } else if (relayUpLine(m)) {
+      this.healthMonitor.update({ relay: 'up', online: true });
+    }
+  }
+
+  private log(text: string): void {
+    if (!text) return;
+    this.console.update((c) => {
+      const next = c + text;
+      return next.length > CONSOLE_MAX ? next.slice(next.length - CONSOLE_MAX) : next;
+    });
+  }
+
+  private step(id: BootStepId, patch: Partial<BootStep>): void {
+    this.steps.update((ss) => ss.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+  }
+
+  private setStepLabel(id: BootStepId, label: string): void {
+    this.step(id, { label });
+  }
+}
