@@ -1,4 +1,4 @@
-import { WorkMirror, decodeManifest, encodeManifest, mirrorBytes, mirrorRoot, removeStaleGitLocks, retained, type Manifest, type MirrorDir, type MirrorFile, type MirrorFs } from './work-mirror';
+import { WorkMirror, decodeManifest, encodeManifest, mirrorBytes, mirrorRoot, repairInterruptedGit, retained, type Manifest, type MirrorDir, type MirrorFile, type MirrorFs } from './work-mirror';
 
 /** An in-memory FileSystemDirectoryHandle, enough for WorkMirror. */
 class MemDir implements MirrorDir {
@@ -456,17 +456,34 @@ describe('WorkMirror', () => {
   });
 });
 
-describe('removeStaleGitLocks', () => {
-  it('removes lock files inside .git directories only', () => {
+describe('repairInterruptedGit', () => {
+  it('removes locks, temporary objects and packs without an index, inside .git directories only', () => {
     const fs = new FakeFs();
     fs.writeFile('/h/ws/.git/index.lock', '');
     fs.writeFile('/h/ws/.git/refs/heads/main.lock', '');
-    fs.writeFile('/h/ws/.git/objects/pack/x.lock', ''); // objects/ is never looked into
     fs.writeFile('/h/ws/.git/index', 'i');
+    fs.writeFile('/h/ws/.git/objects/ab/cdef', 'obj');
+    fs.writeFile('/h/ws/.git/objects/ab/tmp_obj_x1', 'half');
+    fs.writeFile('/h/ws/.git/objects/pack/pack-aa.pack', 'p');
+    fs.writeFile('/h/ws/.git/objects/pack/pack-aa.idx', 'i');
+    fs.writeFile('/h/ws/.git/objects/pack/pack-bb.pack', 'renamed, idx not yet');
+    fs.writeFile('/h/ws/.git/objects/pack/pack-bb.rev', 'r');
+    fs.writeFile('/h/ws/.git/objects/pack/tmp_pack_x', 'half');
+    fs.writeFile('/h/ws/.git/objects/pack/pack-cc.idx', 'index of a pack not renamed yet');
+    fs.writeFile('/h/ws/.git/objects/incoming-x/pack/p', 'q');
     fs.writeFile('/h/ws/yarn.lock', 'mine');
     fs.writeFile('/h/attempts/a/.git/HEAD.lock', '');
-    expect(removeStaleGitLocks(fs).sort()).toEqual(['/h/attempts/a/.git/HEAD.lock', '/h/ws/.git/index.lock', '/h/ws/.git/refs/heads/main.lock']);
-    expect(fs.stat('/h/ws/yarn.lock')).toBeDefined();
-    expect(fs.stat('/h/ws/.git/index')).toBeDefined();
+    expect(repairInterruptedGit(fs).sort()).toEqual([
+      '/h/attempts/a/.git/HEAD.lock',
+      '/h/ws/.git/index.lock',
+      '/h/ws/.git/objects/ab/tmp_obj_x1',
+      '/h/ws/.git/objects/incoming-x',
+      '/h/ws/.git/objects/pack/pack-bb.pack',
+      '/h/ws/.git/objects/pack/pack-bb.rev',
+      '/h/ws/.git/objects/pack/pack-cc.idx',
+      '/h/ws/.git/objects/pack/tmp_pack_x',
+      '/h/ws/.git/refs/heads/main.lock',
+    ]);
+    for (const kept of ['/h/ws/yarn.lock', '/h/ws/.git/index', '/h/ws/.git/objects/ab/cdef', '/h/ws/.git/objects/pack/pack-aa.pack']) expect(fs.stat(kept)).toBeDefined();
   });
 });

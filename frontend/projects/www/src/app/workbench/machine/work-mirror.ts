@@ -144,25 +144,49 @@ export function retained(gens: { gen: number; time: number }[]): number[] {
 }
 
 /**
- * Lock files git leaves when it is stopped mid-operation (index.lock, refs/heads/main.lock, …): after a restore no
- * git runs, and a stale one would make every later git command fail. Removed from `fs`; returns their paths.
+ * What git leaves behind when it is stopped mid-operation, as a crash leaves it: lock files (index.lock,
+ * refs/heads/main.lock, …), temporary objects and packs (tmp_obj_*, tmp_pack_*, incoming-* quarantines), and a pack
+ * renamed into place before its .idx was (git writes the .idx last, and removes the loose objects only after it, so
+ * such a pack holds nothing that is not also loose). After a restore no git runs: all of it is removed from `fs`,
+ * or a stale lock would make every later git command fail and the stray pack would fail `git fsck`. Returns the paths.
  */
-export function removeStaleGitLocks(fs: MirrorFs, root = '/'): string[] {
+export function repairInterruptedGit(fs: MirrorFs, root = '/'): string[] {
   const removed: string[] = [];
+  const rm = (p: string) => {
+    fs.rm(p, { recursive: true, force: true });
+    removed.push(p);
+  };
+  const objects = (dir: string) => {
+    for (const n of fs.list(dir)) {
+      const p = `${dir}/${n}`;
+      if (n.startsWith('incoming-') || n.startsWith('tmp_')) rm(p);
+      else if (/^[0-9a-f]{2}$/.test(n) && fs.stat(p)?.type === 'dir') {
+        for (const o of fs.list(p)) if (o.startsWith('tmp_')) rm(`${p}/${o}`);
+      }
+    }
+    const pack = `${dir}/pack`;
+    if (fs.stat(pack)?.type !== 'dir') return;
+    const names = fs.list(pack);
+    // Complete: both the pack and its index (either order of renames leaves the objects loose until both are there).
+    const has = new Set(names);
+    const indexed = new Set(names.filter((n) => n.endsWith('.idx')).map((n) => n.slice(0, -4)).filter((x) => has.has(`${x}.pack`)));
+    for (const n of names) {
+      const base = /^(pack-[0-9a-f]+)\./.exec(n)?.[1];
+      if (n.startsWith('tmp_') || n.startsWith('.tmp-') || (base && !indexed.has(base))) rm(`${pack}/${n}`);
+    }
+  };
   const inGit = (dir: string) => {
     for (const n of fs.list(dir)) {
       const p = `${dir}/${n}`;
       const st = fs.stat(p);
       if (st?.type === 'dir') {
-        if (n !== 'objects') inGit(p);
-      } else if (st?.type === 'file' && n.endsWith('.lock')) {
-        fs.rm(p, { force: true });
-        removed.push(p);
-      }
+        if (n === 'objects') objects(p);
+        else inGit(p);
+      } else if (st?.type === 'file' && n.endsWith('.lock')) rm(p);
     }
   };
   const walk = (dir: string) => {
-    for (const n of fs.list(dir === '/' ? '/' : dir)) {
+    for (const n of fs.list(dir)) {
       const p = dir === '/' ? `/${n}` : `${dir}/${n}`;
       if (fs.stat(p)?.type !== 'dir') continue;
       if (n === '.git') inGit(p);

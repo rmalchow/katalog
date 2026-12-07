@@ -22,7 +22,7 @@ import type {
 } from './types';
 import { UNKERNEL_VERSION, loadUnkernel, machineCpus, unsupportedReason, type UnkernelModule } from './unkernel';
 import { chooseLayers, missingFor, needsOf, provides, rememberLayers, rememberedLayers, type ToolsNotice } from './layers';
-import { WorkMirror, removeStaleGitLocks, type Restored } from './work-mirror';
+import { WorkMirror, repairInterruptedGit, type Restored } from './work-mirror';
 import { BROWSER_AGENTS } from '../browser-agents';
 import { rememberLaunch } from '../launched';
 
@@ -43,6 +43,16 @@ export function agentCommand(command: string): string {
     return localStorage.getItem('katalog-workbench:agent-command') || command;
   } catch {
     return command;
+  }
+}
+
+/** A performance.measure ending now, replacing the previous one of that name. */
+function measure(name: string, ms: number): void {
+  try {
+    performance.clearMeasures(name);
+    performance.measure(name, { start: performance.now() - ms, duration: ms });
+  } catch {
+    // no User Timing
   }
 }
 
@@ -408,14 +418,17 @@ export class MachineSession {
       this.files = mem;
       const mirror = new WorkMirror(await this.device.mirrorDir(me.id, ws.id), mem as unknown as ConstructorParameters<typeof WorkMirror>[1]);
       mirror.onError = (e) => this.storageFull.set((e as { name?: string }).name === 'QuotaExceededError');
+      // For the record (and the durability e2e): change-to-stored latency of the last commit; only the last is kept.
+      mirror.onCommit = (_gen, ms) => measure('katalog-mirror-commit', ms);
       const sRestore = performance.now();
       const restored = await mirror.load();
       this.mirror = mirror;
-      // No git runs yet: a lock file git left when the page went away would make every git command fail.
-      for (const p of removeStaleGitLocks(mem as unknown as ConstructorParameters<typeof WorkMirror>[1])) {
+      // No git runs yet: what an interrupted git left (locks, temporary objects, a pack without its index) goes.
+      for (const p of repairInterruptedGit(mem as unknown as ConstructorParameters<typeof WorkMirror>[1])) {
         mirror.mark(p);
-        this.log(`removed stale ${p}\n`);
+        this.log(`removed ${p}, left by an interrupted git\n`);
       }
+      measure('katalog-mirror-restore', performance.now() - sRestore);
       this.log(
         `restored ${restored.files} file(s) of /work from this browser in ${Math.round(performance.now() - sRestore)} ms` +
           (restored.gen ? ` (stored state ${restored.gen}${restored.skipped ? `; ${restored.skipped} newer incomplete one(s) skipped` : ''})` : '') +
@@ -636,6 +649,7 @@ export class MachineSession {
         out.push({ name, path: repo.path, at, newest: restored.time ?? Date.now() });
       }
       this.recovered.set(out.length ? out : null);
+      measure('katalog-repo-check', performance.now() - s);
       this.log(`checked ${repos.length} repositor${repos.length === 1 ? 'y' : 'ies'} in ${((performance.now() - s) / 1000).toFixed(2)} s\n`);
     } finally {
       mirror.releaseHistory();
