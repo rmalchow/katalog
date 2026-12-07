@@ -3,49 +3,10 @@
 // the handover choice; a signed-out session is re-attached through the sign-in popup.
 // Needs the VM images on the stack (/vm/index.json: development/dev vm-build) and a Chromium with WebAssembly JSPI.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Page } from '@playwright/test';
 import { expect, test } from '../lib/fixtures';
 import { repoRoot } from '../lib/katalog';
-
-const shots = process.env.KATALOG_E2E_SHOTS;
-async function shot(page: Page, name: string): Promise<void> {
-  if (!shots) return;
-  mkdirSync(shots, { recursive: true });
-  await page.screenshot({ path: `${shots}/${name}.png` });
-}
-
-let marker = 0;
-/**
- * Runs a command in the visible terminal: clears the screen, types it with an exit-status marker after it, and waits
- * for the marker. Returns the screen's text and the exit status.
- */
-async function run(page: Page, command: string, timeout = 60_000): Promise<{ out: string; code: number }> {
-  const m = `@@${++marker}@@`;
-  // Wait for the shell's prompt: keys typed before the shell reads its terminal are lost.
-  await expect.poll(async () => /\$\s*$/.test(await terminalText(page)), { timeout: 30_000 }).toBe(true);
-  await page.locator('kt-terminal-view.shown .xterm-helper-textarea').focus();
-  await page.keyboard.type(`clear; ${command}; echo "${m} $?"`);
-  await page.keyboard.press('Enter');
-  const done = new RegExp(`${m} (\\d+)`);
-  let out = '';
-  await expect
-    .poll(
-      async () => {
-        out = await terminalText(page);
-        return done.test(out);
-      },
-      { timeout, intervals: [500], message: `waiting for: ${command}` },
-    )
-    .toBe(true);
-  return { out, code: Number(done.exec(out)![1]) };
-}
-
-/** The visible terminal's buffer as text (xterm.js's buffer through its rows in the DOM). */
-async function terminalText(page: Page): Promise<string> {
-  return page.locator('kt-terminal-view.shown .xterm-rows').innerText();
-}
+import { run, shot } from '../lib/workbench';
 
 test.describe('browser workbench', () => {
   test.describe.configure({ timeout: 15 * 60_000 });
@@ -83,6 +44,9 @@ test.describe('browser workbench', () => {
     await expect(page.locator('kt-workbench-frame')).toBeVisible({ timeout: 6 * 60_000 });
     const firstBootMs = Date.now() - t0;
     console.log(`first boot to workbench: ${(firstBootMs / 1000).toFixed(1)} s`);
+    // The Kata view comes first (workbench-katas-and-questions): the picker, as no attempt is open yet.
+    await expect(page.getByTestId('kata-picker')).toBeVisible();
+    await page.locator('nav[aria-label="Workbench views"] [data-view="files"]').click();
     await expect(page.locator('kt-files-view')).toContainText('AGENTS.md');
     await shot(page, '04-workbench');
 
@@ -108,7 +72,7 @@ test.describe('browser workbench', () => {
 
     // The agent's sign-in: the URL reaches the page (here through $BROWSER, the page's xdg-open), the status shows
     // "not signed in"; a login appearing in the agent's home flips it within seconds, without a reload.
-    const agentStatus = page.locator('kt-status-bar').getByText(/Agent: /);
+    const agentStatus = page.getByTestId('agent-menu');
     expect((await run(page, "xdg-open 'https://claude.ai/oauth/authorize?code=true&client_id=e2e'")).code).toBe(0);
     await expect(agentStatus).toContainText('not signed in');
     expect((await run(page, `mkdir -p ~/.claude && echo '{"claudeAiOauth":{}}' > ~/.claude/.credentials.json`)).code).toBe(0);
