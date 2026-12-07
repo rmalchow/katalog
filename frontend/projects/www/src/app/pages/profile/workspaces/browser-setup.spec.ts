@@ -11,13 +11,18 @@ const ws = {
 const index = { format: 1, version: 'v', unkernel: 'u', images: [
   { name: 'base', role: 'distro', label: 'kwroot', file: 'b', size: 250 * 1024 * 1024, unpacked: 1, sha256: '' },
   { name: 'go', role: 'layer', label: 'kl-go', file: 'g', size: 130 * 1024 * 1024, unpacked: 1, sha256: '' },
+  { name: 'python', role: 'layer', label: 'kl-python', file: 'p', size: 40 * 1024 * 1024, unpacked: 1, sha256: '', provides: ['python'] },
 ] };
 
 describe('browser setup dialog', () => {
   it('checks, stores consent with persistence, then launches', async () => {
     Object.defineProperty(WebAssembly, 'Suspending', { value: function () {}, configurable: true });
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (u) =>
-      String(u).includes('/relay/v1/ping') ? new Response(null, { status: 204 }) : new Response(JSON.stringify(index), { status: 200 }),
+      String(u).includes('/relay/v1/ping')
+        ? new Response(null, { status: 204 })
+        : String(u).includes('/api/v1/attempts')
+          ? new Response(JSON.stringify({ attempts: [{ workspaceId: 'w1', kata: { languages: ['go'] } }] }), { status: 200 })
+          : new Response(JSON.stringify(index), { status: 200 }),
     );
     const device = { storage: vi.fn().mockResolvedValue({ persisted: false, free: 50 * 1024 ** 3, usage: 0 }), persist: vi.fn().mockResolvedValue(true), setConsent: vi.fn() };
     TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: DeviceStore, useValue: device }] });
@@ -35,7 +40,11 @@ describe('browser setup dialog', () => {
     const button = (label: string) => [...document.querySelectorAll('.cdk-overlay-container button')].find((b) => b.textContent?.includes(label)) as HTMLButtonElement;
     button('Continue').click();
     f.detectChanges();
+    // Only what this workspace needs (a Go attempt): the base and the Go layer, Python on demand.
     expect(body()).toContain('up to 380 MB');
+    expect(body()).toContain('Go toolchain');
+    expect(body()).toContain('More on demand, when a kata needs it: Python');
+    expect(body()).not.toMatch(/\bpython\b/);
     (document.querySelector('[data-testid="store-and-download"]') as HTMLButtonElement).click();
     await f.whenStable();
     f.detectChanges();

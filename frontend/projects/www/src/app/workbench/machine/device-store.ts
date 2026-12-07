@@ -106,6 +106,21 @@ export class DeviceStore {
     return { exists: true, bytes: await mirrorBytes(d).catch(() => 0) };
   }
 
+  /**
+   * Whether the agent was signed in when a workbench last checked its home on this browser (true / false), or null
+   * when no workbench checked yet. The disk itself is not read (that needs the machine): UAT finding 7.
+   */
+  agentLogin(userId: string, agent: string): boolean | null {
+    const v = readJson<boolean>(`${KEY}:${userId}:${dataDiskName(userId, agent)}:login`);
+    return typeof v === 'boolean' ? v : null;
+  }
+
+  setAgentLogin(userId: string, agent: string, signedIn: boolean | null): void {
+    const k = `${KEY}:${userId}:${dataDiskName(userId, agent)}:login`;
+    if (signedIn === null) localStorage.removeItem(k);
+    else localStorage.setItem(k, JSON.stringify(signedIn));
+  }
+
   /** Forget the agent login: delete the agent's home disk. The machine using it must be stopped first. */
   async resetDataDisk(userId: string, agent: string): Promise<void> {
     const uk = await loadUnkernel();

@@ -36,7 +36,7 @@ let applyingGuest = false;
   imports: [Icon, MarkdownTab, QuestionnaireTab],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="tabs" role="tablist" aria-label="Open files">
+    <div class="tabs" #tabs role="tablist" aria-label="Open files">
       @for (t of ui.tabs(); track t.path) {
         <div class="tab" role="tab" [attr.aria-selected]="t.path === ui.active()" [class.active]="t.path === ui.active()" [class.questionnaire]="t.kind === 'questionnaire'"
              [attr.data-path]="t.path" [attr.data-kind]="t.kind" (click)="ui.active.set(t.path)" (keydown.enter)="ui.active.set(t.path)" tabindex="0" [title]="t.path">
@@ -56,6 +56,7 @@ let applyingGuest = false;
         } @else if (agentEdited()) {
           <span class="muted">Edited by {{ machine.agentTitle() }}</span>
         }
+        <span class="keys" data-testid="editor-keys">Esc leaves the editor · Ctrl+M: Tab moves focus</span>
         <label class="follow"><input type="checkbox" [checked]="ui.followEdits()" (change)="ui.setFollowEdits($any($event.target).checked)" /> Follow edits</label>
       </div>
     }
@@ -96,6 +97,8 @@ let applyingGuest = false;
     .changed { color: var(--tone-warn); }
     .link { min-height: 0; padding: 0; border: 0; background: none; color: var(--color-primary); text-decoration: underline; font-size: inherit; }
     .follow { display: inline-flex; align-items: center; gap: 4px; }
+    .keys { white-space: nowrap; }
+    @media (max-width: 64rem) { .keys { display: none; } }
     .host { flex: 1; min-height: 0; }
     .host.hidden { display: none; }
     .empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: var(--space-2); padding: var(--space-5); color: var(--color-text-muted); text-align: center; max-width: 32rem; margin: 0 auto; }
@@ -106,6 +109,7 @@ export class EditorArea {
   protected readonly ui = inject(WorkbenchUi);
   private readonly theme = inject(Theme);
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('host');
+  private readonly tabsEl = viewChild.required<ElementRef<HTMLElement>>('tabs');
   private editor: monaco.editor.IStandaloneCodeEditor | null = null;
   private readonly now = signal(Date.now());
   /** Why the active file is not shown in the editor (binary, too large, gone), or null. */
@@ -130,8 +134,18 @@ export class EditorArea {
         fontSize: 13,
         minimap: { enabled: false },
         scrollBeyondLastLine: false,
+        // Sticky scroll drew over the first lines under the tab bar (UAT finding 11).
+        stickyScroll: { enabled: false },
+        ariaLabel: 'Editor. Press Escape to leave it, or Ctrl+M so that Tab moves focus.',
         theme: this.theme.mode() === 'dark' ? 'vs-dark' : 'vs',
       });
+      // Keyboard users can leave the editor (UAT finding 9): Escape, when no widget or extra cursor wants it, focuses
+      // the active tab; Ctrl+M (Monaco's tabFocusMode) makes Tab move focus instead of indenting.
+      this.editor.addCommand(
+        monaco.KeyCode.Escape,
+        () => (this.tabsEl().nativeElement.querySelector<HTMLElement>('.tab.active') ?? this.tabsEl().nativeElement.querySelector<HTMLElement>('.tab'))?.focus(),
+        '!suggestWidgetVisible && !findWidgetVisible && !parameterHintsVisible && !renameInputVisible && !inSnippetMode && !editorHasMultipleSelections && !inReferenceSearchEditor && !accessibilityHelpWidgetVisible',
+      );
       this.show(untracked(this.fileTab)?.path ?? null);
     });
     effect(() => {

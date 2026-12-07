@@ -1,4 +1,4 @@
-import { Injectable, computed, effect, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Subject } from 'rxjs';
 import { ApiClient, ApiError, InstanceInfo, Session, Toasts, type Attempt, type Workspace, type WorkspaceListPage } from '@katalog/shared';
 import type { MemoryFs, Pty, WorkerKernel } from 'unkernel/web';
@@ -285,6 +285,13 @@ export class MachineSession {
     });
     const presence = inject(MachinePresence);
     effect(() => presence.active.set(this.state() === 'running' || this.state() === 'starting' || this.state() === 'stopping' || this.state() === 'crashed'));
+    // The workspace page tells from this whether the agent's login is stored (UAT finding 7).
+    effect(() => {
+      const login = this.agentLoggedIn();
+      const me = this.session.me();
+      const ws = untracked(() => this.workspace());
+      if (login !== null && me && ws) this.device.setAgentLogin(me.id, ws.agent, login);
+    });
     // A 401 anywhere in the app signs the shell out; while a machine runs that is the "session ended" notice.
     effect(() => {
       if (this.session.me() === null && this.running()) this.healthMonitor.update({ katalog: 'signed-out' });
