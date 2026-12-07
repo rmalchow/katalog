@@ -2,9 +2,12 @@
 // bridged CLI and Katalog's MCP server from a shell, edit in Monaco, push, reload and launch again; a second tab gets
 // the handover choice; a signed-out session is re-attached through the sign-in popup.
 // Needs the VM images on the stack (/vm/index.json: development/dev vm-build) and a Chromium with WebAssembly JSPI.
+import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../lib/fixtures';
+import { repoRoot } from '../lib/katalog';
 
 const shots = process.env.KATALOG_E2E_SHOTS;
 async function shot(page: Page, name: string): Promise<void> {
@@ -120,6 +123,10 @@ test.describe('browser workbench', () => {
     const started = await run(page, 'katalog start katalog/go-worker-pool --no-editor', 120_000);
     expect(started.code, started.out).toBe(0);
     await expect(page.locator('kt-files-view')).toContainText('attempts');
+    // Timings in the attempt (task 4.4): git status, and the first go test (fresh build cache).
+    const timed = await run(page, '(cd ../../attempts/go-worker-pool-1 && time -p git status >/dev/null && time -p go test ./... >/dev/null 2>&1); true', 10 * 60_000);
+    const reals = [...timed.out.matchAll(/real ([\d.]+)/g)].map((x) => Number(x[1]));
+    console.log(`git status in the attempt: ${reals[0]} s; first go test: ${reals[1]} s`);
     // The machine has the Go layer the kata needs: no tools notice.
     await page.waitForTimeout(3000);
     await expect(page.getByTestId('notice-tools')).toHaveCount(0);
@@ -151,6 +158,9 @@ test.describe('browser workbench', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Commit & push' }).click();
     await expect(page.getByRole('dialog')).toBeHidden({ timeout: 60_000 });
     await expect(page.getByTestId('sync-status')).toContainText('Everything on Katalog', { timeout: 30_000 });
+    // Katalog has the commit; the agent's home is in no repository.
+    const pushed = await run(page, 'test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/$(git branch --show-current) | cut -f1)" && ! git ls-files | grep -q e2e-marker');
+    expect(pushed.code, pushed.out).toBe(0);
 
     // Reload: launch again from this browser's copy; the unpushed files are still there.
     page.once('dialog', (d) => void d.accept());
@@ -174,5 +184,26 @@ test.describe('browser workbench', () => {
     await expect(second.locator('kt-workbench-frame')).toBeVisible({ timeout: 3 * 60_000 });
     await expect(page.getByText(`${name} is stopped`)).toBeVisible({ timeout: 30_000 });
     await shot(page, '09-first-tab-stopped');
+
+    // The Katalog session ends: the CLI says so, the page offers the sign-in popup, and after it the tunnel is
+    // re-attached to the new session, so the CLI works again in the same machine.
+    await page.close();
+    await second.getByRole('button', { name: 'New shell terminal' }).click();
+    execFileSync(join(repoRoot, 'development', 'dev'), ['psql', '-q', '-c', `DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE handle = '${author.handle}')`]);
+    // The relay re-checks a tunnel's session at most once a minute (relay limits SessionCheck).
+    const ended = await run(second, 'for i in $(seq 45); do katalog whoami >/dev/null 2>&1; c=$?; [ $c = 3 ] && break; sleep 2; done; katalog whoami; (exit $c)', 120_000);
+    expect(ended.code, ended.out).toBe(3);
+    await expect(second.getByTestId('notice-signed-out')).toBeVisible({ timeout: 15_000 });
+    await shot(second, '10-signed-out');
+    const popupOpened = second.waitForEvent('popup');
+    await second.getByTestId('notice-signed-out').getByRole('button', { name: 'Sign in' }).click();
+    const popup = await popupOpened;
+    await popup.getByLabel('Email').fill(author.email);
+    await popup.getByLabel('Password').fill(author.password);
+    await popup.getByRole('button', { name: 'Sign in' }).click();
+    await expect(second.getByTestId('notice-signed-out')).toBeHidden({ timeout: 30_000 });
+    const again = await run(second, 'katalog whoami');
+    expect(again.code, again.out).toBe(0);
+    expect(again.out).toContain(author.handle);
   });
 });
