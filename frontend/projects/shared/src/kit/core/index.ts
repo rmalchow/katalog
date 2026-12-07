@@ -16,3 +16,4 @@ export * from './state';
 export * from './status';
 export * from './time';
 export * from './objectives-progress';
+export * from './typing-target';

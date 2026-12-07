@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, inject, signal, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
-import { ApiClient, Combobox, Icon, type ComboOption, type ComboSource, type KataSummary, type QuickSearch } from '@katalog/shared';
+import { ApiClient, Combobox, Icon, isTypingTarget, type ComboOption, type ComboSource, type KataSummary, type QuickSearch } from '@katalog/shared';
 
 const kataOption = (k: KataSummary): ComboOption => {
   const tech = k.languages?.[0] ?? k.tools?.[0];
@@ -10,7 +10,7 @@ const kataOption = (k: KataSummary): ComboOption => {
 /**
  * <kt-global-search />: the top bar's search for katas and people (global-search design.md Decision 4).
  * Options are paths; choosing one opens it, Enter without one opens the catalogue search. `/` focuses
- * it from anywhere but text fields and dialogs. Below 40rem it collapses to a Search button. The box shows just
+ * it from anywhere but text fields, editors, terminals and dialogs. Below 40rem it collapses to a Search button. The box shows just
  * "Search" (placeholder); the label stays the accessible name, hidden from view (top-bar design.md Decision 8).
  */
 @Component({
@@ -114,8 +114,7 @@ export class GlobalSearch {
 
   protected slash(e: KeyboardEvent): void {
     if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
-    const t = e.target as Element | null;
-    if (t?.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('[role=dialog], dialog[open]')) return;
+    if (isTypingTarget(e) || document.querySelector('[role=dialog], dialog[open]')) return;
     e.preventDefault();
     this.open();
   }

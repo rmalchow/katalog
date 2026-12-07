@@ -130,7 +130,7 @@ describe('kt-global-search', () => {
     expect(nav).toHaveBeenCalledWith('/chandra');
   });
 
-  it('/ focuses the box from a link, not from text fields or with a dialog open', async () => {
+  it('/ focuses the box from a link, not from text fields, editors, terminals or with a dialog open', async () => {
     const { el, key, input } = await setup();
     const link = el.querySelector<HTMLElement>('#link')!;
     link.focus();
@@ -142,6 +142,18 @@ describe('kt-global-search', () => {
     field.focus();
     expect((await key('/', field)).defaultPrevented).toBe(false);
     expect(document.activeElement).toBe(field);
+
+    // Monaco types through an EditContext div, xterm through a textarea inside .xterm: neither may lose '/'.
+    for (const cls of ['monaco-editor', 'xterm']) {
+      const host = el.appendChild(document.createElement('div'));
+      host.className = cls;
+      const surface = host.appendChild(document.createElement('div'));
+      surface.tabIndex = 0;
+      surface.focus();
+      expect((await key('/', surface)).defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(surface);
+      host.remove();
+    }
 
     const dialog = document.body.appendChild(document.createElement('div'));
     dialog.setAttribute('role', 'dialog');
