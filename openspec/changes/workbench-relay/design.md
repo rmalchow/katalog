@@ -227,6 +227,61 @@ need. unkernel's client reconnects by itself on the next guest connection after 
 One line per stream at close: tunnel id, user id, host, port, bytes in/out, duration, close reason. Never payload,
 never tokens, never cookies. One line per bridge request: method, path without query, status, duration.
 
+### Implementation notes (decisions made while building)
+
+Small decisions taken during implementation, each with the reason, so a reviewer does not have to
+reverse-engineer them from the code.
+
+- **The client row is created by the endpoint, not a migration.** `oauth_clients.redirect_uris` has
+  `CHECK (cardinality(redirect_uris) BETWEEN 1 AND 10)`, so a client with *no* redirect URIs cannot
+  exist. `POST /api/v1/me/workbench/token` inserts the row on first use
+  (`INSERT … ON CONFLICT (client_id) DO NOTHING`, fixed id `0193b000-0000-7000-8000-000000000002`) with
+  the inert placeholder `urn:katalog:workbench:none`. It is never matched: `lookupClient` treats
+  `katalog-workbench` as unknown, so `/oauth/authorize`, `/oauth/device_authorization` and every grant of
+  `/oauth/token` answer exactly as for `client_id=nope`. Rejected: a migration relaxing the check for
+  built-in clients (a schema change for one row; the change promised none).
+- **Revoking a workbench token deletes that token, not the grant.** `/oauth/revoke` normally deletes
+  the whole grant. The workbench grant is shared by the user's tunnels (two tabs = two tokens on one
+  grant), so closing tab A would have cut tab B's bridge. For `client_id=katalog-workbench` only the
+  presented token goes. Disconnecting "Browser workbench" under connected applications still deletes the
+  grant and with it every workbench token.
+- **The workbench grant survives the refresh sweep, and is listed while it has a live access token.**
+  `issueTokens` (every CLI/MCP code redemption or refresh) deletes the user's grants that have no
+  unexpired refresh token. The workbench grant never has one, so it is excluded by client; otherwise a
+  `katalog` CLI refresh in the guest would have revoked the very token the bridge was using.
+  `GET /api/v1/me/applications` lists it while one of its access tokens is unexpired.
+- **One grant per user under concurrency**: the endpoint takes a transaction-scoped advisory lock on
+  the user (`pg_advisory_xact_lock(hashtextextended('workbench-grant:<user id>', 0))`), so two tabs
+  opening at once do not create two grants.
+- **Session re-check every minute.** Decision 4 renews only when less than 5 minutes are left, so on its
+  own a sign-out in another tab would leave the bridge working for up to an hour, contradicting the "Session
+  ended" scenario. Before a bridged request the relay re-checks the tunnel's session at most once a
+  minute with `GET /api/v1/me` (cookie only, nothing written). A 401 marks the tunnel *needs sign-in*,
+  revokes its token and makes the bridge answer `session_expired`. If the api is unreachable the current
+  token is used. Side effect: bridged traffic (and renewal) slides the session's expiry like any browser
+  request would, so a running machine that uses Katalog keeps its learner signed in.
+- **Credit.** The relay sends no per-stream `CONTINUE` at stream open: unkernel's client starts every
+  stream with the buffer of the stream-0 handshake. A refill is `CONTINUE(128 − queued)` once the
+  client's remaining credit (as the relay counts it) is below 64. Because packets the client sent
+  before the refill arrives are still in flight, a stream may hold up to 128 + 64 packets; the queue is 256,
+  and a client beyond that is closed `0x49` instead of blocking the tunnel's other streams.
+- **Upload throttling pauses the whole tunnel's reader** (the limit is per tunnel anyway); downloads
+  are throttled per stream reader against the tunnel's shared bucket. Both buckets have a burst of one
+  second's worth.
+- **Bridged requests carry `X-Forwarded-For`** set to the browser's address as the relay saw it (last
+  hop of Traefik's header), so the api's per-client limits see the learner, not the relay. Paths with
+  `..` segments are answered 404 (Go's server does not clean them, and `/git/../oauth/…` must not reach
+  the git service with a token).
+- **Egress dialling** tries the checked addresses IPv4 first (containers usually have no IPv6 route).
+  Besides what Go's `netip` classifies, `0.0.0.0/8`, `192.0.0.0/24`, the documentation ranges,
+  `240.0.0.0/4` (including broadcast), NAT64 `64:ff9b::/96`, `2001::/32` (Teredo) and `2002::/16`
+  (6to4) count as non-public. `KATALOG_RELAY_EGRESS` entries must be host names or `*.` suffixes of
+  at least two labels (`*.ai` is refused at start).
+- **Tests.** The Wisp tests run a real `coder/websocket` client against the relay over `httptest`
+  rather than a fake over `net.Pipe`, with an in-memory fake api and echo services for git and mcp.
+  There were no Go e2e tests to borrow a build tag from; the stack test uses its own tag `relaye2e`
+  (`internal/relay/e2e_test.go`, see `docs/development.md`, "Workbench relay").
+
 ## Risks / Trade-offs
 
 - [Wisp dialect drift: a future unkernel speaks v2 only] → v2 servers stay compatible with v1 clients by design;
