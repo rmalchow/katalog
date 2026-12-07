@@ -119,6 +119,60 @@ Rejected: `claude mcp add --scope local …` run by the page at boot (it writes 
 own file on the persistent disk, and overrides silently per project path); a different `.mcp.json` per device (the
 workspace is one repository for both places).
 
+### Implementation notes (decisions made while building)
+
+Small decisions taken during implementation, each with the reason.
+
+- **`KATALOG_BRIDGE` is validated once, before any command runs** (in `dispatch`, after the command
+  is known): `KATALOG_BRIDGE=katalog.internal katalog whoami` exits 2 with a usage error naming the
+  variable, whatever the command. A path is kept (`https://relay.example/b/` → `https://relay.example/b`),
+  so a bridge behind a prefix works; user info, query and fragment are refused.
+- **The synthetic entry's handle comes from `GET /api/v1/me` when the session is made.** Commands
+  compare `s.entry.Handle` with owners (`setup bob/go-practice` against the bridge's user, `kata
+  create`'s default owner, `start`'s own-kata check), so bridged mode needs it up front: one extra
+  request per command through the bridge. A 401 there is already `session_expired`, so even
+  anonymous commands (`search`) fail with exit 3 once the browser session ended; the bridge would
+  refuse them anyway.
+- **`whoami` does not call `GET /api/v1/auth/token` in bridged mode.** The token is the bridge's, not
+  the CLI's; describing it (scopes, expiry of a token renewed every hour) would only confuse.
+  Output: `bob (Bob Example) on https://www.katalog.localhost` and `token: bridged (through your
+  browser session)`; `--json` has `"token": {"kind": "bridged"}`.
+- **Every git command the CLI runs carries the rewrite as `-c`, not only the clone.** `gitTo` puts
+  `-c url.<bridge>/git/.insteadOf=<origin>/git/` in front of every git invocation once a bridged
+  session resolved the instance. So `submit`'s push, `resume`'s pull and the kata reference's fetch
+  work even in a clone that some other tool configured, and the per-clone entry is what plain `git`
+  (the agent) needs.
+- **The clone's origin is read with `git config --get remote.origin.url`, not `git remote get-url`.**
+  `get-url` applies `insteadOf`, so in a bridged clone it answers `http://katalog.internal/git/…`
+  and `status` no longer recognised the attempt. The configured URL is the instance's on a laptop too.
+- **A laptop CLI removes the bridge rewrite again.** `configureClone` outside bridged mode deletes the
+  clone's `url.*.insteadOf` entries whose value is `<origin>/git/` before writing the helper lines
+  (it cannot know the bridge's URL, so it matches on the value). A clone copied out of the machine
+  is repaired by the next `katalog resume` on the laptop. Other `insteadOf` entries are left alone.
+- **`setup` on an existing clone writes the rewrite in bridged mode** (it skips the clone otherwise),
+  so a workspace cloned before the machine existed, or by an older CLI, is fixed by the page's
+  `setup` run. `setup`'s JSON reports `"login": "bridged"` and `"git": "bridged"`; the
+  "katalog not on PATH" and "instance serves another version" notes are left out (git never runs the
+  helper; `update` is refused).
+- **`git-credential get` reads git's request before answering `quit=1`**, so git never writes into a
+  closed pipe; `erase` and `store` answer nothing.
+- **`version --check` asks the bridge** (`GET /api/v1/instance` through it): the public URL is not
+  reachable from the machine.
+- **The stack test is its own file under a build tag** (`internal/cli/bridged_e2e_test.go`, tag
+  `bridgede2e`), not part of `e2e_real_test.go`: that file is a database test that runs in `dev test`,
+  while this one needs the running stack and an e2e user's session, like the relay's `relaye2e`
+  test. Run it from `backend/` on the host:
+  `KATALOG_BRIDGED_E2E_SESSION=<katalog_session of a *.localhost e2e user> go test -tags bridgede2e -run BridgedE2E -v ./internal/cli/`.
+  Its proxy adds a real workbench token (`POST /api/v1/me/workbench/token`) the way the bridge does;
+  besides the task's steps it checks `questionnaire list`, the rendered `.mcp.json` and an MCP
+  `initialize` through the proxy. The same flow was also run once with the host-built `katalog-dev`
+  through a real Wisp tunnel and the relay's own bridge (2026-12-07): clone, plain `git push origin
+  main`, `status`, `questionnaire list`, MCP `initialize` 200, `login` refused.
+- **Re-seeding (task 3.2) needs no code**: the template change alters the shipped default's digest,
+  so the api's start commits "Update agent claude-code from Katalog" (unless an admin pushed to
+  `katalog/claude-code` since the last seed) and existing workspaces report `outdated: true`.
+  Verified on the dev stack after an api restart.
+
 ## Risks / Trade-offs
 
 - [A Claude Code release drops env expansion in `.mcp.json`] → the e2e check of `workbench-katas-and-questions`
