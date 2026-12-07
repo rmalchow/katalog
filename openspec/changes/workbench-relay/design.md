@@ -175,12 +175,19 @@ default:
 
 ```
 api.anthropic.com,console.anthropic.com,platform.claude.com,claude.ai,*.claude.ai,claude.com,
-proxy.golang.org,sum.golang.org,storage.googleapis.com,dl-cdn.alpinelinux.org
+proxy.golang.org,sum.golang.org,storage.googleapis.com,dl-cdn.alpinelinux.org,
+pypi.org,files.pythonhosted.org,repo.maven.apache.org,repo1.maven.org,registry.npmjs.org
 ```
 
 (Claude Code's API and its OAuth token exchange; the learner's browser, not the VM, opens the sign-in page. Go
-modules and the checksum database; `storage.googleapis.com` serves Go toolchain downloads. Alpine packages for
-`apk add`.) The workbench sets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` in the guest, so telemetry and update
+modules and the checksum database; `storage.googleapis.com` serves Go toolchain downloads; the proxy serves module zips itself. Alpine packages for
+`apk add`. The package registries, because katas declare dependencies: a Python kata's README has the learner
+`pip install pytest` in a venv (index `pypi.org`, files `files.pythonhosted.org`), a Java kata adds a Maven
+dependency such as lombok (`repo.maven.apache.org`, older tooling `repo1.maven.org`), a TypeScript kata runs
+`npm install` (`registry.npmjs.org`, tarballs included). They are read-only for an anonymous client; publishing
+needs credentials the VM does not have. They can carry arbitrary data like any allowlisted host, which the
+existing per-user limits (tunnels, streams, bytes per second) bound. Rejected: keeping them out and pre-filling
+the layers only: a learner's own dependency would then fail with an unexplained connection refusal.) The workbench sets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` in the guest, so telemetry and update
 hosts are not needed.
 
 A `CONNECT` is allowed when the name matches, the port is 443, and every address the relay resolves for it is

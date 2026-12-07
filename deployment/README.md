@@ -97,8 +97,9 @@ so it gets neither the database password nor `KATALOG_INTERNAL_SECRET`.
 Outside Katalog the machine reaches only port 443 of the hosts on an allowlist, and only when they
 resolve to public addresses. Without `KATALOG_RELAY_EGRESS` the list is Claude Code's
 (`api.anthropic.com`, `console.anthropic.com`, `platform.claude.com`, `claude.ai`, `*.claude.ai`,
-`claude.com`), the Go module proxy (`proxy.golang.org`, `sum.golang.org`, `storage.googleapis.com`)
-and Alpine's mirror (`dl-cdn.alpinelinux.org`). To change it, set the whole list in `.env`, comma
+`claude.com`), the Go module proxy (`proxy.golang.org`, `sum.golang.org`, `storage.googleapis.com`),
+Alpine's mirror (`dl-cdn.alpinelinux.org`) and the package registries katas install from (`pypi.org`,
+`files.pythonhosted.org`, `repo.maven.apache.org`, `repo1.maven.org`, `registry.npmjs.org`). To change it, set the whole list in `.env`, comma
 separated, `*.` for subdomains:
 
 ```sh

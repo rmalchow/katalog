@@ -15,6 +15,8 @@ func TestAllowlist(t *testing.T) {
 	for host, want := range map[string]bool{
 		"api.anthropic.com": true, "claude.ai": true, "a.claude.ai": true, "a.b.claude.ai": true,
 		"proxy.golang.org": true, "dl-cdn.alpinelinux.org": true, "storage.googleapis.com": true,
+		"pypi.org": true, "files.pythonhosted.org": true, "repo.maven.apache.org": true, "repo1.maven.org": true,
+		"registry.npmjs.org": true, "evil.pypi.org": false, "npmjs.org": false,
 		"example.org": false, "evilclaude.ai": false, "api.anthropic.com.evil.org": false, "anthropic.com": false,
 		"93.184.215.14": false, "": false,
 	} {

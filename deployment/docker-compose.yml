@@ -119,7 +119,7 @@ services:
   # The browser workbench's network relay: Wisp tunnels at /relay/wisp and the auth bridge
   # for katalog.internal. It reaches Katalog only through the api, with the learner's session:
   # no database password, no internal secret. Egress allowlist: the built-in default
-  # (Claude Code, Go modules, Alpine packages) unless KATALOG_RELAY_EGRESS is set in .env.
+  # (Claude Code, Go modules, Alpine packages, PyPI, Maven Central, npm) unless KATALOG_RELAY_EGRESS is set in .env.
   relay:
     image: ${REGISTRY:-harbor.rand0m.me/public}/katalog-relay:${TAG:-latest}
     restart: unless-stopped

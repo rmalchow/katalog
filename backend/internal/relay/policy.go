@@ -13,10 +13,12 @@ import (
 
 // DefaultEgress is the allowlist without KATALOG_RELAY_EGRESS (design.md Decision 6): Claude
 // Code's API and OAuth token exchange, the Go module proxy and checksum database (and the
-// toolchain downloads on storage.googleapis.com), Alpine's package mirror.
+// toolchain downloads on storage.googleapis.com), Alpine's package mirror, and the package
+// registries katas install dependencies from: PyPI (index and files), Maven Central, npm.
 var DefaultEgress = []string{
 	"api.anthropic.com", "console.anthropic.com", "platform.claude.com", "claude.ai", "*.claude.ai", "claude.com",
 	"proxy.golang.org", "sum.golang.org", "storage.googleapis.com", "dl-cdn.alpinelinux.org",
+	"pypi.org", "files.pythonhosted.org", "repo.maven.apache.org", "repo1.maven.org", "registry.npmjs.org",
 }
 
 // egressPort is the only port a guest may reach outside katalog.internal.
