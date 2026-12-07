@@ -112,6 +112,20 @@ type MCP struct {
 	APIInternalURL string // no trailing slash
 }
 
+// Relay is the configuration of cmd/relay, the browser workbench's Wisp relay. It has no
+// database URL and no internal secret (workbench-relay design.md Decision 1).
+type Relay struct {
+	Common
+	PublicURL      string   // no trailing slash
+	ExtraOrigins   []string // further origins allowed to open tunnels, like the api's
+	APIInternalURL string   // no trailing slash
+	GitInternalURL string   // no trailing slash
+	MCPInternalURL string   // no trailing slash
+	// Egress is KATALOG_RELAY_EGRESS: host names and *.suffixes, lowercased; nil when unset (the
+	// relay's default list applies).
+	Egress []string
+}
+
 type Git struct {
 	Common
 	RepoRoot       string
@@ -470,6 +484,47 @@ func LoadGit() (Git, error) {
 	}
 	if os.Getenv("KATALOG_INTERNAL_SECRET") == "" {
 		l.fail("KATALOG_INTERNAL_SECRET is required")
+	}
+	return c, l.err()
+}
+
+var egressEntry = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+func LoadRelay() (Relay, error) {
+	var l loader
+	c := Relay{
+		Common:       l.common(":8083"),
+		ExtraOrigins: l.origins("KATALOG_EXTRA_ORIGINS"),
+	}
+	for _, u := range []struct {
+		key string
+		dst *string
+	}{
+		{"KATALOG_PUBLIC_URL", &c.PublicURL},
+		{"KATALOG_API_INTERNAL_URL", &c.APIInternalURL},
+		{"KATALOG_GIT_INTERNAL_URL", &c.GitInternalURL},
+		{"KATALOG_MCP_INTERNAL_URL", &c.MCPInternalURL},
+	} {
+		if os.Getenv(u.key) == "" {
+			l.fail("%s is required", u.key)
+			continue
+		}
+		*u.dst = strings.TrimRight(l.httpURL(u.key), "/")
+	}
+	if _, ok := set("KATALOG_RELAY_EGRESS"); ok {
+		for _, e := range l.list("KATALOG_RELAY_EGRESS") {
+			e = strings.TrimSuffix(strings.ToLower(e), ".")
+			// A suffix needs two labels at least: *.ai would open a whole top-level domain.
+			wideSuffix := strings.HasPrefix(e, "*.") && !strings.Contains(e[2:], ".")
+			if !egressEntry.MatchString(e) || wideSuffix {
+				l.fail("KATALOG_RELAY_EGRESS must list host names or *.domain suffixes of two labels or more, got %q", e)
+				continue
+			}
+			c.Egress = append(c.Egress, e)
+		}
+		if len(c.Egress) == 0 {
+			l.fail("KATALOG_RELAY_EGRESS is set but lists no host")
+		}
 	}
 	return c, l.err()
 }

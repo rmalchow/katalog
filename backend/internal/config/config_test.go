@@ -371,3 +371,50 @@ func TestExtraOrigins(t *testing.T) {
 		wantErr(t, err, "KATALOG_EXTRA_ORIGINS")
 	}
 }
+
+var relayVars = []string{"KATALOG_PUBLIC_URL", "KATALOG_API_INTERNAL_URL", "KATALOG_GIT_INTERNAL_URL",
+	"KATALOG_MCP_INTERNAL_URL", "KATALOG_EXTRA_ORIGINS", "KATALOG_RELAY_EGRESS", "KATALOG_LISTEN_ADDR"}
+
+func relayLoad(t *testing.T, kv ...string) (Relay, error) {
+	t.Helper()
+	for _, k := range relayVars {
+		t.Setenv(k, "")
+	}
+	for i := 0; i < len(kv); i += 2 {
+		t.Setenv(kv[i], kv[i+1])
+	}
+	return LoadRelay()
+}
+
+var relayOK = []string{"KATALOG_PUBLIC_URL", "https://www.katalog.test/", "KATALOG_API_INTERNAL_URL", "http://api:8080",
+	"KATALOG_GIT_INTERNAL_URL", "http://git:8082", "KATALOG_MCP_INTERNAL_URL", "http://mcp:8081"}
+
+func TestRelayConfig(t *testing.T) {
+	c, err := relayLoad(t, append(relayOK, "KATALOG_EXTRA_ORIGINS", "https://www.katalog.localhost",
+		"KATALOG_RELAY_EGRESS", "api.anthropic.com, *.Claude.ai.")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ListenAddr != ":8083" || c.PublicURL != "https://www.katalog.test" || c.MCPInternalURL != "http://mcp:8081" ||
+		strings.Join(c.ExtraOrigins, ",") != "https://www.katalog.localhost" || strings.Join(c.Egress, ",") != "api.anthropic.com,*.claude.ai" {
+		t.Fatalf("%+v", c)
+	}
+	if c, err = relayLoad(t, relayOK...); err != nil || c.Egress != nil {
+		t.Fatalf("default egress: %v %v", c.Egress, err)
+	}
+}
+
+func TestRelayConfigRefusals(t *testing.T) {
+	for i := 0; i < len(relayOK); i += 2 {
+		kv := append([]string{}, relayOK...)
+		kv[i+1] = ""
+		_, err := relayLoad(t, kv...)
+		wantErr(t, err, relayOK[i]+" is required")
+	}
+	_, err := relayLoad(t, append(relayOK, "KATALOG_MCP_INTERNAL_URL", "mcp:8081")...)
+	wantErr(t, err, "KATALOG_MCP_INTERNAL_URL must be an absolute http(s) URL")
+	for _, e := range []string{"*.ai", "a b.com", "https://x.com", "*", "x.com:443", ","} {
+		_, err := relayLoad(t, append(relayOK, "KATALOG_RELAY_EGRESS", e)...)
+		wantErr(t, err, "KATALOG_RELAY_EGRESS")
+	}
+}

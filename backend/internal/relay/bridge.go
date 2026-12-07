@@ -1,0 +1,245 @@
+package relay
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"log"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"gitlab.rand0m.me/share/katalog/backend/internal/httpx"
+)
+
+// bridge answers katalog.internal:80 inside the relay (design.md Decision 5): each guest stream
+// becomes a connection of an in-process HTTP server, which forwards /api/, /git/ and /mcp to the
+// internal services with the tunnel's workbench token.
+type bridge struct {
+	srv           *http.Server
+	ln            *chanListener
+	publicHost    string
+	api, git, mcp *httputil.ReverseProxy
+	log           *slog.Logger
+}
+
+type ctxKey int
+
+const (
+	tunnelKey ctxKey = iota
+	bearerKey
+)
+
+// tunnelConn is the bridge's side of a guest stream, carrying the tunnel it came through.
+type tunnelConn struct {
+	net.Conn
+	t *tunnel
+}
+
+func newBridge(publicHost, apiURL, gitURL, mcpURL string, logger *slog.Logger) (*bridge, error) {
+	b := &bridge{ln: newChanListener(), publicHost: publicHost, log: logger}
+	var err error
+	if b.api, err = b.proxy(apiURL, false); err != nil {
+		return nil, err
+	}
+	if b.git, err = b.proxy(gitURL, true); err != nil {
+		return nil, err
+	}
+	if b.mcp, err = b.proxy(mcpURL, false); err != nil {
+		return nil, err
+	}
+	b.srv = &http.Server{
+		Handler:           http.HandlerFunc(b.serveHTTP),
+		ReadHeaderTimeout: 30 * time.Second,
+		IdleTimeout:       5 * time.Minute,
+		ErrorLog:          log.New(discard{}, "", 0),
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+			if tc, ok := c.(*tunnelConn); ok {
+				return context.WithValue(ctx, tunnelKey, tc.t)
+			}
+			return ctx
+		},
+	}
+	go func() { _ = b.srv.Serve(b.ln) }()
+	return b, nil
+}
+
+type discard struct{}
+
+func (discard) Write(p []byte) (int, error) { return len(p), nil }
+
+// connect hands one end of a pipe to the HTTP server and returns the other as the stream's far end.
+func (b *bridge) connect(t *tunnel) net.Conn {
+	guest, server := net.Pipe()
+	if !b.ln.push(&tunnelConn{Conn: server, t: t}) {
+		guest.Close()
+		server.Close()
+	}
+	return guest
+}
+
+func (b *bridge) close() { _ = b.srv.Close() }
+
+// proxy forwards to target with the request's bearer token: as a bearer header, or for git as
+// the HTTP Basic password. The guest's credentials and forwarding headers never pass.
+func (b *bridge) proxy(target string, basic bool) (*httputil.ReverseProxy, error) {
+	u, err := url.Parse(target)
+	if err != nil || u.Host == "" {
+		return nil, errors.New("relay: bad internal URL " + target)
+	}
+	return &httputil.ReverseProxy{
+		// Rewrite (not Director) also drops the guest's Forwarded and X-Forwarded-* headers.
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(u)
+			pr.Out.Host = b.publicHost
+			h := pr.Out.Header
+			h.Del("Authorization")
+			h.Del("Cookie")
+			h.Set("X-Forwarded-Proto", "https")
+			h.Set("X-Forwarded-Host", b.publicHost)
+			t := pr.In.Context().Value(tunnelKey).(*tunnel)
+			if t.ip != "" {
+				h.Set("X-Forwarded-For", t.ip)
+			}
+			tok := pr.In.Context().Value(bearerKey).(string)
+			if basic {
+				h.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("katalog:"+tok)))
+			} else {
+				h.Set("Authorization", "Bearer "+tok)
+			}
+		},
+		ModifyResponse: func(r *http.Response) error {
+			r.Header.Del("Set-Cookie")
+			return nil
+		},
+		FlushInterval: -1, // long polls and SSE reach the guest as they are written
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if !errors.Is(err, context.Canceled) {
+				b.log.Warn("bridge upstream failed", "path", r.URL.Path, "err", err)
+			}
+			httpx.Error(w, http.StatusBadGateway, "bad_gateway", "Katalog is not reachable from the relay")
+		},
+		ErrorLog: log.New(discard{}, "", 0),
+	}, nil
+}
+
+// route picks the upstream for a guest path: /api/…, /git/…, /mcp and /mcp/…; nil otherwise.
+func (b *bridge) route(p string) *httputil.ReverseProxy {
+	switch {
+	case strings.HasPrefix(p, "/api/"):
+		return b.api
+	case strings.HasPrefix(p, "/git/"):
+		return b.git
+	case p == "/mcp" || strings.HasPrefix(p, "/mcp/"):
+		return b.mcp
+	}
+	return nil
+}
+
+func (b *bridge) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	sw := &statusWriter{ResponseWriter: w}
+	t, _ := r.Context().Value(tunnelKey).(*tunnel)
+	defer func() {
+		if t != nil {
+			t.log.Info("bridge request", "method", r.Method, "path", r.URL.Path, "status", sw.status(),
+				"duration", time.Since(start).Round(time.Millisecond))
+		}
+	}()
+	p := r.URL.Path
+	if t == nil || strings.Contains(p, "/../") || strings.HasSuffix(p, "/..") {
+		httpx.Error(sw, http.StatusNotFound, "not_found", "not found")
+		return
+	}
+	proxy := b.route(p)
+	if proxy == nil {
+		httpx.Error(sw, http.StatusNotFound, "not_found", "katalog.internal serves /api/, /git/ and /mcp only")
+		return
+	}
+	tok, err := t.bearer(r.Context())
+	switch {
+	case errors.Is(err, errSessionExpired):
+		httpx.Error(sw, http.StatusUnauthorized, "session_expired", "your Katalog session ended: sign in again in the workbench tab")
+		return
+	case err != nil:
+		b.log.Warn("bridge token", "tunnel", t.id, "err", err)
+		httpx.Error(sw, http.StatusBadGateway, "bad_gateway", "Katalog is not reachable from the relay")
+		return
+	}
+	proxy.ServeHTTP(sw, r.WithContext(context.WithValue(r.Context(), bearerKey, tok)))
+}
+
+// statusWriter records the status for the request log; Unwrap keeps flushing working.
+type statusWriter struct {
+	http.ResponseWriter
+	code int
+}
+
+func (s *statusWriter) WriteHeader(code int) {
+	if s.code == 0 {
+		s.code = code
+	}
+	s.ResponseWriter.WriteHeader(code)
+}
+
+func (s *statusWriter) Write(b []byte) (int, error) {
+	if s.code == 0 {
+		s.code = http.StatusOK
+	}
+	return s.ResponseWriter.Write(b)
+}
+
+func (s *statusWriter) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
+func (s *statusWriter) status() int {
+	if s.code == 0 {
+		return http.StatusOK
+	}
+	return s.code
+}
+
+// chanListener is a net.Listener fed by connect instead of a socket.
+type chanListener struct {
+	ch     chan net.Conn
+	done   chan struct{}
+	closed sync.Once
+}
+
+func newChanListener() *chanListener {
+	return &chanListener{ch: make(chan net.Conn), done: make(chan struct{})}
+}
+
+func (l *chanListener) push(c net.Conn) bool {
+	select {
+	case l.ch <- c:
+		return true
+	case <-l.done:
+		return false
+	}
+}
+
+func (l *chanListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.ch:
+		return c, nil
+	case <-l.done:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *chanListener) Close() error {
+	l.closed.Do(func() { close(l.done) })
+	return nil
+}
+
+func (l *chanListener) Addr() net.Addr { return bridgeAddr{} }
+
+type bridgeAddr struct{}
+
+func (bridgeAddr) Network() string { return "wisp" }
+func (bridgeAddr) String() string  { return internalHost + ":80" }
