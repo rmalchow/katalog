@@ -5,7 +5,8 @@ import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Subject } from 'rxjs';
-import { MachineSession } from './machine/machine-session';
+import { MachineSession, codeFlowSignInUrl, isLocalCallbackSignIn } from './machine/machine-session';
+import { WorkbenchKata } from './kata/workbench-kata';
 import type { Health, RepoState } from './machine/types';
 import type { ToolsNotice } from './machine/layers';
 import { WorkbenchNotices } from './notices';
@@ -25,7 +26,11 @@ function fakeMachine() {
     cpus: signal(4),
     memory: signal({ usedMiB: 512, totalMiB: 2048 }),
     agentSignIn: signal({ state: 'unknown', url: null as string | null }),
-    terminals: signal([]),
+    agentLoggedIn: signal<boolean | null>(null),
+    agentExit: signal<{ code: number | null } | null>(null),
+    terminals: signal<{ kind: string }[]>([{ kind: 'agent' }]),
+    restartAgent: vi.fn(),
+    signOutAgent: vi.fn(),
     agentTitle: computed(() => 'Claude Code'),
     fileChanges: new Subject(),
     openUrl: new Subject<string>(),
@@ -45,9 +50,17 @@ const repo = (over: Partial<RepoState>): RepoState => ({
 });
 
 let m = fakeMachine();
+const current = signal<{ kata: { languages?: string[]; tools?: string[] } } | null>(null);
 function setup<T>(c: Type<T>) {
   m = fakeMachine();
-  TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: MachineSession, useValue: m }] });
+  current.set(null);
+  TestBed.configureTestingModule({
+    providers: [
+      provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+      { provide: MachineSession, useValue: m },
+      { provide: WorkbenchKata, useValue: { current } },
+    ],
+  });
   const f = TestBed.createComponent(c);
   f.detectChanges();
   return f;
@@ -83,7 +96,7 @@ describe('workbench notices', () => {
     f.detectChanges();
     expect(q(f, '[data-testid="notice-katalog"]')).not.toBeNull();
   });
-  it('missing tools: restart with the layer, or the CLI for an unsupported language', () => {
+  it('missing tools: restart with the layer, or the CLI for the current attempt\'s unsupported language', () => {
     const f = setup(WorkbenchNotices);
     m.tools.set({ add: [{ name: 'python', size: 60 * 1024 * 1024, provides: ['python'] }], unsupported: ['rust'] });
     f.detectChanges();
@@ -91,7 +104,36 @@ describe('workbench notices', () => {
     expect(restart.textContent).toContain('Restart with Python tools (+60 MB)');
     restart.click();
     expect(m.restartWithTools).toHaveBeenCalled();
+    // Rust is another attempt's language: not shown while a Go attempt is current.
+    current.set({ kata: { languages: ['go'] } });
+    f.detectChanges();
+    expect(q(f, '[data-testid="notice-unsupported"]')).toBeNull();
+    current.set({ kata: { languages: ['rust'] } });
+    f.detectChanges();
+    expect(q(f, '[data-testid="notices-more"]')?.textContent).toContain('+1 more notice');
+    (q(f, '[data-testid="notices-more"]') as HTMLButtonElement).click();
+    f.detectChanges();
     expect(text(f)).toContain("Rust can't run in the browser yet");
+  });
+  it('one notice at a time: the others behind "N more"', () => {
+    const f = setup(WorkbenchNotices);
+    m.health.set({ online: false, relay: 'down', katalog: 'up' });
+    m.persisted.set(false);
+    m.storageFull.set(true);
+    f.detectChanges();
+    expect(f.nativeElement.querySelectorAll('kt-notice').length).toBe(1);
+    expect(q(f, '[data-testid="notice-offline"]')?.textContent).toContain('the editor, terminals');
+    (q(f, '[data-testid="notices-more"]') as HTMLButtonElement).click();
+    f.detectChanges();
+    expect(f.nativeElement.querySelectorAll('kt-notice').length).toBe(3);
+  });
+  it('the agent stopped: says so and offers a restart', () => {
+    const f = setup(WorkbenchNotices);
+    m.agentExit.set({ code: 135 });
+    f.detectChanges();
+    expect(q(f, '[data-testid="notice-agent-stopped"]')?.textContent).toContain('Claude Code stopped (exit 135)');
+    (q(f, '[data-testid="restart-agent"]') as HTMLButtonElement).click();
+    expect(m.restartAgent).toHaveBeenCalled();
   });
   it('storage that may be evicted', () => {
     const f = setup(WorkbenchNotices);
@@ -143,10 +185,34 @@ describe('status bar', () => {
     expect(q(f, '[data-testid="relay-dot"]')?.classList).toContain('off');
     expect(q(f, '[data-testid="katalog-dot"]')?.classList).not.toContain('off');
   });
-  it('shows a pending agent sign-in', () => {
+  it('shows a pending agent sign-in, and a stopped agent, in the menu\'s accessible name', () => {
     const f = setup(StatusBar);
     m.agentSignIn.set({ state: 'url', url: 'https://claude.ai/oauth/authorize?x' });
     f.detectChanges();
-    expect(text(f)).toContain('not signed in');
+    expect(text(f)).toContain('Claude Code: not signed in');
+    m.agentExit.set({ code: 135 });
+    f.detectChanges();
+    expect(text(f)).toContain('Claude Code: stopped');
+  });
+  it('signed out of Katalog: no green Katalog dot, no "Everything on Katalog"', () => {
+    const f = setup(StatusBar);
+    m.health.set({ online: true, relay: 'up', katalog: 'signed-out' });
+    f.detectChanges();
+    expect(q(f, '[data-testid="katalog-dot"]')?.classList).toContain('off');
+    expect(q(f, '[data-testid="sync-status"]')?.textContent).not.toContain('Everything on Katalog');
+  });
+});
+
+describe('Claude Code sign-in URLs', () => {
+  const local = 'https://claude.ai/oauth/authorize?code=true&client_id=x&redirect_uri=http%3A%2F%2Flocalhost%3A45123%2Fcallback&state=s';
+  const code = 'https://claude.ai/oauth/authorize?code=true&client_id=x&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&state=s';
+  it('tells the local-callback flow from the code flow', () => {
+    expect(isLocalCallbackSignIn(local)).toBe(true);
+    expect(isLocalCallbackSignIn(code)).toBe(false);
+    expect(isLocalCallbackSignIn('https://example.com/?redirect_uri=http://localhost/')).toBe(false);
+  });
+  it('takes the code-flow URL from the agent\'s output, never the local one', () => {
+    expect(codeFlowSignInUrl(`Opening ${local}\r\nBrowser didn't open? Use the url below\r\n${code}\r\n`)).toBe(code);
+    expect(codeFlowSignInUrl(`Opening ${local}\r\n`)).toBeUndefined();
   });
 });

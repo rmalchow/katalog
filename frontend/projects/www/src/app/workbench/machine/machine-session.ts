@@ -80,7 +80,40 @@ const LOGIN_POLL_MS = 1500;
  */
 const AGENT_LOGIN_CHECK =
   'd="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; test -s "$d/.credentials.json" || grep -qs \'"oauthAccount"\' "$HOME/.claude.json" "$d/.claude.json"';
+const AGENT_SIGN_OUT =
+  'd="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; rm -f "$d/.credentials.json"; for f in "$HOME/.claude.json" "$d/.claude.json"; do [ -f "$f" ] && mv -f "$f" "$f.signed-out"; done; true';
 const SIGN_IN_URL = /https:\/\/(?:claude\.ai|console\.anthropic\.com|platform\.claude\.com)\/oauth\/authorize\?[^\s\x07\x1b"'<>]+/;
+const SIGN_IN_URLS = new RegExp(SIGN_IN_URL.source, 'g');
+
+/**
+ * Claude Code's sign-in URL whose redirect_uri is the machine's own localhost callback server. Opened in the learner's
+ * browser it lands on the learner's computer, not the machine, and fails: only the code flow (the URL Claude Code
+ * prints, redirecting to a page that shows a code to paste) works in the workbench (UAT finding 4).
+ */
+export function isLocalCallbackSignIn(url: string): boolean {
+  if (!SIGN_IN_URL.test(url)) return false;
+  try {
+    const r = new URL(url).searchParams.get('redirect_uri');
+    return !!r && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//i.test(r);
+  } catch {
+    return false;
+  }
+}
+
+/** The code-flow sign-in URL in `text` (the last one, Claude Code reprints it), skipping local-callback ones. */
+export function codeFlowSignInUrl(text: string): string | undefined {
+  return [...text.matchAll(SIGN_IN_URLS)].map((m) => m[0]).filter((u) => !isLocalCallbackSignIn(u)).pop();
+}
+
+/**
+ * Read once after the agent started, while online: the agent's binary and the attached toolchains' programs. The
+ * images are read lazily over HTTP and unkernel keeps what it fetched, so pages of a binary first touched offline
+ * cannot be read and the program dies of SIGBUS (UAT finding 3: "Bun has crashed… Bus error"). Reading them ahead
+ * moves those bytes into the machine while the network is there. Low priority, in the background.
+ */
+const WARM_SCRIPT =
+  'exec nice -n 19 sh -c \'cat /usr/local/lib/claude/claude /usr/bin/git /usr/libexec/git-core/git-remote-http* ' +
+  '/opt/katalog/*/bin/* /opt/katalog/*/go/bin/* /opt/katalog/*/go/pkg/tool/*/* /opt/katalog/*/pkg/tool/*/* >/dev/null 2>&1; true\'';
 
 export async function fetchVmIndex(): Promise<VmIndex> {
   const r = await fetch('/vm/index.json', { cache: 'no-cache' });
@@ -175,6 +208,8 @@ export class MachineSession {
   /** What keeps the machine from running (ux.html § 8 blocking cards), or null. */
   readonly blocker = signal<Blocker | null>(null);
   readonly agentSignIn = signal<AgentSignIn>({ state: 'unknown', url: null });
+  /** The agent's program ended (crashed or quit), with its exit status; null while it runs. */
+  readonly agentExit = signal<{ code: number | null } | null>(null);
   /**
    * Whether the agent holds a login (its credentials in its home): null until checked after the boot. Typed prompts
    * wait for true (workbench-katas-and-questions Decision 1): typed into a theme or sign-in screen they would pick
@@ -232,6 +267,10 @@ export class MachineSession {
       ch.onmessage = (e: MessageEvent<ChannelMessage>) => void this.onChannel(e.data);
     }
     addEventListener('pagehide', () => void this.mirror?.flush());
+    // Hidden is the last moment the page reliably runs: store /work then, not only at pagehide.
+    addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') void this.mirror?.flush();
+    });
     // Coming back to the tab is a good moment to notice an ended session or a returned network.
     addEventListener('focus', () => {
       if (!this.vm) return;
@@ -240,7 +279,9 @@ export class MachineSession {
     });
     addEventListener('beforeunload', (e) => {
       // design.md Decision 7: armed while a repository's work is not on Katalog.
-      if (this.running() && this.unpushed().length) e.preventDefault();
+      // Also while /work has changes not yet stored in this browser (the mirror writes them within a second).
+      if (this.mirror?.pending) void this.mirror.flush();
+      if (this.running() && (this.unpushed().length || this.mirror?.pending)) e.preventDefault();
     });
     const presence = inject(MachinePresence);
     effect(() => presence.active.set(this.state() === 'running' || this.state() === 'starting' || this.state() === 'stopping' || this.state() === 'crashed'));
@@ -287,6 +328,7 @@ export class MachineSession {
     this.knownAttempts = new Set();
     this.terminals.set([]);
     this.agentSignIn.set({ state: 'unknown', url: null });
+    this.agentExit.set(null);
     this.agentLoggedIn.set(null);
     this.storageFull.set(false);
     this.bootMs.set(null);
@@ -383,7 +425,16 @@ export class MachineSession {
         if (downloadDone) return;
         downloadDone = true;
         const s = (performance.now() - sDownload) / 1000;
-        this.step('download', { state: s < 1.5 ? 'cached' : 'done', seconds: s, progress: undefined });
+        // "cached" only when this browser booted these images before (a fast first download is still a download).
+        const seen = `katalog-workbench:booted:${index.version}`;
+        let before = false;
+        try {
+          before = localStorage.getItem(seen) !== null;
+          localStorage.setItem(seen, '1');
+        } catch {
+          // no localStorage: say done
+        }
+        this.step('download', { state: before && s < 1.5 ? 'cached' : 'done', seconds: s, progress: undefined });
         this.step('kernel', { state: 'active' });
       };
       const vm = await this.createKernel(uk, {
@@ -441,6 +492,7 @@ export class MachineSession {
       this.step('agent', { state: 'done', seconds: (performance.now() - sAgent) / 1000 });
       this.state.set('running');
       void this.refreshAgentLogin();
+      void this.warm(gen);
       rememberLaunch(me.id, ws);
       this.bootMs.set(performance.now() - t0);
       this.log(`ready in ${((performance.now() - t0) / 1000).toFixed(1)} s\n`);
@@ -581,6 +633,16 @@ export class MachineSession {
     }
   }
 
+  /**
+   * Before starting a kata (the Kata view's picker): the layers this machine would need to add for it and the needs no
+   * image provides; null before the image index is known.
+   */
+  fitFor(kata: { languages?: string[]; tools?: string[] }): ToolsNotice | null {
+    if (!this.index) return null;
+    const m = missingFor(this.index, this.attachedLayers, needsOf(kata));
+    return { add: m.add.map((l) => ({ name: l.name, size: l.size, provides: provides(l) })), unsupported: m.unsupported };
+  }
+
   /** After a new attempt appeared in the machine: does it need tools the machine lacks? */
   private async checkTools(): Promise<void> {
     const ws = this.workspace();
@@ -633,16 +695,6 @@ export class MachineSession {
   }
 
   private onExited(gen: number, reason: string): void {
-  /**
-   * Before starting a kata (the Kata view's picker): the layers this machine would need to add for it and the needs no
-   * image provides; null before the image index is known.
-   */
-  fitFor(kata: { languages?: string[]; tools?: string[] }): ToolsNotice | null {
-    if (!this.index) return null;
-    const m = missingFor(this.index, this.attachedLayers, needsOf(kata));
-    return { add: m.add.map((l) => ({ name: l.name, size: l.size, provides: provides(l) })), unsupported: m.unsupported };
-  }
-
     if (gen !== this.generation) return;
     this.log(`\nthe machine stopped: ${reason}\n`);
     this.vm = null;
@@ -745,8 +797,56 @@ export class MachineSession {
       if (kind === 'agent') this.readAgent(text);
     });
     this.terminals.update((ts) => (kind === 'agent' ? [t, ...ts.filter((x) => x.kind !== 'agent' || !x.ended)] : [...ts, t]));
-    if (kind === 'agent') void t.exited.then(() => this.checkAgentLogin());
+    if (kind === 'agent') {
+      this.agentExit.set(null);
+      void t.exited.then((code) => {
+        void this.checkAgentLogin();
+        // Only the current agent terminal counts, and only while the machine runs (a stop closes it too).
+        const current = this.terminals().find((x) => x.kind === 'agent');
+        if (current === t && this.vm && this.state() === 'running') {
+          this.agentExit.set({ code });
+          this.log(`the agent stopped (exit ${code ?? 'signal'})\n`);
+        }
+      });
+    }
     return t;
+  }
+
+  /** Close the agent terminal (if it still runs) and start a new one. */
+  async restartAgent(): Promise<MachineTerminal> {
+    const t = this.terminals().find((x) => x.kind === 'agent' && !x.ended);
+    if (t) await this.closeTerminal(t);
+    this.terminals.update((ts) => ts.filter((x) => x.kind !== 'agent' || !x.ended));
+    this.agentExit.set(null);
+    return this.terminal('agent');
+  }
+
+  /**
+   * "Sign out of Claude Code in this browser": stop the agent, delete its credentials from its home on this browser's
+   * agent disk (the account record in .claude.json is moved aside), then start it again at its sign-in.
+   */
+  async signOutAgent(): Promise<void> {
+    if (!this.vm) return;
+    const t = this.terminals().find((x) => x.kind === 'agent' && !x.ended);
+    if (t) await this.closeTerminal(t);
+    await this.vm.exec('sh', ['-c', AGENT_SIGN_OUT], { env: this.env });
+    this.stopLoginPoll();
+    this.agentText = '';
+    this.agentSignIn.set({ state: 'unknown', url: null });
+    this.agentLoggedIn.set(false);
+    await this.restartAgent();
+  }
+
+  /** Read the agent's binary and toolchains ahead while online (WARM_SCRIPT). */
+  private async warm(gen: number): Promise<void> {
+    if (!this.vm || gen !== this.generation) return;
+    const s = performance.now();
+    try {
+      await this.vm.exec('sh', ['-c', WARM_SCRIPT], { env: this.env });
+      if (gen === this.generation) this.log(`read the agent and tools ahead in ${((performance.now() - s) / 1000).toFixed(1)} s (they keep working offline)\n`);
+    } catch {
+      // the machine stopped meanwhile
+    }
   }
 
   /** Types into the agent's prompt; never presses Enter. */
@@ -757,7 +857,7 @@ export class MachineSession {
   /** Claude Code's sign-in, read from its output (ux.html § 4): the OAuth URL (also inside OSC 8), then "Login successful". */
   private readAgent(text: string): void {
     this.agentText = (this.agentText + text).slice(-16_384);
-    const url = SIGN_IN_URL.exec(this.agentText)?.[0];
+    const url = codeFlowSignInUrl(this.agentText);
     if (url && this.agentSignIn().url !== url && this.agentSignIn().state !== 'connected') this.signInUrl(url);
     // eslint-disable-next-line no-control-regex
     const plain = this.agentText.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '');
@@ -814,6 +914,8 @@ export class MachineSession {
 
   private xdgOpen(url: string | undefined): number {
     if (!url) return 1;
+    // The local-callback sign-in is not offered: it cannot work from the learner's browser (isLocalCallbackSignIn).
+    if (isLocalCallbackSignIn(url)) return 0;
     if (SIGN_IN_URL.test(url) && this.agentSignIn().state !== 'connected') this.signInUrl(url);
     this.openUrl.next(url);
     return 0;

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { Icon, Progress } from '@katalog/shared';
 import { MachineSession } from './machine/machine-session';
 
@@ -33,7 +33,7 @@ const MB = 1024 * 1024;
             <span class="bar"><kt-progress [value]="p.done" [max]="p.total" [label]="s.label" /></span>
             <span class="muted">{{ mb(p.done) }} / {{ mb(p.total) }} MB</span>
           }
-          @if (s.hint) { <p class="hint">{{ s.hint }}</p> }
+          @if (s.hint && !(s.state === 'failed' && s.hint === failedMessage())) { <p class="hint">{{ s.hint }}</p> }
         </li>
       }
     </ol>
@@ -64,6 +64,11 @@ const MB = 1024 * 1024;
 export class BootSteps {
   protected readonly machine = inject(MachineSession);
   protected readonly open = signal(false);
+  /** The blocking card already says why the boot failed: the failed step doesn't repeat it (UAT finding 11). */
+  protected readonly failedMessage = computed(() => {
+    const b = this.machine.blocker();
+    return b?.kind === 'failed' ? b.message : null;
+  });
   private readonly consoleEl = viewChild<ElementRef<HTMLElement>>('console');
 
   constructor() {

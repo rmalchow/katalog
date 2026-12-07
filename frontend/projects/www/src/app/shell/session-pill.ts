@@ -34,7 +34,10 @@ import { describeUnpushed, suggestMessage } from '../workbench/machine/sync';
     .pill.bad { color: var(--tone-warn); }
     .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; }
     .error { color: var(--color-danger); }
-    @media (max-width: 30rem) { .text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+    .pill { max-width: 100%; min-width: 0; }
+    .text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    /* Up to tablets the top bar has no room for the words next to the inbox (UAT finding 11): the dot, the menu's label says it. */
+    @media (max-width: 52rem) { .text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
   `,
 })
 export class SessionPill {
@@ -63,7 +66,11 @@ export class SessionPill {
     if (!h.online) return `${name}: offline`;
     return `${name}: machine running`;
   });
-  protected readonly question = computed(() => `${describeUnpushed(this.machine.unpushed())} ${this.machine.unpushed().length ? 'are' : 'is'} not on Katalog`);
+  protected readonly question = computed(() => {
+    const d = describeUnpushed(this.machine.unpushed());
+    // "1 changed file is", "2 commits and 1 changed file are" (UAT finding 11).
+    return `${d} ${/^1 (commit|changed file)$/.test(d) || d === 'nothing' ? 'is' : 'are'} not on Katalog`;
+  });
   protected readonly items = computed<MenuItem[]>(() => {
     const name = this.machine.workspace()?.name;
     return [

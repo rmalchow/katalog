@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { Action, Icon, Toasts } from '@katalog/shared';
-import { MachineSession } from '../machine/machine-session';
+import { MachineSession, isLocalCallbackSignIn } from '../machine/machine-session';
 import type { MachineTerminal } from '../machine/types';
 import { WorkbenchUi } from '../workbench-ui';
 import { PromptStrip } from '../kata/prompt-strip';
@@ -37,11 +37,12 @@ import { TerminalView } from './terminal-view';
           <strong>Connect {{ machine.agentTitle() }}</strong>
           <ol class="steps">
             <li class="done">Started</li>
-            <li [class.current]="s === 'waiting'" [class.done]="s === 'url'">Sign in on claude.ai</li>
-            <li [class.current]="s === 'url'">Paste the code below</li>
+            <li [class.current]="!opened()" [class.done]="opened()">Sign in on claude.ai</li>
+            <li [class.current]="opened()">Paste the code below</li>
           </ol>
           @if (machine.agentSignIn().url; as url) {
-            <a ktAction tone="primary" icon="external" [href]="url" target="_blank" rel="noopener" data-testid="open-sign-in">Open sign-in page</a>
+            <a ktAction [tone]="opened() ? 'neutral' : 'primary'" icon="external" [href]="url" target="_blank" rel="noopener" data-testid="open-sign-in"
+               (click)="openedUrl.set(url)">{{ opened() ? 'Open sign-in page again' : 'Open sign-in page' }}</a>
           }
           <span class="muted">Your agent's login is stored in this browser only. Katalog's servers never receive it.</span>
         }
@@ -91,6 +92,9 @@ export class TerminalPanel {
   protected readonly activeId = this.ui.terminalId;
   protected readonly active = computed(() => this.machine.terminals().find((t) => t.id === this.activeId()) ?? null);
   protected readonly dismissed = signal(false);
+  /** The sign-in URL the learner opened from the strip: only then is "Sign in on claude.ai" ticked (UAT finding 4). */
+  protected readonly openedUrl = signal<string | null>(null);
+  protected readonly opened = computed(() => !!this.openedUrl() && this.openedUrl() === this.machine.agentSignIn().url);
   /** The connect strip: waiting for the URL, URL detected, connected (until Got it), or hidden. */
   protected readonly strip = computed<'waiting' | 'url' | 'connected' | null>(() => {
     const s = this.machine.agentSignIn();
@@ -124,6 +128,13 @@ export class TerminalPanel {
   /** A link in a terminal: a new browser tab, so the machine keeps running. */
   protected openLink(url: string): void {
     if (!/^https?:\/\//i.test(url)) return;
+    // Claude Code's local-callback sign-in can't work from this browser: the code-flow URL instead (UAT finding 4).
+    if (isLocalCallbackSignIn(url)) {
+      const code = this.machine.agentSignIn().url;
+      if (!code) return;
+      url = code;
+      this.openedUrl.set(code);
+    } else if (url === this.machine.agentSignIn().url) this.openedUrl.set(url);
     window.open(url, '_blank', 'noopener');
   }
 }

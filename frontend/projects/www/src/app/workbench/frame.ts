@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { Action, Icon } from '@katalog/shared';
 import { EditorArea } from './editor/editor-area';
-import { MachineSession } from './machine/machine-session';
+import { MachineSession, isLocalCallbackSignIn } from './machine/machine-session';
 import { WorkbenchNotices } from './notices';
 import { StatusBar } from './status-bar';
 import { TerminalPanel } from './terminal/terminal-panel';
@@ -106,6 +106,8 @@ export class WorkbenchFrame {
     const sub = this.machine.openUrl.subscribe((url) => {
       // The agent's sign-in URL has its own control in the connect strip.
       // A questionnaire's address opens its tab instead (WorkbenchUi).
+      // Claude Code's local-callback sign-in is never offered: one sign-in path, the strip's (UAT finding 4).
+      if (isLocalCallbackSignIn(url)) return;
       if (this.machine.agentSignIn().url !== url && !questionnaireIdOf(url, location.origin)) this.offer.set(url);
     });
     inject(DestroyRef).onDestroy(() => sub.unsubscribe());
