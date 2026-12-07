@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kata in the Browser · learner journey (UX)</title>
+<link rel="stylesheet" href="../proposal.css">
+<style>
+/* Sketches only: an approximation of the kit (frontend/projects/shared/src/styles/_tokens.scss), not its real styles. */
+.k { --k-bg: #f8f9fb; --k-surface: #fff; --k-sunken: #fbfcfd; --k-band: #eef0f4; --k-line: #e3e6eb; --k-strong: #7a8391;
+  --k-text: #1b2130; --k-muted: #5a6474; --k-primary: #2557d6; --k-primary-subtle: #edf3ff; --k-ember: #c2410c;
+  --k-ember-subtle: #fff3ec; --k-ok: #15803d; --k-ok-bg: #ecfdf3; --k-warn: #985a00; --k-warn-bg: #fff8e6;
+  --k-bad: #c62828; --k-bad-bg: #fdeeee; --k-term: #11151b; --k-term-fg: #d7dce4; --k-nav: #151b26; --k-nav-fg: #e8ebf1;
+  font-family: "Roboto Condensed", system-ui, sans-serif; color: var(--k-text); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .k {
+  --k-bg: #12161d; --k-surface: #181d25; --k-sunken: #151a21; --k-band: #1e242e; --k-line: #2b323d; --k-strong: #626c79;
+  --k-text: #e5e8ee; --k-muted: #a0a9b7; --k-primary: #7ea2ff; --k-primary-subtle: #1a2440; --k-ember: #ff9a5c;
+  --k-ember-subtle: #2c1d14; --k-ok: #6fcf7f; --k-ok-bg: #14261a; --k-warn: #f0c060; --k-warn-bg: #2b2414;
+  --k-bad: #ff8a80; --k-bad-bg: #2c1717; --k-term: #0b0e12; --k-nav: #0e1218; } }
+.k { border: 1px solid var(--k-line); border-radius: 10px; background: var(--k-bg); margin: 1em 0 1.8em; overflow: hidden;
+  font-size: .82rem; line-height: 1.4; }
+.k * { box-sizing: border-box; }
+.k .lbl { font-family: system-ui, sans-serif; font-size: .76rem; color: var(--k-muted); padding: 5px 12px; border-bottom: 1px solid var(--k-line); background: var(--k-band); }
+.wide { width: min(1200px, calc(100vw - 32px)); position: relative; left: 50%; transform: translateX(-50%); }
+.mono, .k code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .76rem; }
+.k code { background: var(--k-band); padding: 0 4px; border-radius: 3px; }
+/* shell */
+.nav { display: flex; align-items: center; gap: 12px; background: var(--k-nav); color: var(--k-nav-fg); padding: 6px 12px; }
+.nav .logo { font-weight: 700; letter-spacing: .02em; }
+.nav .crumb { opacity: .75; }
+.nav .sp, .row .sp, .sbar .sp { flex: 1; }
+.nav .search { border: 1px solid #3a4352; border-radius: 6px; padding: 1px 10px; opacity: .7; }
+.session { display: inline-flex; gap: 6px; align-items: center; border: 1px solid #3f8f57; color: #9be3ad; border-radius: 999px; padding: 1px 9px; }
+.body { padding: 14px 16px; }
+.band { background: var(--k-band); border-bottom: 1px solid var(--k-line); padding: 10px 16px; }
+.band h3 { margin: 2px 0; font-size: 1.15rem; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.col { display: flex; flex-direction: column; gap: 8px; }
+.card { background: var(--k-surface); border: 1px solid var(--k-line); border-radius: 8px; padding: 12px 14px; }
+.card h4 { margin: 0 0 6px; font-size: .95rem; display: flex; gap: 6px; align-items: center; }
+.muted { color: var(--k-muted); }
+.small { font-size: .74rem; }
+.btn { font: inherit; display: inline-flex; gap: 5px; align-items: center; border: 1px solid var(--k-strong); background: var(--k-surface);
+  color: var(--k-text); border-radius: 6px; padding: 3px 10px; white-space: nowrap; }
+.btn.p { background: var(--k-primary); border-color: var(--k-primary); color: #fff; font-weight: 600; }
+.btn.e { background: var(--k-ember); border-color: var(--k-ember); color: #fff; font-weight: 600; }
+.btn.q { border-color: transparent; color: var(--k-primary); background: none; }
+.btn.d { border-color: var(--k-bad); color: var(--k-bad); }
+.btn[disabled] { opacity: .5; }
+.badge { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 0 8px; font-size: .72rem; font-weight: 600; white-space: nowrap; }
+.b-ok { background: var(--k-ok-bg); color: var(--k-ok); } .b-warn { background: var(--k-warn-bg); color: var(--k-warn); }
+.b-bad { background: var(--k-bad-bg); color: var(--k-bad); } .b-info { background: var(--k-primary-subtle); color: var(--k-primary); }
+.b-ember { background: var(--k-ember-subtle); color: var(--k-ember); } .b-n { background: var(--k-band); color: var(--k-muted); }
+.notice { border: 1px solid var(--k-line); border-left: 4px solid var(--k-primary); background: var(--k-primary-subtle); border-radius: 6px; padding: 8px 10px; }
+.notice.w { border-left-color: var(--k-warn); background: var(--k-warn-bg); }
+.notice.b { border-left-color: var(--k-bad); background: var(--k-bad-bg); }
+.notice.o { border-left-color: var(--k-ok); background: var(--k-ok-bg); }
+.notice.s { border-left-color: var(--k-ok); background: var(--k-surface); }
+.seg { display: inline-flex; border: 1px solid var(--k-strong); border-radius: 6px; overflow: hidden; }
+.seg span { padding: 3px 12px; } .seg span.on { background: var(--k-primary); color: #fff; font-weight: 600; }
+.steps { list-style: none; margin: 6px 0; padding: 0; }
+.steps li { display: grid; grid-template-columns: 20px 1fr auto; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px dotted var(--k-line); }
+.steps li:last-child { border-bottom: 0; }
+.ok { color: var(--k-ok); } .bad { color: var(--k-bad); } .warn { color: var(--k-warn); } .run { color: var(--k-primary); }
+.prog { height: 6px; background: var(--k-line); border-radius: 3px; position: relative; overflow: hidden; }
+.prog i { position: absolute; top: 0; bottom: 0; left: 0; background: var(--k-primary); border-radius: 3px; }
+.ov { position: relative; }
+.ov .veil { position: absolute; inset: 0; background: rgba(10,14,20,.5); display: grid; place-items: center; padding: 16px; }
+.dlg { background: var(--k-surface); border: 1px solid var(--k-line); border-radius: 10px; width: min(520px, 100%); box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+.dlg header { padding: 12px 14px 6px; font-weight: 700; font-size: 1rem; }
+.dlg .in { padding: 0 14px 10px; }
+.dlg footer { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 14px; border-top: 1px solid var(--k-line); background: var(--k-sunken); border-radius: 0 0 10px 10px; }
+.stepper { display: flex; gap: 6px; margin: 4px 0 10px; font-size: .74rem; }
+.stepper span { flex: 1; border-top: 3px solid var(--k-line); padding-top: 3px; color: var(--k-muted); }
+.stepper span.done { border-color: var(--k-ok); } .stepper span.on { border-color: var(--k-primary); color: var(--k-text); font-weight: 600; }
+.check { display: grid; grid-template-columns: 18px 1fr; gap: 6px; align-items: start; margin: 6px 0; }
+.box { width: 14px; height: 14px; border: 1.5px solid var(--k-strong); border-radius: 3px; margin-top: 2px; display: grid; place-items: center; font-size: .6rem; }
+.box.on { background: var(--k-primary); border-color: var(--k-primary); color: #fff; }
+.radio { width: 14px; height: 14px; border: 1.5px solid var(--k-strong); border-radius: 50%; margin-top: 2px; }
+.radio.on { border: 4px solid var(--k-primary); }
+.facts { display: grid; grid-template-columns: repeat(4, auto); gap: 4px 18px; justify-content: start; }
+.facts dt { color: var(--k-muted); font-size: .72rem; } .facts dd { margin: 0; }
+.table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+.table td, .table th { border: 0; border-bottom: 1px solid var(--k-line); padding: 5px 6px; background: none; }
+.table th { color: var(--k-muted); font-weight: 600; font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; }
+/* workbench */
+.wb { display: grid; grid-template-columns: 40px 230px 1fr; grid-template-rows: 1fr auto 24px; height: 560px; }
+.wb.tall { height: 600px; }
+.act { grid-row: 1 / 3; background: var(--k-band); border-right: 1px solid var(--k-line); display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 10px; }
+.act span { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 5px; color: var(--k-muted); position: relative; font-size: .8rem; font-weight: 700; }
+.act span.on { background: var(--k-surface); color: var(--k-text); box-shadow: inset 2px 0 0 var(--k-primary); }
+.act b { position: absolute; top: -5px; right: -7px; background: var(--k-ember); color: #fff; border-radius: 8px; font-size: .58rem; padding: 0 4px; }
+.act .bot { margin-top: auto; margin-bottom: 8px; }
+.side { grid-row: 1 / 3; border-right: 1px solid var(--k-line); background: var(--k-surface); padding: 8px 10px; overflow: hidden; display: flex; flex-direction: column; gap: 8px; }
+.side h5 { margin: 0; font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--k-muted); display: flex; justify-content: space-between; }
+.main { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.tabs { display: flex; gap: 1px; background: var(--k-band); border-bottom: 1px solid var(--k-line); padding: 0 4px; overflow: hidden; }
+.tabs span { padding: 5px 10px; color: var(--k-muted); white-space: nowrap; border-bottom: 2px solid transparent; }
+.tabs span.on { color: var(--k-text); background: var(--k-surface); border-bottom-color: var(--k-primary); font-weight: 600; }
+.tabs span.qt { color: var(--k-ember); } .tabs span.qt.on { border-bottom-color: var(--k-ember); }
+.tabs .x { margin-left: auto; }
+.editor { flex: 1; background: var(--k-surface); padding: 6px 10px; display: grid; grid-template-columns: auto 1fr; gap: 12px; overflow: hidden;
+  font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .74rem; white-space: pre; }
+.editor .ln { color: var(--k-muted); text-align: right; }
+.kw { color: var(--k-primary); } .cm { color: var(--k-muted); font-style: italic; } .st { color: var(--k-ok); }
+.hl { background: rgba(46,125,50,.14); display: inline-block; width: 100%; }
+.panel { grid-column: 3; border-top: 1px solid var(--k-line); height: 210px; display: flex; flex-direction: column; }
+.term { flex: 1; background: var(--k-term); color: var(--k-term-fg); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .72rem; padding: 6px 10px; white-space: pre-wrap; overflow: hidden; }
+.term .c { color: #7ea2ff; } .term .g { color: #6fcf7f; } .term .m { color: #8a93a3; } .term .y { color: #e6c26a; } .term .o { color: #ff9a5c; }
+.term .cur { background: var(--k-term-fg); color: var(--k-term); }
+.strip { display: flex; gap: 10px; align-items: center; padding: 6px 10px; background: var(--k-primary-subtle); border-bottom: 1px solid var(--k-line); font-size: .78rem; }
+.strip.e { background: var(--k-ember-subtle); }
+.sbar { grid-column: 1 / 4; display: flex; gap: 14px; align-items: center; padding: 0 10px; font-size: .72rem; background: var(--k-band); border-top: 1px solid var(--k-line); color: var(--k-muted); white-space: nowrap; overflow: hidden; }
+.sbar b { color: var(--k-text); font-weight: 600; } .sbar .e { color: var(--k-ember); font-weight: 600; }
+.obj { list-style: none; margin: 0; padding: 0; } .obj li { padding: 2px 0; } .obj li::before { content: "○ "; color: var(--k-muted); }
+.obj li.met::before { content: "✓ "; color: var(--k-ok); }
+.tree { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .72rem; line-height: 1.6; white-space: pre; }
+.tree .m { color: var(--k-ember); }
+.item { border: 1px solid var(--k-line); border-radius: 6px; padding: 6px 8px; background: var(--k-surface); }
+.item.sel { border-color: var(--k-primary); background: var(--k-primary-subtle); }
+.tech { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; color: #fff; font-size: .55rem; font-weight: 700; flex: none; }
+.go { background: #00add8; } .rs { background: #b7410e; }
+/* questionnaire tab */
+.qf { flex: 1; background: var(--k-surface); display: grid; grid-template-columns: 170px 1fr; overflow: hidden; }
+.qf .qs { border-right: 1px solid var(--k-line); padding: 10px; background: var(--k-sunken); }
+.qf .qs ol { margin: 0; padding-left: 18px; line-height: 1.9; } .qf .qs li.on { font-weight: 700; color: var(--k-ember); }
+.qf .qs li.done { color: var(--k-ok); }
+.qf .qb { padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+.ta { border: 1px solid var(--k-strong); border-radius: 6px; padding: 6px 8px; min-height: 60px; background: var(--k-surface); }
+.secrets { font-size: .72rem; color: var(--k-muted); border-top: 1px solid var(--k-line); padding-top: 6px; margin-top: auto; }
+/* states grid */
+.states { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+.states .k { margin: 0; }
+.flow { counter-reset: s; list-style: none; padding: 0; margin: 1em 0; display: grid; gap: 6px; }
+.flow li { counter-increment: s; display: grid; grid-template-columns: 30px 1fr; gap: 8px; align-items: start; }
+.flow li::before { content: counter(s); display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: .8rem; }
+.lay2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 860px) { .wb { grid-template-columns: 34px 1fr; } .side { display: none; } .panel { grid-column: 2; } .lay2 { grid-template-columns: 1fr; } .wide { width: 100%; left: 0; transform: none; } }
+</style>
+</head>
+<body>
+<main>
+<p class="back"><a href="index.html">← Kata in the browser (proposal)</a> · <a href="../index.html">Proposals in shaping</a></p>
+<h1>Kata in the browser: the learner journey</h1>
+<p class="status">UX companion to the shaping proposal · 2026-12-07 · no authority</p>
+<div class="banner">Sketches of what the learner sees, from setting a workspace up in the web UI to answering a quiz next to the
+code. The proposal (<a href="index.html">index.html</a>) stays the place for scope and architecture; this page decides the
+screens and their wording, and lists what it needs from the architecture at the end. Names are real: the kata
+<code>alice/go-worker-pool</code> ("Worker pool with channels", <code>examples/katas/go-worker-pool</code>), the workspace
+<code>bob/go-practice</code>, the learner <code>@bob</code>.</div>
+
+<h2>The journey in one list</h2>
+<ol class="flow">
+  <li><div><b>Workspace page → "In your browser".</b> A workspace already is a git repository on Katalog (persona, agent,
+    generated <code>AGENTS.md</code>/<code>CLAUDE.md</code>/<code>.mcp.json</code>). Its "Set up" section gains a second tab beside
+    "On your computer". Nothing new is created on the server.</div></li>
+  <li><div><b>First time on this device: a three-step dialog.</b> Check this browser → agree to store data in it (sizes shown,
+    persistent storage requested) → ready. Takes seconds; remembered per browser.</div></li>
+  <li><div><b>Launch.</b> The workbench opens at <code>/workbench/go-practice</code> and shows boot steps: download, start
+    Linux, get the workspace from Katalog, start the agent. Under a second when cached.</div></li>
+  <li><div><b>Connect your agent (first time only).</b> Claude Code's own sign-in runs in the agent terminal; a strip above
+    it guides the three steps and says, once, where the login is kept: in this browser, never on Katalog.</div></li>
+  <li><div><b>Pick a kata.</b> The empty workbench shows the Kata view: continue an attempt, the kata matching the workspace's
+    objective, or search. Picking one types <code>Start the kata alice/go-worker-pool.</code> into the agent's prompt; the learner
+    presses Enter. From a kata page, <b>Open in browser</b> does the same in one click.</div></li>
+  <li><div><b>Work.</b> The agent edits in the terminal, the learner follows in Monaco, objectives tick in the Kata view,
+    a quiz opens as an editor tab with a form.</div></li>
+  <li><div><b>Save and leave.</b> The Sync view and the status bar say what is where (this tab / this browser / Katalog);
+    Push sends it; leaving with unpushed work asks first.</div></li>
+</ol>
+
+<h2>Decisions</h2>
+<table>
+  <tr><th>Decision</th><th>Why</th><th>Rejected</th></tr>
+  <tr><td><b>The browser runs a workspace, not an attempt.</b> The VM boots the workspace clone; attempts are cloned into its
+    <code>attempts/</code> folder, as <code>katalog start</code> does locally (<code>attempts/go-worker-pool-1/</code>).</td>
+    <td>Matches the owner's flow (set up workspace → launch → connect agent → pick kata) and the CLI layout, so the agent's
+    <code>AGENTS.md</code>, persona and skills are the same in both places. One machine serves many katas.</td>
+    <td class="rejected">One machine per attempt (<code>/attempts/&lt;id&gt;/workbench</code>, the proposal's first sketch): the
+    agent would start without its workspace instructions, and every kata would mean a new boot and a new agent session.</td></tr>
+  <tr><td><b>"Browser workspace" is not a new thing.</b> It is the same workspace, set up in this browser. Device state
+    (consent, cached images, agent login, layout) lives only in the browser.</td>
+    <td>No duplicate entity to explain; a workspace set up on the laptop and in the browser stays one workspace with one
+    history. Learners who switch devices lose nothing that was pushed.</td>
+    <td class="rejected">A "kind: browser | local" field on workspaces: it describes a device, not the workspace, and would be wrong the moment the
+    learner uses both.</td></tr>
+  <tr><td><b>Setup lives on the workspace page</b>, as a tab "In your browser" beside "On your computer"
+    (<code>kt-segmented</code>). The browser tab is the default on a capable device that has not set this workspace up locally.</td>
+    <td>The page already is where "set up" happens (install script, step list). Beginners see the zero-install path first.</td>
+    <td class="rejected">A choice on "New workspace": a workspace outlives that choice; a separate "Browser" settings page: one more place to
+    find.</td></tr>
+  <tr><td><b>Consent is explicit, once per browser</b>, with sizes and a request for persistent storage.</td>
+    <td>Hundreds of MB and a third-party login are stored; the learner should agree knowingly, and know how to remove them.</td>
+    <td class="rejected">Silent caching: surprising on a metered or shared device.</td></tr>
+  <tr><td><b>Boot shows named steps</b>, with the console one click away under "Details".</td>
+    <td>Beginners need words ("Getting your workspace from Katalog"), not kernel lines; the console stays available for the curious and for
+    bug reports.</td>
+    <td class="rejected">Console only (proposal § 7): honest but alarming to a beginner. A spinner: hides a 2-minute first download.</td></tr>
+  <tr><td><b>Agent login stays in the agent's terminal flow;</b> the page only guides it (a strip above the terminal, a button
+    that opens the sign-in URL it detects in the output).</td>
+    <td>Katalog never handles the credential, so it must not draw a login form that looks like it does.</td>
+    <td class="rejected">A Katalog-drawn "Paste your code" field forwarding to the terminal: same data path, but it suggests Katalog
+    reads the code.</td></tr>
+  <tr><td><b>Picking a kata types a prompt, it does not press Enter.</b> Fallback without a connected agent: run
+    <code>katalog start</code> visibly in a shell tab.</td>
+    <td>The agent drives the kata (persona, before-work quiz, objectives) as in the CLI flow; the learner sees and sends what is asked
+    on their behalf, like "Ask agent to submit".</td>
+    <td class="rejected">Starting the attempt from the page behind the agent's back: the agent would not know about it.</td></tr>
+  <tr><td><b>Three places, always named:</b> <i>Only this tab</i> (unsaved editor buffer), <i>This browser</i> (files on the
+    device-local disk, commits not pushed, agent login), <i>Katalog</i> (pushed). The Sync view lists each repository with that state.</td>
+    <td>"Saved" is ambiguous when there is a VM, a browser and a server. The owner's goal is that work reaches the Katalog account; the
+    learner needs to see when it has not yet.</td>
+    <td class="rejected">A single "Saved" dot: true for the editor buffer, false for the account.</td></tr>
+  <tr><td><b>Checkouts survive a reload</b> (device-local disk), and pushing is one button; leaving with unpushed work asks.</td>
+    <td>A beginner closes a tab by accident; losing an hour of work to that is the worst first impression.</td>
+    <td class="rejected">Checkout in tab memory only (proposal § 6, "fine because git is the persistence"): true for engineers who push,
+    not for beginners who do not yet.</td></tr>
+  <tr><td><b>Questionnaire tab = the questionnaire page's body</b> (step list, one question per step, drafts, review step, secrets
+    notice), in the ember accent, never a modal.</td>
+    <td>Same rules learners already know from <code>/q/&lt;id&gt;</code>; a tab can sit beside the code.</td>
+    <td class="rejected">A modal, or answering in the terminal (proposal § 5).</td></tr>
+  <tr><td><b>Errors keep the machine.</b> Offline, relay down, Katalog session expired: banners inside the workbench, sign-in in a
+    popup; nothing navigates away.</td>
+    <td>Navigating away stops the machine and loses the agent's session.</td>
+    <td class="rejected">Redirect to <code>/signin</code> on 401, the app's usual behaviour.</td></tr>
+</table>
+
+<h2>Where things live</h2>
+<p>The one table the learner sees in the consent step (shortened) and in "This browser" on the workspace page.</p>
+<table>
+  <tr><th>What</th><th>Where</th><th>Leaves this device?</th><th>Removed by</th></tr>
+  <tr><td>Workspace <code>go-practice</code>, attempts, answers, reviews</td><td>Your Katalog account (git), copied into the machine</td><td>Yes, when pushed</td><td>Deleting them on Katalog</td></tr>
+  <tr><td>Changes not pushed yet</td><td>This browser (device-local disk)</td><td>No, until Push</td><td>Forget local copy (asks first)</td></tr>
+  <tr><td>Claude Code login (<code>~/.claude</code>), shell history</td><td>This browser, one per Katalog account and agent</td><td><b>Never</b> to Katalog; only to Anthropic, encrypted, through the relay</td><td>Forget agent login; signing out of Claude Code</td></tr>
+  <tr><td>Linux base, Go toolchain, Claude Code</td><td>This browser (cache)</td><td>No (downloaded only)</td><td>Clear downloads</td></tr>
+</table>
+
+<h2>1 · Workspace page: "In your browser"</h2>
+<div class="k wide">
+  <div class="lbl">/bob/workspaces/&lt;id&gt; (existing <code>WorkspacePage</code>), browser tab of the set-up section, after first-time setup on this browser</div>
+  <div class="nav"><span class="logo">katalog</span><span class="crumb">@bob / Workspaces / go-practice</span><span class="sp"></span><span class="search">Search katas</span><span>@bob ▾</span></div>
+  <div class="body col">
+    <div class="card">
+      <div class="row"><span class="tech" style="background:#7a8391">WS</span><b style="font-size:1rem">go-practice</b><span class="mono muted">bob/go-practice</span></div>
+      <p class="muted" style="margin:4px 0 8px">I want to get comfortable with Go concurrency.</p>
+      <dl class="facts"><div><dt>Persona</dt><dd>Socratic questioner</dd></div><div><dt>Agent</dt><dd>Claude Code</dd></div><div><dt>Generated</dt><dd>3 days ago</dd></div><div><dt>Commit</dt><dd class="mono">a41c9e2</dd></div></dl>
+    </div>
+    <div class="card">
+      <h4>Set up</h4>
+      <div class="seg" style="margin-bottom:10px"><span class="on">In your browser</span><span>On your computer</span></div>
+      <div class="row" style="align-items:flex-start;gap:16px">
+        <div class="col" style="flex:1;min-width:260px">
+          <p style="margin:0">A Linux machine runs in this tab with your workspace, Go tools and Claude Code. Nothing to install.</p>
+          <div class="row"><button class="btn p">▶ Launch in browser</button><span class="badge b-ok">Ready on this browser</span><span class="muted small">opens instantly · everything cached</span></div>
+          <p class="muted small" style="margin:0">Your agent's login is stored in this browser only. Katalog's servers never receive it.</p>
+        </div>
+        <div class="card" style="flex:0 0 330px;background:var(--k-sunken)">
+          <h4 style="font-size:.85rem">This browser</h4>
+          <table class="table">
+            <tr><td>Claude Code login</td><td class="muted">signed in</td><td><button class="btn q">Forget</button></td></tr>
+            <tr><td>Local copy of go-practice</td><td class="muted">24 MB · <span class="warn">1 unpushed</span></td><td><button class="btn q">Forget</button></td></tr>
+            <tr><td>Downloads (Linux, Go, Claude Code)</td><td class="muted">212 MB</td><td><button class="btn q">Clear</button></td></tr>
+          </table>
+          <div class="row small" style="margin-top:6px"><span class="muted">Storage: persistent ✓ · 1.9 GB free</span><span class="sp"></span><button class="btn d">Forget everything</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<ul>
+  <li>Before first-time setup the right card is absent and the button reads <b>Set up in this browser</b>, with "about 210 MB the first time" under it.</li>
+  <li>On a browser that cannot run it, the tab still shows, with the reason and the button disabled (§ 7, "Unsupported browser"); the
+    "On your computer" tab is pre-selected.</li>
+  <li><b>Forget</b> on a local copy with unpushed work uses <code>kt-confirm</code>: "1 commit in go-worker-pool-1 is not on Katalog. Forget it anyway?" with Push first as the default.</li>
+  <li>The workspaces list (<code>/bob/workspaces</code>) gets a small "In this browser" badge per workspace that is set up here, and "Running in this tab" while a machine runs.</li>
+</ul>
+
+<h2>2 · First time on this browser</h2>
+<div class="lay2 wide">
+<div class="k ov" style="min-height:360px">
+  <div class="lbl">Step 1 of 3 · Check (runs by itself, ~1 s)</div>
+  <div class="body muted">workspace page behind the dialog…</div>
+  <div class="veil"><div class="dlg">
+    <header>Set up go-practice in this browser</header>
+    <div class="in">
+      <div class="stepper"><span class="on">1 Check</span><span>2 Storage</span><span>3 Ready</span></div>
+      <ul class="steps">
+        <li><span class="ok">✓</span><span>Browser can run Linux <span class="muted small">(WebAssembly JSPI)</span></span><span class="muted small">Chrome 143</span></li>
+        <li><span class="ok">✓</span><span>Cores and memory</span><span class="muted small">8 cores · 16 GB</span></li>
+        <li><span class="ok">✓</span><span>Network relay reachable</span><span class="muted small">38 ms</span></li>
+        <li><span class="warn">!</span><span>Space available to this site</span><span class="muted small">1.9 GB</span></li>
+      </ul>
+      <div class="notice w small">Enough to start. A kata that needs Docker or k3s may need more space later.</div>
+    </div>
+    <footer><button class="btn">Cancel</button><button class="btn p">Continue</button></footer>
+  </div></div>
+</div>
+<div class="k ov" style="min-height:360px">
+  <div class="lbl">Step 2 of 3 · Storage consent</div>
+  <div class="body muted">workspace page behind the dialog…</div>
+  <div class="veil"><div class="dlg">
+    <header>Store this in your browser?</header>
+    <div class="in">
+      <div class="stepper"><span class="done">1 Check</span><span class="on">2 Storage</span><span>3 Ready</span></div>
+      <table class="table">
+        <tr><td>Linux (Alpine)</td><td class="muted">62 MB</td></tr>
+        <tr><td>Go toolchain</td><td class="muted">58 MB</td></tr>
+        <tr><td>Claude Code</td><td class="muted">≈ 90 MB</td></tr>
+        <tr><td>Your workspace and attempts</td><td class="muted">a few MB, from Katalog</td></tr>
+        <tr><td><b>Download now</b></td><td><b>≈ 210 MB</b></td></tr>
+      </table>
+      <p class="small" style="margin:8px 0 4px">Your agent's login will be stored <b>in this browser only</b>. Katalog's servers never receive it.
+        Don't set this up on a computer you share.</p>
+      <div class="check"><span class="box on">✓</span><span>Keep it when the browser runs low on space <span class="muted small">(asks your browser for persistent storage)</span></span></div>
+    </div>
+    <footer><button class="btn">Back</button><button class="btn p">Store and download</button></footer>
+  </div></div>
+</div>
+</div>
+<ul>
+  <li>Step 3 ("Ready") is one line and <b>Launch</b>. Downloads continue in the workbench if the learner launches before they end.</li>
+  <li>Sizes come from the image index (what the workspace's agent and the katas of the objective need, minus what is cached). A kata with a heavier
+    toolchain (Debian + Docker for a k3s kata) asks again, at "Open in browser", with only its extra size.</li>
+  <li>If the browser refuses persistent storage: a warning in step 3, "Your browser may delete these files when space is low. Pushed work is
+    always safe on Katalog; you may need to sign in to Claude Code again."</li>
+</ul>
+
+<h2>3 · Launch: boot steps</h2>
+<div class="lay2 wide">
+<div class="k">
+  <div class="lbl">/workbench/go-practice · first launch, still downloading</div>
+  <div class="nav"><span class="logo">katalog</span><span class="crumb">go-practice / Workbench</span><span class="sp"></span><span class="session">◌ Starting</span><span>@bob ▾</span></div>
+  <div class="body" style="display:grid;place-items:center;min-height:300px">
+    <div class="card" style="width:min(420px,100%)">
+      <h4>Starting go-practice</h4>
+      <ul class="steps">
+        <li><span class="ok">✓</span><span>Linux</span><span class="muted small">cached</span></li>
+        <li><span class="run">⟳</span><span>Go toolchain<div class="prog"><i style="right:42%"></i></div></span><span class="muted small">34 / 58 MB</span></li>
+        <li><span class="run">⟳</span><span>Claude Code<div class="prog"><i style="right:80%"></i></div></span><span class="muted small">18 / 90 MB</span></li>
+        <li><span class="muted">○</span><span>Start the machine</span><span></span></li>
+        <li><span class="muted">○</span><span>Get your workspace from Katalog</span><span class="muted small">bob/go-practice</span></li>
+        <li><span class="muted">○</span><span>Start Claude Code</span><span></span></li>
+      </ul>
+      <div class="row small"><span class="muted">About 40 s left on this connection</span><span class="sp"></span><button class="btn q">Details ▾</button></div>
+    </div>
+  </div>
+</div>
+<div class="k">
+  <div class="lbl">Same, "Details" open (the console), cached launch</div>
+  <div class="nav"><span class="logo">katalog</span><span class="crumb">go-practice / Workbench</span><span class="sp"></span><span class="session">◌ Starting</span><span>@bob ▾</span></div>
+  <div class="body" style="min-height:300px">
+    <div class="card" style="padding:0;overflow:hidden">
+      <div class="term" style="min-height:250px">[    0.41] Linux version 7.3.4 (wasm) aarch64
+mounting /work (9p over vsock)… ok
+<span class="g">✓</span> Start the machine           0.6 s
+git clone http://katalog.internal/git/bob/go-practice.git /work/…/workspaces/go-practice
+<span class="g">✓</span> Get your workspace from Katalog   1.2 s
+<span class="m">  attempts/go-worker-pool-1 (local copy, 1 unpushed commit) restored</span>
+<span class="g">✓</span> Start Claude Code
+<span class="c">ready in 2.3 s</span></div>
+    </div>
+  </div>
+</div>
+</div>
+<ul>
+  <li>Steps are named for what the learner gets, not what the system does. Cached ones collapse into one line ("Linux, Go, Claude Code · cached").</li>
+  <li>A step that takes longer than expected says so with a hint, never a silent spinner: "Getting your workspace is taking long. Katalog may be
+    slow; still trying (2nd attempt)."</li>
+  <li><b>First build warning.</b> The spike measured a cold <code>go vet</code> at 264 s (warm 2–3 s). Unless the Go layer ships a warmed
+    build cache (asked of the image engineer), the first test run in the agent terminal gets a note above it: "First build in this browser: Go
+    compiles its standard library once, about 4 minutes. Later runs take seconds."</li>
+</ul>
+
+<h2>4 · Connect your agent (first time)</h2>
+<div class="k wide">
+  <div class="lbl">/workbench/go-practice · Claude Code is not signed in on this browser</div>
+  <div class="nav"><span class="logo">katalog</span><span class="crumb">go-practice / Workbench</span><span class="sp"></span><span class="session">● Machine running</span><span>@bob ▾</span></div>
+  <div class="wb" style="height:430px">
+    <div class="act"><span class="on">K</span><span>F</span><span>?</span><span>⇅</span><span class="bot">⚙</span></div>
+    <div class="side"><h5>Kata</h5><p class="muted small" style="margin:0">Connect your agent first; then pick a kata here.</p></div>
+    <div class="main"><div class="tabs"><span class="on">Welcome</span></div>
+      <div class="editor" style="white-space:normal;display:block;font-family:inherit;font-size:.82rem;padding:16px">
+        <b>Welcome to go-practice.</b> <span class="muted">Your workspace is at <code>~/Katalog/…/workspaces/go-practice</code>. Your agent reads its
+        <code>AGENTS.md</code> and talks to Katalog through the katalog CLI, already logged in as @bob.</span></div>
+    </div>
+    <div class="panel">
+      <div class="tabs"><span class="on">Claude Code</span><span>shell</span><span class="x">+</span></div>
+      <div class="strip">
+        <b>Connect Claude Code</b>
+        <span class="ok">✓ 1 Started</span><span class="run">● 2 Sign in on claude.ai</span><span class="muted">○ 3 Paste the code below</span>
+        <span class="sp"></span><button class="btn p">Open sign-in page ↗</button>
+      </div>
+      <div class="term"><span class="o">Claude Code</span> <span class="m">v2.x</span>
+Select login method: <span class="c">❯ Claude account with subscription</span>
+Browser didn't open? Use the url below to sign in:
+<span class="y">https://claude.ai/oauth/authorize?code=true&amp;client_id=…</span>
+Paste code here if prompted &gt; <span class="cur"> </span></div>
+    </div>
+    <div class="sbar"><span>Agent: <b>Claude Code · not signed in</b></span><span class="sp"></span><span>Relay ●</span></div>
+  </div>
+</div>
+<ul>
+  <li>The strip reads the terminal output: the sign-in URL lights up <b>Open sign-in page</b> (a new browser tab, so the machine keeps running);
+    "Login successful" turns it into "✓ Claude Code is connected. Its login is stored in this browser only." with <b>Got it</b>.</li>
+  <li>The strip never takes the code itself: the learner pastes into the terminal, as with Claude Code anywhere else.</li>
+  <li>Later, the status bar's agent item opens a menu: <i>Restart agent</i>, <i>New agent terminal</i>, <i>Sign out of Claude Code in this browser</i>
+    (runs the agent's own logout, then removes the stored login, then confirms).</li>
+  <li>The workspace's agent decides which agent is connected; an unsupported one (no browser build yet) is explained on the workspace page,
+    not after boot.</li>
+  <li>Signing out of Katalog shows "Your agent's login stays in this browser for @bob. <b>Forget it too</b>". Stored logins are per Katalog
+    account, so another Katalog user on the same browser never gets bob's.</li>
+</ul>
+
+<h2>5 · Pick a kata</h2>
+<div class="lay2 wide">
+<div class="k">
+  <div class="lbl">Inside the workbench: Kata view with no attempt open</div>
+  <div class="wb" style="grid-template-columns:40px 1fr;height:420px">
+    <div class="act"><span class="on">K</span><span>F</span><span>?</span><span>⇅</span><span class="bot">⚙</span></div>
+    <div class="side" style="grid-row:1/3;border-right:0">
+      <h5>Pick a kata</h5>
+      <div class="muted small">Continue</div>
+      <div class="item row"><span class="tech go">GO</span><span>go-worker-pool-1 <span class="muted small">· 1 of 3 objectives</span></span><span class="sp"></span><button class="btn">Resume</button></div>
+      <div class="muted small">For your objective "Go concurrency"</div>
+      <div class="item sel row"><span class="tech go">GO</span><span><b>Rate limiter</b> <span class="muted small">katalog/go-rate-limiter · intermediate · 45 min</span></span></div>
+      <div class="item row"><span class="tech go">GO</span><span>Bounded workers <span class="muted small">alice/go-bounded-workers</span></span></div>
+      <div class="row"><span class="ta" style="min-height:0;flex:1;padding:3px 8px">Search katas…</span></div>
+      <div class="notice s small">Ready on this machine: Go. Katas needing another toolchain show its download size.</div>
+      <div class="row"><button class="btn e">Start with Claude Code</button><button class="btn q">Start without agent</button></div>
+    </div>
+    <div class="sbar" style="grid-column:1/3"><span>Agent: <b>Claude Code</b></span></div>
+  </div>
+</div>
+<div class="k">
+  <div class="lbl">… after "Start with Claude Code": the prompt is typed, not sent</div>
+  <div class="panel" style="height:420px">
+    <div class="tabs"><span class="on">Claude Code</span><span>shell</span></div>
+    <div class="strip e"><span>Press <b>Enter</b> in the terminal to ask Claude Code to start <b>katalog/go-rate-limiter</b>.</span><span class="sp"></span><button class="btn q">Clear</button></div>
+    <div class="term"><span class="o">Claude Code</span> <span class="m">· ~/…/workspaces/go-practice</span>
+
+<span class="m">────────────────────────────────────────</span>
+&gt; Start the kata katalog/go-rate-limiter.<span class="cur"> </span>
+<span class="m">────────────────────────────────────────</span>
+<span class="m">  ? for shortcuts</span></div>
+  </div>
+</div>
+</div>
+<div class="k wide">
+  <div class="lbl">From the kata page: /katas/alice/go-worker-pool (existing band, new split button)</div>
+  <div class="nav"><span class="logo">katalog</span><span class="crumb">Katas / alice / go-worker-pool</span><span class="sp"></span><span>@bob ▾</span></div>
+  <div class="band">
+    <div class="row"><span class="tech go">GO</span><h3>Worker pool with channels</h3><span class="badge b-warn">intermediate</span><span class="muted">60 min</span></div>
+    <p class="muted" style="margin:4px 0 8px">Process a batch of jobs with a fixed number of goroutines, keep every result, and stop cleanly when the context is cancelled.</p>
+    <div class="row"><button class="btn e">Start attempt</button>
+      <span class="row" style="gap:0"><button class="btn" style="border-radius:6px 0 0 6px">▶ Open in browser</button><button class="btn" style="border-radius:0 6px 6px 0;border-left:0">▾</button></span>
+      <span class="muted small">in go-practice · ready instantly</span></div>
+    <div class="card" style="width:260px;margin-top:6px;padding:6px 0">
+      <div class="small muted" style="padding:0 10px 4px">Open in workspace</div>
+      <div style="padding:3px 10px;background:var(--k-primary-subtle)">✓ go-practice <span class="muted small">· in this browser</span></div>
+      <div style="padding:3px 10px">py-start <span class="muted small">· set up first (≈ 150 MB)</span></div>
+      <div style="padding:3px 10px;border-top:1px solid var(--k-line)">New workspace…</div>
+    </div>
+  </div>
+</div>
+<ul>
+  <li><b>Open in browser</b> goes to <code>/workbench/go-practice?start=alice/go-worker-pool</code>: boot, then the same typed prompt. If a machine
+    already runs for go-practice in this tab, it does not reboot (the session pill).</li>
+  <li>Workspace choice: the last used in this browser; the menu lists the others. No workspace yet: the button reads <b>Open in browser</b> and leads to
+    "New workspace" with <code>?then=browser&amp;start=alice/go-worker-pool</code>, then straight into first-time setup.</li>
+  <li>The attempt page gets <b>Resume in browser</b> (<code>?attempt=go-worker-pool-1</code>), next to its <code>katalog resume</code> command.
+    An attempt not linked to a workspace asks which workspace to open it in.</li>
+  <li><b>Start without agent</b> runs <code>katalog start katalog/go-rate-limiter</code> in a new <i>shell</i> tab, visibly.</li>
+</ul>
+
+<h2>6 · The workbench</h2>
+<div class="k wide">
+  <div class="lbl">/workbench/go-practice?attempt=go-worker-pool-1 · agent working, Sync view open</div>
+  <div class="nav"><span class="logo">katalog</span><span class="crumb">go-practice / go-worker-pool-1 / Workbench</span><span class="sp"></span><span class="search">Search katas</span><span class="session">● Machine running</span><span>🔔 @bob ▾</span></div>
+  <div class="wb tall">
+    <div class="act"><span title="Kata">K</span><span title="Files">F</span><span title="Questions">?<b>1</b></span><span class="on" title="Sync">⇅<b>1</b></span><span title="Ports">P</span><span class="bot">⚙</span></div>
+    <div class="side">
+      <h5>Sync <span>⟳</span></h5>
+      <div class="item">
+        <div class="row"><span class="tech go">GO</span><b>go-worker-pool-1</b><span class="sp"></span><span class="badge b-ember">not on Katalog</span></div>
+        <div class="small muted" style="margin:4px 0">1 commit not pushed · 2 changed files</div>
+        <div class="tree small"><span class="m">M</span> pool.go
+<span class="m">A</span> pool_test.go</div>
+        <div class="row" style="margin-top:6px"><button class="btn e">Commit &amp; push</button><button class="btn q">Diff</button></div>
+      </div>
+      <div class="item">
+        <div class="row"><span class="tech" style="background:#7a8391">WS</span><b>go-practice</b><span class="sp"></span><span class="badge b-ok">on Katalog</span></div>
+        <div class="small muted">pushed 2 min ago</div>
+      </div>
+      <h5 style="margin-top:4px">Only in this browser</h5>
+      <div class="small muted">Claude Code login · shell history · downloads (212 MB). <a href="#">Manage</a></div>
+      <div class="notice small">Commit &amp; push asks for a message prefilled from the changed files. Submitting a kata stays with your agent.</div>
+    </div>
+    <div class="main">
+      <div class="tabs"><span class="on">pool.go ●</span><span>pool.go ↔ HEAD</span><span>README.md</span><span class="qt">? Prediction · 3</span><span class="x">⋯</span></div>
+      <div class="strip small"><span class="muted">Edited by Claude Code · 20 s ago</span><span class="sp"></span><span class="muted">Follow edits</span><span class="badge b-info">on</span></div>
+      <div class="editor"><span class="ln">17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27</span><span><span class="kw">func</span> Run(ctx context.Context, workers <span class="kw">int</span>, jobs []Job,
+	process <span class="kw">func</span>(context.Context, Job) (Result, <span class="kw">error</span>)) ([]Result, <span class="kw">error</span>) {
+<span class="hl">	ctx, cancel := context.WithCancel(ctx)</span>
+<span class="hl">	<span class="kw">defer</span> cancel()</span>
+<span class="hl">	results := make([]Result, len(jobs))</span>
+<span class="hl">	idx := make(<span class="kw">chan int</span>)</span>
+	<span class="cm">// start exactly `workers` goroutines</span>
+	<span class="kw">var</span> wg sync.WaitGroup
+	<span class="kw">for</span> w := 0; w &lt; workers; w++ {
+		wg.Add(1)
+		…</span></div>
+    </div>
+    <div class="panel">
+      <div class="tabs"><span class="on">Claude Code</span><span>shell</span><span>Ports · 0</span><span class="x">+</span></div>
+      <div class="term">● Before I write code: what do you expect happens to in-flight jobs when ctx is cancelled?
+  The kata asks for a prediction first. I've opened it in your workbench.
+  ⎿ <span class="m">katalog questionnaire wait 7f3c… (3 questions)</span>
+<span class="y">  Waiting for your answers…</span></div>
+    </div>
+    <div class="sbar"><span class="e">● go-worker-pool-1: 1 commit not on Katalog</span><span>pool.go: saved to machine</span><span class="sp"></span><span>Agent: <b>Claude Code</b> ▾</span><span>Agent | Code</span><span>2 CPUs · 1.1 / 2 GB</span><span>Relay ●</span><span>Katalog ●</span></div>
+  </div>
+</div>
+<table>
+  <tr><th>Element</th><th>Decision</th></tr>
+  <tr><td>Activity bar</td><td>Five views: <b>Kata</b> (instructions, objectives from <code>katalog.yaml</code>: "At most N jobs run at the same time",
+    "Every job produces exactly one result", "Cancellation stops the pool without leaks"; quizzes; submissions; "Ask agent to submit"),
+    <b>Files</b> (<code>kt-file-tree</code> over <code>/work</code>, rooted at the workspace, attempts folded in), <b>Questions</b> (badge = unanswered),
+    <b>Sync</b> (badge = repositories not on Katalog), <b>Ports</b>. Settings (layout, font size, follow edits) at the bottom.</td></tr>
+  <tr><td>Sync view</td><td>One card per repository in the machine (workspace first, then each attempt), with its place: <i>on Katalog</i>,
+    <i>not on Katalog</i> (ember), <i>conflict</i> (bad). <b>Commit &amp; push</b> commits all changes with a message and pushes; it does
+    not submit. Pull happens at boot and on <b>⟳</b>.</td></tr>
+  <tr><td>Status bar, left</td><td>The worst sync state across repositories (ember when anything is not on Katalog), then the active editor's
+    state: <i>unsaved (this tab)</i> / <i>saved to machine</i>. Auto-save to the machine after 1 s idle (the agent must see the learner's edits).</td></tr>
+  <tr><td>Status bar, right</td><td>Agent menu, Agent | Code layout presets, resources, two health dots: <b>Relay</b> (agent and downloads) and
+    <b>Katalog</b> (git, CLI, live events). Each explains itself on hover and links to its error state.</td></tr>
+  <tr><td>Session pill</td><td>In the top bar on every page while the machine runs ("● Machine running", "◌ Starting", "⚠ Offline"); its menu:
+    Back to workbench, Stop machine. Live in the app shell, so browsing the catalogue does not reboot.</td></tr>
+  <tr><td>Instructions</td><td>The kata's learner instructions (<code>README.md</code> here) open as a rendered tab; the Kata view shows its first paragraph.</td></tr>
+</table>
+
+<h2>7 · Questionnaire as an editor tab</h2>
+<div class="k wide">
+  <div class="lbl">/workbench/go-practice?attempt=go-worker-pool-1&amp;q=7f3c…&amp;step=2 · kata quiz "Prediction", asked before_work</div>
+  <div class="wb" style="height:430px">
+    <div class="act"><span>K</span><span>F</span><span class="on">?<b>1</b></span><span>⇅</span><span class="bot">⚙</span></div>
+    <div class="side"><h5>Questions</h5>
+      <div class="item sel"><b>Prediction</b><div class="small muted">kata quiz · before work · draft saved</div></div>
+      <div class="item"><span>Reflection</span><div class="small muted">kata quiz · before submit · later</div></div>
+      <div class="item"><span>Which test style?</span><div class="small muted">from Claude Code · answered</div></div>
+    </div>
+    <div class="main">
+      <div class="tabs"><span>pool.go</span><span class="qt on">? Prediction · 3</span><span class="x">⋯</span></div>
+      <div class="strip e small"><span>Claude Code is waiting for your answers.</span><span class="sp"></span><span class="muted">Written by the kata's author</span></div>
+      <div class="qf">
+        <div class="qs"><ol><li class="done">Goroutines</li><li class="on">Cancellation</li><li>Results order</li><li class="muted">Review</li></ol></div>
+        <div class="qb">
+          <div class="muted small">Question 2 of 3</div>
+          <b style="font-size:.95rem">When <code>ctx</code> is cancelled while 4 jobs are running, what should Run do?</b>
+          <div class="check"><span class="radio"></span><span>Return immediately; running jobs are abandoned</span></div>
+          <div class="check"><span class="radio on"></span><span>Stop handing out jobs, wait for the running ones, return the first error</span></div>
+          <div class="check"><span class="radio"></span><span>Finish every remaining job, then return <code>ctx.Err()</code></span></div>
+          <div class="muted small">Why? (optional)</div>
+          <div class="ta mono">workers might still write into results, so Run must wait…</div>
+          <div class="row"><button class="btn">Back</button><button class="btn q">Not now</button><span class="sp"></span><span class="muted small">Draft saved</span><button class="btn e">Next</button></div>
+          <div class="secrets">🛡 Written by the kata's author. Never enter passwords, tokens or other secrets here. Your answers are stored on your attempt.</div>
+        </div>
+      </div>
+    </div>
+    <div class="panel" style="height:110px"><div class="tabs"><span class="on">Claude Code</span></div><div class="term"><span class="y">  Waiting for your answers…</span></div></div>
+    <div class="sbar"><span>Agent: <b>Claude Code</b> · waiting on Prediction</span></div>
+  </div>
+</div>
+<ul>
+  <li>Native form controls from the kit (<code>kt-choice-group</code>, <code>kt-scale</code>, textarea, <code>kt-stepper</code>), the same component the
+    questionnaire page uses, in a tab frame. Keyboard: Ctrl+Enter = Next.</li>
+  <li>Arrival: badge on Questions and a background tab; when the agent blocks on it, the tab comes to the front once. Toasts' <b>Answer</b> opens the
+    tab instead of navigating to <code>/q/&lt;id&gt;</code>.</li>
+  <li>Submitted: the tab turns read-only with the answers, and (follow edits on) <code>answers/prediction.yaml</code> opens beside it when the agent writes it.</li>
+  <li>Narrow viewport: the step list collapses into "2 / 3" above the question.</li>
+</ul>
+
+<h2>8 · Error and edge states</h2>
+<p>Rule: a state that stops nothing is a strip in the workbench; a state that stops the machine is a card over the editor area with exactly one
+primary action. The top bar stays, so the learner can always leave.</p>
+<div class="states wide">
+  <div class="k"><div class="lbl">Unsupported browser (workspace page and kata page)</div><div class="body col">
+    <div class="notice b"><b>This browser can't run the Linux machine.</b><br><span class="small">It needs WebAssembly JSPI, available in current Chrome and Edge. Phones and tablets are not supported.</span></div>
+    <div class="row"><button class="btn p" disabled>Launch in browser</button><button class="btn">Set up on your computer</button></div></div></div>
+  <div class="k"><div class="lbl">Too small for this kata (soft)</div><div class="body col">
+    <div class="notice w"><b>This kata wants 2 CPUs and 2 GB; this device offers 2 GB in total.</b><br><span class="small">It may be slow or stop. Close other tabs, or set up on your computer.</span></div>
+    <div class="row"><button class="btn">Cancel</button><button class="btn p">Open anyway</button></div></div></div>
+  <div class="k"><div class="lbl">Offline</div><div class="strip" style="background:var(--k-warn-bg)"><span><b>You're offline.</b> The machine keeps running and your files are saved on it; Claude Code and Push wait for the connection.</span></div>
+    <div class="body small muted">Status bar: Relay ○ Katalog ○. Push is queued ("will push when online"); nothing is retried silently more than once a minute.</div></div>
+  <div class="k"><div class="lbl">Relay down (Katalog reachable)</div><div class="strip" style="background:var(--k-warn-bg)"><span><b>The machine's network is down.</b> Claude Code can't reach Anthropic and downloads stop. Your files are safe. <a href="#">Status</a></span><span class="sp"></span><button class="btn">Retry</button></div>
+    <div class="body small muted">Distinct from offline: the page reaches Katalog, the WebSocket relay does not. Git push still works through the page if the bridge is not behind the relay (architect).</div></div>
+  <div class="k"><div class="lbl">Storage full</div><div class="body col">
+    <div class="notice b"><b>This browser has no space left for Katalog.</b><br><span class="small">Changes on the machine can't be saved. Push what you have, then free space.</span></div>
+    <div class="row"><button class="btn e">Push now</button><button class="btn">Manage storage</button></div>
+    <span class="muted small">Inside the machine (disk full) the same card says "The machine's disk is full" and offers Clean caches (<code>go clean -cache</code>) in a shell tab.</span></div></div>
+  <div class="k"><div class="lbl">Katalog session expired</div><div class="strip" style="background:var(--k-warn-bg)"><span><b>You were signed out of Katalog.</b> The machine keeps running; pushing and the CLI wait until you sign in.</span><span class="sp"></span><button class="btn p">Sign in ↗</button></div>
+    <div class="body small muted">Sign-in opens in a popup; on success the strip disappears and queued pushes run. Signing in as another account stops the machine (with the push guard).</div></div>
+  <div class="k"><div class="lbl">Two tabs</div><div class="body" style="display:grid;place-items:center;min-height:130px"><div class="card" style="width:100%">
+    <h4>go-practice is running in another tab</h4><p class="small muted" style="margin:0 0 8px">One browser runs one machine per workspace, so your files don't diverge.</p>
+    <div class="row"><button class="btn p">Switch to it</button><button class="btn">Run here instead</button></div>
+    <p class="small muted" style="margin:6px 0 0">"Run here instead" stops the other tab's machine after it saves.</p></div></div></div>
+  <div class="k"><div class="lbl">The machine stopped (crash)</div><div class="body" style="display:grid;place-items:center;min-height:130px"><div class="card" style="width:100%">
+    <h4>The machine stopped</h4><p class="small muted" style="margin:0 0 8px">Your files on this browser are kept: 1 commit and 2 changed files in go-worker-pool-1. Claude Code's conversation is lost.</p>
+    <div class="row"><button class="btn p">Restart</button><button class="btn q">Copy error details</button></div></div></div></div>
+  <div class="k"><div class="lbl">Leaving with work not on Katalog</div><div class="body" style="display:grid;place-items:center;min-height:130px"><div class="card" style="width:100%">
+    <h4>1 commit and 2 changed files are not on Katalog</h4><p class="small muted" style="margin:0 0 8px">They stay in this browser and come back next time you launch here. Other devices won't see them until you push.</p>
+    <div class="row"><button class="btn e">Push and leave</button><button class="btn">Leave</button><button class="btn q">Stay</button></div></div></div></div>
+  <div class="k"><div class="lbl">Storage may be evicted (persistence denied)</div><div class="body small"><div class="notice w">Your browser may delete Katalog's files when space is low. Pushed work is safe; unpushed work and your agent's login are not.</div></div></div>
+  <div class="k"><div class="lbl">Pulled changes conflict</div><div class="body small col"><div class="notice b"><b>go-worker-pool-1 changed on Katalog and here.</b> (Pushed from your computer.)</div>
+    <div class="row"><button class="btn p">Ask Claude Code to merge</button><button class="btn">Open in shell</button></div></div></div>
+</div>
+
+<h2>9 · Routes and components</h2>
+<table>
+  <tr><th>Route / component</th><th>Kind</th><th>What</th></tr>
+  <tr><td><code>/workbench/:workspace</code> <span class="muted">?attempt= &amp;start= &amp;q= &amp;step=</span></td><td>new route, <code>data.layout: 'workbench'</code> (full-bleed, top bar kept), <code>authGuard</code></td><td><code>WorkbenchPage</code>: boot screen, then the frame. Fixed path before <code>:handle</code>; own workspaces only.</td></tr>
+  <tr><td><code>/:handle/workspaces/:id</code></td><td>existing <code>WorkspacePage</code></td><td>Set-up section becomes <code>kt-segmented</code> tabs; new <code>BrowserSetupPanel</code> + <code>BrowserStorageCard</code>.</td></tr>
+  <tr><td><code>/:handle/workspaces/new</code></td><td>existing</td><td>Accepts <code>?then=browser&amp;start=…</code>: after create, opens first-time setup.</td></tr>
+  <tr><td><code>/katas/:owner/:name</code>, <code>/attempts/:id</code></td><td>existing</td><td><code>OpenInBrowserButton</code> (split button + workspace menu; Resume in browser on attempts).</td></tr>
+  <tr><td><code>BrowserSetupDialog</code></td><td>new, on <code>kt-dialog</code> + <code>kt-stepper</code></td><td>Check · Storage · Ready.</td></tr>
+  <tr><td><code>DeviceCheck</code></td><td>new service</td><td>JSPI, cores, memory, quota, relay ping; result cached per browser.</td></tr>
+  <tr><td><code>MachineSession</code></td><td>new root service (shell scope)</td><td>Owns the unkernel instance, boot steps, health (offline / relay / Katalog / expired), Web Lock per workspace, BroadcastChannel.</td></tr>
+  <tr><td><code>DeviceStore</code></td><td>new service</td><td>Per-browser data keyed by Katalog user: consent, agent home, checkouts, layout; sizes; Forget.</td></tr>
+  <tr><td><code>SessionPill</code></td><td>new, in <code>kt-shell</code> next to <code>kt-follow-pill</code></td><td>Machine state + menu.</td></tr>
+  <tr><td><code>BootSteps</code></td><td>new, on <code>kt-progress</code></td><td>Named steps, Details console.</td></tr>
+  <tr><td><code>WorkbenchFrame</code></td><td>new</td><td>Activity bar, side bar, editor area, bottom panel, status bar; two <code>kt-split</code> splitters; presets.</td></tr>
+  <tr><td><code>KataView</code> / <code>KataPicker</code></td><td>new, reusing <code>kt-objectives-progress</code>, <code>attempt-quizzes</code>, <code>kt-kata-card</code></td><td>Attempt panel; picker when no attempt is open.</td></tr>
+  <tr><td><code>FilesView</code></td><td><code>kt-file-tree</code></td><td>Over the <code>/work</code> mount, change marks from git status.</td></tr>
+  <tr><td><code>SyncView</code> + <code>SyncStatus</code></td><td>new</td><td>Per-repository place; Commit &amp; push; status bar item.</td></tr>
+  <tr><td><code>QuestionsView</code>, <code>QuestionnaireTab</code></td><td>new frame around the questionnaire page's body (extract <code>QuestionnaireForm</code> from <code>QuestionnairePage</code>)</td><td>Step in the workbench URL.</td></tr>
+  <tr><td><code>EditorTabs</code>, <code>MonacoEditor</code>, <code>DiffTab</code>, <code>MarkdownTab</code></td><td>new (Monaco lazy-loaded)</td><td>Follow edits, conflict on disk change.</td></tr>
+  <tr><td><code>TerminalPanel</code>, <code>AgentConnectStrip</code>, <code>PromptStrip</code></td><td>new (xterm.js)</td><td>Agent first; sign-in guidance; typed-not-sent prompts.</td></tr>
+  <tr><td><code>WorkbenchNotice</code></td><td>new on <code>kt-notice</code></td><td>Strips and blocking cards of § 8.</td></tr>
+</table>
+
+<div class="open">
+<h2>For the architect to settle</h2>
+<ul>
+  <li><b>Route</b>: <code>/workbench/:workspace</code> replaces the proposal's <code>/attempts/&lt;id&gt;/workbench</code> (machine per workspace). Reserve
+    <code>workbench</code> as a handle.</li>
+  <li><b>Persistence</b>: the <code>/work</code> checkout must survive a reload (OPFS-backed mount, keyed by Katalog user + workspace), not tab memory. Optional:
+    an autosave ref pushed every minute so another device can restore unpushed work.</li>
+  <li><b>Agent home</b>: one device-local disk per (Katalog user, agent), shared by that user's workspaces; <code>navigator.storage.persist()</code> at consent.</li>
+  <li><b>Guest CLI</b> must work in the workspace clone through the auth bridge (<code>katalog start</code> from the agent and from "Start without agent").</li>
+  <li><b>Session expiry</b>: bridge answers 401 → page signs in through a popup (needs a popup-friendly sign-in end page); the machine survives.</li>
+  <li><b>Health</b>: the page must tell offline, relay down and Katalog down apart; is git push behind the relay (spike) or page-direct?</li>
+  <li><b>Two tabs</b>: Web Locks per workspace + BroadcastChannel handover.</li>
+  <li><b>Image engineer</b>: warmed Go build cache in the Go layer (cold <code>go vet</code> 264 s); image index exposes per-layer sizes; the agent's sign-in URL printed on a line of its own.</li>
+  <li><b>Agent support</b>: which agent definitions have a browser build; the workspace page must know before boot.</li>
+</ul>
+</div>
+</main>
+</body>
+</html>
