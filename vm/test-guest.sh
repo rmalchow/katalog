@@ -54,6 +54,9 @@ must javac -version
 must mvn -v
 for p in xdg-open; do command -v $p >/dev/null && [ "$(command -v $p)" != /run/kw/bin/$p ] && fail "$p is in the image"; done
 
+# Build output is ignored in every repository, even without a .gitignore (UAT round 2, finding 5).
+( d=$(mktemp -d) && cd "$d" && git init -q && for f in target/x __pycache__/m.pyc .venv/x node_modules/x .pytest_cache/x; do
+	git check-ignore -q "$f" || fail "git does not ignore $f by default"; done; git check-ignore -q main.go && fail "git ignores main.go"; rm -rf "$d" )
 [ "$(git config --system gc.autoDetach)" = false ] && [ "$(git config --system maintenance.autoDetach)" = false ] || fail "git housekeeping may detach (gc/maintenance.autoDetach)"
 
 echo "== go"

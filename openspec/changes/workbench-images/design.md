@@ -64,6 +64,7 @@ would be lost at every image update), persisting the whole root (above).
 | --- | --- |
 | account `user`, uid 1000, `sudo` without password | programs started by the page run as `user` |
 | `/work` | page mount; `git` treats it as safe (`/etc/gitconfig` `safe.directory`) |
+| default ignores | `/etc/gitconfig` `core.excludesFile = /etc/katalog/gitignore`: build output and dependency folders of the images' toolchains (`target/`, `__pycache__/`, `*.py[cod]`, `.pytest_cache/`, `.venv/`, `venv/`, `node_modules/`, `*.class`, `.gradle/`, Go's `*.test`/`*.prof`) are never committed, even in a kata without a `.gitignore` (UAT round 2: Commit & push took `target/` and `__pycache__/`). Not `build/`: a kata's own folder may have that name, and an ignored folder never even shows in the commit dialog. A repository's own `.gitignore` adds to it; `git add -f` still works |
 | `/home/user` | persistent as above; `HOME=/home/user` |
 | on `PATH` | `git`, `curl`, `bash`, `vi`/`nano`, `claude`, `katalog`, `go`, `gofmt`, `gopls`, `node`, `npm`, `xdg-open` is **not** in the image (the page provides it as a host command, `/run/kw/bin` comes first) |
 | `katalog-diagnostics` | prints image version, mounted layers, disk use; for bug reports |

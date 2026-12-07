@@ -12,3 +12,8 @@
 	autoDetach = false
 [maintenance]
 	autoDetach = false
+# Build output and dependency folders of the workbench's toolchains are never
+# committed, even in a kata without a .gitignore (UAT round 2, finding 5). A
+# repository's own .gitignore and `git add -f` still win.
+[core]
+	excludesFile = /etc/katalog/gitignore
