@@ -45,11 +45,19 @@ A running machine SHALL belong to the tab, not to the workbench page: navigating
 - **THEN** the agent terminal shows the same session without a reboot
 
 ### Requirement: Machine environment
-The page SHALL boot the instance's VM images from `/vm/index.json`, refusing with an explanation an index built for another unkernel version, SHALL attach the distro, every layer and a data disk, SHALL mount `/work` from the page, SHALL connect the machine's network only through the instance's relay, and SHALL start every program with `KATALOG_INSTANCE` set to the instance's public URL, `KATALOG_BRIDGE=http://katalog.internal`, `KATALOG_BASE_DIR=/work` and `KATALOG_MCP_URL=http://katalog.internal/mcp`. It SHALL set up the workspace with the bridged CLI without starting the agent, fast-forward every repository under `/work` from Katalog, and start the workspace's agent in the workspace folder without a first message. It SHALL offer regenerating an outdated workspace before setting it up. The guest's `xdg-open` SHALL reach the page, which SHALL offer the URL to the learner instead of opening it by itself.
+The page SHALL boot the instance's VM images from `/vm/index.json`, refusing with an explanation an index built for another unkernel version, SHALL attach the distro, a data disk and the layers that provide the languages and tools of the workspace's attempts (every layer while none is known), SHALL mount `/work` from the page, SHALL connect the machine's network only through the instance's relay, and SHALL start every program with `KATALOG_INSTANCE` set to the instance's public URL, `KATALOG_BRIDGE=http://katalog.internal`, `KATALOG_BASE_DIR=/work` and `KATALOG_MCP_URL=http://katalog.internal/mcp`. It SHALL set up the workspace with the bridged CLI without starting the agent, fast-forward every repository under `/work` from Katalog, and start the workspace's agent in the workspace folder without a first message. It SHALL offer regenerating an outdated workspace before setting it up. The guest's `xdg-open` SHALL reach the page, which SHALL offer the URL to the learner instead of opening it by itself.
 
 #### Scenario: CLI through the bridge
 - **WHEN** `bob` runs `katalog whoami` in a shell terminal of his machine
 - **THEN** it shows `bob` with kind `bridged`
+
+#### Scenario: Language without its layer
+- **WHEN** the agent starts a Python kata in a machine booted without the Python layer
+- **THEN** the page offers to restart the machine with Python's tools, naming the download size
+
+#### Scenario: Language the browser cannot run
+- **WHEN** a kata of the workspace needs a language no image provides
+- **THEN** the page names the language and points to setting the workspace up on the learner's computer
 
 #### Scenario: Agent sign-in link
 - **WHEN** Claude Code in the agent terminal asks to open its sign-in URL

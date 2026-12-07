@@ -23,4 +23,4 @@ All paths are relative to the repository root. Read `design.md` first (Decisions
 ## 4. Verification on the dev stack (needs `workbench-relay`)
 
 - [x] 4.1 `backend/internal/cli/e2e_real_test.go` (existing real-stack test style): a test helper obtains a workbench token with an e2e user's session (`POST /api/v1/me/workbench/token`) and serves a local reverse proxy that adds it as the bridge does; the host-built CLI with `KATALOG_BRIDGE=http://127.0.0.1:<port>` and no credentials file runs `setup`, `start katalog/go-worker-pool` (or the seeded example kata), commits, `git push`es and `status`es successfully; the commit is on Katalog
-- [ ] 4.2 The full in-browser path is verified by `workbench-machine` task group "Verification"
+- [x] 4.2 The full in-browser path is verified by `workbench-machine` task group "Verification"

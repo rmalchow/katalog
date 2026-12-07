@@ -190,6 +190,118 @@ so its own workers and wasm resolve next to it and Angular's bundler never rewri
 `optimizeDeps.exclude` for the same reason). Monaco is bundled in the lazy chunk with only its editor worker
 (no language workers). xterm.js with the fit add-on.
 
+## Implementation notes
+
+What was built differs from the decisions above in the places below. Each entry says what changed, why, and what
+was rejected. Paths are under `frontend/projects/www/src/app/`.
+
+### Measured on the dev stack (task 4.4)
+
+The numbers come from `e2e/tests/workbench.spec.ts`, run in Playwright's Chromium against
+`https://www.katalog.localhost` on the owner's desktop (16 cores, so the machine gets 4 CPUs). Images come from the
+same host, so the network costs almost nothing here; over the internet the first boot also pays for the downloads.
+
+| What | Time |
+|---|---|
+| Launch to a usable workbench, fresh browser profile (setup, kernel, `katalog setup`, `claude` spawned) | 2.5–3.1 s |
+| Reload to a usable workbench (mirror restored, `git pull --ff-only`, agent spawned again) | 3.4–4.3 s |
+| `git status` in the `go-worker-pool` attempt (9p over the in-page `MemoryFs`) | 0.04–0.05 s |
+| First `go test ./...` in that attempt (cold build cache) | 4.4–4.9 s |
+
+The 9p risk listed under Risks did not materialise for kata-sized checkouts.
+
+### `MachineSession` API deviations (Decision 2)
+
+- **`files` is nullable.** The `MemoryFs` that backs `/work` only exists once unkernel is loaded. It is created at
+  launch, so before launch there is nothing to point at. The rejected alternative was an empty placeholder
+  `MemoryFs`: it would let the Files view render an empty tree that looks like "your workspace is empty".
+- **`terminal()` is async and returns a `MachineTerminal` with `history()` and `subscribe()`, not a
+  `ReadableStream`.** A `ReadableStream` can be read once. A terminal must survive the learner leaving
+  `/workbench/my-ws` for the kata page and coming back. So the session pumps each pty's output continuously,
+  keeps the last 2 MiB, and each `kt-terminal-view` replays that history into a fresh xterm before it subscribes.
+  Keys typed during the replay are dropped, so xterm's answers to escape-sequence queries in the replay never
+  reach the shell.
+- **The session pill goes through `MachinePresence`.** It is a one-signal service in `shell/` that the top bar
+  reads, with the pill inside `@defer`. Importing `MachineSession` from the shell would have pulled the machine
+  code into the initial bundle, which is 462 kB before this change and stays there.
+
+### Sign-in and the session
+
+- **`/signin/done` uses a `BroadcastChannel`, not `window.opener`.** Under `Cross-Origin-Opener-Policy:
+  same-origin`, the popup loses its opener after the OIDC round trip through the identity provider's origin,
+  so `opener.postMessage` has no target. Both pages are same-origin, so the channel `katalog-workbench` carries
+  `{type: "katalog-signed-in"}`. The workbench then reloads the session and re-attaches the tunnel
+  (`POST /relay/v1/tunnels/{id}/session`). The e2e test covers this: the user's sessions are deleted in the
+  database, then within the relay's one-minute session check `katalog whoami` exits 3. The strip appears, the
+  popup signs in, and `whoami` works again in the same machine.
+- **An ended session is noticed in three ways.** The `/api/v1/me` probe runs every 60 s. The bridged CLI's
+  words ("session in the browser ended") are watched in any terminal's output. The tab is checked again when it
+  regains focus.
+- **Git identity.** `git commit` in the machine failed with "Author identity unknown". On a learner's computer
+  that is their own git configuration, and `katalog setup-git` is refused in bridged mode. After the kernel
+  starts, the page sets `user.name` and `user.email` globally in the agent's home, but only when unset. The values
+  are the account's display name and email, or `<handle>@users.noreply.<host>` when the account has no email.
+
+### Agent sign-in status (owner report, 2026-12-07)
+
+The first build set "connected" only when Claude Code printed `Login successful`. Claude Code draws a full-screen
+TUI that moves the cursor between words, so the text sometimes never appeared in one piece. The status stayed
+"not signed in" until a reload. Now, while a sign-in URL is pending (state `url`), the page runs a check every
+1.5 s:
+
+```sh
+d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+test -s "$d/.credentials.json" || grep -qs '"oauthAccount"' "$HOME/.claude.json" "$d/.claude.json"
+```
+
+The same check runs when the agent process exits and when the tab regains focus. The text match remains as a
+faster path and now ignores whitespace. Rejected: watching the data disk from the page. The disk is an ext4
+image inside an OPFS file and is never read by the page (Decision 4).
+
+### Layers by language (owner report, 2026-12-07)
+
+The first build attached every layer of `/vm/index.json`. A Python kata then said "python is not installed",
+because no python layer existed. Layers are now chosen in `workbench/machine/layers.ts`:
+
+- **Which images cover which language.** Each image may list what it provides (`provides: ["python", "pip"]`,
+  lowercase as katas declare languages and tools). An index without it falls back to the image name: `go` covers
+  `go`, `node` covers `javascript`, `typescript` and `node`.
+- **What to attach at launch.** The page reads the languages and tools of the workspace's attempts
+  (`GET /api/v1/attempts`, filtered by `workspaceId`) and attaches the layers that cover them. It also attaches
+  the layers remembered for this workspace (localStorage `katalog-workbench:<user>:<workspace>:layers`).
+- **When nothing is known yet** (no attempt), every layer is attached. Layers are read lazily over HTTP, so an
+  unused layer costs only its mount, and the agent finds the tools for whatever kata it starts first.
+- **When a new attempt appears mid-session** and needs a layer the machine lacks, a strip offers "Restart with
+  Python tools (+60 MB)". The choice is remembered and the machine restarts.
+- **When no image provides a needed language**, the strip says "Rust can't run in the browser yet". It links to
+  the workspace page with `?where=computer`, which selects the CLI tab.
+- **What counts as unsupported.** Only programming languages are reported. A tool the distro has but does not
+  list (`make`) is not.
+
+Rejected: attaching a layer to a running machine. unkernel mounts disks at boot only.
+
+### Smaller decisions
+
+- **Monaco** is loaded from a trimmed entry (`workbench/editor/monaco.ts`). It takes the editor contributions of
+  `editor.main.js` without the language services, plus the Monarch grammars for the usual kata languages.
+  Monaco's CSS is not bundled through the JS import: Angular's application builder emits such CSS but never
+  links it. Instead it comes from the non-injected style bundle `workbench.css` (`src/workbench.scss`, with the
+  xterm CSS too), which the workbench page links when it opens. nginx serves that file `no-cache`, because its
+  name has no hash.
+- **`git status --no-optional-locks`.** Without the flag, git refreshes the index and writes `.git/index`.
+  Inside `/work` that is a guest change, which triggers another status refresh, which writes again: a loop.
+- **Memory in the status bar** is read from `/proc/meminfo` every 10 s through `exec`.
+- **Data-disk size** in the "This browser" card is summed from the OPFS directory `kwdisk/<name>-v1`, without
+  loading unkernel. The contents are never read.
+- **Old data.** The owner's browser may hold disks of the spike, for example `kwdisk:spike-data`. The card lists
+  OPFS `kwdisk/*` and IndexedDB `kwdisk:*` entries whose names do not start with `katalog-`, and offers "Delete old
+  data". They are deleted without being opened.
+- **"Clear downloads"** is not offered: a page cannot clear the browser's HTTP cache. The card says where to do it.
+- **The default tab** on the workspace page is "In your browser" on a capable device, for an agent with a
+  browser build. The page cannot know whether the workspace is also set up on the learner's computer.
+- **Skipped for now:** a "Sign out of Claude Code" menu item (Forget login on the workspace page does it) and
+  change marks in the Files view.
+
 ## Risks / Trade-offs
 
 - [9p and OPFS speed for large checkouts] → katas are small; measure `git status` time in the e2e task and record it.
