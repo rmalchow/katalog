@@ -54,28 +54,54 @@ func OS() Env {
 }
 
 func openBrowser(url string) error {
-	var openers [][]string
+	openers := browserOpeners(os.Getenv("BROWSER"), url)
 	switch {
+	case len(openers) > 0:
+		// $BROWSER first (the browser workbench's machine sets BROWSER=xdg-open, bridged to the page, and has no DISPLAY).
 	case runtime.GOOS == "darwin":
-		openers = [][]string{{"open"}}
+		openers = [][]string{{"open", url}}
 	case runtime.GOOS == "windows":
-		openers = [][]string{{"rundll32", "url.dll,FileProtocolHandler"}}
+		openers = [][]string{{"rundll32", "url.dll,FileProtocolHandler", url}}
 	case os.Getenv("WSL_DISTRO_NAME") != "": // the Windows browser; explorer.exe exits 1 even on success
-		openers = [][]string{{"wslview"}, {"explorer.exe"}, {"xdg-open"}}
+		openers = [][]string{{"wslview", url}, {"explorer.exe", url}, {"xdg-open", url}}
 	case os.Getenv("SSH_CONNECTION") != "" || os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "":
 		return errors.New("no local graphical session") // xdg-open would start and then fail silently
 	default:
-		openers = [][]string{{"xdg-open"}}
+		openers = [][]string{{"xdg-open", url}}
 	}
 	var err error
 	for _, o := range openers {
-		cmd := exec.Command(o[0], append(o[1:], url)...)
+		cmd := exec.Command(o[0], o[1:]...)
 		if err = cmd.Start(); err == nil {
 			go cmd.Wait() // reap the opener; its result does not matter
 			return nil
 		}
 	}
 	return err
+}
+
+// browserOpeners reads $BROWSER the way Python's webbrowser and git web--browse do: a colon-separated list of
+// commands, each tried in turn; "%s" in one is replaced by the URL, else the URL is its last argument.
+func browserOpeners(env, url string) [][]string {
+	var out [][]string
+	for _, c := range strings.Split(env, ":") {
+		f := strings.Fields(c)
+		if len(f) == 0 {
+			continue
+		}
+		replaced := false
+		for i, a := range f {
+			if strings.Contains(a, "%s") {
+				f[i] = strings.ReplaceAll(a, "%s", url)
+				replaced = true
+			}
+		}
+		if !replaced {
+			f = append(f, url)
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 // command is one entry of the command table. usage is "<args>\t<one-line summary>", e.g.
