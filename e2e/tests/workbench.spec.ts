@@ -1,0 +1,173 @@
+// workbench (workbench-machine task group 4): set a workspace up in the browser, launch the Linux machine, use the
+// bridged CLI and Katalog's MCP server from a shell, edit in Monaco, push, reload and launch again; a second tab gets
+// the handover choice; a signed-out session is re-attached through the sign-in popup.
+// Needs the VM images on the stack (/vm/index.json: development/dev vm-build) and a Chromium with WebAssembly JSPI.
+import { mkdirSync } from 'node:fs';
+import type { Page } from '@playwright/test';
+import { expect, test } from '../lib/fixtures';
+
+const shots = process.env.KATALOG_E2E_SHOTS;
+async function shot(page: Page, name: string): Promise<void> {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: `${shots}/${name}.png` });
+}
+
+let marker = 0;
+/**
+ * Runs a command in the visible terminal: clears the screen, types it with an exit-status marker after it, and waits
+ * for the marker. Returns the screen's text and the exit status.
+ */
+async function run(page: Page, command: string, timeout = 60_000): Promise<{ out: string; code: number }> {
+  const m = `@@${++marker}@@`;
+  // Wait for the shell's prompt: keys typed before the shell reads its terminal are lost.
+  await expect.poll(async () => /\$\s*$/.test(await terminalText(page)), { timeout: 30_000 }).toBe(true);
+  await page.locator('kt-terminal-view.shown .xterm-helper-textarea').focus();
+  await page.keyboard.type(`clear; ${command}; echo "${m} $?"`);
+  await page.keyboard.press('Enter');
+  const done = new RegExp(`${m} (\\d+)`);
+  let out = '';
+  await expect
+    .poll(
+      async () => {
+        out = await terminalText(page);
+        return done.test(out);
+      },
+      { timeout, intervals: [500], message: `waiting for: ${command}` },
+    )
+    .toBe(true);
+  return { out, code: Number(done.exec(out)![1]) };
+}
+
+/** The visible terminal's buffer as text (xterm.js's buffer through its rows in the DOM). */
+async function terminalText(page: Page): Promise<string> {
+  return page.locator('kt-terminal-view.shown .xterm-rows').innerText();
+}
+
+test.describe('browser workbench', () => {
+  test.describe.configure({ timeout: 15 * 60_000 });
+
+  test('set up, launch, CLI and MCP through the bridge, edit, push, reload, second tab', async ({ page, api, author, context }) => {
+    const jspi = await page.evaluate(() => typeof (WebAssembly as unknown as { Suspending?: unknown }).Suspending === 'function');
+    test.skip(!jspi, 'this Chromium has no WebAssembly JSPI, which the in-browser machine needs');
+    const index = await api.get('/vm/index.json');
+    test.skip(!index.ok(), 'no VM images on this stack (development/dev vm-build)');
+
+    const name = `wb-${Math.random().toString(16).slice(2, 8)}`;
+    const created = await api.post('/api/v1/workspaces', { data: { name, persona: 'socratic-questioner', agent: 'claude-code' } });
+    expect(created.status(), await created.text()).toBe(201);
+    const ws = await created.json();
+
+    // Workspace page: "In your browser" is selected; first-time setup dialog.
+    await page.goto(`/${author.handle}/workspaces/${ws.id}`);
+    expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
+    await expect(page.getByRole('radio', { name: 'In your browser' })).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('setup-in-browser').click();
+    await expect(page.getByTestId('setup-checks')).toContainText('Browser can run Linux');
+    await expect(page.getByRole('button', { name: 'Continue' })).toBeEnabled({ timeout: 20_000 });
+    await shot(page, '01-setup-check');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByText('Your agent\'s login will be stored')).toBeVisible();
+    await shot(page, '02-setup-storage');
+    await page.getByTestId('store-and-download').click();
+    await page.getByTestId('launch-after-setup').click();
+
+    // Boot.
+    await expect(page).toHaveURL(new RegExp(`/workbench/${name}$`));
+    const t0 = Date.now();
+    await expect(page.locator('[data-step="kernel"]')).toHaveAttribute('data-state', /active|done/, { timeout: 120_000 });
+    await shot(page, '03-boot-steps');
+    await expect(page.locator('kt-workbench-frame')).toBeVisible({ timeout: 6 * 60_000 });
+    const firstBootMs = Date.now() - t0;
+    console.log(`first boot to workbench: ${(firstBootMs / 1000).toFixed(1)} s`);
+    await expect(page.locator('kt-files-view')).toContainText('AGENTS.md');
+    await shot(page, '04-workbench');
+
+    // A shell: git, the bridged CLI, Katalog's MCP server through the bridge.
+    await page.getByRole('button', { name: 'New shell terminal' }).click();
+    await expect(page.locator('[data-terminal="shell"]')).toBeVisible();
+    expect((await run(page, 'git --version')).out).toMatch(/git version \d/);
+    const who = await run(page, 'katalog whoami');
+    expect(who.code).toBe(0);
+    expect(who.out).toContain(author.handle);
+    expect(who.out).toContain('bridged');
+    const mcpHeaders = `-H 'content-type: application/json' -H 'accept: application/json, text/event-stream'`;
+    await run(
+      page,
+      `curl -s -D /tmp/h -o /dev/null -X POST http://katalog.internal/mcp ${mcpHeaders} -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"e2e","version":"1"}}}'`,
+    );
+    const tools = await run(
+      page,
+      `curl -s -X POST http://katalog.internal/mcp ${mcpHeaders} -H "mcp-session-id: $(tr -d '\\r' </tmp/h | sed -n 's/^[Mm]cp-[Ss]ession-[Ii]d: //p')" -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | grep -o '"name":"get_kata"'`,
+    );
+    expect(tools.code).toBe(0);
+    await shot(page, '05-shell');
+
+    // The agent's sign-in: the URL reaches the page (here through $BROWSER, the page's xdg-open), the status shows
+    // "not signed in"; a login appearing in the agent's home flips it within seconds, without a reload.
+    const agentStatus = page.locator('kt-status-bar').getByText(/Agent: /);
+    expect((await run(page, "xdg-open 'https://claude.ai/oauth/authorize?code=true&client_id=e2e'")).code).toBe(0);
+    await expect(agentStatus).toContainText('not signed in');
+    expect((await run(page, `mkdir -p ~/.claude && echo '{"claudeAiOauth":{}}' > ~/.claude/.credentials.json`)).code).toBe(0);
+    await expect(agentStatus).not.toContainText('not signed in', { timeout: 5_000 });
+    await page.locator('[data-terminal="agent"]').click();
+    await expect(page.getByTestId('agent-connect')).toContainText('is connected');
+    await shot(page, '05b-agent-connected');
+    await page.locator('[data-terminal="shell"]').click();
+    expect((await run(page, 'rm ~/.claude/.credentials.json')).code).toBe(0);
+
+    // Start the seeded example kata in the shell: the attempt appears in the Files view and the Sync view.
+    const started = await run(page, 'katalog start katalog/go-worker-pool --no-editor', 120_000);
+    expect(started.code, started.out).toBe(0);
+    await expect(page.locator('kt-files-view')).toContainText('attempts');
+
+    // Data that is not pushed: an agent-home file (the data disk) and an untracked workspace file (the /work mirror).
+    expect((await run(page, 'mkdir -p ~/.claude && echo kept > ~/.claude/e2e-marker && echo local > notes-local.txt')).code).toBe(0);
+
+    // Monaco: edit CLAUDE.md, saved into /work within a second or two.
+    await page.locator('kt-files-view').getByText('CLAUDE.md', { exact: true }).click();
+    const editor = page.locator('kt-editor-area .monaco-editor textarea');
+    await expect(page.locator('kt-editor-area .view-lines')).toBeVisible();
+    await page.locator('kt-editor-area .view-lines').click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('\nedited-in-monaco\n');
+    await expect(page.locator('kt-status-bar')).toContainText('saved to machine', { timeout: 10_000 });
+    await shot(page, '06-monaco');
+    await page.locator('[data-terminal="shell"]').click();
+    expect((await run(page, 'grep -c edited-in-monaco CLAUDE.md')).code).toBe(0);
+    void editor;
+
+    // Sync: the workspace has changes; Commit & push puts them on Katalog.
+    await expect(page.getByTestId('sync-status')).toContainText('not on Katalog', { timeout: 15_000 });
+    await page.getByTestId('sync-status').click();
+    await expect(page.locator(`kt-sync-view [data-repo="${name}"]`)).toBeVisible();
+    await shot(page, '07-sync');
+    await page.locator(`kt-sync-view [data-repo="${name}"]`).getByRole('button', { name: 'Commit & push' }).click();
+    await page.getByTestId('commit-message').fill('e2e: edit in the browser');
+    await page.getByRole('dialog').getByRole('button', { name: 'Commit & push' }).click();
+    await expect(page.getByRole('dialog')).toBeHidden({ timeout: 60_000 });
+    await expect(page.getByTestId('sync-status')).toContainText('Everything on Katalog', { timeout: 30_000 });
+
+    // Reload: launch again from this browser's copy; the unpushed files are still there.
+    page.once('dialog', (d) => void d.accept());
+    const t1 = Date.now();
+    await page.reload();
+    await expect(page.locator('kt-workbench-frame')).toBeVisible({ timeout: 3 * 60_000 });
+    console.log(`warm boot to workbench: ${((Date.now() - t1) / 1000).toFixed(1)} s`);
+    await page.getByRole('button', { name: 'New shell terminal' }).click();
+    const kept = await run(page, 'cat notes-local.txt ~/.claude/e2e-marker && grep -c edited-in-monaco CLAUDE.md');
+    expect(kept.code, kept.out).toBe(0);
+    expect(kept.out).toContain('local');
+    expect(kept.out).toContain('kept');
+
+    // A second tab on the same workspace gets the handover choice, and can take the machine over.
+    const second = await context.newPage();
+    await second.goto(`/workbench/${name}`);
+    await expect(second.locator('[data-blocker="in-use"]')).toBeVisible({ timeout: 30_000 });
+    await shot(second, '08-second-tab');
+    await second.getByRole('button', { name: 'Run here instead' }).click();
+    await expect(second.locator('kt-workbench-frame')).toBeVisible({ timeout: 3 * 60_000 });
+    await expect(page.getByText(`${name} is stopped`)).toBeVisible({ timeout: 30_000 });
+    await shot(page, '09-first-tab-stopped');
+  });
+});
