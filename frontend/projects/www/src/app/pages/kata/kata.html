@@ -29,6 +29,8 @@
         }
         @if (signedIn() && !k.draft && latest() && selected() !== 'main') {
           <button ktAction tone="ember" icon="attempt" type="button" [busy]="starting()" (click)="start()">Start attempt</button>
+          <!-- workbench-katas-and-questions Decision 2: the same kata in the browser's machine, started by the agent. -->
+          <kt-open-in-browser [kata]="k.owner + '/' + k.name" />
         }
       </div>
     }

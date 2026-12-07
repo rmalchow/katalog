@@ -42,6 +42,6 @@ describe('browser setup dialog', () => {
     expect(device.persist).toHaveBeenCalled();
     expect(device.setConsent).toHaveBeenCalledWith('u1', expect.objectContaining({ persisted: true }));
     (document.querySelector('[data-testid="launch-after-setup"]') as HTMLButtonElement).click();
-    expect(nav).toHaveBeenCalledWith(['/workbench', 'my-ws']);
+    expect(nav).toHaveBeenCalledWith(['/workbench', 'my-ws'], { queryParams: {} });
   });
 });

@@ -60,6 +60,10 @@ export class WorkspaceNewPage {
 
   readonly persona = input<string>();
   readonly agent = input<string>();
+  /** `?then=browser&start=<owner>/<kata>` (workbench-katas-and-questions Decision 2): after creating, browser setup. */
+  readonly then = input<string>();
+  readonly start = input<string>();
+  readonly attempt = input<string>();
 
   readonly personas = signal<Persona[]>([]);
   readonly agents = signal<Agent[]>([]);
@@ -96,7 +100,8 @@ export class WorkspaceNewPage {
         };
         this.form.patchValue({
           persona: pick(p.personas, this.persona()) ?? '',
-          agent: pick(a.agents, this.agent()) ?? '',
+          // For the browser, an agent with a browser build.
+          agent: pick(a.agents, this.agent() ?? (this.then() === 'browser' ? 'katalog/claude-code' : undefined)) ?? '',
         });
       },
       (e) => this.loadError.set(e),
@@ -119,7 +124,12 @@ export class WorkspaceNewPage {
     this.busy.set(true);
     try {
       const w = await this.api.post<Workspace>('/api/v1/workspaces', { name, persona, agent, objective: objective.trim() });
-      await this.router.navigate(['/', this.handle(), 'workspaces', w.id]);
+      if (this.then() === 'browser') {
+        const next: Record<string, string> = { where: 'browser', setup: '1' };
+        if (this.start()) next['start'] = this.start()!;
+        if (this.attempt()) next['attempt'] = this.attempt()!;
+        await this.router.navigate(['/', this.handle(), 'workspaces', w.id], { queryParams: next });
+      } else await this.router.navigate(['/', this.handle(), 'workspaces', w.id]);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'git_unavailable') this.gitUnavailable.set(true);
       else if (e instanceof ApiError && (e.code === 'invalid_repository' || e.code === 'repository_exists'))

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { Action, Confirm, Dialog, Icon, Notice, Session, Toasts, type Workspace } from '@katalog/shared';
 import { DeviceStore, type Leftover, type StorageState } from '../../../workbench/machine/device-store';
@@ -105,6 +105,8 @@ export class BrowserSetupDialog {
   private readonly session = inject(Session);
   private readonly router = inject(Router);
   readonly workspace = input.required<Workspace>();
+  /** Where the workbench goes after Launch: `start` or `attempt` (workbench-katas-and-questions Decision 2). */
+  readonly then = input<Record<string, string>>({});
   /** Consent was given and stored. */
   readonly stored = output<void>();
   readonly open = signal(false);
@@ -179,7 +181,7 @@ export class BrowserSetupDialog {
 
   protected launch(): void {
     this.open.set(false);
-    void this.router.navigate(['/workbench', this.workspace().name]);
+    void this.router.navigate(['/workbench', this.workspace().name], { queryParams: this.then() });
   }
 }
 
@@ -366,7 +368,7 @@ export class BrowserStorageCard {
       </div>
       <p class="muted small"><kt-icon name="lock" /> Your agent's login is stored in this browser only. Katalog's servers never receive it.</p>
       @if (consented()) { <kt-browser-storage-card [workspace]="workspace()" /> }
-      <kt-browser-setup-dialog #dialog [workspace]="workspace()" (stored)="version.set(version() + 1)" />
+      <kt-browser-setup-dialog #dialog [workspace]="workspace()" [then]="then()" (stored)="version.set(version() + 1)" />
     }
   `,
   styles: `
@@ -382,6 +384,15 @@ export class BrowserSetupPanel {
   private readonly session = inject(Session);
   private readonly machine = inject(MachineSession);
   readonly workspace = input.required<Workspace>();
+  /**
+   * `?setup=1` with `start` or `attempt` (from "Open in browser" without a workspace set up in this browser,
+   * Decision 2): the setup dialog opens by itself, or the workbench straight away when the browser is set up.
+   */
+  readonly autoSetup = input(false);
+  readonly then = input<Record<string, string>>({});
+  private readonly dialog = viewChild<BrowserSetupDialog>('dialog');
+  private readonly router = inject(Router);
+  private autoDone = false;
   protected readonly unsupported = signal(unsupportedReason());
   private readonly agent = computed(() => `${this.workspace().agent.owner}/${this.workspace().agent.name}`);
   protected readonly agentMissing = computed(() => !BROWSER_AGENTS[this.agent()]);
@@ -401,6 +412,17 @@ export class BrowserSetupPanel {
 
   constructor() {
     void fetchVmIndex().then((i) => this.index.set(i), () => undefined);
+    effect(() => {
+      const d = this.dialog();
+      if (!this.autoSetup() || this.autoDone || this.agentMissing() || this.unsupported()) return;
+      if (this.consented()) {
+        this.autoDone = true;
+        untracked(() => void this.router.navigate(['/workbench', this.workspace().name], { queryParams: this.then() }));
+      } else if (d) {
+        this.autoDone = true;
+        untracked(() => d.start());
+      }
+    });
   }
 }
 

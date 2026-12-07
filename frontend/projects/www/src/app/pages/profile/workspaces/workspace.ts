@@ -82,7 +82,7 @@ const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
             <!-- workbench-machine: "In your browser" beside "On your computer" (ux.html § 1). -->
             <kt-segmented class="where" label="Where" [options]="whereOptions" [value]="where()" (valueChange)="where.set($event ?? 'computer')" />
             @if (where() === 'browser') {
-              <kt-browser-setup-panel [workspace]="w" />
+              <kt-browser-setup-panel [workspace]="w" [autoSetup]="autoSetup" [then]="then" />
             } @else {
             @if (instance.instance()?.installScript; as script) {
               <p>Run this in a terminal on the computer you code on (Linux, macOS, or WSL on Windows):</p>
@@ -234,6 +234,17 @@ export class WorkspacePage {
     { value: 'computer', label: 'On your computer' },
   ];
   private whereChosen = false;
+  /** ?setup=1&start=…|attempt=… (workbench-katas-and-questions Decision 2): straight into the browser setup. */
+  protected readonly autoSetup = new URLSearchParams(location.search).get('setup') === '1';
+  protected readonly then: Record<string, string> = (() => {
+    const p = new URLSearchParams(location.search);
+    const out: Record<string, string> = {};
+    for (const k of ['start', 'attempt']) {
+      const v = p.get(k);
+      if (v) out[k] = v;
+    }
+    return out;
+  })();
   readonly personas = signal<Persona[]>([]);
   readonly agents = signal<Agent[]>([]);
   readonly error = signal<unknown>(null);
