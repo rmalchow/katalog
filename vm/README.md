@@ -11,8 +11,8 @@ requests. The decisions behind them: `openspec/changes/workbench-images/design.m
 | `katalog-base-V.erofs` | `kwroot` (the distro) | unkernel's Alpine 3.24 image + bash, git, curl, ca-certificates, less, nano (vi is busybox's), make, ripgrep, libgcc/libstdc++, Claude Code, `katalog`, the helpers below | 240 MiB (422 MiB unpacked; Claude Code alone is 380 MiB) |
 | `katalog-go-V.erofs` | `kl-go` (a layer) | Go toolchain, gopls, a pre-warmed build cache | 125 MiB (321 MiB) |
 | `katalog-node-V.erofs` | `kl-node` (a layer) | Node.js (musl build), npm, npx, corepack | 71 MiB (158 MiB) |
-| `katalog-python-V.erofs` | `kl-python` (a layer) | Alpine's Python 3.14, pip, venv, pytest (with their bytecode), under `root/`, linked into `/usr` at boot | 33 MiB (64 MiB) |
-| `katalog-java-V.erofs` | `kl-java` (a layer) | Temurin JDK 25 (musl), Maven 3.9, a Maven repository with what a JUnit 5 kata's `mvn test`/`verify`/`clean`/`install` needs offline (cache `m2`, `/var/cache/katalog/m2`) | 127 MiB (279 MiB) |
+| `katalog-python-V.erofs` | `kl-python` (a layer) | Alpine's Python 3.14, pip, venv, pytest (with their bytecode), under `root/`, linked into `/usr` at boot; a prebuilt pip that `python3 -m venv` copies (`layers/python/ensurepip-prebuilt.py`) | 38 MiB (75 MiB) |
+| `katalog-java-V.erofs` | `kl-java` (a layer) | Temurin JDK 25 (musl), Maven 3.9, a Maven repository with what a JUnit 5 kata's `mvn test`/`verify`/`clean`/`install` needs offline (cache `m2`, `/var/cache/katalog/m2`); `mvn` runs Maven and the tests' JVM with C1 only (`layers/java/bin/mvn`) | 127 MiB (279 MiB) |
 
 What a session downloads is what it reads (unkernel fetches 256 KiB chunks on demand). Measured
 with `unkernel --stats` (compressed bytes read from the disks): boot to a shell 1.5 MiB,
@@ -52,6 +52,9 @@ browser is slower, by roughly the factor the spike measured):
 | `go version` / `gopls version` | 0.05 s / 0.39 s | same |
 | `go test ./...` on go-worker-pool, then `go vet ./...` twice | 2.0 s, 1.7 s, 0.8 s | 0.8 s, 0.8 s, 0.7 s |
 | `node --version` / `npm --version` | 0.22 s / 4.0 s | same |
+| `python3 -m pytest -q` (the python layer's sample) | 4.6 s | 4.0 s |
+| `python3 -m venv .venv` | 4.0 s (Alpine's own ensurepip: 49–52 s) | 4.1 s |
+| `mvn -B -q test` (the java layer's sample, offline) | about 50 s (JVM defaults: 107–137 s) | about 50 s |
 | `git`, `curl`, `katalog`, `nano` | < 0.1 s | same |
 | whole test, `docker run` to poweroff | 14 s | 12 s |
 
@@ -208,3 +211,33 @@ Paste code here if prompted
 - After signing in, claude.ai shows a code the learner pastes at the `>` prompt.
 - Claude Code queries the terminal at start (`ESC [ > 0 q`, device attributes, cursor position);
   xterm.js answers these.
+
+### Java and Python under emulation
+
+unkernel runs aarch64 code on an emulated CPU, so work that is cheap natively costs 10 to 50 times
+more. Two places mattered for katas:
+
+- `python3 -m venv .venv` (every Python kata's README) runs ensurepip, which runs pip from its
+  bundled wheel to install pip into the venv. pip's sources are compiled twice along the way:
+  once when imported from the zip, once when the installed copy is byte-compiled. That took 50 s.
+  The layer ships the same pip already installed and compiled (`ensurepip/_prebuilt/`, bytecode
+  in checked-hash mode, which holds no file times and so builds reproducibly). The patched
+  ensurepip copies it into the venv and writes the `pip`, `pip3` and `pip3.14` scripts the way
+  pip does. It falls back to Alpine's path for `--root`, `--user`, or a venv that already has pip.
+  Rejected: `PIP_NO_COMPILE`/`pip.conf` (ensurepip ignores pip's configuration on purpose, and it
+  removes only half of the cost).
+- Maven. Measured on the java layer's sample, two runs per setting:
+
+  | Setting | Time |
+  |---|---|
+  | JVM defaults | 107–137 s |
+  | C1 only for Maven's JVM | 70 s |
+  | C1 only for Maven's JVM and the tests' JVM (what the layer does) | 50–56 s |
+  | as above, plus an AppCDS archive of Maven | no change: Maven loads its classes through its own class loaders, which CDS does not archive |
+  | `-Xint` | 83 s |
+  | tests in Maven's JVM (`forkCount=0`) | about 40 s, rejected: it changes how tests run (no module path, Maven's system properties) |
+
+  Of the remaining 50 s, about 20 s is Maven starting a build at all (`mvn validate`); `mvn -v`
+  takes 4 s. The next lever would be a resident Maven (mvnd), which would change the Maven
+  version and memory use; not done.
+

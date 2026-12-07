@@ -68,17 +68,22 @@ echo "== python"
 cd /work/py || fail "no /work/py"
 must python3 -m pytest -q
 must pytest -q
-must python3 -m venv /tmp/venv
-must /tmp/venv/bin/python -m pip --version
+rm -rf .venv
+s=$(up)
+must python3 -m venv .venv
+awk -v a="$s" -v b="$(up)" 'BEGIN { exit !(b - a < 15) }' || fail "python3 -m venv took 15 s or more"
+must .venv/bin/python -m pip --version
+must .venv/bin/pip --version
+must .venv/bin/python -m pip list
 # The packages' own bytecode ships with them (python3-pyc, py3-pytest-pyc).
 ls /usr/lib/python3*/site-packages/_pytest/__pycache__/*.pyc >/dev/null 2>&1 || fail "no bytecode for pytest"
 
 echo "== java"
 cd /work/java || fail "no /work/java"
 # Offline (no network in the test): the layer's Maven repository must hold it all.
-s=$(up)
+# Twice: the first run reads the layer cold.
 must mvn -B -q test
-echo "    mvn test: $(awk -v a="$s" -v b="$(up)" 'BEGIN { printf "%.1f", b - a }') s"
+must mvn -B -q test
 
 echo "== persistence"
 case $phase in

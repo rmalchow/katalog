@@ -207,9 +207,32 @@ RUN set -eu; \
 	mkdir -p /layer/root; \
 	(cd /tree && tar --numeric-owner --no-recursion -cf - -T /new) | tar -C /layer/root --numeric-owner -xpf -; \
 	py=$(ls /layer/root/usr/lib | grep -x 'python3\.[0-9]*'); \
-	printf 'name=python\nversion=%s\npython=%s\n' "${VERSION}" "${py#python}" > /layer/.katalog-layer; \
-	# Directories as files: fixed times; the files keep theirs (see above).
-	find /layer -type d -exec touch -h -d "1970-01-01 00:00:00" {} +; touch -h -d "1970-01-01 00:00:00" /layer/.katalog-layer; \
+	printf 'name=python\nversion=%s\npython=%s\n' "${VERSION}" "${py#python}" > /layer/.katalog-layer
+# A fast `python3 -m venv`: ensurepip copies pip installed and compiled here instead of
+# running pip from its wheel (50 s under unkernel; ensurepip-prebuilt.py). The build
+# host's python3 is the same package version (same branch, checked), and bytecode does
+# not depend on the architecture. Bytecode in checked-hash mode: no file times in it.
+COPY vm/layers/python/ensurepip-prebuilt.py /ensurepip-prebuilt.py
+RUN set -eu; \
+	repo=https://dl-cdn.alpinelinux.org/alpine/${ALPINE_BRANCH}; \
+	apk add --no-cache -X "$repo/main" python3; \
+	ver() { awk '/^P:python3$/ { p = 1 } p && /^V:/ { print substr($0, 3); exit }' "$1/lib/apk/db/installed"; }; \
+	[ "$(ver /tree)" = "$(ver /)" ] || { echo "python3 here $(ver /), in the layer $(ver /tree)" >&2; exit 1; }; \
+	py=$(ls /layer/root/usr/lib | grep -x 'python3\.[0-9]*'); e=/layer/root/usr/lib/$py/ensurepip; \
+	python3 -m venv /kv; \
+	mkdir "$e/_prebuilt"; cp -a /kv/lib/$py/site-packages/pip /kv/lib/$py/site-packages/pip-*.dist-info "$e/_prebuilt/"; \
+	# Its scripts are written per venv (they name the venv's python).
+	sed -i '\|^\.\./\.\./\.\./bin/|d' "$e"/_prebuilt/pip-*.dist-info/RECORD; \
+	find "$e/_prebuilt" -name __pycache__ -prune -exec rm -rf {} +; \
+	find "$e/_prebuilt" -exec touch -h -d "1970-01-01 00:00:00" {} +; \
+	python3 -m compileall -q -j1 --invalidation-mode checked-hash -d "/usr/lib/$py/ensurepip/_prebuilt" "$e/_prebuilt"; \
+	python3 /ensurepip-prebuilt.py "$e/__init__.py"; \
+	rm -f "$e"/__pycache__/__init__.*.pyc; \
+	python3 -m compileall -q --invalidation-mode checked-hash -o 0 -o 1 -o 2 -d "/usr/lib/$py/ensurepip" "$e/__init__.py"; \
+	# Directories and links (apk gives them the install time): fixed times; the files
+	# keep theirs (see above).
+	find /layer \( -type d -o -type l \) -exec touch -h -d "1970-01-01 00:00:00" {} +; touch -h -d "1970-01-01 00:00:00" /layer/.katalog-layer "$e/__init__.py"; \
+	find "$e/_prebuilt" "$e/__pycache__" -exec touch -h -d "1970-01-01 00:00:00" {} +; \
 	tar -C /layer --numeric-owner --sort=name -cf /python.tar .
 
 # Java: Temurin's JDK for musl/aarch64 (with its own cacerts) and Maven. Maven's
@@ -232,12 +255,16 @@ RUN set -eu; \
 	curl -fsSL -o /mvn.tgz "https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz"; \
 	echo "${MAVEN_SHA512}  /mvn.tgz" | sha512sum -c -; \
 	tar -C /layer/maven --strip-components=1 -xzf /mvn.tgz; rm /mvn.tgz; \
-	sed -i 's|^</settings>|  <localRepository>/var/cache/katalog/m2</localRepository>\n&|' /layer/maven/conf/settings.xml; \
+	# The tests' JVM: C1 only, serial GC (see vm/layers/java/bin/mvn); a kata's own
+	# argLine in its surefire configuration still wins.
+	sed -i -e 's|^  </profiles>$|    <profile><id>katalog-workbench</id><properties><argLine>-XX:TieredStopAtLevel=1 -XX:CICompilerCount=1 -XX:+UseSerialGC -XX:-UsePerfData</argLine></properties></profile>\n&|' \
+		-e 's|^</settings>|  <localRepository>/var/cache/katalog/m2</localRepository>\n  <activeProfiles><activeProfile>katalog-workbench</activeProfile></activeProfiles>\n&|' /layer/maven/conf/settings.xml; \
+	grep -q '<id>katalog-workbench</id>' /layer/maven/conf/settings.xml; \
 	grep -q '<localRepository>/var/cache/katalog/m2</localRepository>' /layer/maven/conf/settings.xml; \
 	for b in /layer/jdk/bin/*; do ln -s "../jdk/bin/${b##*/}" "/layer/bin/${b##*/}"; done; \
-	ln -s ../maven/bin/mvn /layer/bin/mvn; \
 	printf 'name=java\nversion=%s\njdk=%s\nmaven=%s\n' "${VERSION}" "${JDK_VERSION}" "${MAVEN_VERSION}" > /layer/.katalog-layer; \
 	mkdir -p /layer/cache/m2; printf 'm2\n' > /layer/cache/LIST
+COPY vm/layers/java/bin/mvn /layer/bin/mvn
 
 # The Maven repository a kata's `mvn -B test` / `verify` needs (default plugins of
 # this Maven, JUnit 5, the plugin versions the katas pin): Java bytecode, so the
