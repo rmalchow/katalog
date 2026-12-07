@@ -23,15 +23,14 @@ import type {
 import { UNKERNEL_VERSION, loadUnkernel, machineCpus, unsupportedReason, type UnkernelModule } from './unkernel';
 import { chooseLayers, missingFor, needsOf, provides, rememberLayers, rememberedLayers, type ToolsNotice } from './layers';
 import { WorkMirror } from './work-mirror';
+import { BROWSER_AGENTS } from '../browser-agents';
+import { rememberLaunch } from '../launched';
 
 // The machine of this tab (design.md Decision 2): one root service, so in-app navigation never stops it. It owns the
 // unkernel instance, the /work MemoryFs and its OPFS mirror, the terminals, the boot steps, sync state and health.
 // Components read its signals; nothing else talks to unkernel.
 
-/** Agents with a browser build (workbench-images): the CLI harness and the program the agent terminal runs. */
-export const BROWSER_AGENTS: Record<string, { harness: string; command: string; title: string }> = {
-  'katalog/claude-code': { harness: 'claude-code', command: 'claude', title: 'Claude Code' },
-};
+export { BROWSER_AGENTS } from '../browser-agents';
 
 /** The image index at /vm/index.json (workbench-images design.md Decision 4). */
 export interface VmIndex {
@@ -244,7 +243,7 @@ export class MachineSession {
   }
 
   /** Boot the workspace in this tab; a no-op when it already runs (or starts) here. */
-  launch(workspaceName: string, opts: { takeOver?: boolean } = {}): Promise<void> {
+  launch(workspaceName: string, opts: { takeOver?: boolean; attempt?: string } = {}): Promise<void> {
     const cur = this.workspace();
     if (cur?.name === workspaceName && (this.state() === 'running' || this.state() === 'starting') && this.launching) return this.launching;
     if (cur?.name === workspaceName && this.state() === 'running') return Promise.resolve();
@@ -257,7 +256,7 @@ export class MachineSession {
     this.outdatedChoice?.(regenerate);
   }
 
-  private async boot(name: string, opts: { takeOver?: boolean }): Promise<void> {
+  private async boot(name: string, opts: { takeOver?: boolean; attempt?: string }): Promise<void> {
     if (this.vm) await this.stop();
     const gen = ++this.generation;
     const t0 = performance.now();
@@ -272,7 +271,8 @@ export class MachineSession {
     this.bootMs.set(null);
     this.pullRefused.clear();
     this.agentText = '';
-    this.steps.set((['download', 'kernel', 'workspace', 'agent'] as const).map((id) => ({ id, label: STEP_LABELS[id], state: 'pending' })));
+    const ids: BootStepId[] = opts.attempt ? ['download', 'kernel', 'workspace', 'attempt', 'agent'] : ['download', 'kernel', 'workspace', 'agent'];
+    this.steps.set(ids.map((id) => ({ id, label: id === 'attempt' ? `Get ${opts.attempt} from Katalog` : STEP_LABELS[id], state: 'pending' })));
 
     const me = this.session.me();
     if (!me) throw new WorkspaceNotFoundError(name);
@@ -281,7 +281,7 @@ export class MachineSession {
     const browserAgent = BROWSER_AGENTS[agent];
     const instance = this.instance.instance()?.urls.public ?? location.origin;
     const paths = layout(instance, me.handle);
-    this.workspace.set({ id: ws.id, owner: ws.owner, name: ws.name, agent, dir: paths.workspace(ws.name) });
+    this.workspace.set({ id: ws.id, owner: ws.owner, name: ws.name, agent, dir: paths.workspace(ws.name), objective: ws.objective ?? '' });
     if (browserAgent) this.setStepLabel('agent', `Start ${browserAgent.title}`);
 
     const unsupported = unsupportedReason() ?? (browserAgent ? null : `${ws.agent.title} cannot run in the browser yet.`);
@@ -403,12 +403,23 @@ export class MachineSession {
       await this.setUpWorkspace(ws, browserAgent);
       if (gen !== this.generation) return;
 
+      // Step 6b (workbench-katas-and-questions Decision 1): the attempt of ?attempt=, unless it is cloned already.
+      if (opts.attempt) {
+        this.step('attempt', { state: 'active' });
+        const sAttempt = performance.now();
+        const had = this.hasAttempt(opts.attempt);
+        if (!had) await this.resumeAttempt(opts.attempt);
+        this.step('attempt', { state: had ? 'cached' : 'done', seconds: (performance.now() - sAttempt) / 1000 });
+        if (gen !== this.generation) return;
+      }
+
       // Step 7: the agent.
       this.step('agent', { state: 'active' });
       const sAgent = performance.now();
       await this.spawnTerminal('agent', browserAgent.title, browserAgent.command, []);
       this.step('agent', { state: 'done', seconds: (performance.now() - sAgent) / 1000 });
       this.state.set('running');
+      rememberLaunch(me.id, ws);
       this.bootMs.set(performance.now() - t0);
       this.log(`ready in ${((performance.now() - t0) / 1000).toFixed(1)} s\n`);
       void this.device.persist().then((p) => this.persisted.set(p));
@@ -502,6 +513,24 @@ export class MachineSession {
     } finally {
       clearTimeout(slow);
     }
+  }
+
+  /** Whether the attempt is cloned in the machine's attempts folder. */
+  hasAttempt(name: string): boolean {
+    const ws = this.workspace();
+    if (!ws || !this.files) return false;
+    const dir = ws.dir.replace(/\/workspaces\/[^/]+$/, '/attempts').slice('/work'.length);
+    return this.files.exists(`${dir}/${name}/.git`);
+  }
+
+  /** `katalog resume <name>` in the workspace: clones the attempt into attempts/ or fast-forwards it. Throws with the CLI's words. */
+  async resumeAttempt(name: string): Promise<void> {
+    const ws = this.workspace();
+    this.log(`$ katalog resume ${name} --no-editor\n`);
+    const r = await this.exec('katalog', ['resume', name, '--no-editor'], { cwd: ws?.dir });
+    this.log(r.stdout + r.stderr);
+    if (r.exitCode !== 0) throw new Error(`katalog resume ${name} failed (exit ${r.exitCode}): ${(r.stderr || r.stdout).trim().split('\n').pop() ?? ''}`);
+    await this.refreshRepos();
   }
 
   // ---- stopping ----------------------------------------------------------------------------------------------

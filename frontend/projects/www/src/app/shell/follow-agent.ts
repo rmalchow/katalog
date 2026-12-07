@@ -2,6 +2,7 @@ import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationCancel, NavigationEnd, NavigationError, Router } from '@angular/router';
 import { Events, Session, Toasts, UnsavedInput, type NavigateEvent } from '@katalog/shared';
+import { MachinePresence, workbenchQuestionnaireLink } from './machine-presence';
 
 const STORAGE_KEY = 'katalog.follow';
 
@@ -55,6 +56,7 @@ export class FollowAgent {
   private readonly router = inject(Router);
   private readonly toasts = inject(Toasts);
   private readonly unsaved = inject(UnsavedInput);
+  private readonly presence = inject(MachinePresence);
   private readonly notice$ = signal<FollowNotice | null>(null);
   /** Set while the router runs a navigation the agent asked for. */
   private agentNav = false;
@@ -97,6 +99,14 @@ export class FollowAgent {
 
   private navigate(e: NavigateEvent): void {
     if (!this.following() || !followablePath(e.path)) return;
+    // workbench-katas-and-questions Decision 4: in a tab running a machine, a questionnaire opens as its workbench tab.
+    const ws = this.presence.workspace();
+    const qid = /^\/q\/([^/?#]+)/.exec(e.path)?.[1];
+    if (ws && qid) {
+      const w = workbenchQuestionnaireLink(ws, qid);
+      void this.router.navigate(w.path, { queryParams: w.query });
+      return;
+    }
     const target = this.router.parseUrl(e.path);
     if (this.router.serializeUrl(target) === this.router.url) return;
     if (this.unsaved.has()) {

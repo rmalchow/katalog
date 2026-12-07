@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { Icon, Theme } from '@katalog/shared';
 import { MachineSession } from '../machine/machine-session';
+import { QuestionnaireTab } from '../questions/questionnaire-tab';
+import { MarkdownTab } from './markdown-tab';
 import { WorkbenchUi } from '../workbench-ui';
 import * as monaco from './monaco';
 
@@ -28,20 +30,21 @@ function languageOf(path: string): string | undefined {
 
 @Component({
   selector: 'kt-editor-area',
-  imports: [Icon],
+  imports: [Icon, MarkdownTab, QuestionnaireTab],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="tabs" role="tablist" aria-label="Open files">
       @for (t of ui.tabs(); track t.path) {
-        <div class="tab" role="tab" [attr.aria-selected]="t.path === ui.active()" [class.active]="t.path === ui.active()"
-             [attr.data-path]="t.path" (click)="ui.active.set(t.path)" (keydown.enter)="ui.active.set(t.path)" tabindex="0" [title]="t.path">
+        <div class="tab" role="tab" [attr.aria-selected]="t.path === ui.active()" [class.active]="t.path === ui.active()" [class.questionnaire]="t.kind === 'questionnaire'"
+             [attr.data-path]="t.path" [attr.data-kind]="t.kind" (click)="ui.active.set(t.path)" (keydown.enter)="ui.active.set(t.path)" tabindex="0" [title]="t.path">
+          @if (t.kind === 'questionnaire') { <kt-icon name="question" class="kind" /> } @else if (t.kind === 'markdown') { <kt-icon name="file" class="kind" /> }
           <span class="name">{{ t.title }}</span>
           @if (t.dirty) { <span class="dot" aria-label="unsaved"></span> }
           <button type="button" class="x" [attr.aria-label]="'Close ' + t.title" (click)="close(t.path, $event)"><kt-icon name="close" /></button>
         </div>
       }
     </div>
-    @if (ui.activeTab(); as t) {
+    @if (fileTab(); as t) {
       <div class="bar">
         <span class="path kit-mono">{{ t.path }}</span>
         @if (t.changedInMachine) {
@@ -53,7 +56,15 @@ function languageOf(path: string): string | undefined {
         <label class="follow"><input type="checkbox" [checked]="ui.followEdits()" (change)="ui.setFollowEdits($any($event.target).checked)" /> Follow edits</label>
       </div>
     }
-    <div class="host" #host [class.hidden]="!ui.activeTab() || unreadable()"></div>
+    <div class="host" #host [class.hidden]="!fileTab() || unreadable()"></div>
+    @if (ui.activeTab(); as t) {
+      @if (t.kind === 'questionnaire') {
+        <!-- One instance per questionnaire: switching tabs saves the drafts of the one left. -->
+        @for (x of [t]; track x.path) { <kt-questionnaire-tab class="doc" [id]="x.ref!" /> }
+      } @else if (t.kind === 'markdown') {
+        <kt-markdown-tab class="doc" [path]="t.ref!" />
+      }
+    }
     @if (unreadable(); as why) {
       <div class="empty"><kt-icon name="file" /> {{ why }}</div>
     } @else if (!ui.activeTab()) {
@@ -71,6 +82,9 @@ function languageOf(path: string): string | undefined {
       font-size: var(--font-size-s); color: var(--color-text-muted); border-right: 1px solid var(--color-border); cursor: pointer; white-space: nowrap;
     }
     .tab.active { color: var(--color-text); background: var(--color-surface); box-shadow: inset 0 2px 0 var(--color-primary); }
+    .tab.questionnaire .kind { color: var(--color-ember); }
+    .tab.questionnaire.active { box-shadow: inset 0 2px 0 var(--color-ember); }
+    .doc { flex: 1; min-height: 0; overflow: auto; }
     .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--color-ember); }
     .x { min-height: 0; height: 1.5rem; width: 1.5rem; padding: 0; background: transparent; border: 0; color: inherit; }
     .x:hover { background: var(--color-surface-hover); }
@@ -93,6 +107,11 @@ export class EditorArea {
   private readonly now = signal(Date.now());
   /** Why the active file is not shown in the editor (binary, too large, gone), or null. */
   protected readonly unreadable = signal<string | null>(null);
+  /** The active tab when it is a file (Monaco), else null. */
+  protected readonly fileTab = computed(() => {
+    const t = this.ui.activeTab();
+    return t?.kind === 'file' ? t : null;
+  });
   protected readonly agentEdited = computed(() => {
     const t = this.ui.activeTab();
     return !!t?.guestEditAt && this.now() - t.guestEditAt < 60_000;
@@ -110,10 +129,10 @@ export class EditorArea {
         scrollBeyondLastLine: false,
         theme: this.theme.mode() === 'dark' ? 'vs-dark' : 'vs',
       });
-      this.show(untracked(this.ui.active));
+      this.show(untracked(this.fileTab)?.path ?? null);
     });
     effect(() => {
-      const path = this.ui.active();
+      const path = this.fileTab()?.path ?? null;
       if (this.editor) this.show(path);
     });
     effect(() => monaco.editor.setTheme(this.theme.mode() === 'dark' ? 'vs-dark' : 'vs'));
@@ -162,6 +181,7 @@ export class EditorArea {
     m = monaco.editor.createModel(text, languageOf(path), monaco.Uri.file(path));
     m.onDidChangeContent((e) => {
       if (e.isFlush) return;
+      if (!e.isUndoing && !e.isRedoing) this.ui.typed();
       this.ui.patch(path, { dirty: true });
       clearTimeout(saveTimers.get(path));
       saveTimers.set(path, setTimeout(() => this.save(path), SAVE_DELAY_MS));
@@ -174,6 +194,7 @@ export class EditorArea {
     if (!this.editor) return;
     if (!path) {
       this.editor.setModel(null);
+      this.unreadable.set(null);
       return;
     }
     this.editor.setModel(this.model(path));
@@ -221,6 +242,10 @@ export class EditorArea {
 
   protected close(path: string, e: Event): void {
     e.stopPropagation();
+    if (!path.startsWith('/')) {
+      this.ui.close(path); // a questionnaire or a rendered file
+      return;
+    }
     if (saveTimers.has(path)) this.save(path);
     models.get(path)?.dispose();
     models.delete(path);

@@ -2,6 +2,8 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } 
 import { Action, Icon, Toasts } from '@katalog/shared';
 import { MachineSession } from '../machine/machine-session';
 import type { MachineTerminal } from '../machine/types';
+import { WorkbenchUi } from '../workbench-ui';
+import { PromptStrip } from '../kata/prompt-strip';
 import { TerminalView } from './terminal-view';
 
 /**
@@ -10,7 +12,7 @@ import { TerminalView } from './terminal-view';
  */
 @Component({
   selector: 'kt-terminal-panel',
-  imports: [Action, Icon, TerminalView],
+  imports: [Action, Icon, TerminalView, PromptStrip],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="tabs" role="tablist" aria-label="Terminals">
@@ -45,6 +47,7 @@ import { TerminalView } from './terminal-view';
         }
       </div>
     }
+    @if (active()?.kind === 'agent') { <kt-prompt-strip /> }
     <div class="views">
       @for (t of machine.terminals(); track t.id) {
         <kt-terminal-view [terminal]="t" [active]="t.id === activeId()" [class.shown]="t.id === activeId()" (link)="openLink($event)" />
@@ -83,7 +86,9 @@ import { TerminalView } from './terminal-view';
 export class TerminalPanel {
   protected readonly machine = inject(MachineSession);
   private readonly toasts = inject(Toasts);
-  protected readonly activeId = signal<number | null>(null);
+  private readonly ui = inject(WorkbenchUi);
+  /** The terminal shown: WorkbenchUi's, so that a typed prompt can show and focus the agent terminal. */
+  protected readonly activeId = this.ui.terminalId;
   protected readonly active = computed(() => this.machine.terminals().find((t) => t.id === this.activeId()) ?? null);
   protected readonly dismissed = signal(false);
   /** The connect strip: waiting for the URL, URL detected, connected (until Got it), or hidden. */

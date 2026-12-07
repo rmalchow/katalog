@@ -5,20 +5,22 @@ import { MachineSession } from './machine/machine-session';
 import { WorkbenchNotices } from './notices';
 import { StatusBar } from './status-bar';
 import { TerminalPanel } from './terminal/terminal-panel';
+import { KataView } from './kata/kata-view';
+import { QuestionsView } from './questions/questions-view';
 import { FilesView } from './views/files-view';
 import { SyncView } from './views/sync-view';
-import { WorkbenchUi, type SideView } from './workbench-ui';
+import { WorkbenchUi, questionnaireIdOf, type SideView } from './workbench-ui';
 
 /** Share of the editor column the bottom panel takes in each preset. */
 const PRESET_PANEL: Record<'agent' | 'code', number> = { agent: 0.62, code: 0.3 };
 
 /**
- * The workbench frame (ux.html § 6): activity bar switching the side bar's views (Files, Sync; Kata and Questions come
- * with workbench-katas-and-questions), editor tabs, the bottom panel of terminals, the status bar, two splitters.
+ * The workbench frame (ux.html § 6): activity bar switching the side bar's views (Kata, Files, Questions, Sync), editor
+ * tabs, the bottom panel of terminals, the status bar, two splitters.
  */
 @Component({
   selector: 'kt-workbench-frame',
-  imports: [Action, Icon, EditorArea, FilesView, SyncView, TerminalPanel, StatusBar, WorkbenchNotices],
+  imports: [Action, Icon, EditorArea, KataView, FilesView, QuestionsView, SyncView, TerminalPanel, StatusBar, WorkbenchNotices],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <kt-workbench-notices />
@@ -36,12 +38,18 @@ const PRESET_PANEL: Record<'agent' | 'code', number> = { agent: 0.62, code: 0.3 
                   [attr.data-view]="v.id" (click)="ui.toggleView(v.id)">
             <kt-icon [name]="v.icon" />
             @if (v.id === 'sync' && unpushedCount()) { <span class="badge">{{ unpushedCount() }}</span> }
+            @if (v.id === 'questions' && ui.unanswered()) { <span class="badge" data-testid="questions-badge">{{ ui.unanswered() }}</span> }
           </button>
         }
       </nav>
       @if (ui.view(); as v) {
-        <aside class="sidebar" [attr.aria-label]="v === 'files' ? 'Files' : 'Sync'">
-          @if (v === 'files') { <kt-files-view /> } @else { <kt-sync-view /> }
+        <aside class="sidebar" [attr.aria-label]="labels[v]">
+          @switch (v) {
+            @case ('kata') { <kt-kata-view /> }
+            @case ('files') { <kt-files-view /> }
+            @case ('questions') { <kt-questions-view /> }
+            @default { <kt-sync-view /> }
+          }
         </aside>
         <div class="splitter v" role="separator" aria-orientation="vertical" aria-label="Resize the side bar" (pointerdown)="drag($event, 'side')"></div>
       }
@@ -80,10 +88,13 @@ export class WorkbenchFrame {
   protected readonly ui = inject(WorkbenchUi);
   private readonly main = viewChild.required<ElementRef<HTMLElement>>('main');
   private readonly column = viewChild.required<ElementRef<HTMLElement>>('column');
-  protected readonly views: { id: SideView; label: string; icon: 'file' | 'sync' }[] = [
+  protected readonly views: { id: SideView; label: string; icon: 'kata' | 'file' | 'question' | 'sync' }[] = [
+    { id: 'kata', label: 'Kata', icon: 'kata' },
     { id: 'files', label: 'Files', icon: 'file' },
+    { id: 'questions', label: 'Questions', icon: 'question' },
     { id: 'sync', label: 'Sync', icon: 'sync' },
   ];
+  protected readonly labels: Record<SideView, string> = { kata: 'Kata', files: 'Files', questions: 'Questions', sync: 'Sync' };
   protected readonly side = signal(280);
   protected readonly panel = signal(PRESET_PANEL[this.ui.preset()]);
   protected readonly unpushedCount = computed(() => this.machine.unpushed().length);
@@ -94,7 +105,8 @@ export class WorkbenchFrame {
     effect(() => this.panel.set(PRESET_PANEL[this.ui.preset()]));
     const sub = this.machine.openUrl.subscribe((url) => {
       // The agent's sign-in URL has its own control in the connect strip.
-      if (this.machine.agentSignIn().url !== url) this.offer.set(url);
+      // A questionnaire's address opens its tab instead (WorkbenchUi).
+      if (this.machine.agentSignIn().url !== url && !questionnaireIdOf(url, location.origin)) this.offer.set(url);
     });
     inject(DestroyRef).onDestroy(() => sub.unsubscribe());
   }

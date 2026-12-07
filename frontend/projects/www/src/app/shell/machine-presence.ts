@@ -8,4 +8,13 @@ import { Injectable, signal } from '@angular/core';
 @Injectable({ providedIn: 'root' })
 export class MachinePresence {
   readonly active = signal(false);
+  /** The name of the workspace whose machine runs in this tab, or null (set by WorkbenchUi). */
+  readonly workspace = signal<string | null>(null);
+  /** Questionnaires open as workbench tabs (workbench-katas-and-questions Decision 4). */
+  readonly questionnaireTabs = signal<string[]>([]);
+}
+
+/** Where a questionnaire opens in a tab that runs a machine: its tab in the workbench (Decision 4). */
+export function workbenchQuestionnaireLink(workspace: string, id: string): { path: string[]; query: Record<string, string> } {
+  return { path: ['/workbench', workspace], query: { q: id } };
 }

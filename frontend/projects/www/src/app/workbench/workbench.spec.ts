@@ -2,6 +2,8 @@
 import { computed, signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Subject } from 'rxjs';
 import { MachineSession } from './machine/machine-session';
 import type { Health, RepoState } from './machine/types';
@@ -26,6 +28,8 @@ function fakeMachine() {
     terminals: signal([]),
     agentTitle: computed(() => 'Claude Code'),
     fileChanges: new Subject(),
+    openUrl: new Subject<string>(),
+    running: computed(() => true),
     openSignIn: vi.fn(),
     restartWithTools: vi.fn(),
     commitAndPush: vi.fn().mockResolvedValue(undefined),
@@ -43,7 +47,7 @@ const repo = (over: Partial<RepoState>): RepoState => ({
 let m = fakeMachine();
 function setup<T>(c: Type<T>) {
   m = fakeMachine();
-  TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: MachineSession, useValue: m }] });
+  TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: MachineSession, useValue: m }] });
   const f = TestBed.createComponent(c);
   f.detectChanges();
   return f;

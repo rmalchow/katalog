@@ -1,9 +1,19 @@
-import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Subject } from 'rxjs';
+import { ApiClient, Events, type Questionnaire } from '@katalog/shared';
+import { MachinePresence } from '../shell/machine-presence';
 import { DeviceStore, type LayoutPreset } from './machine/device-store';
 import { MachineSession } from './machine/machine-session';
 
-/** An editor tab: a file of /work (MemoryFs path, starting with "/"). */
+/**
+ * What an editor tab shows: a file of /work in Monaco, a questionnaire's form (workbench-katas-and-questions
+ * Decision 3), or a Markdown file of /work rendered (the kata's learner instructions).
+ */
+export type TabKind = 'file' | 'questionnaire' | 'markdown';
+
+/** An editor tab. `path` is its key: the file's /work path, `q:<id>`, or `md:<path>`. */
 export interface EditorTab {
+  kind: TabKind;
   path: string;
   title: string;
   /** Edits not yet written to the machine (only this tab, ux.html "three places"). */
@@ -13,32 +23,77 @@ export interface EditorTab {
   /** When the guest last changed it (follow edits). */
   guestEditAt: number | null;
   savedAt: number | null;
+  /** questionnaire: its id; markdown: the file's /work path. */
+  ref?: string;
 }
 
-export type SideView = 'files' | 'sync';
+export type SideView = 'kata' | 'files' | 'questions' | 'sync';
 
 /** Paths the editor never follows: git's own files and dependency folders. */
 const IGNORED = /\/(\.git|node_modules|\.cache|vendor)(\/|$)/;
 
+/** A questionnaire comes to the front only when the learner has not typed for this long (Decision 4). */
+export const TYPING_QUIET_MS = 3000;
+/** How long a questionnaire that arrived while the learner typed may still come to the front. */
+const FRONT_WITHIN_MS = 120_000;
+
+/** Decision 4: whether a questionnaire that arrives now may take the front, given when the learner last typed. */
+export function mayTakeFront(now: number, lastTypedAt: number): boolean {
+  return now - lastTypedAt >= TYPING_QUIET_MS;
+}
+
+/** The /q/<id> path of a questionnaire on this instance, or null for any other URL. */
+export function questionnaireIdOf(url: string, origin: string): string | null {
+  try {
+    const u = new URL(url, origin);
+    if (u.origin !== new URL(origin).origin) return null;
+    return /^\/q\/([0-9a-f-]{36})\/?$/i.exec(u.pathname)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The workbench frame's state (open tabs, active view, layout), kept in the root injector so that it survives
- * navigating away from the workbench and back, as the machine does.
+ * navigating away from the workbench and back, as the machine does. It also receives questionnaires while a machine
+ * runs (Decision 4): each new one opens as a background tab and comes to the front once, when the learner is not
+ * typing.
  */
 @Injectable({ providedIn: 'root' })
 export class WorkbenchUi {
   private readonly machine = inject(MachineSession);
   private readonly device = inject(DeviceStore);
+  private readonly api = inject(ApiClient);
+  private readonly presence = inject(MachinePresence);
 
   readonly tabs = signal<EditorTab[]>([]);
   readonly active = signal<string | null>(null);
-  readonly view = signal<SideView | null>('files');
+  /** The side bar's view: the Kata view first, which offers a kata while none is open (ux.html § 5). */
+  readonly view = signal<SideView | null>('kata');
   readonly preset = signal<LayoutPreset>(this.device.layoutPreset());
   readonly followEdits = signal(this.device.followEdits());
   readonly activeTab = computed(() => this.tabs().find((t) => t.path === this.active()) ?? null);
+  /** The terminal shown in the bottom panel (MachineTerminal.id). */
+  readonly terminalId = signal<number | null>(null);
+  /** Bumped to focus the shown terminal again (a typed prompt). */
+  readonly terminalFocus = signal(0);
+  /** The workbench address's `q` and `step` (set by the page): the step of the questionnaire tab shown. */
+  readonly url = signal<{ q?: string; step?: string }>({});
+  /** The step each questionnaire tab was last on, for the tabs not in the address. */
+  private readonly steps = new Map<string, string>();
+  /** When the learner last typed in the editor or a terminal (Decision 4). */
+  private lastTypedAt = 0;
+  /** The user's open questionnaires and those of the current attempt (Questions view), refreshed on questionnaire.*. */
+  readonly questionnaires = signal<Questionnaire[]>([]);
+  /** The attempt the Kata and Questions views are about (its id), set by WorkbenchKata. */
+  readonly attemptId = signal<string | null>(null);
+  readonly unanswered = computed(() => this.questionnaires().filter((q) => q.status === 'open').length);
   /** The workspace whose tabs these are; another workspace starts with none. */
   private workspaceId: string | null = null;
   private burst: string[] = [];
   private burstTimer: ReturnType<typeof setTimeout> | null = null;
+  private frontTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly arrived = new Set<string>();
 
   constructor() {
     const sub = this.machine.fileChanges.subscribe((c) => {
@@ -47,7 +102,54 @@ export class WorkbenchUi {
       this.patch(path, { guestEditAt: Date.now() });
       if (this.followEdits() && (c.type === 'write' || c.type === 'create' || c.type === 'rename') && !IGNORED.test(path)) this.queueFollow(path);
     });
-    inject(DestroyRef).onDestroy(() => sub.unsubscribe());
+    // The guest's xdg-open of <public>/q/<id> (the CLI's fallback when no following tab showed it) opens the tab.
+    const open = this.machine.openUrl.subscribe((url) => {
+      const id = questionnaireIdOf(url, location.origin);
+      if (id) this.openQuestionnaire(id);
+    });
+    const destroy = inject(DestroyRef);
+    destroy.onDestroy(() => {
+      sub.unsubscribe();
+      open.unsubscribe();
+      if (this.frontTimer) clearInterval(this.frontTimer);
+    });
+
+    // Arrival (Decision 4): match collects the ids, refetch handles them (as QuestionnaireToasts does).
+    const created = new Set<string>();
+    const events = inject(Events);
+    events.on(
+      ['questionnaire.created'],
+      (e) => {
+        if (!e.questionnaire || !this.machine.running()) return false;
+        created.add(e.questionnaire);
+        return true;
+      },
+      async () => {
+        const ids = [...created];
+        created.clear();
+        await this.loadQuestionnaires();
+        for (const id of ids) this.arrive(id);
+      },
+    );
+    events.on(
+      ['questionnaire.answered', 'questionnaire.submitted', 'questionnaire.declined', 'questionnaire.cancelled', 'questionnaire.expired'],
+      () => this.machine.running(),
+      () => this.loadQuestionnaires(),
+    );
+    effect(() => {
+      this.attemptId();
+      if (this.machine.state() === 'running') untracked(() => void this.loadQuestionnaires());
+    });
+    // The shell's toasts and the follow mode ask the presence which questionnaire tabs are open.
+    effect(() => {
+      const ids = this.tabs().filter((t) => t.kind === 'questionnaire').map((t) => t.ref!);
+      untracked(() => this.presence.questionnaireTabs.set(ids));
+    });
+    effect(() => {
+      const ws = this.machine.workspace();
+      const on = this.machine.running();
+      untracked(() => this.presence.workspace.set(on ? (ws?.name ?? null) : null));
+    });
   }
 
   /** Forget the tabs when another workspace launches. */
@@ -56,14 +158,31 @@ export class WorkbenchUi {
     this.workspaceId = id;
     this.tabs.set([]);
     this.active.set(null);
+    this.steps.clear();
+    this.arrived.clear();
   }
 
   open(path: string, background = false): void {
-    if (!this.tabs().some((t) => t.path === path)) {
-      const tab: EditorTab = { path, title: path.slice(path.lastIndexOf('/') + 1), dirty: false, changedInMachine: false, guestEditAt: null, savedAt: null };
+    this.add({ kind: 'file', path, title: path.slice(path.lastIndexOf('/') + 1) }, background);
+  }
+
+  /** A questionnaire as a tab (its title follows once read). */
+  openQuestionnaire(id: string, background = false): void {
+    const known = this.questionnaires().find((q) => q.id === id);
+    this.add({ kind: 'questionnaire', path: `q:${id}`, ref: id, title: known?.title ?? 'Questions' }, background);
+  }
+
+  /** A Markdown file of /work, rendered. */
+  openMarkdown(path: string, title?: string): void {
+    this.add({ kind: 'markdown', path: `md:${path}`, ref: path, title: title ?? path.slice(path.lastIndexOf('/') + 1) }, false);
+  }
+
+  private add(t: Pick<EditorTab, 'kind' | 'path' | 'title' | 'ref'>, background: boolean): void {
+    if (!this.tabs().some((x) => x.path === t.path)) {
+      const tab: EditorTab = { dirty: false, changedInMachine: false, guestEditAt: null, savedAt: null, ...t };
       this.tabs.update((ts) => [...ts, tab]);
     }
-    if (!background || !this.active()) this.active.set(path);
+    if (!background || !this.active()) this.active.set(t.path);
   }
 
   close(path: string): void {
@@ -92,6 +211,73 @@ export class WorkbenchUi {
 
   toggleView(v: SideView): void {
     this.view.update((cur) => (cur === v ? null : v));
+  }
+
+  /** Enter pressed in a terminal (its id). */
+  readonly sent = new Subject<number>();
+
+  /** The learner typed in the editor or a terminal (`terminal`: its id, `data`: the keys). */
+  typed(terminal?: number, data?: string): void {
+    this.lastTypedAt = Date.now();
+    if (terminal !== undefined && data?.includes('\r')) this.sent.next(terminal);
+  }
+
+  /** Show a terminal and focus it. */
+  showTerminal(id: number): void {
+    this.terminalId.set(id);
+    this.terminalFocus.update((n) => n + 1);
+  }
+
+  /** The step a questionnaire tab shows: the address's while it is the one in the address, else its last one. */
+  stepOf(id: string): string | undefined {
+    const u = this.url();
+    return u.q === id ? u.step : this.steps.get(id);
+  }
+
+  rememberStep(id: string, step: string): void {
+    this.steps.set(id, step);
+  }
+
+  /** Decision 4: a background tab, and the front once while the learner is not typing. */
+  arrive(id: string): void {
+    if (this.arrived.has(id)) return;
+    this.arrived.add(id);
+    this.openQuestionnaire(id, true);
+    const since = Date.now();
+    const front = () => {
+      if (!this.tabs().some((t) => t.ref === id)) return true; // closed meanwhile
+      if (Date.now() - since > FRONT_WITHIN_MS) return true;
+      if (!mayTakeFront(Date.now(), this.lastTypedAt)) return false;
+      this.active.set(`q:${id}`);
+      return true;
+    };
+    if (front()) return;
+    if (this.frontTimer) clearInterval(this.frontTimer);
+    this.frontTimer = setInterval(() => {
+      if (front() && this.frontTimer) {
+        clearInterval(this.frontTimer);
+        this.frontTimer = null;
+      }
+    }, 500);
+  }
+
+  /** The user's open questionnaires plus every one of the current attempt (Questions view). */
+  async loadQuestionnaires(): Promise<void> {
+    try {
+      const attempt = this.attemptId();
+      const [open, ofAttempt] = await Promise.all([
+        this.api.get<{ items: Questionnaire[] }>('/api/v1/questionnaires', { status: 'open', limit: 100 }),
+        attempt ? this.api.get<{ items: Questionnaire[] }>('/api/v1/questionnaires', { attempt, limit: 100 }) : Promise.resolve({ items: [] }),
+      ]);
+      const byId = new Map<string, Questionnaire>();
+      for (const q of [...ofAttempt.items, ...open.items]) byId.set(q.id, q);
+      const list = [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      this.questionnaires.set(list);
+      // Tab titles follow the questionnaires' titles.
+      for (const q of list) this.patch(`q:${q.id}`, { title: q.title });
+    } catch {
+      // keep what is shown
+    }
   }
 
   /**

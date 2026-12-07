@@ -45,6 +45,8 @@ export interface MachineWorkspace {
   agent: string;
   /** Guest path of the workspace clone. */
   dir: string;
+  /** What the learner wants to achieve (the Kata view's picker searches for it); '' when unset. */
+  objective?: string;
 }
 
 /**

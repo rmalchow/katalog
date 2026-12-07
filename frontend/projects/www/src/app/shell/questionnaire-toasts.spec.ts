@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { Events, Toasts, type LiveEvent } from '@katalog/shared';
+import { MachinePresence } from './machine-presence';
 import { QuestionnaireToasts } from './questionnaire-toasts';
 
 type Sub = { types: readonly string[]; match: (e: LiveEvent) => boolean; refetch: () => unknown };
@@ -69,5 +70,22 @@ describe('QuestionnaireToasts', () => {
     const { emit, info } = setup();
     await emit([{ type: 'questionnaire.created', questionnaire: 'q1' }], { q1: null });
     expect(info).not.toHaveBeenCalled();
+  });
+
+  describe('in a tab running a workbench machine (workbench-katas-and-questions Decision 4)', () => {
+    it('Answer opens the questionnaire as a workbench tab', async () => {
+      const { emit, info } = setup('/katas');
+      TestBed.inject(MachinePresence).workspace.set('go-practice');
+      await emit([{ type: 'questionnaire.created', questionnaire: 'q1' }], { q1: q('q1', 4) });
+      const link = info.mock.calls[0][1]!.action!.link;
+      expect(TestBed.inject(Router).serializeUrl(link as never)).toBe('/workbench/go-practice?q=q1');
+    });
+
+    it('no toast while the workbench shows: the questionnaire arrives as its tab', async () => {
+      const { emit, info } = setup('/workbench/go-practice?attempt=go-worker-pool-1');
+      TestBed.inject(MachinePresence).workspace.set('go-practice');
+      await emit([{ type: 'questionnaire.created', questionnaire: 'q1' }], { q1: q('q1', 4) });
+      expect(info).not.toHaveBeenCalled();
+    });
   });
 });
