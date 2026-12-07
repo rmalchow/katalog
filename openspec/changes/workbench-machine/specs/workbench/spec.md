@@ -1,0 +1,111 @@
+## ADDED Requirements
+
+### Requirement: Cross-origin isolation
+Every document of the public app SHALL be served with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: credentialless`, in development and in production.
+
+#### Scenario: Isolated page
+- **WHEN** a browser that supports both headers loads `https://www.katalog.localhost/katas`
+- **THEN** `crossOriginIsolated` is true in the page
+
+#### Scenario: External image in Markdown
+- **WHEN** a kata's instructions show an image from another origin
+- **THEN** the image is displayed
+
+### Requirement: Browser setup on the workspace page
+The workspace page's set-up section SHALL offer the tabs "In your browser" and "On your computer", the first selected on a capable device that has not set up this workspace on a computer. "In your browser" SHALL launch the workspace at `/workbench/<workspace>` and, the first time in a browser, SHALL first run a setup dialog that checks the browser (WebAssembly JSPI, cores, memory, storage quota, relay reachable), asks consent to store data in the browser showing the download sizes from the image index and the notice that the agent's login is stored only in this browser, and requests persistent storage. On a device that cannot run the machine the tab SHALL show the reason and a disabled control, and SHALL select "On your computer". A workspace whose agent has no browser build SHALL be explained in the tab before launch. A card "This browser" SHALL list, for the signed-in user, the agent login, the local copy of the workspace with its unpushed state and the downloads, each with a control to forget it after confirmation when work is not on Katalog.
+
+#### Scenario: First launch
+- **WHEN** `bob` chooses "Set up in this browser" on `/bob/workspaces/<id>` of `go-practice` for the first time in this browser
+- **THEN** the dialog checks the browser, shows the sizes from `/vm/index.json`, and after consent opens `/workbench/go-practice`
+
+#### Scenario: Unsupported browser
+- **WHEN** a browser without WebAssembly JSPI opens the workspace page
+- **THEN** "On your computer" is selected and "In your browser" names the missing feature with a disabled launch control
+
+#### Scenario: Agent without browser build
+- **WHEN** `bob` opens a workspace generated for `katalog/codex`
+- **THEN** the browser tab says that Codex cannot run in the browser yet and offers no launch
+
+### Requirement: Workbench route
+`/workbench/<workspace>` SHALL be a signed-in page for the user's own workspace of that name; any other name SHALL show the not-found state. It SHALL show named boot steps (downloads with progress, start the machine, get the workspace from Katalog, start the agent) with the console behind a Details control, then the workbench frame: an activity bar switching the side bar's views, editor tabs, a bottom panel of terminals with the agent first, and a status bar. Only the user's own workspace SHALL ever be booted.
+
+#### Scenario: Launch
+- **WHEN** `bob` opens `/workbench/go-practice`
+- **THEN** the boot steps complete, the Files view shows `go-practice` with its `attempts` folder, and the agent terminal runs Claude Code in the workspace folder
+
+#### Scenario: Another user's workspace
+- **WHEN** `alice` opens `/workbench/go-practice` and has no workspace of that name
+- **THEN** she sees the not-found state and no machine starts
+
+### Requirement: Machine in the app shell
+A running machine SHALL belong to the tab, not to the workbench page: navigating within the app SHALL NOT stop it, a session pill in the top bar SHALL show its state on every page with Back to workbench and Stop, and launching the workspace that already runs SHALL NOT reboot it. A tab SHALL run at most one machine.
+
+#### Scenario: Browse and come back
+- **WHEN** `bob` navigates from his workbench to `/katas` and back with the session pill
+- **THEN** the agent terminal shows the same session without a reboot
+
+### Requirement: Machine environment
+The page SHALL boot the instance's VM images from `/vm/index.json`, refusing with an explanation an index built for another unkernel version, SHALL attach the distro, every layer and a data disk, SHALL mount `/work` from the page, SHALL connect the machine's network only through the instance's relay, and SHALL start every program with `KATALOG_INSTANCE` set to the instance's public URL, `KATALOG_BRIDGE=http://katalog.internal`, `KATALOG_BASE_DIR=/work` and `KATALOG_MCP_URL=http://katalog.internal/mcp`. It SHALL set up the workspace with the bridged CLI without starting the agent, fast-forward every repository under `/work` from Katalog, and start the workspace's agent in the workspace folder without a first message. It SHALL offer regenerating an outdated workspace before setting it up. The guest's `xdg-open` SHALL reach the page, which SHALL offer the URL to the learner instead of opening it by itself.
+
+#### Scenario: CLI through the bridge
+- **WHEN** `bob` runs `katalog whoami` in a shell terminal of his machine
+- **THEN** it shows `bob` with kind `bridged`
+
+#### Scenario: Agent sign-in link
+- **WHEN** Claude Code in the agent terminal asks to open its sign-in URL
+- **THEN** the page shows a control that opens that URL in a new browser tab, and the machine keeps running
+
+### Requirement: Device-local storage
+The page SHALL keep, per Katalog user, the agent's home `/home/user` on a data disk per agent and the contents of `/work` per workspace in the browser's origin-private storage, SHALL restore `/work` from it at launch, and SHALL write every change of `/work` to it within one second. The page SHALL NOT read the agent home's contents, and SHALL NOT send it or any agent credential anywhere. Another Katalog user in the same browser SHALL never get these stores. Forgetting the agent login SHALL delete its data disk; forgetting a local copy SHALL delete its mirror after confirmation when work is not on Katalog.
+
+#### Scenario: Reload keeps files
+- **WHEN** the agent wrote `pool.go` in `attempts/go-worker-pool-1` without committing and `bob` reloads the tab and launches again
+- **THEN** `pool.go` has the agent's content and the Sync view marks the attempt as not on Katalog
+
+#### Scenario: Agent login kept, not uploaded
+- **WHEN** `bob` signed Claude Code in, pushes his workspace and attempt, and launches again after a reload
+- **THEN** Claude Code is still signed in and no pushed repository contains a file of `~/.claude`
+
+#### Scenario: Other Katalog user
+- **WHEN** `alice` signs in to Katalog in the browser `bob` used and launches her workspace with Claude Code
+- **THEN** Claude Code asks her to sign in
+
+### Requirement: One machine per workspace
+A browser SHALL run at most one machine per Katalog user and workspace. A tab opening a workspace that runs in another tab SHALL offer switching to that tab or running here instead, which SHALL stop the other tab's machine after its files were stored.
+
+#### Scenario: Second tab
+- **WHEN** `bob` opens `/workbench/go-practice` in a second tab while the first runs it
+- **THEN** the second tab offers "Switch to it" and "Run here instead" and boots nothing
+
+### Requirement: Editor and files
+The workbench SHALL show the files under the workspace folder, its attempts folded in, in a Files view, and SHALL open files in Monaco editor tabs that save to the machine about one second after the last edit. A file the guest changes SHALL update its open tab unless the tab has unsaved edits, in which case the tab SHALL say that the file changed in the machine and keep the learner's text. With follow edits on, a file the agent changes SHALL open in a background tab.
+
+#### Scenario: Learner edits
+- **WHEN** `bob` edits `pool.go` in the editor and pauses
+- **THEN** about a second later `cat pool.go` in the machine shows his edit
+
+#### Scenario: Agent edits an open file
+- **WHEN** the agent rewrites `pool.go` while `bob` has it open without unsaved edits
+- **THEN** the tab shows the new content
+
+### Requirement: Sync state
+The workbench SHALL show for each repository in the machine whether its work is on Katalog, only in this browser (uncommitted or unpushed changes), or in conflict with Katalog, in a Sync view and summarised in the status bar, and SHALL offer Commit & push per repository, committing every change with the learner's message and pushing it. Leaving the page, stopping the machine or signing out while any repository is not on Katalog SHALL ask first, offering to push.
+
+#### Scenario: Unpushed commit
+- **WHEN** the agent committed in `go-worker-pool-1` without pushing
+- **THEN** the status bar says that `go-worker-pool-1` has 1 commit not on Katalog
+
+#### Scenario: Commit and push
+- **WHEN** `bob` uses Commit & push on `go-worker-pool-1` with a message
+- **THEN** the commit is on Katalog and the attempt shows as on Katalog
+
+### Requirement: Workbench health
+The workbench SHALL tell apart being offline, the relay being unreachable, Katalog being unreachable and the Katalog session having ended, each as a notice that keeps the machine running. When the session ended it SHALL offer signing in in a popup and SHALL then re-attach the machine's tunnel without restarting it; signing in as another user SHALL stop the machine after the leave check. A machine that stops by itself SHALL show that it stopped, what of the learner's work is kept in the browser, and Restart.
+
+#### Scenario: Session ended
+- **WHEN** `bob`'s Katalog session ends while his machine runs and he signs in again through the popup
+- **THEN** the machine keeps running and the next `katalog status` in it succeeds
+
+#### Scenario: Relay down
+- **WHEN** the relay cannot be reached while Katalog can
+- **THEN** the workbench says the machine's network is down and the status bar's relay indicator is off

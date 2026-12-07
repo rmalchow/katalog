@@ -92,7 +92,7 @@
 <main>
 <p class="back"><a href="../index.html">← Proposals in shaping</a></p>
 <h1>Kata in the browser</h1>
-<p class="status">Shaping · started 2026-12-05 · not split yet</p>
+<p class="status">Shaping · started 2026-12-05 · split 2026-12-07 into five changes: <a href="changes.html">changes.html</a> · learner journey: <a href="ux.html">ux.html</a></p>
 <div class="banner">
   Shaping proposal. It has no authority. Keep it brief: only <em>Proposed solution</em> may grow.
   Once the shape is clear, split it into OpenSpec changes, then move it to
@@ -496,28 +496,76 @@ and paste the code here:
     has to be built on the server) + a device-local disk for the agent's login and
     shell history, never uploaded.</li>
   <li><strong>Auth bridge:</strong> inside the guest, the CLI, git and the MCP server use
-    <code>http://katalog.internal</code>, answered by JavaScript in the page, which forwards to the api with the page's
-    own session and an allowlist of paths. No Katalog token enters the VM.</li>
+    <code>http://katalog.internal</code>, forwarded to the api with an allowlist of paths. No Katalog token
+    enters the VM. <em>Superseded by § 10: the bridge sits in the relay (as in the spike), not in the page, and
+    forwards with a bearer token, never with the session.</em></li>
   <li><strong>The agent</strong> runs in the VM under the learner's own subscription and talks to its vendor through the
     relay, TLS end to end.</li>
   <li><strong>Docker and k3s</strong> work in unkernel (Debian image, k3s on 2+ CPUs, Ready in about a minute
     according to the project); k3d is untested.</li>
 </ul>
 
+
+<h3>10 · Spike results and architecture decisions (2026-12-07)</h3>
+<p>Spike (2026-12-05, throwaway code outside the repo): boot 0.5 s cached; a <code>MemoryFs</code> mount at
+<code>/work</code>: guest→page change 13 ms, page→guest 0.6 s; <code>go vet</code> → Monaco markers ~2 s after save;
+cold <code>go vet</code> 264 s, warm <code>go test</code> 2–3 s; Claude Code "a bit slow but acceptable"; auth bridge
+behind the Wisp relay (relay resolves <code>katalog.internal</code> to itself, session from the WebSocket upgrade
+cookie, git token kept server-side): clone, push and POST worked with no token in the VM. unkernel's own fetch
+routes are GET/HEAD only, which is why the bridge left the page. MCP from the VM was not tried.</p>
+<table>
+  <tr><th>Decision</th><th>Why (rejected)</th></tr>
+  <tr><td>The machine runs a <strong>workspace</strong>, at <code>/workbench/&lt;workspace&gt;</code>
+    (<code>?attempt=</code>, <code>?start=</code>, <code>?q=</code>, <code>?step=</code>); attempts are cloned into
+    its <code>attempts/</code> as the CLI does. Adopted from <a href="ux.html">ux.html</a>.</td>
+    <td>Same AGENTS.md, persona and skills as locally; one boot serves many katas
+    (<code>/attempts/&lt;id&gt;/workbench</code>).</td></tr>
+  <tr><td><strong>Relay</strong> = new Go binary <code>backend/cmd/relay</code> at
+    <code>wss://www.&lt;domain&gt;/relay/wisp</code>: our own Wisp v1 server (the protocol unkernel's client speaks),
+    egress allowlist by host name, private addresses refused, per-user limits; <strong>bridge</strong> for
+    <code>katalog.internal:80</code> inside it.</td>
+    <td>Proven in the spike; Go proxies git's chunked push and long polls natively (bridge in the page: unkernel
+    routes are GET/HEAD only; wisp-js as a Node sidecar: a second runtime; hosted relay: no bridge, sees traffic).</td></tr>
+  <tr><td>The bridge forwards with a short-lived <strong>OAuth access token</strong> of a built-in client
+    <code>katalog-workbench</code>, minted from the session at tunnel open, held only in the relay.</td>
+    <td>Bearer tokens cannot answer questionnaires, mint tokens or approve devices (session-only endpoints), so the
+    agent in the VM cannot act as the learner's browser (forwarding the session cookie, as the spike did).</td></tr>
+  <tr><td>Guest CLI in <strong>bridged mode</strong> (<code>KATALOG_BRIDGE=http://katalog.internal</code>):
+    instance stays the public URL, requests go to the bridge without credentials, clones rewrite
+    <code>&lt;public&gt;/git/</code> to the bridge. Claude Code's <code>.mcp.json</code> takes
+    <code>${KATALOG_MCP_URL:-…}</code>.</td>
+    <td>Clones, layout and workspace files identical to a local setup.</td></tr>
+  <tr><td><strong>Persistence:</strong> <code>/work</code> is a <code>MemoryFs</code> mirrored to OPFS per
+    (Katalog user, workspace), so checkouts survive a reload; <code>/home/user</code> (agent login,
+    <code>~/.claude</code>) is an OPFS data disk per (Katalog user, agent), never read by the page, never uploaded.</td>
+    <td>Tab memory only loses a beginner's unpushed hour; an autosave branch is deferred.</td></tr>
+  <tr><td><strong>One image</strong> for the slice, <code>alpine-go</code> (git, Go with warmed build cache,
+    Claude Code, <code>katalog</code> linux-arm64), with <code>/vm/index.json</code> listing images and their sizes.</td>
+    <td>Toolchain layers and the manifest's machine block wait for a second toolchain.</td></tr>
+  <tr><td><strong>Cross-origin isolation</strong> on every www document: COOP <code>same-origin</code>, COEP
+    <code>credentialless</code>.</td>
+    <td>The machine lives in the app shell and survives in-app navigation, so every document must be isolated
+    (path-scoped headers); <code>require-corp</code> breaks external images in kata Markdown.</td></tr>
+  <tr><td>Claude Code only; the page types prompts, never sends them; questionnaires as editor tabs.</td>
+    <td>From the owner's settlements and ux.html.</td></tr>
+</table>
+<p><strong>Cut from the first slice</strong> (later proposals): toolchain layers and the manifest machine block,
+Codex and opencode in the browser, language servers and problem markers, Ports/Preview, snapshots and resume after
+reload, the autosave branch, egress hosts declared by agent definitions, trying a kata without an account.</p>
+
 <div class="open">
 <h2>Open</h2>
 <ul>
-  <li>Speed: is Claude Code (Node, so a JIT inside an emulated CPU inside wasm) responsive enough? A spike decides
-    whether any of this goes ahead.</li>
-  <li>Workbench address: <code>/attempts/&lt;id&gt;/workbench</code>, or a tab of the attempt page?</li>
-  <li>Language servers in the guest for Monaco: which toolchains, and is one fast enough on the emulated CPU?</li>
+  <li><s>Speed of Claude Code</s>: acceptable in the spike; the end-to-end check repeats it.</li>
+  <li><s>Workbench address</s>: <code>/workbench/&lt;workspace&gt;</code> (§ 10).</li>
+  <li>Deferred: language servers in the guest for Monaco: which toolchains, and is one fast enough on the emulated CPU?</li>
   <li>git and the toolchain on a 9p mount: fast enough, or does <code>.git</code> belong on the ext4 disk? (§ 6.)</li>
   <li>Questionnaire tabs keep the step in the workbench URL: a deviation from the questionnaire page's rule, to be
     written into the spec delta.</li>
-  <li>Snapshots: unkernel can snapshot a running machine; resume a session after a reload instead of rebooting?</li>
-  <li>Starting an attempt implicitly on Open in browser, or asking first?</li>
-  <li>Relay: our own Wisp service, or a hosted one; limits per session.</li>
-  <li>Try a kata without an account (no attempt, nothing pushed) on the landing page?</li>
+  <li>Deferred: snapshots: unkernel can snapshot a running machine; resume a session after a reload instead of rebooting?</li>
+  <li><s>Starting an attempt implicitly</s>: the page types "Start the kata …" for the agent; the learner sends it.</li>
+  <li><s>Relay</s>: our own (§ 10), limits in <code>workbench-relay</code>.</li>
+  <li>Deferred: try a kata without an account (no attempt, nothing pushed) on the landing page?</li>
 </ul>
 </div>
 </main>

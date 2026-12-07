@@ -1,0 +1,38 @@
+## ADDED Requirements
+
+### Requirement: Image build
+`vm/build.sh` SHALL build, from pinned inputs with checksums, one distro image labelled `kwroot` and one layer image per toolchain labelled `kl-<name>`, as erofs files named `katalog-<name>-<version>.erofs`, and an `index.json` of format 1 naming the build's version, the unkernel version it was built for, and per image its name, role (`distro` or `layer`), label, file, size, unpacked size and SHA-256, with exactly one distro. Building the same inputs SHALL give the same bytes. The distro SHALL contain `git`, `curl`, `bash`, a terminal editor, Claude Code and the `katalog` CLI built for linux/arm64 from the same source; the `go` layer SHALL contain the Go toolchain and `gopls`.
+
+#### Scenario: Index of a build
+- **WHEN** `vm/build.sh` finishes
+- **THEN** `vm/out/latest/index.json` lists `base` as `distro` and `go` as `layer`, and each file's SHA-256 matches its entry
+
+#### Scenario: Unkernel pin mismatch
+- **WHEN** `vm/pins.sh` names another unkernel version than `frontend/package.json`
+- **THEN** `vm/test.sh` fails naming both versions
+
+### Requirement: Guest contract
+Booted under unkernel with a data disk and a mount at `/work`, the images SHALL provide an account `user` with uid 1000 and passwordless `sudo`, SHALL mount each attached layer at `/opt/katalog/<name>` with its programs on `PATH`, SHALL treat `/work` and the directories below it as safe for git, and SHALL keep `/home/user` on the data disk as the only state that persists across boots; without a data disk `/home/user` SHALL live in memory. With the `go` layer attached, `go test ./...` of `examples/katas/go-worker-pool` SHALL finish within 30 seconds of a cold boot. `vm/test.sh` SHALL check this contract by booting the built images under unkernel.
+
+#### Scenario: Home persists, root does not
+- **WHEN** a boot writes `/home/user/.claude/x` and `/usr/local/bin/y` and the machine boots again with the same data disk
+- **THEN** `/home/user/.claude/x` exists and `/usr/local/bin/y` does not
+
+#### Scenario: Warm Go cache
+- **WHEN** the images boot with the `go` layer and run `go test ./...` in a copy of `examples/katas/go-worker-pool` under `/work`
+- **THEN** the tests pass within 30 seconds
+
+#### Scenario: Tools present
+- **WHEN** the images boot with every layer
+- **THEN** `git --version`, `claude --version`, `katalog version`, `go version` and `node --version` each exit 0 as `user`
+
+### Requirement: Image serving
+The instance SHALL serve the current build's `index.json` at `/vm/index.json` with `Cache-Control: no-cache`, and the files of the current and the previous build at `/vm/<file>` with Range support, an `ETag` and `Cache-Control: public, max-age=31536000, immutable`, on the site's own host. Other paths below `/vm/` SHALL be answered with 404.
+
+#### Scenario: Range request
+- **WHEN** the page requests bytes 0–1023 of `/vm/katalog-base-<version>.erofs`
+- **THEN** it receives status 206 with those 1024 bytes
+
+#### Scenario: Previous build still served
+- **WHEN** a new build is deployed while a tab reads the previous build's go layer
+- **THEN** the previous build's files are still answered with 200 or 206
