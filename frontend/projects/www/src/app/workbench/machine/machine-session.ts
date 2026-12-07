@@ -22,7 +22,7 @@ import type {
 } from './types';
 import { UNKERNEL_VERSION, loadUnkernel, machineCpus, unsupportedReason, type UnkernelModule } from './unkernel';
 import { chooseLayers, missingFor, needsOf, provides, rememberLayers, rememberedLayers, type ToolsNotice } from './layers';
-import { WorkMirror } from './work-mirror';
+import { WorkMirror, removeStaleGitLocks, type Restored } from './work-mirror';
 import { BROWSER_AGENTS } from '../browser-agents';
 import { rememberLaunch } from '../launched';
 
@@ -44,6 +44,15 @@ export function agentCommand(command: string): string {
   } catch {
     return command;
   }
+}
+
+/** A repository found damaged after a restore: put back to the state stored at `at`, or not (null). */
+export interface RepoRecovery {
+  name: string;
+  path: string;
+  at: number | null;
+  /** When the newest stored state was taken. */
+  newest: number;
 }
 
 /** The image index at /vm/index.json (workbench-images design.md Decision 4). */
@@ -226,6 +235,11 @@ export class MachineSession {
   /** The /work mirror cannot be written (storage full): ux.html "Storage full". */
   readonly storageFull = signal(false);
   /**
+   * Repositories this browser's copy of /work held damaged at launch (design.md "Crash-safe /work mirror"): put back
+   * to an earlier stored state (`at`, ms since the epoch), or left as they were when no earlier state was intact.
+   */
+  readonly recovered = signal<RepoRecovery[] | null>(null);
+  /**
    * Tools the workspace's katas need that this machine lacks: layers to restart with (`add`), or languages no image
    * provides (`unsupported`, the CLI on the learner's computer is the way). null when nothing is missing.
    */
@@ -343,6 +357,7 @@ export class MachineSession {
     this.warmed.set(false);
     this.agentLoggedIn.set(null);
     this.storageFull.set(false);
+    this.recovered.set(null);
     this.bootMs.set(null);
     this.pullRefused.clear();
     this.agentText = '';
@@ -393,9 +408,19 @@ export class MachineSession {
       this.files = mem;
       const mirror = new WorkMirror(await this.device.mirrorDir(me.id, ws.id), mem as unknown as ConstructorParameters<typeof WorkMirror>[1]);
       mirror.onError = (e) => this.storageFull.set((e as { name?: string }).name === 'QuotaExceededError');
+      const sRestore = performance.now();
       const restored = await mirror.load();
       this.mirror = mirror;
-      this.log(`restored ${restored} file(s) of /work from this browser\n`);
+      // No git runs yet: a lock file git left when the page went away would make every git command fail.
+      for (const p of removeStaleGitLocks(mem as unknown as ConstructorParameters<typeof WorkMirror>[1])) {
+        mirror.mark(p);
+        this.log(`removed stale ${p}\n`);
+      }
+      this.log(
+        `restored ${restored.files} file(s) of /work from this browser in ${Math.round(performance.now() - sRestore)} ms` +
+          (restored.gen ? ` (stored state ${restored.gen}${restored.skipped ? `; ${restored.skipped} newer incomplete one(s) skipped` : ''})` : '') +
+          '\n',
+      );
       void navigator.storage?.persisted?.().then((p) => this.persisted.set(p));
       mem.onChange((c) => {
         mirror.mark(c.path);
@@ -481,6 +506,7 @@ export class MachineSession {
       this.step('kernel', { state: 'done', seconds: (performance.now() - sKernel) / 1000 });
       this.startMemoryPoll();
       await this.ensureGitIdentity();
+      await this.checkRestoredRepos(mirror, restored);
 
       // Step 6: the workspace, through the bridged CLI.
       if (ws.outdated && !(await this.askOutdated(ws))) return;
@@ -573,6 +599,58 @@ export class MachineSession {
       email,
     ]);
     if (r.exitCode !== 0) this.log(`git identity: ${r.stderr}\n`);
+  }
+
+  /**
+   * After a restore, each repository must pass `git fsck --connectivity-only` and `git status`; a damaged one is put
+   * back to the newest earlier stored state that passes (design.md "Crash-safe /work mirror"). File contents were
+   * checked against their hashes during the restore, so the connectivity check (every object a ref reaches exists
+   * and parses) is what is left to check, and it is cheap.
+   */
+  private async checkRestoredRepos(mirror: WorkMirror, restored: Restored): Promise<void> {
+    try {
+      if (!restored.gen) return;
+      const s = performance.now();
+      const repos = await this.discoverRepos();
+      const out: RepoRecovery[] = [];
+      for (const repo of repos) {
+        if (await this.repoIntact(repo.path)) continue;
+        const rel = repo.path.slice('/work'.length);
+        const name = repo.path.split('/').pop() ?? repo.path;
+        this.log(`${repo.path}: damaged in this browser's copy; trying earlier stored states\n`);
+        let at: number | null = null;
+        for (const g of mirror.history(restored.gen)) {
+          if (!(await mirror.restoreFrom(rel, g.gen))) continue;
+          await this.forgetGuestCaches();
+          if (await this.repoIntact(repo.path)) {
+            at = g.time;
+            break;
+          }
+        }
+        if (at === null) {
+          // None worked: keep the newest state, which holds the most of the learner's files.
+          await mirror.restoreFrom(rel, restored.gen);
+          await this.forgetGuestCaches();
+        }
+        this.log(at === null ? `${repo.path}: no earlier state is intact\n` : `${repo.path}: restored as stored at ${new Date(at).toLocaleTimeString()}\n`);
+        out.push({ name, path: repo.path, at, newest: restored.time ?? Date.now() });
+      }
+      this.recovered.set(out.length ? out : null);
+      this.log(`checked ${repos.length} repositor${repos.length === 1 ? 'y' : 'ies'} in ${((performance.now() - s) / 1000).toFixed(2)} s\n`);
+    } finally {
+      mirror.releaseHistory();
+    }
+  }
+
+  private async repoIntact(path: string): Promise<boolean> {
+    const r = await this.exec('sh', ['-c', 'git -C "$1" fsck --connectivity-only --no-dangling --no-progress >/dev/null 2>&1 && git --no-optional-locks -C "$1" status --porcelain >/dev/null 2>&1', 'sh', path]);
+    return r.exitCode === 0;
+  }
+
+  /** The guest caches names and pages of /work for up to a second: drop them after the page rewrote a tree. */
+  private async forgetGuestCaches(): Promise<void> {
+    await new Promise((r) => setTimeout(r, 1100));
+    await this.vm?.exec('sh', ['-c', 'echo 3 > /proc/sys/vm/drop_caches'], { user: 'root' }).catch(() => undefined);
   }
 
   private async setUpWorkspace(ws: Workspace, agent: { harness: string }): Promise<void> {

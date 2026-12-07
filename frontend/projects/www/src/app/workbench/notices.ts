@@ -5,7 +5,7 @@ import { WorkbenchKata } from './kata/workbench-kata';
 import { needLabel, needsOf } from './machine/layers';
 import { MachineSession } from './machine/machine-session';
 
-type NoticeId = 'health' | 'agent-stopped' | 'narrow' | 'storage-full' | 'tools' | 'unsupported' | 'evictable';
+type NoticeId = 'health' | 'agent-stopped' | 'narrow' | 'storage-full' | 'recovered' | 'tools' | 'unsupported' | 'evictable';
 
 /**
  * The strips of ux.html § 8: states that stop nothing (offline, relay down, Katalog down or signed out, the agent
@@ -56,6 +56,20 @@ type NoticeId = 'health' | 'agent-stopped' | 'narrow' | 'storage-full' | 'tools'
     @if (shown('storage-full')) {
       <kt-notice tone="bad" icon="storage">
         This browser has no space left for Katalog. Changes on the machine can't be saved here. Push what you have, then free space.
+      </kt-notice>
+    }
+    @if (shown('recovered')) {
+      <kt-notice tone="warn" icon="storage" data-testid="notice-recovered">
+        @for (r of machine.recovered() ?? []; track r.path) {
+          @if (r.at !== null) {
+            This browser's copy of {{ r.name }} was damaged when the page closed while it was being saved. It was put back
+            to how it was at {{ time(r.at) }}{{ ago(r) }}; changes after that are lost.
+          } @else {
+            This browser's copy of {{ r.name }} is damaged and no earlier copy is intact. Push what you can, or remove
+            it and start it again from Katalog.
+          }
+        }
+        <button ktAction kind="text" icon="check" data-testid="dismiss-recovered" (click)="machine.recovered.set(null)">OK</button>
       </kt-notice>
     }
     @if (shown('tools')) {
@@ -123,6 +137,7 @@ export class WorkbenchNotices {
     if (!h.online || h.katalog !== 'up' || h.relay === 'down') out.push('health');
     if (this.machine.agentExit()) out.push('agent-stopped');
     if (this.machine.storageFull()) out.push('storage-full');
+    if (this.machine.recovered()?.length) out.push('recovered');
     if (this.narrow()) out.push('narrow');
     if (this.unsupported().length) out.push('unsupported');
     if (this.machine.tools()?.add.length) out.push('tools');
@@ -133,6 +148,15 @@ export class WorkbenchNotices {
   protected shown(id: NoticeId): boolean {
     const a = this.active();
     return a.includes(id) && (this.expanded() || a[0] === id);
+  }
+
+  protected time(at: number): string {
+    return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
+  protected ago(r: { at: number | null; newest: number }): string {
+    const s = Math.round((r.newest - (r.at ?? r.newest)) / 1000);
+    return s >= 1 ? ` (${s < 120 ? `${s} s` : `${Math.round(s / 60)} min`} before the newest copy)` : '';
   }
 
   protected readonly exitText = computed(() => {
