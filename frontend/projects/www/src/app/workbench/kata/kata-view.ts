@@ -248,7 +248,11 @@ export class KataView {
     const seq = ++this.searchSeq;
     this.searching.set(true);
     try {
-      const params: Record<string, string | number> = q ? { q, limit: 8 } : { sort: 'popular', limit: 8 };
+      // "katalog/go-worker-pool" searches that owner's katas for the name.
+      const ref = /^([a-z0-9-]+)\/([a-z0-9-]*)$/i.exec(q);
+      const params: Record<string, string | number> = ref
+        ? { owner: ref[1]!, ...(ref[2] ? { q: ref[2] } : {}), limit: 8 }
+        : q ? { q, limit: 8 } : { sort: 'popular', limit: 8 };
       const r = await this.api.get<SearchResponse>('/api/v1/search/katas', params);
       if (seq === this.searchSeq) this.results.set(r.results.map((x) => x.kata).filter((k) => !k.draft));
     } catch {

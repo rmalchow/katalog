@@ -15,6 +15,14 @@ const DARK = { background: '#0b0e12', foreground: '#d7dce4', cursor: '#7ea2ff', 
  * OSC 8 hyperlinks (Claude Code's sign-in URL, which wraps below 80 columns) and plain URLs go to `link`, never
  * opened by the terminal itself; OSC 52 ("c to copy") reaches the clipboard through the clipboard add-on.
  */
+/**
+ * What xterm answers by itself (cursor position and device reports, focus in/out, OSC and DCS replies): not the
+ * learner typing.
+ */
+export function isTerminalReply(d: string): boolean {
+  return /^(?:\x1b\[[0-9;?>]*[RcnIOt]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\)+$/.test(d);
+}
+
 @Component({
   selector: 'kt-terminal-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -69,7 +77,7 @@ export class TerminalView {
       xterm.onData((d) => {
         if (replaying) return;
         t.write(d);
-        this.ui.typed(t.id, d);
+        if (!isTerminalReply(d)) this.ui.typed(t.id, d);
       });
       xterm.onBinary((d) => !replaying && t.write(Uint8Array.from(d, (c) => c.charCodeAt(0))));
       xterm.onResize(({ cols, rows }) => t.resize(cols, rows));

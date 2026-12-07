@@ -13,6 +13,7 @@ import { AGENT_QUIET_MS, PROMPTS, WorkbenchKata, firstParagraph, learnerFile, wh
 import { MachineSession } from './machine/machine-session';
 import type { MachineTerminal, RepoState } from './machine/types';
 import { orderWorkspaces } from './open-in-browser';
+import { isTerminalReply } from './terminal/terminal-view';
 import { TYPING_QUIET_MS, WorkbenchUi, mayTakeFront, questionnaireIdOf } from './workbench-ui';
 
 const QID = '7f3c0000-0000-4000-8000-000000000001';
@@ -126,6 +127,25 @@ describe('arrival of a questionnaire (Decision 4)', () => {
     ui.active.set('/h/bob/workspaces/go-practice/main.go');
     vi.advanceTimersByTime(10_000);
     expect(ui.active()).toBe('/h/bob/workspaces/go-practice/main.go');
+  });
+
+  it("xterm's own replies are not typing; keys are", () => {
+    expect(isTerminalReply('\x1b[12;1R')).toBe(true);
+    expect(isTerminalReply('\x1b[I')).toBe(true);
+    expect(isTerminalReply('\x1b[?1;2c\x1b[O')).toBe(true);
+    expect(isTerminalReply('\x1b]11;rgb:ffff/ffff/ffff\x07')).toBe(true);
+    expect(isTerminalReply('a')).toBe(false);
+    expect(isTerminalReply('\r')).toBe(false);
+    expect(isTerminalReply('\x1b[A')).toBe(false); // arrow up
+  });
+
+  it('patching a tab with what it has keeps the tabs (an effect that patches must not wake itself)', () => {
+    const { ui } = setup();
+    ui.openQuestionnaire(QID);
+    ui.patch(`q:${QID}`, { title: 'Prediction' });
+    const before = ui.tabs();
+    ui.patch(`q:${QID}`, { title: 'Prediction' });
+    expect(ui.tabs()).toBe(before);
   });
 
   it('the same questionnaire arriving twice opens one tab', async () => {

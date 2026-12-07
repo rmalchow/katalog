@@ -28,6 +28,9 @@ function languageOf(path: string): string | undefined {
   return monaco.languages.getLanguages().find((l) => l.extensions?.includes(ext))?.id;
 }
 
+/** Set while the machine's version of a file is applied to its model. */
+let applyingGuest = false;
+
 @Component({
   selector: 'kt-editor-area',
   imports: [Icon, MarkdownTab, QuestionnaireTab],
@@ -181,7 +184,8 @@ export class EditorArea {
     m = monaco.editor.createModel(text, languageOf(path), monaco.Uri.file(path));
     m.onDidChangeContent((e) => {
       if (e.isFlush) return;
-      if (!e.isUndoing && !e.isRedoing) this.ui.typed();
+      // The machine's version applied (onGuestChange) is not the learner typing (Decision 4).
+      if (!e.isUndoing && !e.isRedoing && !applyingGuest) this.ui.typed();
       this.ui.patch(path, { dirty: true });
       clearTimeout(saveTimers.get(path));
       saveTimers.set(path, setTimeout(() => this.save(path), SAVE_DELAY_MS));
@@ -223,7 +227,12 @@ export class EditorArea {
     const text = new TextDecoder().decode(this.machine.files!.readFile(path));
     if (text === m.getValue()) return;
     // An edit operation, not setValue: the learner's undo stack and cursor survive the agent's change.
-    m.pushEditOperations([], [{ range: m.getFullModelRange(), text }], () => null);
+    applyingGuest = true;
+    try {
+      m.pushEditOperations([], [{ range: m.getFullModelRange(), text }], () => null);
+    } finally {
+      applyingGuest = false;
+    }
     clearTimeout(saveTimers.get(path)); // the content came from the machine: nothing to save
     saveTimers.delete(path);
     this.ui.patch(path, { dirty: false });

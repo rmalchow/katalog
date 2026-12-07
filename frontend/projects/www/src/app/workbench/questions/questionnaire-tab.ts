@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, untracked } from '@angular/core';
 import { Router } from '@angular/router';
 import { QuestionnaireBadge, QuestionnaireForm, QuestionnaireLine } from '../../pages/questionnaire/questionnaire-form';
 import { QuestionnaireState } from '../../pages/questionnaire/questionnaire-state';
@@ -60,7 +60,8 @@ export class QuestionnaireTab {
     });
     effect(() => {
       const q = this.s.q();
-      if (q) this.ui.patch(`q:${q.id}`, { title: q.title });
+      // untracked: patch reads the tabs it writes, which would make this effect run for ever (the page froze).
+      if (q) untracked(() => this.ui.patch(`q:${q.id}`, { title: q.title }));
     });
   }
 }

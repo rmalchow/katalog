@@ -92,7 +92,7 @@ export class WorkbenchUi {
   private workspaceId: string | null = null;
   private burst: string[] = [];
   private burstTimer: ReturnType<typeof setTimeout> | null = null;
-  private frontTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly frontTimers = new Set<ReturnType<typeof setInterval>>();
   private readonly arrived = new Set<string>();
 
   constructor() {
@@ -111,7 +111,7 @@ export class WorkbenchUi {
     destroy.onDestroy(() => {
       sub.unsubscribe();
       open.unsubscribe();
-      if (this.frontTimer) clearInterval(this.frontTimer);
+      for (const t of this.frontTimers) clearInterval(t);
     });
 
     // Arrival (Decision 4): match collects the ids, refetch handles them (as QuestionnaireToasts does).
@@ -195,7 +195,9 @@ export class WorkbenchUi {
   }
 
   patch(path: string, p: Partial<EditorTab>): void {
-    if (!this.tabs().some((t) => t.path === path)) return;
+    const tab = untracked(() => this.tabs()).find((t) => t.path === path);
+    // Nothing changes: no new tabs array (effects that patch must not wake what reads the tabs).
+    if (!tab || (Object.keys(p) as (keyof EditorTab)[]).every((k) => tab[k] === p[k])) return;
     this.tabs.update((ts) => ts.map((t) => (t.path === path ? { ...t, ...p } : t)));
   }
 
@@ -252,13 +254,14 @@ export class WorkbenchUi {
       return true;
     };
     if (front()) return;
-    if (this.frontTimer) clearInterval(this.frontTimer);
-    this.frontTimer = setInterval(() => {
-      if (front() && this.frontTimer) {
-        clearInterval(this.frontTimer);
-        this.frontTimer = null;
+    // One timer per questionnaire: a second arrival must not cancel the first one's way to the front.
+    const timer = setInterval(() => {
+      if (front()) {
+        clearInterval(timer);
+        this.frontTimers.delete(timer);
       }
     }, 500);
+    this.frontTimers.add(timer);
   }
 
   /** The user's open questionnaires plus every one of the current attempt (Questions view). */
