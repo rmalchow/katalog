@@ -141,7 +141,8 @@ every `fileChanges` event (guest or page) marks the path dirty; a writer flushes
 the `MemoryFs` before the kernel mounts it. Symbolic links and modes are kept in a small `.katalog-mirror.json`
 beside the tree. The page's own editor writes go to the `MemoryFs` and so to the mirror the same way.
 
-Bound: a crash loses at most the last 500 ms of writes. Rejected: an `Fs` implementation directly on OPFS (every
+Bound: a crash loses at most the last 500 ms of writes. (Superseded: see "Crash-safe `/work` mirror" under
+Implementation notes; the file-by-file writer could leave a `.git` half old, half new.) Rejected: an `Fs` implementation directly on OPFS (every
 guest file operation would be an async OPFS call: `git status` over a checkout is thousands of them); putting
 `/work` on the ext4 data disk (the page could no longer read files for Monaco without going through the guest).
 
@@ -279,6 +280,99 @@ because no python layer existed. Layers are now chosen in `workbench/machine/lay
   list (`make`) is not.
 
 Rejected: attaching a layer to a running machine. unkernel mounts disks at boot only.
+
+### Crash-safe `/work` mirror (replaces the file-by-file writer of Decision 5)
+
+**What went wrong.** Decision 5's writer copied each dirty path into `tree/…` one file at a time. A git commit
+touches several files that only make sense together: `git commit` in `attempts/go-worker-pool-1` writes the new
+objects (`.git/objects/ab/cdef…`), then `.git/index`, then moves `.git/refs/heads/main` to the new commit. The writer
+sorted paths by depth, so `refs/heads/main` (depth 4) could be stored before `objects/ab/cdef…` (depth 4, later in
+the alphabet) — and a reload in between left a branch pointing at a commit this browser never stored. The e2e found
+exactly that: part of a `.git` gone after a reload while `/work` was being written. Flushing on `visibilitychange`
+and `pagehide` narrows the window but cannot close it: a crashed or killed tab runs no handler at all.
+
+**What is built** (`machine/work-mirror.ts`). The mirror now stores *generations*. A generation is all of `/work` at
+one instant:
+
+```
+katalog/<userId>/work/<workspaceId>/
+  blobs/ab/ab12…(32 hex)   file contents, named by their SHA-256; a blob is never rewritten
+  gens/41.json             line 1: the manifest {gen, time, files: {path: [blob, size, mode]}, dirs, links}
+                           line 2: SHA-256 of line 1
+```
+
+A flush (300 ms after the first unstored change, never pushed further out; also on `visibilitychange` to hidden
+and `pagehide`) does three things in order:
+
+1. **Snapshot**, in one synchronous pass over the dirty paths: the guest's 9p requests are answered on the page's
+   thread, so nothing in the `MemoryFs` changes during the pass. Unchanged paths keep their entries from the
+   previous generation. The result is `/work` as it was at one instant — the same state a power cut at that instant
+   would leave on a real disk, which is the state git is written to survive (objects before the ref that names
+   them, `*.lock` + rename for refs and the index).
+2. **Blobs** the store lacks are written, each with `createWritable()`, which writes a swap file and swaps it in on
+   `close()`: a blob is complete or absent. Equal contents are one blob, so a git object renamed from `tmp_obj_*`
+   to its final name, or a 50 MB pack kept across generations, is written once.
+3. **The generation file**, last. Its existence with a matching checksum *is* the commit: OPFS has no
+   rename-over, so instead of swapping a manifest the newest valid `gens/<n>.json` wins.
+
+Restore reads generations newest first and takes the first whose checksum matches and whose blobs all exist with
+the right size and hash; newer broken ones are counted (`skipped`) and deleted. A crash at any point therefore
+restores either the new generation or the one before it, never a mix. Kept: the three newest generations plus up to
+three older ones at least a minute apart (`retained()`), so a fallback can reach a few minutes back; blobs no kept
+generation names are deleted after each commit (and leftovers of a cut-off write at the next load). The old
+`tree/` format is read once and removed after the first generation commits.
+
+**After the restore, before anything runs git** (`machine-session.ts`):
+
+- `repairInterruptedGit()` removes what an interrupted git leaves, exactly as after a real crash: `*.lock` files
+  (a stale `index.lock` makes every later `git add` fail), `tmp_obj_*`, `tmp_pack_*`, `incoming-*` quarantines, and a
+  pack without its `.idx` (or the reverse). The last case is not hypothetical: a snapshot taken while `git gc`
+  was between renaming `pack-X.pack` and `pack-X.idx` made `git fsck` fail in the e2e. Such a pack holds nothing
+  that is not also loose: git removes loose objects only after both files are in place.
+- Once the kernel is up, each repository (the workspace clone, every attempt) must pass
+  `git fsck --connectivity-only --no-dangling` and `git status`. File contents were already checked against their
+  hashes, so connectivity (every object a ref or the reflog reaches exists and parses) is what is left, and it is
+  cheap: 0.4–0.7 s for a kata-sized repository, 2.5 s next to a 50 MB checkout. A repository that fails is put
+  back, subtree only, to the newest older generation where it passes (`restoreFrom()`, then the guest's caches are
+  dropped so it sees the files the page rewrote). The learner gets a notice: "This browser's copy of
+  go-worker-pool-1 was damaged when the page closed while it was being saved. It was put back to how it was at
+  14:02:31 (40 s before the newest copy); changes after that are lost." If no generation passes, the newest is
+  kept and the notice says to push what can be pushed or start the attempt again.
+
+**git's own housekeeping runs in the foreground.** While testing the above, repositories broke in the machine
+*without any reload*: on `/work` and on the root file system alike, within a few hundred commits, whenever git's
+automatic `gc`/`maintenance` ran detached in the background while the next commits went on (missing blobs, invalid
+reflog entries, packs that "cannot be accessed"). With `gc.autoDetach=false` and `maintenance.autoDetach=false`, 8
+runs of 300 commits each, on 1 and on 4 CPUs, on `/work` and on the root file system, all passed `git fsck`. The page
+sets both in the machine's global git config with the git identity. Why the detached run breaks things here is not
+known (it is unkernel's business; a learner's computer does not show it); the setting removes the race.
+
+**Rejected: `/work` on an unkernel OPFS data disk.** unkernel's `OpfsDisk` (the disk `~/.claude` lives on) *is*
+crash-safe for a tab crash: every block write goes straight to a `FileSystemSyncAccessHandle` in guest order, the
+guest's `FLUSH` becomes `handle.flush()`, and ext4's journal does the rest — so a disk would have needed none of the
+above. It was still rejected: the page reads `/work` directly for Monaco, the Files view, the Kata view, the Sync
+view and arrival, and gets `onChange` for every guest change; on an ext4 disk all of that would go through `exec` in
+the guest plus an inotify bridge to the page, a rewrite of most of the workbench. It also needs a disk per workspace
+(attached only at boot, 4 GiB sparse each) beside the agent's disk, and ext4 without `fsync` loses the last ~5 s of
+writes anyway (its commit interval), which is more than the mirror's ~0.4 s. Rejected too: a write-ahead journal of
+changed files (replaying it needs the same "complete record" marker, and the base it applies to still has to be
+consistent, so it is generations with extra steps); copying the whole tree per generation (50 MB every few
+hundred ms).
+
+**Measured** (`e2e/tests/workbench-durability.spec.ts`, Playwright's Chromium, dev stack, 4 CPUs). A loop in the
+machine rewrites 12 files and commits, without pause; 21 rounds kill the page at a random moment (7 each:
+`page.reload()`, `page.close()`, a renderer crash through CDP `Page.crash`) and launch again:
+
+| What | Result |
+|---|---|
+| `git fsck --no-dangling` after each of 21 kills | passed 21 of 21; the restored HEAD was the last commit seen before the kill or later in every round |
+| Change to stored (first change → generation committed), next to a 50 MB checkout | 319–323 ms (300 ms of it is the debounce) |
+| Restore of `/work` (generations read, blobs hash-checked, `MemoryFs` filled) | 33–620 ms as the test repository grew to ~365 commits; 1.0 s with the 50 MB checkout beside it |
+| Repository check at launch (`fsck --connectivity-only`, `status`) | 0.4–1.3 s; 3.2 s with the 50 MB checkout |
+| Reload to a usable workbench | 4.4–6.7 s; 9.8 s with the 50 MB checkout |
+| Forced damage (HEAD's commit object deleted in the machine, then a reload) | put back to the previous generation, notice shown, `git fsck` passes |
+
+Blob reads on restore run 32 at a time: one at a time, the same restore took up to 3.3 s (4.4 s with 50 MB).
 
 ### Smaller decisions
 

@@ -64,11 +64,19 @@ The page SHALL boot the instance's VM images from `/vm/index.json`, refusing wit
 - **THEN** the page shows a control that opens that URL in a new browser tab, and the machine keeps running
 
 ### Requirement: Device-local storage
-The page SHALL keep, per Katalog user, the agent's home `/home/user` on a data disk per agent and the contents of `/work` per workspace in the browser's origin-private storage, SHALL restore `/work` from it at launch, and SHALL write every change of `/work` to it within one second. The page SHALL NOT read the agent home's contents, and SHALL NOT send it or any agent credential anywhere. Another Katalog user in the same browser SHALL never get these stores. Forgetting the agent login SHALL delete its data disk; forgetting a local copy SHALL delete its mirror after confirmation when work is not on Katalog.
+The page SHALL keep, per Katalog user, the agent's home `/home/user` on a data disk per agent and the contents of `/work` per workspace in the browser's origin-private storage, SHALL restore `/work` from it at launch, and SHALL write every change of `/work` to it within one second. Each write SHALL store `/work` as of one instant and SHALL replace the previous stored state only once complete, so that a reload, closed tab or crash at any moment restores a complete earlier state. After restoring, the page SHALL check every repository in `/work` before the machine uses it and SHALL put a damaged one back to the newest earlier stored state that passes, telling the learner which repository and from when. The page SHALL NOT read the agent home's contents, and SHALL NOT send it or any agent credential anywhere. Another Katalog user in the same browser SHALL never get these stores. Forgetting the agent login SHALL delete its data disk; forgetting a local copy SHALL delete its mirror after confirmation when work is not on Katalog.
 
 #### Scenario: Reload keeps files
 - **WHEN** the agent wrote `pool.go` in `attempts/go-worker-pool-1` without committing and `bob` reloads the tab and launches again
 - **THEN** `pool.go` has the agent's content and the Sync view marks the attempt as not on Katalog
+
+#### Scenario: Crash during a commit
+- **WHEN** the tab crashes while `git commit` runs in `attempts/go-worker-pool-1` and `bob` launches again
+- **THEN** `git fsck` passes in the attempt, and it holds either the new commit or the one before it
+
+#### Scenario: Damaged repository restored from an earlier state
+- **WHEN** the newest stored state of `attempts/go-worker-pool-1` fails the repository check at launch
+- **THEN** the attempt is put back to the newest earlier stored state that passes, and the workbench says so with that state's time
 
 #### Scenario: Agent login kept, not uploaded
 - **WHEN** `bob` signed Claude Code in, pushes his workspace and attempt, and launches again after a reload
