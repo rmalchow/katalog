@@ -87,7 +87,7 @@ func TestWorkspaceCreate(t *testing.T) {
 			t.Errorf("missing %s in %v", p, paths(c.Files))
 		}
 	}
-	if !strings.Contains(content(c.Files, ".mcp.json"), `"https://www.katalog.test/mcp"`) ||
+	if !strings.Contains(content(c.Files, ".mcp.json"), `"${KATALOG_MCP_URL:-https://www.katalog.test/mcp}"`) ||
 		!strings.Contains(content(c.Files, "AGENTS.md"), "## Your persona: Socratic questioner") {
 		t.Error("rendered content")
 	}
