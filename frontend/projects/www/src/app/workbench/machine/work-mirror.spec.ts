@@ -146,7 +146,9 @@ function crashAfter(root: MemDir, budget: number): MirrorDir {
 
 async function restore(dir: MirrorDir) {
   const fs = new FakeFs();
-  const r = await new WorkMirror(dir, fs).load();
+  const m = new WorkMirror(dir, fs);
+  const r = await m.load();
+  await m.flush(); // waits for the sweep that follows a load
   return { fs, r };
 }
 
@@ -277,6 +279,7 @@ describe('WorkMirror', () => {
     expect(text(fresh.readFile('/f'))).toBe('v1');
     // The broken generations are gone; the next flush numbers past them.
     expect(gens.children.has('3.json')).toBe(false);
+    expect(gens.children.has('2.json')).toBe(false);
     const again = new WorkMirror(dir, fresh, 0);
     await again.load();
     fresh.writeFile('/f', 'v4');

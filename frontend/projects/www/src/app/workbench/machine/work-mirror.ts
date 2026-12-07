@@ -84,6 +84,7 @@ const BLOB_NAME = /^[0-9a-f]{32}$/;
 const KEEP_NEWEST = 3;
 const KEEP_SPACED = 3;
 const SPACING_MS = 60_000;
+const READ_PARALLEL = 32;
 
 /** The OPFS directory of a workspace's mirror (created when missing). */
 export async function mirrorRoot(root: MirrorDir, userId: string, workspaceId: string, create = true): Promise<MirrorDir> {
@@ -245,7 +246,6 @@ export class WorkMirror {
     }
     found.sort((a, b) => b.gen - a.gen);
     this.nextGen = (found[0]?.gen ?? 0) + 1;
-    await this.listBlobs();
 
     let chosen: { m: Manifest; blobs: Map<string, Uint8Array> } | null = null;
     let skipped = 0;
@@ -271,14 +271,15 @@ export class WorkMirror {
         this.legacy = true;
         this.mark('/');
       }
-      await this.collect(broken);
+      this.sweep(broken);
       return { files, gen: 0, time: null, skipped };
     }
     const { m, blobs } = chosen;
     this.current = m;
     this.gens.set(m.gen, { time: m.time, blobs: new Set(Object.values(m.files).map((e) => e[0])) });
+    for (const h of blobs.keys()) this.stored.add(h);
     const files = this.apply(m, '/', blobs);
-    await this.collect(broken);
+    this.sweep(broken);
     return { files, gen: m.gen, time: m.time, skipped };
   }
 
@@ -468,6 +469,14 @@ export class WorkMirror {
     await this.collect([]);
   }
 
+  /** `collect()` after the restore, in the flush queue: the launch does not wait for it, and no flush overlaps it. */
+  private sweep(brokenGens: string[]): void {
+    const run = this.collect(brokenGens).catch(() => undefined);
+    this.running = run.finally(() => {
+      if (this.running === run) this.running = null;
+    });
+  }
+
   /** Delete broken generation files, and blobs no kept generation references (also leftovers of a crashed flush). */
   private async collect(brokenGens: string[]): Promise<void> {
     const gensDir = await this.child(GENS);
@@ -490,15 +499,6 @@ export class WorkMirror {
     }
   }
 
-  private async listBlobs(): Promise<void> {
-    const blobsDir = await this.child(BLOBS);
-    if (!blobsDir) return;
-    for await (const [, d] of blobsDir.entries()) {
-      if (d.kind !== 'directory') continue;
-      for await (const [name, f] of d.entries()) if (f.kind === 'file' && BLOB_NAME.test(name)) this.stored.add(name);
-    }
-  }
-
   private async readManifest(gensDir: MirrorDir, name: string): Promise<Manifest | null> {
     try {
       const f = await gensDir.getFileHandle(name);
@@ -510,21 +510,33 @@ export class WorkMirror {
 
   /** The blobs of `m`'s files under `prefix`, each checked against its hash; null when one is missing or wrong. */
   private async readBlobs(m: Manifest, prefix: string): Promise<Map<string, Uint8Array> | null> {
+    const want = new Map<string, number>();
+    for (const [p, [h, size]] of Object.entries(m.files)) if (under(p, prefix)) want.set(h, size);
     const out = new Map<string, Uint8Array>();
+    if (!want.size) return out;
     const blobsDir = await this.child(BLOBS);
-    for (const [p, [h, size]] of Object.entries(m.files)) {
-      if (!under(p, prefix) || out.has(h)) continue;
-      if (!blobsDir) return null;
-      try {
-        const f = await (await blobsDir.getDirectoryHandle(h.slice(0, 2))).getFileHandle(h);
-        const bytes = new Uint8Array(await (await f.getFile()).arrayBuffer());
-        if (bytes.length !== size || (await blobHash(bytes)) !== h) return null;
-        out.set(h, bytes);
-      } catch {
-        return null;
+    if (!blobsDir) return null;
+    // Many reads at once: one at a time, a checkout of a few thousand files spends seconds waiting on OPFS.
+    const subs = new Map<string, Promise<MirrorDir>>();
+    const queue = [...want];
+    let ok = true;
+    const worker = async () => {
+      while (ok && queue.length) {
+        const [h, size] = queue.pop()!;
+        try {
+          let sub = subs.get(h.slice(0, 2));
+          if (!sub) subs.set(h.slice(0, 2), (sub = blobsDir.getDirectoryHandle(h.slice(0, 2))));
+          const f = await (await sub).getFileHandle(h);
+          const bytes = new Uint8Array(await (await f.getFile()).arrayBuffer());
+          if (bytes.length !== size || (await blobHash(bytes)) !== h) ok = false;
+          else out.set(h, bytes);
+        } catch {
+          ok = false;
+        }
       }
-    }
-    return out;
+    };
+    await Promise.all(Array.from({ length: Math.min(READ_PARALLEL, want.size) }, worker));
+    return ok ? out : null;
   }
 
   /** The format before generations (one copy of the tree, written file by file). */

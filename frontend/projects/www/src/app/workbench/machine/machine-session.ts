@@ -598,7 +598,8 @@ export class MachineSession {
   /**
    * git refuses to commit without an author. On a learner's computer that is their own setting; in the machine the
    * page sets it once from the Katalog account (in the agent's home on the data disk), unless one is already set.
-   * Without an email on the account the address is <handle>@users.noreply.<host>, as forges do.
+   * Without an email on the account the address is <handle>@users.noreply.<host>, as forges do. Also: git's
+   * housekeeping runs in the foreground.
    */
   private async ensureGitIdentity(): Promise<void> {
     const me = this.session.me();
@@ -606,7 +607,11 @@ export class MachineSession {
     const email = me.email ?? `${me.handle}@users.noreply.${location.hostname.replace(/^www\./, '')}`;
     const r = await this.exec('sh', [
       '-c',
-      'git config --global user.name >/dev/null || git config --global user.name "$1"; git config --global user.email >/dev/null || git config --global user.email "$2"',
+      'git config --global user.name >/dev/null || git config --global user.name "$1"; git config --global user.email >/dev/null || git config --global user.email "$2"; ' +
+        // Housekeeping in the foreground (design.md "Crash-safe /work mirror"): git's automatic gc and maintenance
+        // detach by default, and a detached run racing the next commits broke repositories in this machine (on /work
+        // and on the root file system alike) within a few hundred commits. In the foreground none did.
+        'git config --global gc.autoDetach false; git config --global maintenance.autoDetach false',
       'sh',
       me.displayName || me.handle,
       email,

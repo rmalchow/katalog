@@ -5,7 +5,7 @@ import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Subject } from 'rxjs';
-import { MachineSession, codeFlowSignInUrl, isLocalCallbackSignIn } from './machine/machine-session';
+import { MachineSession, codeFlowSignInUrl, isLocalCallbackSignIn, type RepoRecovery } from './machine/machine-session';
 import { WorkbenchKata } from './kata/workbench-kata';
 import type { Health, RepoState } from './machine/types';
 import type { ToolsNotice } from './machine/layers';
@@ -21,6 +21,7 @@ function fakeMachine() {
     health: signal<Health>({ online: true, relay: 'up', katalog: 'up' }),
     persisted: signal<boolean | null>(true),
     storageFull: signal(false),
+    recovered: signal<RepoRecovery[] | null>(null),
     tools: signal<ToolsNotice | null>(null),
     repos,
     cpus: signal(4),
@@ -142,6 +143,23 @@ describe('workbench notices', () => {
     m.persisted.set(false);
     f.detectChanges();
     expect(text(f)).toContain('Your browser may delete');
+  });
+
+  it('a repository put back after a restore: which one, from when, and OK dismisses it', () => {
+    const f = setup(WorkbenchNotices);
+    const newest = new Date(2026, 11, 7, 14, 3, 11).getTime();
+    m.recovered.set([
+      { name: 'go-worker-pool-1', path: '/work/h/bob/attempts/go-worker-pool-1', at: newest - 40_000, newest },
+      { name: 'go-practice', path: '/work/h/bob/workspaces/go-practice', at: null, newest },
+    ]);
+    f.detectChanges();
+    const n = q(f, '[data-testid="notice-recovered"]');
+    expect(n?.textContent).toContain('go-worker-pool-1 was damaged');
+    expect(n?.textContent).toContain('(40 s before the newest copy)');
+    expect(n?.textContent).toContain('go-practice is damaged and no earlier copy is intact');
+    (q(f, '[data-testid="dismiss-recovered"]') as HTMLElement).click();
+    f.detectChanges();
+    expect(q(f, '[data-testid="notice-recovered"]')).toBeNull();
   });
 });
 
