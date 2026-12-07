@@ -22,7 +22,8 @@ type applicationView struct {
 }
 
 // ListApplications answers GET /api/v1/me/applications: the user's grants that still have an
-// unexpired refresh token, newest first.
+// unexpired refresh token, newest first. The workbench grant, which has access tokens only, is
+// listed while one of them is unexpired.
 func (s *Server) ListApplications(w http.ResponseWriter, r *http.Request) {
 	u, _ := identity.UserFrom(r.Context())
 	out := []applicationView{}
@@ -30,8 +31,8 @@ func (s *Server) ListApplications(w http.ResponseWriter, r *http.Request) {
 			g.scopes, g.resource, g.created_at, g.last_used_at
 		FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id
 		WHERE g.user_id = ? AND EXISTS (
-			SELECT 1 FROM oauth_tokens t WHERE t.grant_id = g.id AND t.kind = ? AND t.expires_at > ?)
-		ORDER BY g.created_at DESC`, u.ID, TokenRefresh, time.Now()).Scan(&out).Error
+			SELECT 1 FROM oauth_tokens t WHERE t.grant_id = g.id AND (t.kind = ? OR g.client_id = ?) AND t.expires_at > ?)
+		ORDER BY g.created_at DESC`, u.ID, TokenRefresh, workbenchClientRowID, time.Now()).Scan(&out).Error
 	if err != nil {
 		httpx.Internal(w, err)
 		return

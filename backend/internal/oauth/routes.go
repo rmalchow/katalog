@@ -39,6 +39,7 @@ func MountAPI(api *http.ServeMux, s *Server) {
 	user("DELETE /api/v1/me/tokens/{id}", s.DeleteToken)
 	user("GET /api/v1/me/applications", s.ListApplications)
 	user("DELETE /api/v1/me/applications/{id}", s.DeleteApplication)
+	user("POST /api/v1/me/workbench/token", sessionOnlyHandler(s.WorkbenchToken))
 	user("GET /api/v1/auth/device/{userCode}", sessionOnlyHandler(s.DeviceInfo))
 	user("POST /api/v1/auth/device/{userCode}/approve", sessionOnlyHandler(s.DeviceApprove))
 	user("POST /api/v1/auth/device/{userCode}/deny", sessionOnlyHandler(s.DeviceDeny))

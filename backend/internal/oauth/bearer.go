@@ -195,7 +195,7 @@ var sessionOnlyMux = func() *http.ServeMux {
 // ponytail: a prefix list plus method+path patterns; a later endpoint adds its entry here.
 func sessionOnly(method, p string) bool {
 	for _, pre := range []string{"/api/v1/me/tokens", "/api/v1/me/applications", "/api/v1/me/password",
-		"/api/v1/me/identities/", "/api/v1/admin/", "/api/v1/events"} {
+		"/api/v1/me/identities/", "/api/v1/me/workbench/", "/api/v1/admin/", "/api/v1/events"} {
 		if strings.HasPrefix(p, pre) {
 			return true
 		}
