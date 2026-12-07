@@ -1,0 +1,6 @@
+// The browser workbench's global CSS (workbench-machine design.md Decision 9): a style bundle that is not injected;
+// WorkbenchPage links /workbench.css when it opens, so other pages do not load it. Monaco's ESM modules import their
+// CSS from JavaScript, which the application builder emits but never links: the editor's full stylesheet comes from
+// here instead (min/ is the same build's CSS, codicons inlined).
+@use '@xterm/xterm/css/xterm';
+@use '../../../node_modules/monaco-editor/min/vs/editor/editor.main';

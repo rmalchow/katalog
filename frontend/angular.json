@@ -21,12 +21,19 @@
           "builder": "@angular/build:application",
           "options": {
             "browser": "projects/www/src/main.ts",
+            "loader": { ".ttf": "file" },
             "tsConfig": "projects/www/tsconfig.app.json",
             "inlineStyleLanguage": "scss",
             "assets": [
               {
                 "glob": "**/*",
                 "input": "projects/www/public"
+              },
+              {
+                "glob": "**/*",
+                "input": "node_modules/unkernel/dist",
+                "output": "unkernel/0.3.0-261202-b033dc7",
+                "ignore": ["**/*.d.mts", "cli.mjs", "node.mjs", "_chunks/node.mjs", "_chunks/cli-imports.mjs"]
               }
             ],
             "styles": [
@@ -34,7 +41,12 @@
               "@fontsource-variable/roboto-condensed/wght.css",
               "@fontsource-variable/roboto-condensed/wght-italic.css",
               "@fontsource-variable/jetbrains-mono/wght.css",
-              "projects/www/src/styles.scss"
+              "projects/www/src/styles.scss",
+              {
+                "input": "projects/www/src/workbench.scss",
+                "bundleName": "workbench",
+                "inject": false
+              }
             ]
           },
           "configurations": {

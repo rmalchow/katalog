@@ -417,6 +417,11 @@ services:
       # Lowest priority, so /api and /mcp win.
       - "traefik.http.routers.katalog-ui.priority=1"
       - "traefik.http.routers.katalog-ui.service=katalog-ui"
+      # workbench-machine design.md Decision 1: every document of the public app cross-origin isolated
+      # (several CPUs for the in-browser machine need SharedArrayBuffer).
+      - "traefik.http.routers.katalog-ui.middlewares=katalog-isolated"
+      - "traefik.http.middlewares.katalog-isolated.headers.customresponseheaders.Cross-Origin-Opener-Policy=same-origin"
+      - "traefik.http.middlewares.katalog-isolated.headers.customresponseheaders.Cross-Origin-Embedder-Policy=credentialless"
       - "traefik.http.services.katalog-ui.loadbalancer.server.port=4400"
 
   # The admin Angular app (project `admin` of the same workspace) at
