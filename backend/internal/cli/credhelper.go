@@ -36,6 +36,12 @@ func runGitCredential(c *ctx, args []string) error {
 			req[k] = v
 		}
 	}
+	if c.isBridged() { // the bridge adds the token; git must not wait for one from us
+		if pos[0] == "get" {
+			fmt.Fprintln(c.Stdout, "quit=1")
+		}
+		return nil
+	}
 	dir, err := configDir(c.Getenv)
 	if err != nil {
 		return err
@@ -101,6 +107,9 @@ func eraseCredential(c *ctx, dir, inst, password string) error {
 func runSetupGit(c *ctx, args []string) error {
 	fs := newFlags(c, "setup-git")
 	if _, err := parseArgs(fs, args); err != nil {
+		return err
+	}
+	if err := c.refuseBridged("configure for git"); err != nil {
 		return err
 	}
 	if err := c.gitPreflight(); err != nil {

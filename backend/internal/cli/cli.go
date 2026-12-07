@@ -105,6 +105,9 @@ type ctx struct {
 	gitChecked bool // gitPreflight ran; gitErr is its result
 	gitErr     error
 
+	bridge       string // KATALOG_BRIDGE, validated; "" outside bridged mode (bridged.go)
+	bridgeOrigin string // the instance's origin once a bridged session resolved it, for git's rewrite
+
 	in *bufio.Reader // Stdin for questions, created on the first one
 }
 
@@ -116,7 +119,7 @@ type ctx struct {
 // invalid_manifest, exists, wrong_account, dir_exists, device_unsupported, not_in_workspace,
 // not_in_kata, not_confirmed, no_submission, no_platform_review, no_cli_build, release_unsigned,
 // signature_invalid, manifest_invalid, downgrade_refused, download_mismatch, not_writable,
-// update_unsupported, no_answer, no_persona, harness_missing, harness_failed, invalid_file (1).
+// update_unsupported, no_answer, no_persona, harness_missing, harness_failed, invalid_file, bridged (1).
 type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -164,7 +167,7 @@ type instanceInfo struct {
 
 // fetchInstanceInfo reads GET /api/v1/instance anonymously, giving up after 3 s.
 func fetchInstanceInfo(c *ctx, inst string) (*instanceInfo, error) {
-	a := newAPIClient(inst, nil)
+	a := newAPIClient(c.apiBase(inst), nil)
 	a.http.Timeout = 3 * time.Second
 	var info instanceInfo
 	if err := a.do(c.Ctx, "GET", "/api/v1/instance", nil, nil, &info); err != nil {
@@ -222,9 +225,11 @@ func runVersion(c *ctx, args []string) error {
 	if err != nil {
 		return err
 	}
-	creds, err := loadCredentials(dir, c.warn)
-	if err != nil {
-		return err
+	creds := &credentials{}
+	if !c.isBridged() {
+		if creds, err = loadCredentials(dir, c.warn); err != nil {
+			return err
+		}
 	}
 	if inst, err = c.instance(creds.Current); err != nil {
 		var e *Error
@@ -326,6 +331,11 @@ func (c *ctx) dispatch(args []string) error {
 		c.name = ""
 		return usageErr("unknown command %q", name)
 	}
+	bridge, err := bridgeEnv(c.Getenv)
+	if err != nil {
+		return err
+	}
+	c.bridge = bridge
 	return cmd.run(c, rest)
 }
 
@@ -420,7 +430,7 @@ func (c *ctx) printUsage(w io.Writer, prefix string) {
 // cannot be resolved; for help texts only, so it never fails and never warns.
 func (c *ctx) knownInstance() string {
 	current := ""
-	if dir, err := configDir(c.Getenv); err == nil {
+	if dir, err := configDir(c.Getenv); err == nil && !c.isBridged() {
 		if creds, err := loadCredentials(dir, nil); err == nil {
 			current = creds.Current
 		}

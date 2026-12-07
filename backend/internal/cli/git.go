@@ -34,7 +34,7 @@ func (c *ctx) gitTo(stdout io.Writer, dir string, args ...string) error {
 	if err := c.gitPreflight(); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(c.Ctx, "git", args...)
+	cmd := exec.CommandContext(c.Ctx, "git", append(c.rewriteArgs(), args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0") // fail instead of asking for a password nobody can type
 	cmd.Stdout, cmd.Stderr = stdout, c.Stderr
@@ -126,19 +126,58 @@ func helperArgs(origin string) []string {
 	return []string{"-c", key, "-c", key + helperValue}
 }
 
-// cloneRepo clones url into dir with the helper configuration written before the fetch.
+// cloneRepo clones url into dir with the clone's configuration written before the fetch: the
+// helper lines, or in bridged mode the bridge rewrite (which gitTo also puts in front of the clone).
 func (c *ctx) cloneRepo(origin, url, dir string) error {
 	args := append([]string{"clone"}, helperArgs(origin)...)
+	if c.isBridged() {
+		args = []string{"clone", "-c", c.rewriteKey() + "=" + rewriteValue(origin)}
+	}
 	return c.gitStream("", append(args, url, dir)...)
 }
 
-// configureHelper (re)applies the helper lines in the repository at dir.
-func (c *ctx) configureHelper(dir, origin string) error {
+// configureClone (re)applies the clone's configuration in the repository at dir, one way only:
+// the helper lines and no bridge rewrite of origin, or in bridged mode the bridge rewrite and no
+// helper lines for origin (workbench-bridged-cli design.md Decision 3).
+func (c *ctx) configureClone(dir, origin string) error {
 	key := "credential." + origin + ".helper"
+	if c.isBridged() {
+		if err := c.unsetAll(dir, key); err != nil {
+			return err
+		}
+		return c.gitStream(dir, "config", "--replace-all", c.rewriteKey(), rewriteValue(origin))
+	}
+	if err := c.dropRewrites(dir, origin); err != nil {
+		return err
+	}
 	if err := c.gitStream(dir, "config", "--replace-all", key, ""); err != nil {
 		return err
 	}
 	return c.gitStream(dir, "config", "--add", key, helperValue)
+}
+
+// unsetAll removes every value of key from dir's own configuration; a missing key is fine.
+func (c *ctx) unsetAll(dir, key string) error {
+	if out, _ := c.quietGit(dir, "config", "--local", "--get-all", key); out == "" {
+		return nil
+	}
+	return c.gitStream(dir, "config", "--local", "--unset-all", key)
+}
+
+// dropRewrites removes the insteadOf entries of dir's own configuration that rewrite origin's
+// /git/ URLs (left by a bridged CLI, e.g. in a clone copied out of the workbench).
+func (c *ctx) dropRewrites(dir, origin string) error {
+	out, _ := c.quietGit(dir, "config", "--local", "--get-regexp", `^url\..*\.insteadof$`)
+	for _, line := range strings.Split(out, "\n") {
+		key, val, ok := strings.Cut(line, " ")
+		if !ok || val != rewriteValue(origin) {
+			continue
+		}
+		if err := c.gitStream(dir, "config", "--local", "--unset-all", key, "^"+regexp.QuoteMeta(val)+"$"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // originOf is scheme://host[:port] of an instance URL.

@@ -43,6 +43,9 @@ func runLogin(c *ctx, args []string) error {
 	if len(pos) > 0 {
 		return usageErr("login takes no arguments; the token is read from stdin with --with-token")
 	}
+	if err := c.refuseBridged("log in to"); err != nil {
+		return err
+	}
 	dir, err := configDir(c.Getenv)
 	if err != nil {
 		return err
@@ -167,6 +170,9 @@ func runLogout(c *ctx, args []string) error {
 	if len(pos) > 0 {
 		return usageErr("logout takes no arguments")
 	}
+	if err := c.refuseBridged("log out of"); err != nil {
+		return err
+	}
 	dir, err := configDir(c.Getenv)
 	if err != nil {
 		return err
@@ -256,6 +262,14 @@ func runWhoami(c *ctx, args []string) error {
 	if err := s.do(c.Ctx, http.MethodGet, "/api/v1/me", nil, nil, &me); err != nil {
 		return err
 	}
+	if s.entry.Kind == "bridged" { // the token lives in the bridge; there is nothing more to show
+		if c.json {
+			return c.printJSON(map[string]any{"instance": s.instance, "user": me, "token": map[string]string{"kind": "bridged"}})
+		}
+		fmt.Fprintf(c.Stdout, "%s on %s\n", whoName(me.Handle, me.DisplayName), s.instance)
+		fmt.Fprintln(c.Stdout, "token: bridged (through your browser session)")
+		return nil
+	}
 	var raw json.RawMessage
 	if err := s.do(c.Ctx, http.MethodGet, "/api/v1/auth/token", nil, nil, &raw); err != nil {
 		return err
@@ -267,15 +281,19 @@ func runWhoami(c *ctx, args []string) error {
 	if err := json.Unmarshal(raw, &info); err != nil {
 		return unreachableErr("GET /api/v1/auth/token: unexpected answer: %s", err.Error())
 	}
-	who := me.Handle
-	if me.DisplayName != "" {
-		who += " (" + me.DisplayName + ")"
-	}
-	fmt.Fprintf(c.Stdout, "%s on %s\n", who, s.instance)
+	fmt.Fprintf(c.Stdout, "%s on %s\n", whoName(me.Handle, me.DisplayName), s.instance)
 	kind := info.Kind
 	if kind == "pat" {
 		kind = fmt.Sprintf("personal access token %q", info.Name)
 	}
 	fmt.Fprintf(c.Stdout, "token: %s, scopes %s, expires %s\n", kind, strings.Join(info.Scopes, " "), fmtTime(info.ExpiresAt))
 	return nil
+}
+
+// whoName is "handle (Display Name)", or the handle alone.
+func whoName(handle, display string) string {
+	if display == "" {
+		return handle
+	}
+	return handle + " (" + display + ")"
 }

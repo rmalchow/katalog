@@ -189,7 +189,13 @@ func runSetup(c *ctx, args []string) error {
 	}
 	res["instance"] = s.instance
 	var me struct{ Handle string }
-	if s.entry != nil {
+	if s.entry != nil && s.entry.Kind == "bridged" { // bridged: signed in through the browser
+		me.Handle, res["login"] = s.entry.Handle, "bridged"
+		fmt.Fprintf(out, "Signed in to %s as %s through your browser.\n", s.instance, me.Handle)
+		if o.editor == "" {
+			o.editor = editorNone
+		}
+	} else if s.entry != nil {
 		err = s.do(c.Ctx, http.MethodGet, "/api/v1/me", nil, nil, &me)
 		var e *Error
 		if err != nil && (!errors.As(err, &e) || e.Exit != 3) {
@@ -226,13 +232,17 @@ func runSetup(c *ctx, args []string) error {
 			withHint("run katalog logout --instance %s and run the setup again", s.instance)
 	}
 
-	// 3. git.
+	// 3. git: bridged clones carry their own configuration; the global one stays untouched.
 	origin := originOf(s.instance)
-	changed, err := c.globalHelper(origin)
-	if err != nil {
-		return err
+	changed := false
+	if !c.isBridged() {
+		if changed, err = c.globalHelper(origin); err != nil {
+			return err
+		}
 	}
-	if changed {
+	if c.isBridged() {
+		res["git"] = "bridged"
+	} else if changed {
 		res["git"] = "configured"
 		fmt.Fprintf(out, "Configured git to use katalog for %s (in ~/.gitconfig).\n", origin)
 	} else {
@@ -431,6 +441,9 @@ func (c *ctx) finishWorkspace(s *session, h *harness, ws *workspaceItem, target,
 
 // setupWarnings: katalog not on PATH, another CLI version served.
 func (c *ctx) setupWarnings(s *session, out io.Writer) {
+	if c.isBridged() {
+		return // git never runs the helper, and the image ships the CLI
+	}
 	if _, err := exec.LookPath(progName); err != nil {
 		where := "the directory " + progName + " is installed in"
 		if exe, err := os.Executable(); err == nil {
@@ -894,6 +907,11 @@ func (c *ctx) cloneWorkspace(s *session, ws *workspaceItem, target string, out i
 		if !sameDir(top, target) || o != ws.Owner || n != ws.Name {
 			return false, failErr("dir_exists", "%s already exists and is not a clone of %s; nothing was changed", target, ref).
 				withHint("pass another directory: katalog setup %s --dir <dir>", ref)
+		}
+		if c.isBridged() { // a clone made elsewhere gets the bridge rewrite
+			if err := c.configureClone(target, originOf(s.instance)); err != nil {
+				return false, err
+			}
 		}
 		fmt.Fprintf(out, "%s is already a clone of %s; skipped (git pull updates it).\n", target, ref)
 		return false, nil
