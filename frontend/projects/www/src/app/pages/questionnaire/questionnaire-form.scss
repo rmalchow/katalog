@@ -1,28 +1,11 @@
-/*
- * Items separated by a dot in the gap. The dot sits left of its item, so when the line wraps the
- * dot of the first item on a new line falls outside the left edge and is clipped; an idle save
- * state (empty) gets no dot.
- */
-.line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-4);
-  margin: 0;
-  color: var(--color-text-muted);
-  clip-path: inset(-0.5rem -0.5rem -0.5rem 0);
-}
-.line > span { position: relative; }
-.line > span + span::before { content: '·'; position: absolute; left: calc(var(--space-4) / -2); transform: translateX(-50%); }
-.line > span + span.idle::before { content: none; }
-.save { display: inline-flex; align-items: center; gap: var(--space-1); }
+:host { display: contents; }
 .tone-ok { color: var(--tone-ok); }
 .tone-bad { color: var(--tone-bad); }
 .req { color: var(--color-danger); }
 
 /* Stepper beside the step; below 48rem the stepper is a "Question 3 of 4" menu above it. */
 .layout { display: grid; grid-template-columns: minmax(0, 16rem) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
-.stepper { position: sticky; top: calc(var(--topbar-height) + var(--space-4)); }
+.stepper { position: sticky; top: var(--stepper-top, calc(var(--topbar-height) + var(--space-4))); }
 @media (max-width: 48rem) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
   .stepper { position: static; }

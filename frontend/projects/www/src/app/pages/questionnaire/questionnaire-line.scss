@@ -1,0 +1,20 @@
+/*
+ * Items separated by a dot in the gap. The dot sits left of its item, so when the line wraps the
+ * dot of the first item on a new line falls outside the left edge and is clipped; an idle save
+ * state (empty) gets no dot.
+ */
+:host {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  color: var(--color-text-muted);
+  clip-path: inset(-0.5rem -0.5rem -0.5rem 0);
+}
+:host > span { position: relative; }
+:host > span + span::before { content: '·'; position: absolute; left: calc(var(--space-4) / -2); transform: translateX(-50%); }
+:host > span + span.idle::before { content: none; }
+.save { display: inline-flex; align-items: center; gap: var(--space-1); }
+.tone-ok { color: var(--tone-ok); }
+.tone-bad { color: var(--tone-bad); }
