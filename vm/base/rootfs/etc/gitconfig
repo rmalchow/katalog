@@ -1,0 +1,7 @@
+# Katalog: the system git config of the workbench machine.
+[safe]
+	# The kata checkout is a host mount (the page's files), not owned by the user.
+	directory = /work
+	directory = /work/*
+[init]
+	defaultBranch = main

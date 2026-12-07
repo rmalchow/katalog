@@ -1,0 +1,26 @@
+#!/bin/sh
+# Katalog: what this machine is, for a bug report: image version, mounted
+# layers, home and disk use, recent boot messages of the Katalog init steps.
+echo "== image"
+cat /etc/katalog-image 2>/dev/null || echo "no /etc/katalog-image"
+echo "unkernel image id: $(cat /usr/lib/kw-image 2>/dev/null)"
+echo "kernel: $(uname -srm)"
+echo "== layers"
+found=
+for m in /opt/katalog/*; do
+	[ -f "$m/.katalog-layer" ] || continue
+	found=1
+	echo "$m: $(tr '\n' ' ' <"$m/.katalog-layer")"
+done
+[ -n "$found" ] || echo "none mounted"
+echo "== home"
+if mountpoint -q /home/user; then echo "/home/user on the data disk"; else echo "/home/user in memory (no data disk)"; fi
+echo "== disks"
+df -h / /data /home/user /work /tmp 2>/dev/null
+grep -E ' (/|/data|/work|/home/user|/opt/katalog/[^ ]*|/var/cache/katalog/[^ ]*) ' /proc/mounts | cut -d' ' -f1-3
+echo "== memory"
+free -m
+echo "== boot"
+cat /run/katalog-home.log /run/katalog-layers.log 2>/dev/null
+grep -h 'kw-' /run/kw-overlay.msg 2>/dev/null
+exit 0

@@ -1,0 +1,74 @@
+#!/bin/sh
+# Katalog: mount the toolchain layers the page attached (run once at boot from
+# /etc/inittab, as root, before the terminal server starts).
+#
+# A layer is a read-only erofs disk labelled kl-NAME (NAME: [a-z0-9]+). It is
+# mounted at /opt/katalog/NAME, and each program in its bin/ is linked from
+# /usr/local/bin (on every PATH, login shell or not). Links into /opt/katalog
+# whose layer is not attached this boot are removed. A layer may carry
+# cache/LIST (a file naming cache directories, one per line, relative to
+# cache/): each is mounted writable at /var/cache/katalog/DIR as an overlay of
+# the layer's copy under an upper directory on the data disk (/data, else
+# memory), so a pre-warmed build cache costs no copying.
+# Log: /run/katalog-layers.log.
+log=/run/katalog-layers.log
+exec >>"$log" 2>&1
+umask 022
+mkdir -p /opt/katalog /var/cache/katalog
+
+# The volume label of an erofs disk: 16 bytes at 1024 + 0x40 (unkernel's init
+# reads it the same way; blkid would probe the whole device over HTTP).
+label() { dd if="$1" bs=8 skip=136 count=2 2>/dev/null | tr -d '\0'; }
+
+if mountpoint -q /data; then state=/data/katalog/layers; else state=/run/katalog/layers; fi
+
+for b in /sys/class/block/wd*; do
+	[ -e "$b" ] || continue
+	dev=/dev/${b##*/}
+	l=$(label "$dev")
+	case $l in kl-*) name=${l#kl-} ;; *) continue ;; esac
+	case $name in '' | *[!a-z0-9]*) echo "skip $dev: bad label $l"; continue ;; esac
+	dir=/opt/katalog/$name
+	mountpoint -q "$dir" && { echo "skip $dev: $dir already mounted"; continue; }
+	mkdir -p "$dir"
+	if ! mount -t erofs -o ro "$dev" "$dir"; then
+		echo "cannot mount $dev ($l) on $dir"
+		continue
+	fi
+	ver=$(sed -n 's/^version=//p' "$dir/.katalog-layer" 2>/dev/null)
+	echo "mounted $dev ($l, ${ver:-?}) on $dir"
+	for t in "$dir"/bin/*; do
+		[ -e "$t" ] || continue
+		ln -sfn "$t" "/usr/local/bin/${t##*/}"
+	done
+	# Caches: overlay of the layer's copy, upper per layer version.
+	[ -f "$dir/cache/LIST" ] || continue
+	for o in "$state/$name"-*; do
+		[ -e "$o" ] && [ "$o" != "$state/$name-${ver:-0}" ] && rm -rf "$o" && echo "dropped old cache $o"
+	done
+	while IFS= read -r c; do
+		case $c in '' | */* | .*) continue ;; esac
+		[ -d "$dir/cache/$c" ] || continue
+		u=$state/$name-${ver:-0}/$c
+		mkdir -p "$u/upper" "$u/work" "/var/cache/katalog/$c"
+		chown 1000:1000 "$u/upper" "/var/cache/katalog/$c"
+		mount -t overlay overlay \
+			-o "lowerdir=$dir/cache/$c,upperdir=$u/upper,workdir=$u/work,redirect_dir=off,index=off,xino=off,metacopy=off" \
+			"/var/cache/katalog/$c" && echo "cache $c on /var/cache/katalog/$c" || { echo "cannot mount cache $c"; continue; }
+		# Go's build cache: a trim now would stat every entry of the layer (13 s on
+		# the session's second go command). The time of this boot as the last trim
+		# defers it by a day.
+		if [ -f "/var/cache/katalog/$c/trim.txt" ]; then
+			date +%s >"/var/cache/katalog/$c/trim.txt" && chown 1000:1000 "/var/cache/katalog/$c/trim.txt"
+		fi
+	done <"$dir/cache/LIST"
+done
+
+# Links left from a layer that is not attached now.
+for l in /usr/local/bin/*; do
+	[ -L "$l" ] || continue
+	case $(readlink "$l") in
+	/opt/katalog/*) [ -e "$l" ] || { rm -f "$l"; echo "removed stale $l"; } ;;
+	esac
+done
+exit 0

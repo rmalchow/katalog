@@ -1,0 +1,63 @@
+#!/bin/sh
+# Katalog: problems in a tree, for editor markers (problem markers are cut from
+# the first workbench slice; kept for when they return).
+#
+#   katalog-problems [DIR...]      default: /work
+#
+# Prints one JSON object per problem on stdout, nothing else:
+#   {"file":"/work/pool.go","line":12,"col":3,"severity":"error","source":"go vet","message":"..."}
+# col is 0 when the tool gives none. severity: "error" (the code does not
+# type-check) or "warning" (an analyzer's finding). Exit 0 whether or not there
+# are problems; 2 on bad usage; the tools' own failures (no toolchain, no
+# network for a missing module) are reported as one problem on the module's
+# manifest file, line 1.
+#
+# Checkers, by what a directory holds (others come with their layers):
+#   go.mod    go vet ./... in that module (needs the go layer)
+# vendor/, testdata/, node_modules/ and .git/ are not searched.
+[ $# -gt 0 ] || set -- /work
+for d; do [ -d "$d" ] || { echo "katalog-problems: $d: not a directory" >&2; exit 2; }; done
+
+# json_lines MODDIR SOURCE: tool output on stdin -> JSON lines.
+json_lines() {
+	awk -v dir="$1" -v src="$2" '
+	function esc(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); gsub(/\t/, "\\t", s); gsub(/\r/, "", s); return s }
+	{
+		line = $0; sev = "warning"
+		if (sub(/^vet: /, "", line)) sev = "error"
+		sub(/^\.\//, "", line)
+		# FILE.go:LINE:COL: MSG  or  FILE.go:LINE: MSG
+		if (match(line, /^[^ :]+\.go:[0-9]+(:[0-9]+)?: /)) {
+			head = substr(line, 1, RLENGTH - 2); msg = substr(line, RLENGTH + 1)
+			n = split(head, p, ":")
+			f = p[1]; ln = p[2]; col = (n >= 3) ? p[3] : 0
+			if (f !~ /^\//) f = dir "/" f
+			gsub(/\/\.\//, "/", f)
+			printf "{\"file\":\"%s\",\"line\":%d,\"col\":%d,\"severity\":\"%s\",\"source\":\"%s\",\"message\":\"%s\"}\n", esc(f), ln, col, sev, src, esc(msg)
+			found = 1
+		} else if (line !~ /^# / && line !~ /^[ \t]*$/) {
+			other = other (other == "" ? "" : "; ") line
+		}
+		if (line ~ /^# /) prev = line
+	}
+	END {
+		if (!found && other != "" && fail)
+			printf "{\"file\":\"%s/go.mod\",\"line\":1,\"col\":0,\"severity\":\"error\",\"source\":\"%s\",\"message\":\"%s\"}\n", esc(dir), src, esc(other)
+	}' fail="$3"
+}
+
+for root; do
+	find "$root" \( -name .git -o -name vendor -o -name testdata -o -name node_modules \) -prune -o -name go.mod -type f -print 2>/dev/null |
+		sort | while IFS= read -r mod; do
+			m=${mod%/go.mod}
+			if ! command -v go >/dev/null 2>&1; then
+				printf '{"file":"%s","line":1,"col":0,"severity":"error","source":"go vet","message":"no Go toolchain in this machine (the go layer is not attached)"}\n' "$mod"
+				continue
+			fi
+			out=$(cd "$m" && GOTOOLCHAIN=local GOFLAGS=-buildvcs=false go vet ./... 2>&1)
+			rc=$?
+			fail=; [ $rc = 0 ] || fail=1
+			printf '%s\n' "$out" | json_lines "$m" "go vet" "$fail"
+		done
+done
+exit 0

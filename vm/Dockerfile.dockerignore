@@ -1,0 +1,7 @@
+# The VM images need the Go module (the katalog CLI), vm/ and the example kata
+# (it warms the go layer's build cache).
+*
+!backend/
+!vm/
+vm/out/
+!examples/katas/go-worker-pool/

@@ -702,6 +702,25 @@ Self-hosting notes:
 - Do not compress `text/event-stream`.
 - Each api process holds one extra database connection for `LISTEN`.
 
+## Workbench VM images
+
+The browser workbench boots disk images built from `vm/` (details: `vm/README.md`).
+
+```sh
+development/dev vm-build      # vm/out/<UTC date>-<git sha>/ and vm/out/latest (about 3 min from scratch)
+development/dev vm-test       # pins, index and guest contract: boots them twice with unkernel's CLI
+```
+
+- Rebuild after changing `vm/` (pins, Dockerfile, guest scripts), the CLI (`backend/`, the image
+  carries `katalog` of the same source) or `examples/katas/go-worker-pool` (it warms the go cache).
+- The go layer's cache is warmed by running aarch64 binaries under QEMU: the host needs QEMU user
+  emulation registered with binfmt_misc (Fedora: `qemu-user-static`; elsewhere once
+  `docker run --privileged --rm tonistiigi/binfmt --install arm64`). Without it,
+  `WARM=0 development/dev vm-build` builds a cold go layer (the first `go vet` in the browser then
+  compiles the standard library: minutes).
+- `vm-test` needs no QEMU (unkernel is wasm) and no network in the guest; it pulls `node:26-alpine`
+  and the pinned `unkernel` from npm.
+
 ## Images
 
 - Own images: `harbor.rand0m.me/public/`.
