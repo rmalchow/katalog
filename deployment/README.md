@@ -57,8 +57,8 @@ docker compose pull && docker compose up -d
 
 The api migrates the database on start (`KATALOG_MIGRATE`, default true) and seeds the platform
 personas and agents. Every port is published on `${KATALOG_BIND}` (`127.0.0.1` by default; api 3020, mcp 3021, git 3022,
-web 3023, relay 3024). On vps-euc it is `KATALOG_BIND=10.254.0.1`, the host-only interface `proxy0` that only Traefik's
-bridge (and the host) can reach; Traefik routes to `http://10.254.0.1:3020`–`3024`. Anything on the host uses
+web 3023, relay 3024, vm 3025). On vps-euc it is `KATALOG_BIND=10.254.0.1`, the host-only interface `proxy0` that only Traefik's
+bridge (and the host) can reach; Traefik routes to `http://10.254.0.1:3020`–`3025`. Anything on the host uses
 those addresses too, not `127.0.0.1`. Traefik routes `www.ktlg.dev` by path:
 
 | Path | Service |
@@ -108,6 +108,21 @@ KATALOG_RELAY_EGRESS=api.anthropic.com,*.claude.ai,proxy.golang.org,sum.golang.o
 and recreate the relay (`docker compose up -d relay`). It logs the effective list at start, and
 one line per closed connection (user, host, port, bytes, close reason; never contents or tokens):
 `docker compose logs relay | grep 'stream closed'`.
+
+## Workbench VM images
+
+`katalog-vm` serves the disk images of the in-browser workbench at `https://www.ktlg.dev/vm/`
+(`vm/README.md`): `/vm/index.json` (`no-cache`) names the current build, `/vm/katalog-*-<version>.erofs`
+are its images and those of the build before (`immutable`, Range requests), so tabs that loaded the
+previous index keep working after an update. The image has no state; `deployment/build.sh` builds it
+(target `vm`: `vm/build.sh`, `vm/test.sh`, then nginx with the files, about 450 MB per build) and
+takes the previous build's files from the last `katalog-vm:latest`. Check after an update:
+
+```sh
+curl -sI https://www.ktlg.dev/vm/index.json | grep -i cache-control        # no-cache
+curl -s -o /dev/null -w '%{http_code} %{size_download}\n' -r 0-1023 \
+  "https://www.ktlg.dev/vm/$(curl -s https://www.ktlg.dev/vm/index.json | sed -n 's/.*"file":"\(katalog-base-[^"]*\)".*/\1/p')"   # 206 1024
+```
 
 ## Mail
 
@@ -247,7 +262,7 @@ docker compose exec -T postgres pg_dump -U katalog katalog | gzip > katalog-$(da
 | check | `openspec:validate` | `openspec validate --all --strict` | always |
 | publish | `images` | `deployment/build.sh` (pushes only on main and tags; MRs build with `PUSH=0`) | MRs, `main`, tags `vX.Y.Z`; after every check passed |
 
-Tags pushed for each of `katalog-api`, `-mcp`, `-git`, `-web`:
+Tags pushed for each of `katalog-api`, `-mcp`, `-git`, `-relay`, `-web`, `-vm`:
 
 | Ref | Tags |
 |---|---|
@@ -257,6 +272,12 @@ Tags pushed for each of `katalog-api`, `-mcp`, `-git`, `-web`:
 
 `<short sha>` is GitLab's `CI_COMMIT_SHORT_SHA` (8 characters, e.g. `08aa192c`), the same as the
 commit column on the pipeline page. The CLI inside the api image is stamped with it too.
+
+The `vm` target warms the Go layer's build cache by running aarch64 programs, which needs QEMU binfmt
+on the runner's Docker host. The job sets `VM_BINFMT=1`: `deployment/build.sh` registers it with a
+privileged `tonistiigi/binfmt --install arm64` when it is missing (until the host reboots). Merge
+requests set `ALLOW_COLD=1` instead, which builds a cold go layer rather than fail; nothing is pushed
+there. On `main` and tags a missing QEMU fails the job rather than publish a cold layer.
 
 Requirements on the GitLab side: runners tagged `shared` with the host's Docker socket mounted,
 and the file variable `CONFIG_JSON` (a Harbor robot account's `config.json` with push rights on

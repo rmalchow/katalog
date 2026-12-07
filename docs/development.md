@@ -386,6 +386,16 @@ Next to it, `config.json` remembers per instance the *base folder* under which t
 dev stack's clones land in `~/Katalog/katalog.acmealias.org/` and never mix with production's
 `~/Katalog/ktlg.dev/`. For a throwaway run set `KATALOG_BASE_DIR` (or `HOME`) to a temp dir too.
 
+Bridged mode (the CLI inside the workbench machine, `KATALOG_BRIDGE`) has a scenario test against
+the running stack: a local proxy adds a real workbench token as the relay's bridge does, and the
+CLI, without a credentials file, sets up a workspace, starts an attempt and pushes. Not part of
+`dev test`; the user must be a `*.localhost` e2e user, never a real account:
+
+```sh
+KATALOG_BRIDGED_E2E_SESSION=<katalog_session of a *.localhost e2e user> \
+  go test -tags bridgede2e -run BridgedE2E -v ./internal/cli/      # from backend/, on the host
+```
+
 ## CLI downloads and the installer
 
 The api serves the CLI to learners: `/install.sh` (a shell script rendered with this instance's URL
@@ -720,6 +730,16 @@ development/dev vm-test       # pins, index and guest contract: boots them twice
   compiles the standard library: minutes).
 - `vm-test` needs no QEMU (unkernel is wasm) and no network in the guest; it pulls `node:26-alpine`
   and the pinned `unkernel` from npm.
+- The stack serves the images at `https://www.$BASE_DOMAIN/vm/` (service `vm`, nginx, also on
+  `127.0.0.1:${DEV_VM_PORT:-8286}`): `/vm/index.json` of the last build (`no-cache`) and the images
+  of the last and the previous build (`immutable`, Range). A new `vm-build` is picked up within 5 s,
+  no restart. Check:
+
+  ```sh
+  curl -sk https://www.katalog.localhost/vm/index.json
+  curl -sk -o /dev/null -w '%{http_code} %{size_download}\n' -r 0-1023 \
+    https://www.katalog.localhost/vm/katalog-base-<version>.erofs        # 206 1024
+  ```
 
 ## Images
 

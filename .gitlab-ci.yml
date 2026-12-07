@@ -11,7 +11,7 @@
 #            them only on main and for release tags vX.Y.Z (MRs build without pushing). All build
 #            logic lives in that script; this job only supplies tag and push flags.
 #
-# Tags pushed by "images" (harbor.rand0m.me/public/katalog-{api,mcp,git,relay,web}):
+# Tags pushed by "images" (harbor.rand0m.me/public/katalog-{api,mcp,git,relay,web,vm}):
 #   :<CI_COMMIT_SHORT_SHA>   always
 #   :latest                  default branch only
 #   :<tag>                   release tags vX.Y.Z only — what production pins (TAG= in /docker/katalog/.env)
@@ -119,8 +119,9 @@ openspec:validate:
   script:
     - npx -y @fission-ai/openspec@1.5.0 validate --all --strict
 
-# The five images, through the one build definition: deployment/build.sh builds the
-# targets of deployment/Dockerfile, which compiles in its own build stages. So this job
+# The six images, through the one build definition: deployment/build.sh builds the
+# targets of deployment/Dockerfile, which compiles in its own build stages, and katalog-vm
+# from vm/ (vm/build.sh, then vm/test.sh boots the images in a node container). So this job
 # needs only docker, buildx and git, which the shared ci-tools image ships (as in the
 # sibling projects). build.sh refuses to push from a dirty tree.
 images:
@@ -134,11 +135,14 @@ images:
       variables: { LATEST: "1" }
     # MRs build the images too (so a broken Dockerfile fails the MR) but push nothing.
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      variables: { PUSH: "0", LATEST: "0" }
+      variables: { PUSH: "0", LATEST: "0", ALLOW_COLD: "1" }
   variables:
     REGISTRY: harbor.rand0m.me/public
     PUSH: "1"
     LATEST: "0"
+    # katalog-vm: register QEMU binfmt for arm64 on the docker host when missing (the go
+    # layer's cache is warmed by running aarch64 Go); see deployment/build.sh.
+    VM_BINFMT: "1"
     # TAG stays unset: build.sh takes CI_COMMIT_SHORT_SHA.
   before_script:
     - git config --global --add safe.directory "$CI_PROJECT_DIR"

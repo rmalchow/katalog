@@ -4,7 +4,7 @@
 # by booting them twice with unkernel's CLI (the pinned npm version, in a
 # node container) on one fresh data disk. No network in the guest.
 #
-#   vm/test.sh [VERSION]
+#   vm/test.sh [VERSION | DIR]
 #
 # Prints per-command timings; exits non-zero on any failure.
 set -eu
@@ -25,42 +25,52 @@ elif [ "$front" != "$UNKERNEL_VERSION" ]; then
 fi
 
 # 2. The index against the files.
-dir=vm/out/${1:-latest}
+case ${1:-latest} in */*) dir=$1 ;; *) dir=vm/out/${1:-latest} ;; esac
 [ -f "$dir/index.json" ] || { echo "vm/test.sh: no images in $dir (run vm/build.sh)" >&2; exit 1; }
 dir=$(cd "$dir" && pwd -P)
 grep -q "\"unkernel\": \"$UNKERNEL_VERSION\"" "$dir/index.json" || fail "index.json names another unkernel than vm/pins.sh"
 [ "$(grep -c '"role":"distro"' "$dir/index.json")" = 1 ] || fail "index.json does not list exactly one distro"
-grep '"file":' "$dir/index.json" | while IFS= read -r e; do
+checks=$(grep '"file":' "$dir/index.json" | while IFS= read -r e; do
 	f=$(echo "$e" | sed 's/.*"file":"\([^"]*\)".*/\1/')
 	size=$(echo "$e" | sed 's/.*"size":\([0-9]*\).*/\1/')
 	sha=$(echo "$e" | sed 's/.*"sha256":"\([0-9a-f]*\)".*/\1/')
 	[ -f "$dir/$f" ] || { echo "FAIL: $f missing"; continue; }
 	[ "$(stat -c %s "$dir/$f")" = "$size" ] || echo "FAIL: $f: size differs from index.json"
 	[ "$(sha256sum "$dir/$f" | cut -d' ' -f1)" = "$sha" ] || echo "FAIL: $f: sha256 differs from index.json"
-	echo "index: $f $size bytes ok"
-done | tee /dev/stderr | grep -q '^FAIL' && failed=1
+	echo "index: $f $size bytes"
+done)
+echo "$checks"
+case $checks in *FAIL*) failed=1 ;; esac
 
-# 3. The guest contract: two boots on one new data disk.
+# 3. The guest contract: two boots on one new data disk, in one node container. Files go
+# in and out with docker cp, not bind mounts, so this works against a remote or the
+# host's docker daemon too (CI mounts the host's socket; its paths are not ours).
 img() { (cd "$dir" && ls katalog-$1-*.erofs); }
 work=$(mktemp -d)
-# The guest's files are written by the container's root: hand them back first.
-trap 'docker run --rm -v "$work:/s" alpine:3.24 chown -R "$(id -u):$(id -g)" /s; rm -rf "$work"' EXIT
+cid=
+trap 'rm -rf "$work"; [ -z "$cid" ] || docker rm -f "$cid" >/dev/null' EXIT
 mkdir -p "$work/t" "$work/work"
 cp vm/test-guest.sh "$work/t/"
 cp -r examples/katas/go-worker-pool "$work/work/kata"
+cat >"$work/run.sh" <<RUN
+#!/bin/sh
+up() { cut -d' ' -f1 /proc/uptime; }
 for phase in first second; do
-	echo "=== $phase boot"
-	s=$(date +%s.%N)
-	docker run --rm -v "$dir:/img:ro" -v "$work:/s" -v katalog-vm-test-npm:/root/.npm \
-		node:26-alpine npx -y "unkernel@$UNKERNEL_VERSION" \
-		--distro "/img/$(img base)" --disk "/img/$(img go):ro" --disk "/img/$(img node):ro" \
-		--data /s/data.img --mount /s/t:/t:ro --mount /s/work:/work \
-		--no-net --mem 2048 --size 120x40 --timeout 600 \
-		--input "{2}sh /t/test-guest.sh $phase 2>&1; sudo poweroff\n" 2>&1 |
-		tr -d '\r' | grep -v '^\[ *[0-9]' >"$work/$phase.log" || true
-	cat "$work/$phase.log"
-	echo "host: $(awk -v a="$s" -v b="$(date +%s.%N)" 'BEGIN { printf "%.1f", b - a }') s from docker run to poweroff"
-	grep -q '^FAIL' "$work/$phase.log" && failed=1
-	grep -q '^== done' "$work/$phase.log" || fail "$phase boot did not finish the guest script"
+	echo "=== \$phase boot"
+	s=\$(up)
+	npx -y "unkernel@$UNKERNEL_VERSION" \\
+		--distro "/img/$(img base)" --disk "/img/$(img go):ro" --disk "/img/$(img node):ro" \\
+		--data /s/data.img --mount /s/t:/t:ro --mount /s/work:/work \\
+		--no-net --mem 2048 --size 120x40 --timeout 600 \\
+		--input "{2}sh /t/test-guest.sh \$phase 2>&1; sudo poweroff\\n" 2>&1 | tr -d '\\r' | grep -v '^\\[ *[0-9]'
+	echo "host: \$(awk -v a="\$s" -v b="\$(up)" 'BEGIN { printf "%.1f", b - a }') s from unkernel start to poweroff"
 done
+RUN
+cid=$(docker create -v katalog-vm-test-npm:/root/.npm node:26-alpine sh /s/run.sh)
+docker cp "$dir/." "$cid:/img"
+docker cp "$work/." "$cid:/s"
+docker start -a "$cid" >"$work/log" 2>&1 || true
+cat "$work/log"
+grep -q '^FAIL' "$work/log" && failed=1
+[ "$(grep -c '^== done' "$work/log")" = 2 ] || fail "a boot did not finish the guest script"
 [ $failed = 0 ] && echo "vm/test.sh: ok" || { echo "vm/test.sh: FAILED"; exit 1; }

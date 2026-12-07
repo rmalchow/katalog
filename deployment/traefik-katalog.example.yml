@@ -4,7 +4,7 @@
 #
 # Traefik runs on its own bridge. On vps-euc every routed stack publishes its ports on the host-only interface
 # proxy0 (10.254.0.1, reachable only from Traefik's bridge and the host): set KATALOG_BIND=10.254.0.1 in
-# /docker/katalog/.env, and Traefik reaches the services at 10.254.0.1:3020-3024. The file provider does not
+# /docker/katalog/.env, and Traefik reaches the services at 10.254.0.1:3020-3025. The file provider does not
 # interpolate variables: the domain (ktlg.dev) is written out.
 #
 # Certificate: one Let's Encrypt certificate for ktlg.dev + www.ktlg.dev from the
@@ -17,6 +17,7 @@
 #   /mcp                                                                              -> mcp
 #   /git/                                                                             -> git
 #   /relay/  (the workbench's WebSocket tunnels, re-attach, ping)                    -> relay
+#   /vm/     (the workbench's VM images: index.json and the erofs disks)              -> vm
 #   everything else (incl. /admin/)                                                   -> web
 # The apex redirects to www.
 http:
@@ -50,6 +51,12 @@ http:
       entrypoints: https
       tls: *katalog-tls
       service: katalog-relay
+
+    katalog-vm:
+      rule: Host(`www.ktlg.dev`) && PathPrefix(`/vm/`)
+      entrypoints: https
+      tls: *katalog-tls
+      service: katalog-vm
 
     katalog-web:
       rule: Host(`www.ktlg.dev`)
@@ -90,6 +97,10 @@ http:
       loadBalancer:
         servers:
           - url: "http://10.254.0.1:3024"
+    katalog-vm:
+      loadBalancer:
+        servers:
+          - url: "http://10.254.0.1:3025"
     katalog-web:
       loadBalancer:
         servers:

@@ -34,7 +34,8 @@ images and `index.json`. About 3 minutes from scratch, seconds when cached.
 `vm/test.sh` fails when the unkernel pin of `vm/pins.sh` differs from `frontend/package.json`
 (until the page depends on unkernel, `vm/pins.sh` is the only pin and the test says so), checks
 `index.json` against the files, then boots the images twice with unkernel's CLI (the pinned npm
-version, in `node:26-alpine`) on one new data disk, with the go and node layers and a copy of
+version, in one `node:26-alpine` container; files go in with `docker cp`, so it also works where
+the docker daemon is the CI runner's host) on one new data disk, with the go and node layers and a copy of
 `examples/katas/go-worker-pool` at `/work`, running [`test-guest.sh`](test-guest.sh) as `user`:
 the account and sudo, the layers, every tool, `go test ./...` under 30 s, and that
 `/home/user/.claude/x` survives the reboot while `/usr/local/bin/y` does not.
@@ -109,7 +110,10 @@ they return (cut from the first slice).
 
 ### Where the images live (design.md Decision 5)
 
-Same origin, under `/vm/` (dev: service `vm`; production: image `katalog-vm`):
+Same origin, under `/vm/`: in development the stack's service `vm` (nginx over `vm/out/`, the
+last two builds, picked up within 5 s); in production the image `katalog-vm` built by
+`deployment/build.sh` (this build plus the previous `katalog-vm:latest`'s). Both run
+[`serve/serve.sh`](serve/serve.sh) with [`serve/nginx.conf`](serve/nginx.conf):
 
 ```
 /vm/index.json                          the current build's index        Cache-Control: no-cache
@@ -117,6 +121,11 @@ Same origin, under `/vm/` (dev: service `vm`; production: image `katalog-vm`):
 /vm/katalog-go-VERSION.erofs            (Range, ETag, Accept-Ranges)
 /vm/katalog-node-VERSION.erofs
 ```
+
+Images are `application/octet-stream`, never gzipped (a transformed body would break ranges and
+the ETag unkernel pins); every answer carries `Cross-Origin-Resource-Policy: same-origin`, which a
+cross-origin-isolated page (COEP `require-corp`) accepts for its own origin. Anything else below
+`/vm/` is 404.
 
 `index.json`, exactly as `pack.sh` writes it:
 

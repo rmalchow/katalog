@@ -19,12 +19,12 @@ in `vm/` is the starting point; finish and align it with the contract. Each grou
 
 ## 3. Serving in development
 
-- [ ] 3.1 `development/docker-compose.yml`: service `vm` (`nginx:alpine`, read-only mount of `vm/out/`, an entrypoint that serves `latest` and the build before it under one root), nginx config of Decision 5 (index `no-cache`, files immutable, ranges, 404 elsewhere), Traefik router `PathPrefix(/vm/)` on the www hosts
+- [x] 3.1 `development/docker-compose.yml`: service `vm` (`nginx:alpine`, read-only mount of `vm/out/`, an entrypoint that serves `latest` and the build before it under one root), nginx config of Decision 5 (index `no-cache`, files immutable, ranges, 404 elsewhere), Traefik router `PathPrefix(/vm/)` on the www hosts
 - [x] 3.2 `development/dev`: `vm-build` (runs `vm/build.sh`) and `vm-test` (runs `vm/test.sh`); `docs/development.md`: when to rebuild, QEMU prerequisite, `WARM=0`
-- [ ] 3.3 Check on the stack: `curl -sI https://www.katalog.localhost/vm/index.json` shows `no-cache`; `curl -s -r 0-1023 …/katalog-base-<v>.erofs | wc -c` is 1024 with status 206
+- [x] 3.3 Check on the stack: `curl -sI https://www.katalog.localhost/vm/index.json` shows `no-cache`; `curl -s -r 0-1023 …/katalog-base-<v>.erofs | wc -c` is 1024 with status 206
 
 ## 4. Production and CI
 
-- [ ] 4.1 `deployment/build.sh`: build `katalog-vm` (nginx + current build's files, same config as 3.1) tagged like the other images
-- [ ] 4.2 `deployment/docker-compose.yml`: service `vm` on `${KATALOG_VM_PORT:-3025}`; `deployment/traefik-katalog.example.yml`: `/vm/`; `deployment/README.md`
-- [ ] 4.3 CI: build the VM images where images are published (QEMU binfmt for the warm stage; fail rather than publish a cold go layer unless `ALLOW_COLD=1`); run `vm/test.sh` before publishing
+- [x] 4.1 `deployment/build.sh`: build `katalog-vm` (nginx + current build's files, same config as 3.1) tagged like the other images
+- [x] 4.2 `deployment/docker-compose.yml`: service `vm` on `${KATALOG_VM_PORT:-3025}`; `deployment/traefik-katalog.example.yml`: `/vm/`; `deployment/README.md`
+- [x] 4.3 CI: build the VM images where images are published (QEMU binfmt for the warm stage; fail rather than publish a cold go layer unless `ALLOW_COLD=1`); run `vm/test.sh` before publishing

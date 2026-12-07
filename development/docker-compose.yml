@@ -347,6 +347,40 @@ services:
       api:
         condition: service_started
 
+  # The workbench VM images (vm/README.md) at https://www.${BASE_DOMAIN}/vm/: the current
+  # build's index.json (no-cache) and the images of the current and the previous build
+  # (immutable, Range). Serves whatever `development/dev vm-build` last wrote to vm/out/
+  # (re-linked every 5 s, no restart); until a first build it answers 404.
+  vm:
+    image: nginxinc/nginx-unprivileged:1.29-alpine
+    restart: unless-stopped
+    user: "${DEV_UID:?run through development/dev}:${DEV_GID:?run through development/dev}"
+    environment:
+      WATCH: "1"
+    entrypoint: ["/serve/serve.sh"]
+    volumes:
+      - ../vm/out:/vm-out:ro
+      - ../vm/serve/serve.sh:/serve/serve.sh:ro
+      - ../vm/serve/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    tmpfs:
+      - /srv/vm:mode=1777
+    ports:
+      - "127.0.0.1:${DEV_VM_PORT:-8286}:8080"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.katalog-vm.rule=(Host(`www.${BASE_DOMAIN}`) || Host(`www.katalog.localhost`)) && PathPrefix(`/vm/`)"
+      - "traefik.http.routers.katalog-vm.tls=true"
+      - "traefik.http.routers.katalog-vm.service=katalog-vm"
+      - "traefik.http.services.katalog-vm.loadbalancer.server.port=8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # Traefik routes to a container only once it is healthy.
+      start_period: 10s
+      start_interval: 1s
+
   # The public Angular app (project `www` of the frontend/ workspace) with hot
   # reload. Under the `ui` profile until frontend/ exists; `development/dev up`
   # adds the profile once it does.
