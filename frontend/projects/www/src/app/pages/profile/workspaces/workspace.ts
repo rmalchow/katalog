@@ -25,8 +25,10 @@ import {
   Session,
   Toasts,
   UnsavedInput,
+  Segmented,
   Workspace,
 } from '@katalog/shared';
+import { BrowserSetupPanel, browserTabFirst } from './browser-setup';
 import { NotFoundPage } from '../../not-found/not-found';
 import { QuestionnairesSection } from '../../questionnaire/questionnaires-section';
 import { useProfileCrumbs } from '../profile-crumbs';
@@ -35,7 +37,7 @@ const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
 
 @Component({
   selector: 'kt-workspace-page',
-  imports: [NgTemplateOutlet, ReactiveFormsModule, RouterLink, CopyCommand, ErrorAlert, NotFoundPage, Section, Icon, Time, Badge, Field, Action, Notice, Confirm, DangerOp, DangerZone, QuestionnairesSection],
+  imports: [NgTemplateOutlet, ReactiveFormsModule, RouterLink, Segmented, BrowserSetupPanel, CopyCommand, ErrorAlert, NotFoundPage, Section, Icon, Time, Badge, Field, Action, Notice, Confirm, DangerOp, DangerZone, QuestionnairesSection],
   template: `
     @if (deleted()) {
       <h2>{{ ws()?.name ?? 'Workspace' }}</h2>
@@ -76,7 +78,12 @@ const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
             <kt-notice tone="warn" icon="refresh">Newer templates are available. Regenerate to update this workspace.</kt-notice>
           }
 
-          <kt-section heading="Set up on your computer" icon="terminal">
+          <kt-section heading="Set up" icon="terminal">
+            <!-- workbench-machine: "In your browser" beside "On your computer" (ux.html § 1). -->
+            <kt-segmented class="where" label="Where" [options]="whereOptions" [value]="where()" (valueChange)="where.set($event ?? 'computer')" />
+            @if (where() === 'browser') {
+              <kt-browser-setup-panel [workspace]="w" />
+            } @else {
             @if (instance.instance()?.installScript; as script) {
               <p>Run this in a terminal on the computer you code on (Linux, macOS, or WSL on Windows):</p>
               <kt-copy-command [command]="'curl -fsSL ' + script + ' | sh -s -- ' + w.owner + '/' + w.name" />
@@ -117,6 +124,7 @@ const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
                 <li>Say: "start a kata".</li>
               </ol>
             </ng-template>
+            }
           </kt-section>
 
           <!-- profile-crumbs design.md Decision 5: the questionnaires linked to this workspace; absent while none. -->
@@ -197,6 +205,7 @@ const ref = (p: { owner: string; name: string }) => `${p.owner}/${p.name}`;
     dt { display: inline-flex; align-items: center; gap: var(--space-1); }
     dd { margin: 0; font-weight: 600; color: var(--color-text); }
     @container workspace-summary (max-width: 36rem) { .facts { margin: 0; } }
+    .where { margin-bottom: var(--space-3); }
     .steps { margin: 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
     .uninstall { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); font-size: var(--font-size-s); }`,
 })
@@ -218,6 +227,13 @@ export class WorkspacePage {
   readonly id = input.required<string>();
 
   readonly ws = signal<Workspace | null>(null);
+  /** The set-up tab: the browser first on a capable device, for an agent with a browser build (ux.html § 1). */
+  readonly where = signal<'browser' | 'computer'>('computer');
+  protected readonly whereOptions: { value: 'browser' | 'computer'; label: string }[] = [
+    { value: 'browser', label: 'In your browser' },
+    { value: 'computer', label: 'On your computer' },
+  ];
+  private whereChosen = false;
   readonly personas = signal<Persona[]>([]);
   readonly agents = signal<Agent[]>([]);
   readonly error = signal<unknown>(null);
@@ -259,6 +275,10 @@ export class WorkspacePage {
 
   private setWs(w: Workspace) {
     this.ws.set(w);
+    if (!this.whereChosen) {
+      this.whereChosen = true;
+      this.where.set(browserTabFirst(w) ? 'browser' : 'computer');
+    }
     this.form.setValue({ persona: ref(w.persona), agent: ref(w.agent) });
     this.objectiveForm.setValue({ objective: w.objective });
   }

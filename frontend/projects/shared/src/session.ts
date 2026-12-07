@@ -26,7 +26,14 @@ export class Session {
     }
   }
 
+  /**
+   * Asked before signing out; resolving false keeps the session (the www workbench's leave check when work is not
+   * on Katalog, workbench-machine design.md Decision 7). Null: nothing to ask.
+   */
+  beforeSignOut: (() => Promise<boolean>) | null = null;
+
   async signOut(): Promise<void> {
+    if (this.beforeSignOut && !(await this.beforeSignOut())) return;
     try {
       await this.api.post('/api/v1/auth/logout');
     } finally {

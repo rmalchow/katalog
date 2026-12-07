@@ -5,7 +5,7 @@ import {
   GitCommitHorizontal, House, Inbox, Info, KeyRound, LayoutDashboard, LoaderCircle, Lock, LockOpen, LogOut,
   Mail, Maximize2, Menu, Monitor, Moon, PenLine, Pencil, Plug, Plus, RefreshCw, Search, Settings, Shield,
   SquareTerminal, Star, Sun, Tags, Target, Trash, TriangleExclamationPoint, Upload, User, UserCheck,
-  Users, WrapText, X, type IconNode,
+  Users, WrapText, X, Play, Square, ArrowDownUp, Cpu, WifiOff, HardDrive, PanelBottom, Columns2, Laptop, type IconNode,
 } from 'lucide';
 
 /**
@@ -82,6 +82,16 @@ export const ICONS = {
   // Technology glyphs (kit/tech/registry.ts) for languages and tools without a usable logo.
   code: Code,
   database: Database,
+  // The browser workbench (workbench-machine).
+  play: Play,
+  stop: Square,
+  sync: ArrowDownUp,
+  cpu: Cpu,
+  offline: WifiOff,
+  storage: HardDrive,
+  'panel-bottom': PanelBottom,
+  columns: Columns2,
+  laptop: Laptop,
 } as const satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof ICONS;

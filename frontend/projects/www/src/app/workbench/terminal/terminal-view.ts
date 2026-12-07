@@ -1,0 +1,102 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, effect, inject, input, output, viewChild } from '@angular/core';
+import { Theme } from '@katalog/shared';
+import { ClipboardAddon } from '@xterm/addon-clipboard';
+import { FitAddon } from '@xterm/addon-fit';
+import { Terminal } from '@xterm/xterm';
+import type { MachineTerminal } from '../machine/types';
+
+const LIGHT = { background: '#fbfcfd', foreground: '#1b2130', cursor: '#2557d6', selectionBackground: '#cfdcff' };
+const DARK = { background: '#0b0e12', foreground: '#d7dce4', cursor: '#7ea2ff', selectionBackground: '#2a3a66' };
+
+/**
+ * One machine terminal in xterm.js. The terminal itself lives in MachineSession; this view replays its history into a
+ * fresh xterm.js and follows its output, so leaving the workbench and coming back shows the same session. Links:
+ * OSC 8 hyperlinks (Claude Code's sign-in URL, which wraps below 80 columns) and plain URLs go to `link`, never
+ * opened by the terminal itself; OSC 52 ("c to copy") reaches the clipboard through the clipboard add-on.
+ */
+@Component({
+  selector: 'kt-terminal-view',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<div class="host" #host></div>`,
+  styles: `
+    :host { display: block; height: 100%; min-height: 0; padding: 4px 0 0 8px; background: var(--color-surface-sunken); }
+    .host { height: 100%; }
+  `,
+})
+export class TerminalView {
+  readonly terminal = input.required<MachineTerminal>();
+  readonly active = input(true);
+  /** A link was activated in the terminal. */
+  readonly link = output<string>();
+
+  private readonly host = viewChild.required<ElementRef<HTMLElement>>('host');
+  private readonly theme = inject(Theme);
+  private xterm: Terminal | null = null;
+  private fit: FitAddon | null = null;
+
+  constructor() {
+    const destroy = inject(DestroyRef);
+    let unsubscribe: (() => void) | null = null;
+    let observer: ResizeObserver | null = null;
+    afterNextRender(() => {
+      const t = this.terminal();
+      const xterm = new Terminal({
+        fontFamily: 'JetBrains Mono Variable, JetBrains Mono, ui-monospace, monospace',
+        fontSize: 13,
+        cursorBlink: true,
+        allowProposedApi: true,
+        scrollback: 5000,
+        theme: this.theme.mode() === 'dark' ? DARK : LIGHT,
+        linkHandler: { activate: (_e, uri) => this.link.emit(uri), allowNonHttpProtocols: false },
+      });
+      const fit = new FitAddon();
+      xterm.loadAddon(fit);
+      xterm.loadAddon(new ClipboardAddon());
+      xterm.open(this.host().nativeElement);
+      this.xterm = xterm;
+      this.fit = fit;
+      // Replay what the terminal printed so far. While replaying, xterm.js answers old terminal queries
+      // (device attributes, cursor position): those answers must not reach the program again.
+      let replaying = true;
+      for (const chunk of t.history()) xterm.write(chunk);
+      xterm.write('', () => {
+        replaying = false;
+        this.refit();
+      });
+      unsubscribe = t.subscribe((b) => xterm.write(b));
+      xterm.onData((d) => !replaying && t.write(d));
+      xterm.onBinary((d) => !replaying && t.write(Uint8Array.from(d, (c) => c.charCodeAt(0))));
+      xterm.onResize(({ cols, rows }) => t.resize(cols, rows));
+      observer = new ResizeObserver(() => this.refit());
+      observer.observe(this.host().nativeElement);
+      if (this.active()) xterm.focus();
+    });
+    effect(() => {
+      const dark = this.theme.mode() === 'dark';
+      if (this.xterm) this.xterm.options.theme = dark ? DARK : LIGHT;
+    });
+    effect(() => {
+      if (this.active()) queueMicrotask(() => {
+        this.refit();
+        this.xterm?.focus();
+      });
+    });
+    destroy.onDestroy(() => {
+      unsubscribe?.();
+      observer?.disconnect();
+      this.xterm?.dispose();
+      this.xterm = null;
+    });
+  }
+
+  private refit(): void {
+    const el = this.host().nativeElement;
+    if (!this.fit || !this.xterm || el.clientWidth === 0 || el.clientHeight === 0) return;
+    try {
+      this.fit.fit();
+      this.terminal().resize(this.xterm.cols, this.xterm.rows);
+    } catch {
+      // not laid out yet
+    }
+  }
+}
