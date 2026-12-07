@@ -327,11 +327,17 @@ func (s *stream) pumpUp(conn net.Conn) {
 				return
 			}
 			s.bytesUp.Add(int64(len(b)))
+			// credit is an upper bound on DATA still to arrive under every CONTINUE sent so far, so it
+			// is added to, never stored: a store would forget grants in flight and the read loop's
+			// concurrent decrements, and refills sent before the client saw the last one would
+			// each be spent in full (the client overwrites its credit) and overflow the queue. A
+			// refill at credit < half then keeps the queue below Credit + half.
 			if s.credit.Load() < half {
-				n := int64(s.t.lim.Credit) - int64(len(s.queue))
-				s.credit.Store(n)
-				if err := s.t.send(encodeContinue(s.id, uint32(max(n, 0)))); err != nil {
-					return
+				if n := int64(s.t.lim.Credit) - int64(len(s.queue)); n > 0 {
+					s.credit.Add(n)
+					if err := s.t.send(encodeContinue(s.id, uint32(n))); err != nil {
+						return
+					}
 				}
 			}
 		}

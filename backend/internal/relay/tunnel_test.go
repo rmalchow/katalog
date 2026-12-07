@@ -175,7 +175,7 @@ func TestCreditRefill(t *testing.T) {
 	}()
 	got := make([]byte, packets)
 	if _, err := io.ReadFull(s, got); err != nil {
-		t.Fatal(err)
+		t.Fatalf("%v reason %#x", err, s.reason)
 	}
 	for i := range got {
 		if got[i] != byte(i) {
