@@ -17,9 +17,26 @@ export async function terminalText(page: Page): Promise<string> {
   return page.locator('kt-terminal-view.shown .xterm-rows').innerText();
 }
 
-/** Waits for the shell's prompt: keys typed before the shell reads its terminal are lost. */
+/**
+ * Waits for the shell's prompt, unchanged for a second: keys typed before bash's line editor reads the terminal are
+ * lost (a new shell can print its prompt before it is ready for input).
+ */
 export async function shellPrompt(page: Page): Promise<void> {
-  await expect.poll(async () => /\$\s*$/.test(await terminalText(page)), { timeout: 30_000 }).toBe(true);
+  let last = '';
+  let since = 0;
+  await expect
+    .poll(
+      async () => {
+        const t = await terminalText(page);
+        if (t !== last) {
+          last = t;
+          since = Date.now();
+        }
+        return /\$\s*$/.test(t) && Date.now() - since >= 1000;
+      },
+      { timeout: 30_000, intervals: [250] },
+    )
+    .toBe(true);
 }
 
 /** Types a command into the visible terminal and presses Enter, without waiting for it. */
@@ -27,6 +44,14 @@ export async function typeCommand(page: Page, command: string): Promise<void> {
   await shellPrompt(page);
   await page.locator('kt-terminal-view.shown .xterm-helper-textarea').focus();
   await page.keyboard.type(command);
+  // The line must show what was typed before Enter; once more if the shell lost it.
+  const head = command.slice(0, 24);
+  const shown = async () => (await terminalText(page)).replace(/\s+/g, ' ').includes(head.replace(/\s+/g, ' '));
+  if (!(await expect.poll(shown, { timeout: 5_000 }).toBe(true).then(() => true, () => false))) {
+    await page.keyboard.press('Control+U');
+    await page.keyboard.type(command);
+    await expect.poll(shown, { timeout: 5_000 }).toBe(true);
+  }
   await page.keyboard.press('Enter');
 }
 
