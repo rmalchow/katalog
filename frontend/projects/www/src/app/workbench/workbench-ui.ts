@@ -51,11 +51,15 @@ export function mayTakeFront(now: number, lastTypedAt: number): boolean {
   return now - lastTypedAt >= TYPING_QUIET_MS;
 }
 
-/** The /q/<id> path of a questionnaire on this instance, or null for any other URL. */
-export function questionnaireIdOf(url: string, origin: string): string | null {
+/**
+ * The /q/<id> path of a questionnaire on this instance, or null for any other URL. `origins`: the page's and the
+ * instance's public URL (the CLI in the machine prints the latter; on the dev stack they differ).
+ */
+export function questionnaireIdOf(url: string, origins: string | string[]): string | null {
+  const all = (Array.isArray(origins) ? origins : [origins]).filter(Boolean);
   try {
-    const u = new URL(url, origin);
-    if (u.origin !== new URL(origin).origin) return null;
+    const u = new URL(url, all[0]);
+    if (!all.some((o) => new URL(o).origin === u.origin)) return null;
     return /^\/q\/([0-9a-f-]{36})\/?$/i.exec(u.pathname)?.[1] ?? null;
   } catch {
     return null;
@@ -113,7 +117,7 @@ export class WorkbenchUi {
     });
     // The guest's xdg-open of <public>/q/<id> (the CLI's fallback when no following tab showed it) opens the tab.
     const open = this.machine.openUrl.subscribe((url) => {
-      const id = questionnaireIdOf(url, location.origin);
+      const id = questionnaireIdOf(url, [location.origin, this.machine.publicUrl()]);
       if (id) this.openQuestionnaire(id);
     });
     const destroy = inject(DestroyRef);

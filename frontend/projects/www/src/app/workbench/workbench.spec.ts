@@ -35,6 +35,7 @@ function fakeMachine() {
     agentTitle: computed(() => 'Claude Code'),
     fileChanges: new Subject(),
     openUrl: new Subject<string>(),
+    publicUrl: computed(() => location.origin),
     running: computed(() => true),
     openSignIn: vi.fn(),
     restartWithTools: vi.fn(),

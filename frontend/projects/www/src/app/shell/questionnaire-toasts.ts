@@ -18,6 +18,9 @@ export class QuestionnaireToasts {
   private readonly toasts = inject(Toasts);
   private readonly presence = inject(MachinePresence);
   private readonly pending = new Set<string>();
+  private readonly announced = new Set<string>();
+  /** Questionnaires created after this were not missed (ISO time; the catch-up after a reconnect moves it). */
+  private since = new Date().toISOString();
 
   constructor() {
     inject(Events).on(
@@ -33,10 +36,29 @@ export class QuestionnaireToasts {
   private async drain(): Promise<void> {
     const ids = [...this.pending];
     this.pending.clear();
+    if (!ids.length) return this.catchUp();
     await Promise.all(ids.map((id) => this.announce(id)));
   }
 
+  /**
+   * A refetch without events is the stream's (re)connect: an event sent while it was down is lost, so the open
+   * questionnaires created since the last look are announced (e2e: one created right after a navigation was missed).
+   */
+  private async catchUp(): Promise<void> {
+    const from = this.since;
+    this.since = new Date().toISOString();
+    let items: Questionnaire[];
+    try {
+      items = (await this.api.get<{ items: Questionnaire[] }>('/api/v1/questionnaires', { status: 'open', limit: 20 })).items;
+    } catch {
+      return;
+    }
+    await Promise.all(items.filter((q) => q.createdAt > from && !this.announced.has(q.id)).map((q) => this.announce(q.id)));
+  }
+
   private async announce(id: string): Promise<void> {
+    if (this.announced.has(id)) return;
+    this.announced.add(id);
     let q: Questionnaire;
     try {
       q = await this.api.get<Questionnaire>(`/api/v1/questionnaires/${encodeURIComponent(id)}`);

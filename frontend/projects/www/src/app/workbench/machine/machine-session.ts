@@ -194,6 +194,8 @@ export class MachineSession {
   private readonly api = inject(ApiClient);
   private readonly session = inject(Session);
   private readonly instance = inject(InstanceInfo);
+  /** The instance's public URL, as the CLI in the machine knows it (KATALOG_INSTANCE). */
+  readonly publicUrl = computed(() => this.instance.instance()?.urls.public ?? location.origin);
   private readonly device = inject(DeviceStore);
   private readonly toasts = inject(Toasts);
 

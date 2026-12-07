@@ -66,6 +66,23 @@ describe('QuestionnaireToasts', () => {
     expect(info).not.toHaveBeenCalled();
   });
 
+  it('after a reconnect (a refetch without events) the open questionnaires created meanwhile are announced once', async () => {
+    const { emit, info, http } = setup();
+    const later = new Date(Date.now() + 60_000).toISOString();
+    const reconnect = async () => {
+      const done = emit([], {});
+      http.expectOne((r) => r.url === '/api/v1/questionnaires').flush({ items: [{ ...q('q9', 1, null), createdAt: later }, { ...q('q0', 1, null), createdAt: '2000-01-01T00:00:00Z' }] });
+      await new Promise((r) => setTimeout(r, 0));
+      http.match('/api/v1/questionnaires/q9').forEach((r) => r.flush(q('q9', 1, null)));
+      await done;
+    };
+    await reconnect();
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(info.mock.calls[0]![0]).toBe('You have 1 question');
+    await reconnect();
+    expect(info).toHaveBeenCalledTimes(1);
+  });
+
   it('nothing when the questionnaire cannot be fetched', async () => {
     const { emit, info } = setup();
     await emit([{ type: 'questionnaire.created', questionnaire: 'q1' }], { q1: null });

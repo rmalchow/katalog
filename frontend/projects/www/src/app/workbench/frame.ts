@@ -108,7 +108,7 @@ export class WorkbenchFrame {
       // A questionnaire's address opens its tab instead (WorkbenchUi).
       // Claude Code's local-callback sign-in is never offered: one sign-in path, the strip's (UAT finding 4).
       if (isLocalCallbackSignIn(url)) return;
-      if (this.machine.agentSignIn().url !== url && !questionnaireIdOf(url, location.origin)) this.offer.set(url);
+      if (this.machine.agentSignIn().url !== url && !questionnaireIdOf(url, [location.origin, this.machine.publicUrl()])) this.offer.set(url);
     });
     inject(DestroyRef).onDestroy(() => sub.unsubscribe());
   }

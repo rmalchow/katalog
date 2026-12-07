@@ -206,8 +206,8 @@ export class WorkbenchPage {
         this.kata.handled.add(key);
         this.ui.view.set('kata');
         void this.kata.handleParams({ start, attempt });
-        // A reload must not type the start prompt again.
-        if (start) void this.router.navigate([], { queryParams: { start: null }, queryParamsHandling: 'merge', replaceUrl: true });
+        // A reload must not type the start or continue prompt again (the attempt stays current: kata.wanted).
+        void this.router.navigate([], { queryParams: { start: null, attempt: null }, queryParamsHandling: 'merge', replaceUrl: true });
       });
     });
   }

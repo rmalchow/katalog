@@ -56,6 +56,7 @@ function fakeMachine() {
     agentTitle: computed(() => 'Claude Code'),
     fileChanges: new Subject(),
     openUrl: new Subject<string>(),
+    publicUrl: computed(() => location.origin),
     files: null,
     terminal: vi.fn(),
     hasAttempt: vi.fn(() => true),
@@ -170,6 +171,8 @@ describe('arrival of a questionnaire (Decision 4)', () => {
     expect(questionnaireIdOf(`https://www.katalog.localhost/q/${QID}`, 'https://www.katalog.localhost')).toBe(QID);
     expect(questionnaireIdOf(`https://evil.example/q/${QID}`, 'https://www.katalog.localhost')).toBeNull();
     expect(questionnaireIdOf('https://www.katalog.localhost/katas', 'https://www.katalog.localhost')).toBeNull();
+    // The CLI prints the instance's public URL, which on the dev stack is not the page's origin.
+    expect(questionnaireIdOf(`https://www.katalog.example/q/${QID}`, ['https://www.katalog.localhost', 'https://www.katalog.example'])).toBe(QID);
   });
 });
 
