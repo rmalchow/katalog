@@ -22,3 +22,14 @@ GOPLS_VERSION=v0.24.0
 # Node layer: the Node.js project's musl build (unofficial-builds.nodejs.org).
 NODE_VERSION=26.14.0
 NODE_SHA256=3102e33c2381663ffe9fca5627d3ded194e3bb7aaf28ca23426155491baa1d69
+
+# Python layer: Alpine's python3, pip and pytest (from ALPINE_BRANCH, like the
+# base's packages; bumping the branch bumps them).
+
+# Java layer: Eclipse Temurin's JDK for Alpine aarch64
+# (https://api.adoptium.net/v3/assets/latest/25/hotspot?os=alpine-linux&architecture=aarch64&image_type=jdk)
+# and Apache Maven (https://dlcdn.apache.org/maven/maven-3/VERSION/binaries/, .sha512).
+JDK_VERSION=25.0.5.1+2
+JDK_SHA256=0501ef55ea9ec19b14987def7a73e044cd1748f7f3b97237b49007d387a84a1a
+MAVEN_VERSION=3.9.16
+MAVEN_SHA512=831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6

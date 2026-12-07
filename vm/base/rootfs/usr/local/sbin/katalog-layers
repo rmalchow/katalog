@@ -9,7 +9,10 @@
 # cache/LIST (a file naming cache directories, one per line, relative to
 # cache/): each is mounted writable at /var/cache/katalog/DIR as an overlay of
 # the layer's copy under an upper directory on the data disk (/data, else
-# memory), so a pre-warmed build cache costs no copying.
+# memory), so a pre-warmed build cache costs no copying. A layer may carry root/,
+# a tree of files for their usual places (packages built for /usr): each entry is
+# linked from the same path under /, a whole directory when / has none there, so
+# only the directories both have are walked (python3's library is one link).
 # Log: /run/katalog-layers.log.
 log=/run/katalog-layers.log
 exec >>"$log" 2>&1
@@ -19,6 +22,21 @@ mkdir -p /opt/katalog /var/cache/katalog
 # The volume label of an erofs disk: 16 bytes at 1024 + 0x40 (unkernel's init
 # reads it the same way; blkid would probe the whole device over HTTP).
 label() { dd if="$1" bs=8 skip=136 count=2 2>/dev/null | tr -d '\0'; }
+
+# fold SRC DST: link each entry of SRC into DST, walking only directories DST has too.
+fold() {
+	for e in "$1"/* "$1"/.[!.]*; do
+		[ -e "$e" ] || [ -L "$e" ] || continue
+		t=$2/${e##*/}
+		if [ ! -e "$t" ] && [ ! -L "$t" ]; then
+			ln -s "$e" "$t"
+		elif [ -d "$e" ] && [ ! -L "$e" ] && [ -d "$t" ] && [ ! -L "$t" ]; then
+			(fold "$e" "$t")
+		else
+			echo "not linked: $t exists"
+		fi
+	done
+}
 
 if mountpoint -q /data; then state=/data/katalog/layers; else state=/run/katalog/layers; fi
 
@@ -41,6 +59,7 @@ for b in /sys/class/block/wd*; do
 		[ -e "$t" ] || continue
 		ln -sfn "$t" "/usr/local/bin/${t##*/}"
 	done
+	[ -d "$dir/root" ] && fold "$dir/root" "" && echo "linked $dir/root into /"
 	# Caches: overlay of the layer's copy, upper per layer version.
 	[ -f "$dir/cache/LIST" ] || continue
 	for o in "$state/$name"-*; do

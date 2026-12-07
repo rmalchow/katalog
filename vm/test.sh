@@ -52,6 +52,8 @@ trap 'rm -rf "$work"; [ -z "$cid" ] || docker rm -f "$cid" >/dev/null' EXIT
 mkdir -p "$work/t" "$work/work"
 cp vm/test-guest.sh "$work/t/"
 cp -r examples/katas/go-worker-pool "$work/work/kata"
+cp -r vm/layers/python/warm "$work/work/py"
+cp -r vm/layers/java/warm/pinned "$work/work/java"
 cat >"$work/run.sh" <<RUN
 #!/bin/sh
 up() { cut -d' ' -f1 /proc/uptime; }
@@ -60,6 +62,7 @@ for phase in first second; do
 	s=\$(up)
 	npx -y "unkernel@$UNKERNEL_VERSION" \\
 		--distro "/img/$(img base)" --disk "/img/$(img go):ro" --disk "/img/$(img node):ro" \\
+		--disk "/img/$(img python):ro" --disk "/img/$(img java):ro" \\
 		--data /s/data.img --mount /s/t:/t:ro --mount /s/work:/work \\
 		--no-net --mem 2048 --size 120x40 --timeout 600 \\
 		--input "{2}sh /t/test-guest.sh \$phase 2>&1; sudo poweroff\\n" 2>&1 | tr -d '\\r' | grep -v '^\\[ *[0-9]'

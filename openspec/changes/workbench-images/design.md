@@ -76,8 +76,18 @@ would be lost at every image update), persisting the whole root (above).
 
 `index.json` with `format` 1, `version`, `unkernel` (the npm version the images were built for; the page refuses
 a mismatch with a clear message rather than a kernel panic), and `images[]` each with `name`, `role` (`distro` or
-`layer`), `label`, `file`, `size`, `unpacked`, `sha256`. Exactly one `distro`. The page shows `size` in its consent
-step (ux.html § 2) and the boot steps. Rejected: an api endpoint for the index (the proposal's first idea): the
+`layer`), `label`, `file`, `size`, `unpacked`, `sha256`, `provides`. Exactly one `distro`. The page shows `size` in its consent
+step (ux.html § 2) and the boot steps.
+
+`provides` lists the names a kata may use in its katalog.yaml `languages` or `tools`, lower case, as the katas write them.
+The page attaches every layer whose list shares a name with the kata's. Take a Python kata: its manifest says
+`languages: [python]`, the `python` layer provides
+`["python","python3","pip","pytest","venv"]`, so that layer is attached and go, node and java are not. The lists live in
+`vm/provides`. We rejected a hard-coded language→layer table in the page: it would go stale every time a layer is added
+or a kata spells a language another way (`golang`, `nodejs`). A kata survey (2026-12, the production export plus the
+dev database) found go, java, python, typescript as the languages that matter; hence the python and java layers. Not
+covered: hcl/terraform (the AWS provider alone is ~600 MB), yaml/kubernetes (needs docker and k3d), and rust, sql,
+kotlin (a handful of test katas each). Rejected: an api endpoint for the index (the proposal's first idea): the
 images are static files and their index belongs next to them.
 
 ### Decision 5: Serving

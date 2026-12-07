@@ -11,6 +11,8 @@ requests. The decisions behind them: `openspec/changes/workbench-images/design.m
 | `katalog-base-V.erofs` | `kwroot` (the distro) | unkernel's Alpine 3.24 image + bash, git, curl, ca-certificates, less, nano (vi is busybox's), make, ripgrep, libgcc/libstdc++, Claude Code, `katalog`, the helpers below | 240 MiB (422 MiB unpacked; Claude Code alone is 380 MiB) |
 | `katalog-go-V.erofs` | `kl-go` (a layer) | Go toolchain, gopls, a pre-warmed build cache | 125 MiB (321 MiB) |
 | `katalog-node-V.erofs` | `kl-node` (a layer) | Node.js (musl build), npm, npx, corepack | 71 MiB (158 MiB) |
+| `katalog-python-V.erofs` | `kl-python` (a layer) | Alpine's Python 3.14, pip, venv, pytest (with their bytecode), under `root/`, linked into `/usr` at boot | 33 MiB (64 MiB) |
+| `katalog-java-V.erofs` | `kl-java` (a layer) | Temurin JDK 25 (musl), Maven 3.9, a Maven repository with what a JUnit 5 kata's `mvn test`/`verify`/`clean`/`install` needs offline (cache `m2`, `/var/cache/katalog/m2`) | 127 MiB (279 MiB) |
 
 What a session downloads is what it reads (unkernel fetches 256 KiB chunks on demand). Measured
 with `unkernel --stats` (compressed bytes read from the disks): boot to a shell 1.5 MiB,
@@ -94,7 +96,7 @@ Edit [`pins.sh`](pins.sh) (each pin has its source URL and checksum next to it),
 | account `user`, uid 1000, `sudo` without password | unkernel's Alpine image (`doas` with the sudo shim) |
 | `/work` | the page's mount; `/etc/gitconfig` marks `/work` and `/work/*` safe, default branch `main` |
 | `/home/user` persistent, `HOME=/home/user` | `katalog-home` (inittab, before the terminal server): with a data disk (unkernel mounts the ext4 disk labelled `kwdata` at `/data`) it binds `/data/home/user` onto `/home/user`, created from `/etc/skel` for uid 1000 on first use; without one the home is in memory. The image names no `/usr/lib/kw-distro`, so nothing else of the root persists (the console shows unkernel's notice "the image has no valid /usr/lib/kw-distro …, so its changes cannot be kept": expected) |
-| on `PATH` | `git`, `curl`, `bash`, `vi`, `nano`, `less`, `rg`, `make`, `claude`, `katalog`; with layers `go`, `gofmt`, `gopls`, `node`, `npm`, `npx`. No `xdg-open`: the page provides it as a host command (`/run/kw/bin` comes first) |
+| on `PATH` | `git`, `curl`, `bash`, `vi`, `nano`, `less`, `rg`, `make`, `claude`, `katalog`; with layers `go`, `gofmt`, `gopls`, `node`, `npm`, `npx`, `python`/`python3`, `pip`, `pytest`, `java`, `javac`, `jshell`, `mvn`. No `xdg-open`: the page provides it as a host command (`/run/kw/bin` comes first) |
 | layers | `katalog-layers` (inittab, after `katalog-home`): each disk labelled `kl-NAME` read-only at `/opt/katalog/NAME`, its `bin/*` linked from `/usr/local/bin`, its caches writable at `/var/cache/katalog/*` (overlay; upper on `/data/katalog/layers/NAME-VERSION/`, older versions' uppers dropped) |
 | `katalog-diagnostics` | image version, layers, home, disks, memory, the init steps' logs: for bug reports |
 | `/etc/katalog-image`, `/opt/katalog/NAME/.katalog-layer` | `name=`, `version=` lines (plus `claude=`, `go=`, `node=`) |
@@ -135,14 +137,20 @@ cross-origin-isolated page (COEP `require-corp`) accepts for its own origin. Any
   "version": "20261207-439a05f",
   "unkernel": "0.3.0-261202-b033dc7",
   "images": [
-    {"name":"base","role":"distro","label":"kwroot","file":"katalog-base-20261207-439a05f.erofs","size":251244544,"unpacked":442243756,"sha256":"…"},
-    {"name":"go","role":"layer","label":"kl-go","file":"katalog-go-20261207-439a05f.erofs","size":133304320,"unpacked":340603254,"sha256":"…"},
-    {"name":"node","role":"layer","label":"kl-node","file":"katalog-node-20261207-439a05f.erofs","size":74194944,"unpacked":165484225,"sha256":"…"}
+    {"name":"base","role":"distro","label":"kwroot","file":"katalog-base-20261207-439a05f.erofs","size":251244544,"unpacked":442243756,"sha256":"…","provides":["bash","shell","git","curl","make"]},
+    {"name":"go","role":"layer","label":"kl-go","file":"katalog-go-20261207-439a05f.erofs","size":133304320,"unpacked":340603254,"sha256":"…","provides":["go","golang","gofmt","gopls"]},
+    {"name":"node","role":"layer","label":"kl-node","file":"katalog-node-20261207-439a05f.erofs","size":74194944,"unpacked":165484225,"sha256":"…","provides":["javascript","typescript","node","nodejs","npm","npx"]},
+    {"name":"python","role":"layer","label":"kl-python","file":"katalog-python-20261207-439a05f.erofs","size":34910208,"unpacked":67335193,"sha256":"…","provides":["python","python3","pip","pytest","venv"]},
+    {"name":"java","role":"layer","label":"kl-java","file":"katalog-java-20261207-439a05f.erofs","size":133672960,"unpacked":292683845,"sha256":"…","provides":["java","javac","jdk","maven","mvn","junit"]}
   ]
 }
 ```
 
-The page refuses an index whose `unkernel` differs from the unkernel it loaded.
+The page refuses an index whose `unkernel` differs from the unkernel it loaded. It attaches the
+distro and every layer whose `provides` holds one of the kata's `languages` or `tools`
+(katalog.yaml). `provides` comes from [`provides`](provides): add a name there when katas spell a
+language or tool another way. Languages without a layer (katas as of 2026-12: hcl/terraform,
+yaml/kubernetes, rust, sql, kotlin) need network installs or cannot run in the tab at all.
 
 ### Booting
 

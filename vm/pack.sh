@@ -1,13 +1,16 @@
 #!/bin/sh
-# vm/pack.sh IN OUT: the erofs images from the root tarballs IN/{base,go,node}.tar
+# vm/pack.sh IN OUT: the erofs images from the root tarballs IN/{base,go,node,python,java}.tar
 # (stage "pack" of vm/Dockerfile; needs mkfs.erofs with zstd). Writes to OUT:
 #   katalog-NAME-VERSION.erofs   one per tarball (base: label kwroot; a layer: kl-NAME)
 #   index.json                   what the page needs to attach them (see vm/README.md)
-# Environment: VERSION, SOURCE_DATE_EPOCH, UNKERNEL_VERSION.
+# Environment: VERSION, SOURCE_DATE_EPOCH, UNKERNEL_VERSION; PROVIDES (default
+# vm/provides next to this script): what each image provides, by kata language/tool names.
 set -eu
 in=$1 out=$2
 : "${VERSION:?}" "${UNKERNEL_VERSION:?}"
 epoch=${SOURCE_DATE_EPOCH:-0}
+provides=${PROVIDES:-$(dirname "$0")/provides}
+[ -f "$provides" ] || { echo "pack: no $provides" >&2; exit 1; }
 mkdir -p "$out"
 
 # le N BYTES: N as BYTES little-endian bytes.
@@ -20,6 +23,10 @@ le() {
 }
 # field TEXT LEN: TEXT NUL-padded to LEN bytes.
 field() { printf %s "$1" | head -c "$2"; head -c $(($2 - ${#1})) /dev/zero; }
+# provides NAME: NAME's names in $provides as a JSON array.
+provides_of() {
+	awk -v n="$1" '!/^#/ && $1 == n { k = split($2, a, ","); printf "["; for (i = 1; i <= k; i++) printf "%s\"%s\"", (i > 1 ? "," : ""), a[i]; printf "]" }' "$provides"
+}
 
 # header FILE DISTRO IMAGE: unkernel's distro header in the first 128 bytes
 # (KWDISTRO, version 1, length 128, image size, prefetch 0 = no hint, distro
@@ -33,7 +40,7 @@ header() {
 }
 
 entries=
-for name in base go node; do
+for name in base go node python java; do
 	[ -f "$in/$name.tar" ] || continue
 	f=katalog-$name-$VERSION.erofs
 	if [ $name = base ]; then label=kwroot; else label=kl-$name; fi
@@ -52,8 +59,9 @@ for name in base go node; do
 	unpacked=$(tar -tvf "$in/$name.tar" | awk '{s += $3} END {print s}')
 	echo "$f  $size bytes  (unpacked $unpacked)  sha256 $sha"
 	if [ $name = base ]; then role=distro; else role=layer; fi
-	e=$(printf '{"name":"%s","role":"%s","label":"%s","file":"%s","size":%s,"unpacked":%s,"sha256":"%s"}' \
-		"$name" "$role" "$label" "$f" "$size" "$unpacked" "$sha")
+	grep -q "^$name[[:space:]]" "$provides" || { echo "pack: $name is not in $provides" >&2; exit 1; }
+	e=$(printf '{"name":"%s","role":"%s","label":"%s","file":"%s","size":%s,"unpacked":%s,"sha256":"%s","provides":%s}' \
+		"$name" "$role" "$label" "$f" "$size" "$unpacked" "$sha" "$(provides_of $name)")
 	entries="$entries${entries:+,
     }$e"
 done

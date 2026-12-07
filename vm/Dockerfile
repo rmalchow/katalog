@@ -19,12 +19,17 @@
 #   go-warm      linux/arm64 (QEMU binfmt on the build host): fills the go layer's
 #                build cache; WARM=0 skips it (empty cache)
 #   node-layer   Node.js (musl build), npm with its global prefix in ~/.local
+#   python-layer Alpine's python3, pip, pytest: installed for aarch64 onto the base
+#                (apk --arch), the new files kept under root/ (linked into / at boot)
+#   java-layer   Temurin's JDK (Alpine aarch64) + Apache Maven
+#   java-warm    fills the java layer's Maven repository (Java bytecode: runs natively)
 #   pack         mkfs.erofs for each, the unkernel distro header, index.json
 #   out          the files only (for --output)
 
 ARG ALPINE_IMAGE=alpine:3.24
 ARG FEDORA_IMAGE=fedora:45
 ARG GO_IMAGE=golang:1.27.4-alpine
+ARG JDK_IMAGE=eclipse-temurin:25-jdk-alpine
 
 FROM ${FEDORA_IMAGE} AS erofs
 RUN dnf -y -q install erofs-utils tar && dnf -y -q clean all
@@ -176,6 +181,87 @@ RUN set -eu; \
 	printf 'name=node\nversion=%s\nnode=%s\n' "${VERSION}" "${NODE_VERSION}" > /layer/.katalog-layer; \
 	tar -C /layer --numeric-owner --sort=name --mtime=@0 -cf /node.tar .
 
+# Python: Alpine's packages, installed for aarch64 onto a copy of the base (so their
+# dependencies already in the base are not repeated). The files they add, outside
+# apk's own database, become the layer's root/: katalog-layers links them into /
+# (python3 in /usr/bin, its library in /usr/lib/python3.x), so the packages work at
+# the paths they were built for. Bytecode: the packages' own *-pyc subpackages; the
+# files keep the packages' times, which the .pyc files are checked against.
+FROM ${ALPINE_IMAGE} AS python-layer
+ARG VERSION
+ARG ALPINE_BRANCH
+RUN apk add --no-cache tar
+COPY --from=base /base.tar /
+ENV PY_PACKAGES="python3 python3-pyc py3-pip py3-pip-pyc py3-pytest py3-pytest-pyc"
+RUN set -eu; \
+	mkdir /tree; tar -C /tree --numeric-owner -xpf /base.tar; rm /base.tar; \
+	repo=https://dl-cdn.alpinelinux.org/alpine/${ALPINE_BRANCH}; \
+	files() { (cd /tree && find . ! -type d | LC_ALL=C sort); }; \
+	files > /before; \
+	tar -tzf /tree/lib/apk/db/scripts.tar.gz | LC_ALL=C sort > /scripts.before; \
+	apk --root /tree --arch aarch64 --no-scripts --no-cache -X "$repo/main" -X "$repo/community" add $PY_PACKAGES; \
+	if tar -tzf /tree/lib/apk/db/scripts.tar.gz | LC_ALL=C sort | comm -13 /scripts.before - | grep .; then \
+		echo "python packages with install scripts: not handled here" >&2; exit 1; fi; \
+	files | LC_ALL=C comm -13 /before - | grep -v -e '^\./lib/apk/' -e '^\./etc/apk/' -e '^\./var/cache/' -e '^\./var/log/' > /new; \
+	grep -qx './usr/bin/python3' /new; \
+	mkdir -p /layer/root; \
+	(cd /tree && tar --numeric-owner --no-recursion -cf - -T /new) | tar -C /layer/root --numeric-owner -xpf -; \
+	py=$(ls /layer/root/usr/lib | grep -x 'python3\.[0-9]*'); \
+	printf 'name=python\nversion=%s\npython=%s\n' "${VERSION}" "${py#python}" > /layer/.katalog-layer; \
+	# Directories as files: fixed times; the files keep theirs (see above).
+	find /layer -type d -exec touch -h -d "1970-01-01 00:00:00" {} +; touch -h -d "1970-01-01 00:00:00" /layer/.katalog-layer; \
+	tar -C /layer --numeric-owner --sort=name -cf /python.tar .
+
+# Java: Temurin's JDK for musl/aarch64 (with its own cacerts) and Maven. Maven's
+# local repository is the layer's cache m2 (writable overlay at /var/cache/katalog/m2,
+# see katalog-layers), set in Maven's global settings.
+FROM ${ALPINE_IMAGE} AS java-layer
+ARG VERSION
+ARG JDK_VERSION
+ARG JDK_SHA256
+ARG MAVEN_VERSION
+ARG MAVEN_SHA512
+RUN apk add --no-cache curl tar
+RUN set -eu; \
+	major=${JDK_VERSION%%.*}; tag=$(printf %s "${JDK_VERSION}" | sed 's/+/%2B/'); \
+	curl -fsSL -o /jdk.tgz "https://github.com/adoptium/temurin${major}-binaries/releases/download/jdk-${tag}/OpenJDK${major}U-jdk_aarch64_alpine-linux_hotspot_$(printf %s "${JDK_VERSION}" | tr + _).tar.gz"; \
+	echo "${JDK_SHA256}  /jdk.tgz" | sha256sum -c -; \
+	mkdir -p /layer/jdk /layer/maven /layer/bin; tar -C /layer/jdk --strip-components=1 -xzf /jdk.tgz; rm /jdk.tgz; \
+	# Not needed to build or run user code: the JDK's sources, man pages, demos.
+	rm -rf /layer/jdk/lib/src.zip /layer/jdk/man /layer/jdk/demo /layer/jdk/sample; \
+	curl -fsSL -o /mvn.tgz "https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz"; \
+	echo "${MAVEN_SHA512}  /mvn.tgz" | sha512sum -c -; \
+	tar -C /layer/maven --strip-components=1 -xzf /mvn.tgz; rm /mvn.tgz; \
+	sed -i 's|^</settings>|  <localRepository>/var/cache/katalog/m2</localRepository>\n&|' /layer/maven/conf/settings.xml; \
+	grep -q '<localRepository>/var/cache/katalog/m2</localRepository>' /layer/maven/conf/settings.xml; \
+	for b in /layer/jdk/bin/*; do ln -s "../jdk/bin/${b##*/}" "/layer/bin/${b##*/}"; done; \
+	ln -s ../maven/bin/mvn /layer/bin/mvn; \
+	printf 'name=java\nversion=%s\njdk=%s\nmaven=%s\n' "${VERSION}" "${JDK_VERSION}" "${MAVEN_VERSION}" > /layer/.katalog-layer; \
+	mkdir -p /layer/cache/m2; printf 'm2\n' > /layer/cache/LIST
+
+# The Maven repository a kata's `mvn -B test` / `verify` needs (default plugins of
+# this Maven, JUnit 5, the plugin versions the katas pin): Java bytecode, so the
+# build host's JDK fills it. Then without Maven's bookkeeping, which carries times
+# (*.lastUpdated, resolver-status, metadata) or ties a file to a remote
+# (_remote.repositories: without it Maven uses a file offline as if installed).
+FROM ${JDK_IMAGE} AS java-warm
+COPY --from=java-layer /layer/maven/ /maven/
+COPY vm/layers/java/warm/ /warm/
+RUN set -eu; \
+	for p in plain pinned; do (cd /warm/$p && /maven/bin/mvn -B -q -Dmaven.repo.local=/m2 clean install); done; \
+	find /m2 \( -name '*.lastUpdated' -o -name 'resolver-status.properties' -o -name '_remote.repositories' -o -name 'maven-metadata-*.xml' \) -delete; \
+	rm -rf /m2/katalog; \
+	# What is left must do: offline, as the workbench without a route to Maven Central.
+	for p in plain pinned; do (cd /warm/$p && /maven/bin/mvn -B -q -o -Dmaven.repo.local=/m2 clean install); done; \
+	rm -rf /m2/katalog; du -sh /m2
+
+FROM ${ALPINE_IMAGE} AS java-pack
+RUN apk add --no-cache tar
+COPY --from=java-layer /layer/ /layer/
+COPY --from=java-warm /m2/ /layer/cache/m2/
+RUN set -eu; chown -R 1000:1000 /layer/cache/m2; \
+	tar -C /layer --numeric-owner --sort=name --mtime=@0 -cf /java.tar .
+
 FROM erofs AS pack
 ARG VERSION
 ARG SOURCE_DATE_EPOCH=0
@@ -183,7 +269,9 @@ ARG UNKERNEL_VERSION
 COPY --from=base /base.tar /in/base.tar
 COPY --from=go-pack /go.tar /in/go.tar
 COPY --from=node-layer /node.tar /in/node.tar
-COPY vm/pack.sh /pack.sh
+COPY --from=python-layer /python.tar /in/python.tar
+COPY --from=java-pack /java.tar /in/java.tar
+COPY vm/pack.sh vm/provides /
 RUN sh /pack.sh /in /out
 
 FROM scratch AS out

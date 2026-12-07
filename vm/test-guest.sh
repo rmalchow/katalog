@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs inside the VM, as the console's user (vm/test.sh mounts this directory
-# at /t and a scratch directory with a copy of the example kata at /work).
+# at /t and a scratch directory at /work with copies of the example kata (kata),
+# the python layer's sample project (py) and the java layer's (java)).
 #
 #   sh /t/test-guest.sh first|second
 #
@@ -27,7 +28,7 @@ echo "== account"
 sudo -n true || fail "sudo -n true"
 
 echo "== layers"
-for l in go node; do
+for l in go node python java; do
 	grep -q "^name=$l$" /opt/katalog/$l/.katalog-layer 2>/dev/null || fail "layer $l not mounted"
 done
 
@@ -45,6 +46,12 @@ must gofmt -l /work/kata
 must gopls version
 must node --version
 must npm --version
+must python3 --version
+must python --version
+must pip --version
+must java -version
+must javac -version
+must mvn -v
 for p in xdg-open; do command -v $p >/dev/null && [ "$(command -v $p)" != /run/kw/bin/$p ] && fail "$p is in the image"; done
 
 echo "== go"
@@ -56,6 +63,22 @@ must go test ./...
 awk -v a="$s" -v b="$(up)" 'BEGIN { exit !(b - a < 30) }' || fail "go test took 30 s or more"
 must go vet ./...
 must go vet ./...
+
+echo "== python"
+cd /work/py || fail "no /work/py"
+must python3 -m pytest -q
+must pytest -q
+must python3 -m venv /tmp/venv
+must /tmp/venv/bin/python -m pip --version
+# The packages' own bytecode ships with them (python3-pyc, py3-pytest-pyc).
+ls /usr/lib/python3*/site-packages/_pytest/__pycache__/*.pyc >/dev/null 2>&1 || fail "no bytecode for pytest"
+
+echo "== java"
+cd /work/java || fail "no /work/java"
+# Offline (no network in the test): the layer's Maven repository must hold it all.
+s=$(up)
+must mvn -B -q test
+echo "    mvn test: $(awk -v a="$s" -v b="$(up)" 'BEGIN { printf "%.1f", b - a }') s"
 
 echo "== persistence"
 case $phase in

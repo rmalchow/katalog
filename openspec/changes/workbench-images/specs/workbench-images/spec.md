@@ -1,11 +1,11 @@
 ## ADDED Requirements
 
 ### Requirement: Image build
-`vm/build.sh` SHALL build, from pinned inputs with checksums, one distro image labelled `kwroot` and one layer image per toolchain labelled `kl-<name>`, as erofs files named `katalog-<name>-<version>.erofs`, and an `index.json` of format 1 naming the build's version, the unkernel version it was built for, and per image its name, role (`distro` or `layer`), label, file, size, unpacked size and SHA-256, with exactly one distro. Building the same inputs SHALL give the same bytes. The distro SHALL contain `git`, `curl`, `bash`, a terminal editor, Claude Code and the `katalog` CLI built for linux/arm64 from the same source; the `go` layer SHALL contain the Go toolchain and `gopls`.
+`vm/build.sh` SHALL build, from pinned inputs with checksums, one distro image labelled `kwroot` and one layer image per toolchain labelled `kl-<name>`, as erofs files named `katalog-<name>-<version>.erofs`, and an `index.json` of format 1 naming the build's version, the unkernel version it was built for, and per image its name, role (`distro` or `layer`), label, file, size, unpacked size, SHA-256 and `provides` (the kata language and tool names, lower case as katas declare them, that the image serves), with exactly one distro. Building the same inputs SHALL give the same bytes. The distro SHALL contain `git`, `curl`, `bash`, a terminal editor, Claude Code and the `katalog` CLI built for linux/arm64 from the same source; the `go` layer SHALL contain the Go toolchain and `gopls`; the `node` layer Node.js and npm; the `python` layer Python 3 with `pip`, `venv` and `pytest`; the `java` layer a JDK and Maven with a local repository sufficient to run a Maven/JUnit kata's tests offline.
 
 #### Scenario: Index of a build
 - **WHEN** `vm/build.sh` finishes
-- **THEN** `vm/out/latest/index.json` lists `base` as `distro` and `go` as `layer`, and each file's SHA-256 matches its entry
+- **THEN** `vm/out/latest/index.json` lists `base` as `distro` and `go` as `layer`, each file's SHA-256 matches its entry, and the `python` layer's `provides` contains `python`
 
 #### Scenario: Unkernel pin mismatch
 - **WHEN** `vm/pins.sh` names another unkernel version than `frontend/package.json`
