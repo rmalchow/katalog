@@ -633,6 +633,16 @@ export class MachineSession {
   }
 
   private onExited(gen: number, reason: string): void {
+  /**
+   * Before starting a kata (the Kata view's picker): the layers this machine would need to add for it and the needs no
+   * image provides; null before the image index is known.
+   */
+  fitFor(kata: { languages?: string[]; tools?: string[] }): ToolsNotice | null {
+    if (!this.index) return null;
+    const m = missingFor(this.index, this.attachedLayers, needsOf(kata));
+    return { add: m.add.map((l) => ({ name: l.name, size: l.size, provides: provides(l) })), unsupported: m.unsupported };
+  }
+
     if (gen !== this.generation) return;
     this.log(`\nthe machine stopped: ${reason}\n`);
     this.vm = null;

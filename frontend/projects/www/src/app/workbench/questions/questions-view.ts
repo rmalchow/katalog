@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { Status, Time, type Questionnaire } from '@katalog/shared';
 import { QUESTIONNAIRE_STATUS } from '../../pages/questionnaire/status';
-import { WorkbenchUi } from '../workbench-ui';
+import { WorkbenchUi, sourceName } from '../workbench-ui';
 
 /**
  * The Questions view (ux.html § 7, spec "Questionnaire tabs"): the current attempt's questionnaires and the user's
@@ -56,7 +56,8 @@ export class QuestionsView {
 
   protected kind(q: Questionnaire): string {
     if (q.quiz) return 'kata quiz';
-    return q.client ? `from ${q.client}` : 'from you';
+    const from = sourceName(q.client);
+    return from ? `from ${from}` : 'from you';
   }
 
 }

@@ -3,7 +3,7 @@ import { Router } from '@angular/router';
 import { QuestionnaireBadge, QuestionnaireForm, QuestionnaireLine } from '../../pages/questionnaire/questionnaire-form';
 import { QuestionnaireState } from '../../pages/questionnaire/questionnaire-state';
 import { MachineSession } from '../machine/machine-session';
-import { WorkbenchUi } from '../workbench-ui';
+import { WorkbenchUi, sourceName } from '../workbench-ui';
 
 /**
  * A questionnaire as an editor tab (ux.html § 7, Decision 3): the questionnaire page's form in a tab frame, the step
@@ -22,7 +22,7 @@ import { WorkbenchUi } from '../workbench-ui';
       <header>
         @if (s.q(); as q) {
           @if (q.status === 'open' && q.client) {
-            <p class="waiting" data-testid="agent-waiting">{{ q.client }} is waiting for your answers.</p>
+            <p class="waiting" data-testid="agent-waiting">{{ waiter(q.client) }} is waiting for your answers.</p>
           }
           <div class="title"><h1>{{ q.title }}</h1><kt-questionnaire-badge /></div>
           <kt-questionnaire-line data-testid="header-line" />
@@ -45,6 +45,11 @@ export class QuestionnaireTab {
   private readonly ui = inject(WorkbenchUi);
   private readonly router = inject(Router);
   private readonly machine = inject(MachineSession);
+  /** "A program in your machine" for the bridged CLI, else the client's name. */
+  protected waiter(client: string): string {
+    const n = sourceName(client);
+    return n === 'your machine' ? 'A program in your machine' : (n ?? client);
+  }
   private readonly step = computed(() => this.ui.stepOf(this.id()));
 
   constructor() {

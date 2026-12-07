@@ -16,6 +16,7 @@ import {
 } from '@katalog/shared';
 import { renderMarkdown } from '@katalog/shared/markdown';
 import { QUIZ_STATE, QUIZ_WHEN } from '../../pages/attempt/attempt-quizzes';
+import { needLabel } from '../machine/layers';
 import { MachineSession } from '../machine/machine-session';
 import { WorkbenchUi } from '../workbench-ui';
 import { WorkbenchKata } from './workbench-kata';
@@ -166,10 +167,18 @@ const SEARCH_DELAY_MS = 300;
                   <span class="muted small"><span class="kit-mono">{{ k.owner }}/{{ k.name }}</span>@if (k.difficulty) { · {{ k.difficulty }}}@if (k.estimatedMinutes) { · {{ k.estimatedMinutes }} min}</span>
                 </div>
               </div>
-              <div class="actions">
-                <button ktAction tone="primary" icon="agent" (click)="start(k, true)">Start with {{ machine.agentTitle() }}</button>
-                <button ktAction kind="text" icon="terminal" (click)="start(k, false)">Start without agent</button>
-              </div>
+              @let fit = fits().get(k.id);
+              @if (fit?.unsupported?.length) {
+                <p class="fit warn" data-testid="kata-unsupported"><kt-icon name="alert" /> {{ labels(fit!.unsupported) }} can't run in the browser yet. Work on this kata on your computer with the Katalog CLI.</p>
+              } @else {
+                @if (fit?.add?.length) {
+                  <p class="fit muted" data-testid="kata-needs"><kt-icon name="info" /> Needs {{ labels(fit!.add[0]!.provides.slice(0, 1)) }} tools (+{{ mb(fit!.add) }} MB); the machine restarts with them.</p>
+                }
+                <div class="actions">
+                  <button ktAction tone="primary" icon="agent" (click)="start(k, true)">Start with {{ machine.agentTitle() }}</button>
+                  <button ktAction kind="text" icon="terminal" (click)="start(k, false)">Start without agent</button>
+                </div>
+              }
             </li>
           }
         </ul>
@@ -187,7 +196,8 @@ const SEARCH_DELAY_MS = 300;
     .title { font-weight: 600; }
     .small { font-size: var(--font-size-xs); }
     .block { padding-top: var(--space-1); }
-    .first { margin: 0 0 var(--space-1); }
+    .first { margin: 0 0 var(--space-1); font-size: var(--font-size-s); line-height: 1.45; }
+    .first :is(p, li, code) { font-size: inherit; }
     .objectives, .quizzes, .subs, .list { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-2) 0; padding: 0; list-style: none; }
     .objectives li { display: flex; align-items: flex-start; gap: var(--space-1); }
     .objectives li kt-icon { flex: none; margin-top: 0.15em; color: var(--color-text-muted); }
@@ -201,6 +211,9 @@ const SEARCH_DELAY_MS = 300;
     .search { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-3); }
     .search input { flex: 1; min-width: 0; }
     .kata { display: flex; flex-direction: column; gap: var(--space-1); padding-bottom: var(--space-2); border-bottom: 1px solid var(--color-border); }
+    .fit { display: flex; align-items: flex-start; gap: var(--space-1); margin: 0; font-size: var(--font-size-xs); }
+    .fit kt-icon { flex: none; margin-top: 0.15em; }
+    .fit.warn { color: var(--color-warn-text, var(--color-text)); }
     .actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
     .spin { animation: spin 1s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
@@ -227,6 +240,13 @@ export class KataView {
     const f = this.kata.instructions()?.first;
     return f ? renderMarkdown(f, { headingLevel: 4 }) : null;
   });
+  /** Per result: what the machine lacks for it (the picker marks it before starting, UAT 6). */
+  protected readonly fits = computed(() => {
+    this.machine.state();
+    return new Map(this.results().map((k) => [k.id, this.machine.fitFor(k)] as const));
+  });
+  protected readonly labels = (needs: string[]) => list(needs.map(needLabel));
+  protected readonly mb = (add: { size: number }[]) => Math.round(add.reduce((n, l) => n + l.size, 0) / (1024 * 1024));
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
   private searchSeq = 0;
 
@@ -289,4 +309,9 @@ export class KataView {
     const id = this.questionnaireOf(z);
     if (id) this.ui.openQuestionnaire(id);
   }
+}
+
+/** "Rust", "Rust and Zig", "C, Rust and Zig". */
+function list(xs: string[]): string {
+  return xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 }

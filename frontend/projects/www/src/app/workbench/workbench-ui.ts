@@ -37,6 +37,15 @@ export const TYPING_QUIET_MS = 3000;
 /** How long a questionnaire that arrived while the learner typed may still come to the front. */
 const FRONT_WITHIN_MS = 120_000;
 
+/**
+ * Who sent a questionnaire, as the learner knows it: the bridged CLI in the machine signs in as the OAuth client
+ * "Browser workbench" (backend/internal/oauth/workbench.go), which means the agent or a shell in this machine.
+ */
+export function sourceName(client: string | null | undefined): string | null {
+  if (!client) return null;
+  return client === 'Browser workbench' ? 'your machine' : client;
+}
+
 /** Decision 4: whether a questionnaire that arrives now may take the front, given when the learner last typed. */
 export function mayTakeFront(now: number, lastTypedAt: number): boolean {
   return now - lastTypedAt >= TYPING_QUIET_MS;
