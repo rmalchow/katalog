@@ -32,6 +32,20 @@ import { rememberLaunch } from '../launched';
 
 export { BROWSER_AGENTS } from '../browser-agents';
 
+/**
+ * The program of the agent terminal. On the dev stack only (a *.localhost host), localStorage
+ * `katalog-workbench:agent-command` replaces it, so that the e2e tests can run a stand-in for an agent nobody signs
+ * in to (workbench-katas-and-questions design.md "Tests"). Production hosts never read it.
+ */
+export function agentCommand(command: string): string {
+  if (!location.hostname.endsWith('.localhost')) return command;
+  try {
+    return localStorage.getItem('katalog-workbench:agent-command') || command;
+  } catch {
+    return command;
+  }
+}
+
 /** The image index at /vm/index.json (workbench-images design.md Decision 4). */
 export interface VmIndex {
   format: number;
@@ -161,6 +175,12 @@ export class MachineSession {
   /** What keeps the machine from running (ux.html § 8 blocking cards), or null. */
   readonly blocker = signal<Blocker | null>(null);
   readonly agentSignIn = signal<AgentSignIn>({ state: 'unknown', url: null });
+  /**
+   * Whether the agent holds a login (its credentials in its home): null until checked after the boot. Typed prompts
+   * wait for true (workbench-katas-and-questions Decision 1): typed into a theme or sign-in screen they would pick
+   * an option.
+   */
+  readonly agentLoggedIn = signal<boolean | null>(null);
   private loginTimer: ReturnType<typeof setInterval> | null = null;
   private loginChecking = false;
   readonly terminals = signal<MachineTerminal[]>([]);
@@ -267,6 +287,7 @@ export class MachineSession {
     this.knownAttempts = new Set();
     this.terminals.set([]);
     this.agentSignIn.set({ state: 'unknown', url: null });
+    this.agentLoggedIn.set(null);
     this.storageFull.set(false);
     this.bootMs.set(null);
     this.pullRefused.clear();
@@ -416,9 +437,10 @@ export class MachineSession {
       // Step 7: the agent.
       this.step('agent', { state: 'active' });
       const sAgent = performance.now();
-      await this.spawnTerminal('agent', browserAgent.title, browserAgent.command, []);
+      await this.spawnTerminal('agent', browserAgent.title, agentCommand(browserAgent.command), []);
       this.step('agent', { state: 'done', seconds: (performance.now() - sAgent) / 1000 });
       this.state.set('running');
+      void this.refreshAgentLogin();
       rememberLaunch(me.id, ws);
       this.bootMs.set(performance.now() - t0);
       this.log(`ready in ${((performance.now() - t0) / 1000).toFixed(1)} s\n`);
@@ -689,7 +711,7 @@ export class MachineSession {
       const t = this.terminals().find((x) => x.kind === 'agent' && !x.ended);
       if (t) return t;
       const a = BROWSER_AGENTS[this.workspace()?.agent ?? ''];
-      return this.spawnTerminal('agent', a?.title ?? 'Agent', a?.command ?? 'bash', []);
+      return this.spawnTerminal('agent', a?.title ?? 'Agent', agentCommand(a?.command ?? 'bash'), []);
     }
     const n = this.terminals().filter((x) => x.kind === 'shell').length + 1;
     return this.spawnTerminal('shell', n === 1 ? 'shell' : `shell ${n}`, 'bash', []);
@@ -743,7 +765,19 @@ export class MachineSession {
     this.loginTimer = setInterval(() => void this.checkAgentLogin(), LOGIN_POLL_MS);
   }
 
+  /** Reads whether the agent's home holds a login (agentLoggedIn). */
+  async refreshAgentLogin(): Promise<void> {
+    if (!this.vm) return;
+    try {
+      const r = await this.vm.exec('sh', ['-c', AGENT_LOGIN_CHECK], { env: this.env });
+      if (this.agentSignIn().state !== 'connected') this.agentLoggedIn.set(r.exitCode === 0);
+    } catch {
+      // the machine stopped meanwhile
+    }
+  }
+
   private agentConnected(): void {
+    this.agentLoggedIn.set(true);
     this.agentSignIn.set({ state: 'connected', url: null });
     this.agentText = '';
     this.stopLoginPoll();

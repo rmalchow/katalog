@@ -5,14 +5,20 @@ import { WorkbenchKata } from './workbench-kata';
 
 /**
  * Above the agent terminal while a prompt the page typed is unsent (Decision 1): what pressing Enter asks the agent to
- * do, and Clear, which removes the typed text again.
+ * do, and Clear, which removes the typed text again. Before the agent is signed in: that the prompt waits for it.
  */
 @Component({
   selector: 'kt-prompt-strip',
   imports: [Action, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (kata.prompt(); as p) {
+    @if (kata.waiting(); as w) {
+      <div class="strip" role="status" data-testid="agent-first">
+        <kt-icon name="info" />
+        <span><strong>Connect {{ machine.agentTitle() }} first.</strong> Sign in in the terminal below; then the page types the request to {{ w.what }} for you.</span>
+        <button ktAction kind="text" type="button" (click)="kata.cancelWaiting()">Cancel</button>
+      </div>
+    } @else if (kata.prompt(); as p) {
       <div class="strip" role="status" data-testid="prompt-strip">
         <kt-icon name="info" />
         <span>Press <kbd>Enter</kbd> in the terminal to ask {{ machine.agentTitle() }} to {{ p.what }}.</span>

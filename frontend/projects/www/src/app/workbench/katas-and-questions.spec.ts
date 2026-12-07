@@ -9,7 +9,7 @@ import { provideRouter } from '@angular/router';
 import { Subject } from 'rxjs';
 import { Events, type LiveEvent, type Workspace } from '@katalog/shared';
 import { MachinePresence } from '../shell/machine-presence';
-import { AGENT_QUIET_MS, PROMPTS, WorkbenchKata, firstParagraph, learnerFile, whenQuiet } from './kata/workbench-kata';
+import { AGENT_QUIET_MS, LOGIN_RECHECK_MS, PROMPTS, WorkbenchKata, firstParagraph, learnerFile, whenQuiet } from './kata/workbench-kata';
 import { MachineSession } from './machine/machine-session';
 import type { MachineTerminal, RepoState } from './machine/types';
 import { orderWorkspaces } from './open-in-browser';
@@ -60,6 +60,8 @@ function fakeMachine() {
     terminal: vi.fn(),
     hasAttempt: vi.fn(() => true),
     resumeAttempt: vi.fn(),
+    agentLoggedIn: signal<boolean | null>(true),
+    refreshAgentLogin: vi.fn(async () => undefined),
   };
 }
 
@@ -210,6 +212,26 @@ describe('typed prompts (Decision 1)', () => {
     expect(t.written).toEqual(['Submit my attempt go-worker-pool-1.']);
     ui.typed(1, '\r');
     expect(kata.prompt()).toBeNull();
+  });
+
+  it('before the agent is signed in the prompt waits, and is typed once it is', async () => {
+    vi.useFakeTimers();
+    const { m } = setup();
+    m.agentLoggedIn.set(false);
+    const t = fakeTerminal();
+    t.print('Choose the text style\r\n');
+    m.terminal.mockResolvedValue(t as unknown as MachineTerminal);
+    const kata = TestBed.inject(WorkbenchKata);
+    await kata.askToSubmit('go-worker-pool-1');
+    await vi.advanceTimersByTimeAsync(LOGIN_RECHECK_MS * 2);
+    expect(t.written).toEqual([]);
+    expect(kata.waiting()?.what).toBe('submit go-worker-pool-1');
+    expect(m.refreshAgentLogin).toHaveBeenCalled();
+    m.agentLoggedIn.set(true);
+    TestBed.tick();
+    await vi.advanceTimersByTimeAsync(AGENT_QUIET_MS + 200);
+    expect(t.written).toEqual(['Submit my attempt go-worker-pool-1.']);
+    expect(kata.waiting()).toBeNull();
   });
 
   it('Start without agent runs katalog start in a new shell terminal', async () => {

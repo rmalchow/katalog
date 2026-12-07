@@ -4,6 +4,9 @@ import { MachineSession } from '../machine/machine-session';
 import type { MachineTerminal } from '../machine/types';
 import { WorkbenchUi } from '../workbench-ui';
 
+/** How often a waiting prompt checks the agent's login. */
+export const LOGIN_RECHECK_MS = 3000;
+
 /** The agent counts as ready once its terminal printed something and then stayed quiet this long (Decision 1). */
 export const AGENT_QUIET_MS = 1500;
 
@@ -82,6 +85,9 @@ export class WorkbenchKata {
   readonly attempts = signal<Attempt[]>([]);
   readonly detail = signal<AttemptDetail | null>(null);
   readonly prompt = signal<TypedPrompt | null>(null);
+  /** A prompt waiting for the agent's login (UAT: typed into its theme or sign-in screen it picked an option). */
+  readonly waiting = signal<TypedPrompt | null>(null);
+  private loginPoll: ReturnType<typeof setInterval> | null = null;
   /** Set while an attempt is being got into the machine (resume). */
   readonly getting = signal<string | null>(null);
   /** `start`/`attempt` addresses already acted on in this tab (workspace|attempt|start), so coming back types nothing. */
@@ -153,7 +159,20 @@ export class WorkbenchKata {
     const sent = this.ui.sent.subscribe((id) => {
       if (this.promptTyped?.terminal.id === id) this.dismissPrompt();
     });
-    inject(DestroyRef).onDestroy(() => sent.unsubscribe());
+    // The agent signed in: the waiting prompt is typed now.
+    effect(() => {
+      const w = this.waiting();
+      if (!w || this.machine.agentLoggedIn() !== true) return;
+      untracked(() => {
+        this.stopLoginPoll();
+        this.waiting.set(null);
+        void this.typePrompt(w.text, w.what);
+      });
+    });
+    inject(DestroyRef).onDestroy(() => {
+      sent.unsubscribe();
+      this.stopLoginPoll();
+    });
   }
 
   async loadAttempts(): Promise<void> {
@@ -187,6 +206,14 @@ export class WorkbenchKata {
   async typePrompt(text: string, what: string): Promise<void> {
     const t = await this.machine.terminal('agent');
     this.ui.showTerminal(t.id);
+    if (this.machine.agentLoggedIn() !== true) {
+      // Not signed in (or not known yet): wait for the login, checking the agent's home every few seconds.
+      this.clearPrompt();
+      this.waiting.set({ text, what });
+      if (!this.loginPoll) this.loginPoll = setInterval(() => void this.machine.refreshAgentLogin(), LOGIN_RECHECK_MS);
+      void this.machine.refreshAgentLogin();
+      return;
+    }
     await whenQuiet(t, AGENT_QUIET_MS);
     if (t.ended) return;
     this.clearPrompt();
@@ -194,6 +221,17 @@ export class WorkbenchKata {
     this.promptTyped = { terminal: t, length: text.length };
     this.prompt.set({ text, what });
     this.ui.showTerminal(t.id);
+  }
+
+  /** Cancel a prompt that waits for the agent's login. */
+  cancelWaiting(): void {
+    this.waiting.set(null);
+    this.stopLoginPoll();
+  }
+
+  private stopLoginPoll(): void {
+    if (this.loginPoll) clearInterval(this.loginPoll);
+    this.loginPoll = null;
   }
 
   /** Clear: as many backspaces as were typed. */
