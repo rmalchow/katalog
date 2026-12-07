@@ -800,7 +800,11 @@ export class MachineSession {
   private async spawnTerminal(kind: 'agent' | 'shell', title: string, file: string, args: string[]): Promise<MachineTerminal> {
     if (!this.vm) throw new Error('The machine is not running.');
     const cwd = this.workspace()?.dir;
-    const pty = await this.vm.spawn(file, args, { cwd, env: this.env, cols: 120, rows: 30 });
+    // The agent starts through a shell: spawned directly, an executable without a `#!` line (or with a BOM before it)
+    // fails with "Exec format error", where a shell falls back to running it as a script. `exec` keeps the pid, so
+    // the exit status and signals are the agent's own; env and cwd are unchanged.
+    const [f, a] = kind === 'agent' ? ['/bin/sh', ['-c', 'exec "$0" "$@"', file, ...args]] : [file, args];
+    const pty = await this.vm.spawn(f, a, { cwd, env: this.env, cols: 120, rows: 30 });
     const decoder = new TextDecoder();
     const t = new Terminal(this.nextTerminalId++, kind, title, pty, (b) => {
       const text = decoder.decode(b, { stream: true });
