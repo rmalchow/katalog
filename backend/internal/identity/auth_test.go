@@ -295,6 +295,56 @@ func TestAuthLogout(t *testing.T) {
 	}
 }
 
+// Ending a session revokes the user's browser-workbench tokens at once (UAT round 2, finding 4), and
+// nothing else: another client's tokens and another user's workbench tokens stay.
+func TestAuthLogoutRevokesWorkbenchTokens(t *testing.T) {
+	t.Parallel()
+	s, _ := newTestService(t)
+	u := createUser(t, s, "wb@example.org")
+	other := createUser(t, s, "other@example.org")
+	c := signedInClient(t, s, u)
+	db := s.DB
+	clientID := func(name string) string {
+		t.Helper()
+		if err := db.Exec(`INSERT INTO oauth_clients (id, client_id, kind, name, redirect_uris, created_at, updated_at)
+			VALUES (gen_random_uuid(), ?, 'builtin', ?, ARRAY['urn:x'], now(), now()) ON CONFLICT (client_id) DO NOTHING`, name, name).Error; err != nil {
+			t.Fatal(err)
+		}
+		var id string
+		if err := db.Raw(`SELECT id FROM oauth_clients WHERE client_id = ?`, name).Scan(&id).Error; err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	token := func(user uuid.UUID, client string) string {
+		t.Helper()
+		var g, tok string
+		if err := db.Raw(`INSERT INTO oauth_grants (id, user_id, client_id, scopes, last_used_at, created_at, updated_at)
+			VALUES (gen_random_uuid(), ?, ?, ARRAY['katalog'], now(), now(), now()) RETURNING id`, user, client).Scan(&g).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Raw(`INSERT INTO oauth_tokens (id, grant_id, kind, token_hash, expires_at, created_at, updated_at)
+			VALUES (gen_random_uuid(), ?, 'access', decode(md5(random()::text) || md5(random()::text), 'hex'), now() + interval '1 hour', now(), now()) RETURNING id`, g).Scan(&tok).Error; err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	wb, cli := clientID("katalog-workbench"), clientID("katalog-cli-test-"+u.ID.String())
+	mine, mineCLI, theirs := token(u.ID, wb), token(u.ID, cli), token(other.ID, wb)
+
+	if w := serve(Authenticate(s, http.HandlerFunc(s.Logout)), "POST", "/", "", c); w.Code != 204 {
+		t.Fatalf("logout: %d", w.Code)
+	}
+	left := func(id string) bool {
+		var n int64
+		db.Raw(`SELECT count(*) FROM oauth_tokens WHERE id = ?`, id).Scan(&n)
+		return n == 1
+	}
+	if left(mine) || !left(mineCLI) || !left(theirs) {
+		t.Fatalf("workbench token left %v, cli token left %v, other user's left %v", left(mine), left(mineCLI), left(theirs))
+	}
+}
+
 func TestAuthPasswordReset(t *testing.T) {
 	t.Parallel()
 	s, rec := newTestService(t)

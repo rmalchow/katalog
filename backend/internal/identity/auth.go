@@ -34,8 +34,17 @@ func notifyAdmins(ctx context.Context, tx *gorm.DB, user uuid.UUID) error {
 	return events.Publish(ctx, tx, events.Event{Type: "admin.users.changed", Users: ids, Data: map[string]any{"user": user}})
 }
 
-// notifySessionsEnded makes the user's open streams re-check their sessions at once.
+// notifySessionsEnded makes the user's open streams re-check their sessions at once, and revokes
+// the user's browser-workbench access tokens (client katalog-workbench, oauth.WorkbenchClientID),
+// so the relay's bridge stops at the next request instead of at its next session check: the bridge
+// answers the api's 401 by re-checking the tunnel's session and, while it is still signed in (a
+// tab in another browser), by fetching a new token (UAT round 2, finding 4).
 func notifySessionsEnded(ctx context.Context, tx *gorm.DB, user uuid.UUID) error {
+	if err := tx.WithContext(ctx).Exec(`DELETE FROM oauth_tokens WHERE grant_id IN (
+		SELECT g.id FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id
+		WHERE g.user_id = ? AND c.client_id = 'katalog-workbench')`, user).Error; err != nil {
+		return err
+	}
 	return events.Publish(ctx, tx, events.Event{Type: "session.ended", Users: []uuid.UUID{user}})
 }
 

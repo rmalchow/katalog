@@ -441,6 +441,35 @@ func (t *tunnel) bearer(ctx context.Context) (string, error) {
 	return t.tok.Access, nil
 }
 
+// rejected is called when the api or git refused the token used for a bridged request. The session
+// is re-checked at once: errSessionExpired when it ended; otherwise the token in use (a new one if
+// used was still current) for a retry. Another error when the api cannot be asked.
+func (t *tunnel) rejected(ctx context.Context, used string) (string, error) {
+	t.amu.Lock()
+	defer t.amu.Unlock()
+	if t.needsSignIn {
+		return "", errSessionExpired
+	}
+	if t.tok.Access != used && t.tok.Access != "" {
+		return t.tok.Access, nil // renewed meanwhile
+	}
+	nt, err := t.srv.tokens.issue(ctx, t.cookie)
+	switch {
+	case errors.Is(err, errSignedOut):
+		t.signedOutLocked()
+		return "", errSessionExpired
+	case err != nil:
+		return "", err
+	case nt.UserID != t.userID:
+		t.srv.revokeLater(nt.Access)
+		t.signedOutLocked()
+		return "", errSessionExpired
+	}
+	t.srv.revokeLater(t.tok.Access)
+	t.tok, t.sessionCheck = nt, time.Now()
+	return t.tok.Access, nil
+}
+
 // signedOutLocked marks the tunnel as needing sign-in and drops its token (amu held).
 func (t *tunnel) signedOutLocked() {
 	if !t.needsSignIn {

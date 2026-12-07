@@ -117,7 +117,23 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.mu.Unlock()
 		}
 	default:
+		// A workbench token the api no longer knows is refused, as the real api does.
+		if a, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && strings.HasPrefix(a, "katalog_at_") && !f.live(a) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		echo(w, r)
+	}
+}
+
+// revokeAll drops every workbench token of the user, as the api does when a session of theirs ends.
+func (f *fakeAPI) revokeAll(user uuid.UUID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for tok, id := range f.tokens {
+		if id == user {
+			delete(f.tokens, tok)
+		}
 	}
 }
 

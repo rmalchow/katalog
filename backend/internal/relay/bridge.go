@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io"
 	"log"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"strings"
@@ -106,13 +108,9 @@ func (b *bridge) proxy(target string, basic bool) (*httputil.ReverseProxy, error
 			if t.ip != "" {
 				h.Set("X-Forwarded-For", t.ip)
 			}
-			tok := pr.In.Context().Value(bearerKey).(string)
-			if basic {
-				h.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("katalog:"+tok)))
-			} else {
-				h.Set("Authorization", "Bearer "+tok)
-			}
+			h.Set("Authorization", authorization(pr.In.Context().Value(bearerKey).(string), basic))
 		},
+		Transport: &rejectedTransport{base: http.DefaultTransport, basic: basic},
 		ModifyResponse: func(r *http.Response) error {
 			r.Header.Del("Set-Cookie")
 			return nil
@@ -126,6 +124,62 @@ func (b *bridge) proxy(target string, basic bool) (*httputil.ReverseProxy, error
 		},
 		ErrorLog: log.New(discard{}, "", 0),
 	}, nil
+}
+
+// authorization is the Authorization header carrying a workbench token: Bearer, or for git HTTP
+// Basic with the token as password.
+func authorization(tok string, basic bool) string {
+	if basic {
+		return "Basic " + base64.StdEncoding.EncodeToString([]byte("katalog:"+tok))
+	}
+	return "Bearer " + tok
+}
+
+// rejectedTransport handles an upstream 401: the token was revoked (the api revokes a user's
+// workbench tokens when a session of theirs ends) or expired. The tunnel re-checks its session at
+// once: signed out, the guest gets the bridge's 401 session_expired; still signed in (a session in
+// another browser ended), the tunnel takes a new token, and a request without a body is sent again
+// with it (UAT round 2, finding 4).
+type rejectedTransport struct {
+	base  http.RoundTripper
+	basic bool
+}
+
+func (rt *rejectedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := rt.base.RoundTrip(req)
+	if err != nil || resp.StatusCode != http.StatusUnauthorized {
+		return resp, err
+	}
+	t, _ := req.Context().Value(tunnelKey).(*tunnel)
+	used, _ := req.Context().Value(bearerKey).(string)
+	if t == nil {
+		return resp, nil
+	}
+	tok, rerr := t.rejected(req.Context(), used)
+	switch {
+	case errors.Is(rerr, errSessionExpired):
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+		resp.Body.Close()
+		return sessionExpiredResponse(req), nil
+	case rerr != nil || (req.Body != nil && req.Body != http.NoBody):
+		return resp, nil
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	resp.Body.Close()
+	again := req.Clone(req.Context())
+	again.Header.Set("Authorization", authorization(tok, rt.basic))
+	return rt.base.RoundTrip(again)
+}
+
+const sessionExpiredMessage = "your Katalog session ended: sign in again in the workbench tab"
+
+// sessionExpiredResponse is the bridge's own 401 session_expired, as an upstream response.
+func sessionExpiredResponse(req *http.Request) *http.Response {
+	rec := httptest.NewRecorder()
+	httpx.Error(rec, http.StatusUnauthorized, "session_expired", sessionExpiredMessage)
+	resp := rec.Result()
+	resp.Request = req
+	return resp
 }
 
 // route picks the upstream for a guest path: /api/…, /git/…, /mcp and /mcp/…; nil otherwise.
@@ -164,7 +218,7 @@ func (b *bridge) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	tok, err := t.bearer(r.Context())
 	switch {
 	case errors.Is(err, errSessionExpired):
-		httpx.Error(sw, http.StatusUnauthorized, "session_expired", "your Katalog session ended: sign in again in the workbench tab")
+		httpx.Error(sw, http.StatusUnauthorized, "session_expired", sessionExpiredMessage)
 		return
 	case err != nil:
 		b.log.Warn("bridge token", "tunnel", t.id, "err", err)

@@ -267,6 +267,18 @@ reverse-engineer them from the code.
   revokes its token and makes the bridge answer `session_expired`. If the api is unreachable the current
   token is used. Side effect: bridged traffic (and renewal) slides the session's expiry like any browser
   request would, so a running machine that uses Katalog keeps its learner signed in.
+- **A sign-out stops the bridge at the next request (UAT round 2).** The one-minute session check let `git push`
+  and `katalog whoami` through the bridge succeed for up to a minute after the learner signed out — while the
+  page already said they wait for sign-in. Now ending a session (sign-out, "sign out other sessions", a password
+  reset, an admin disabling the user) also deletes the user's `katalog-workbench` access tokens in the same
+  transaction (`identity.notifySessionsEnded`). The bridge's request then gets a 401 from the api or git, and the
+  bridge's transport (`rejectedTransport`) asks the api for a new token with the tunnel's cookie at once:
+  refused → the tunnel is signed out and the guest gets the bridge's own `401 session_expired`; granted (the
+  session that ended was in another browser) → the new token is used and a request without a body is sent again
+  with it, so `git fetch`'s first GET or `whoami` never notice. A request with a body (a push's pack) gets the
+  401 once; the next one works. Rejected: tying workbench tokens to the session (a column and a migration for
+  what the 401 path already handles); a push channel from the api to the relay (the relay would have to
+  subscribe to events, and the request itself already tells).
 - **Credit.** The relay sends no per-stream `CONTINUE` at stream open: unkernel's client starts every
   stream with the buffer of the stream-0 handshake. A refill is `CONTINUE(128 − queued)` once the
   client's remaining credit (as the relay counts it) is below 64. Because packets the client sent

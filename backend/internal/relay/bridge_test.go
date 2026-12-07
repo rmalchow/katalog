@@ -190,6 +190,54 @@ func TestBridgeSessionLifecycle(t *testing.T) {
 	}
 }
 
+// A sign-out revokes the user's workbench tokens in the api: the bridge's next request, well inside
+// SessionCheck, answers session_expired (UAT round 2, finding 4).
+func TestBridgeRevokedTokenSignedOut(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil) // SessionCheck: a minute
+	bob, sess := h.api.user("bob")
+	c, _ := h.open(sess)
+	hc := c.httpClient()
+	if resp, _ := bridgeDo(t, hc, "GET", "/api/v1/me", nil); resp.StatusCode != 200 {
+		t.Fatalf("before: %d", resp.StatusCode)
+	}
+	h.api.signOut(sess)
+	h.api.revokeAll(bob)
+	resp, e := bridgeDo(t, hc, "GET", "/api/v1/me", nil)
+	if resp.StatusCode != 401 || e.Error.Code != "session_expired" {
+		t.Fatalf("after sign-out: %d %+v", resp.StatusCode, e)
+	}
+	// From now on the bridge answers itself, without asking the api.
+	resp, e = bridgeDo(t, hc, "POST", "/api/v1/attempts", strings.NewReader("{}"))
+	if resp.StatusCode != 401 || e.Error.Code != "session_expired" || e.Method != "" {
+		t.Fatalf("next: %d %+v", resp.StatusCode, e)
+	}
+}
+
+// Tokens revoked while this tab's session lives on (a session in another browser ended): a request
+// without a body is retried with a new token; one with a body gets the 401, the next one works.
+func TestBridgeRevokedTokenStillSignedIn(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	bob, sess := h.api.user("bob")
+	c, id := h.open(sess)
+	hc := c.httpClient()
+	first := h.tunnelToken(id)
+	h.api.revokeAll(bob)
+	resp, e := bridgeDo(t, hc, "GET", "/api/v1/me", nil)
+	second := h.tunnelToken(id)
+	if resp.StatusCode != 200 || second == first || http.Header(e.Header).Get("Authorization") != "Bearer "+second {
+		t.Fatalf("GET after revocation: %d %+v", resp.StatusCode, e)
+	}
+	h.api.revokeAll(bob)
+	if resp, _ := bridgeDo(t, hc, "POST", "/api/v1/attempts", strings.NewReader("{}")); resp.StatusCode != 401 {
+		t.Fatalf("POST after revocation: %d", resp.StatusCode)
+	}
+	if resp, _ := bridgeDo(t, hc, "POST", "/api/v1/attempts", strings.NewReader("{}")); resp.StatusCode != 200 {
+		t.Fatalf("POST after renewal: %d", resp.StatusCode)
+	}
+}
+
 func TestBridgeRenewsToken(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
