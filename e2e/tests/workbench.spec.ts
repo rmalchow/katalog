@@ -120,6 +120,10 @@ test.describe('browser workbench', () => {
     const started = await run(page, 'katalog start katalog/go-worker-pool --no-editor', 120_000);
     expect(started.code, started.out).toBe(0);
     await expect(page.locator('kt-files-view')).toContainText('attempts');
+    // The machine has the Go layer the kata needs: no tools notice.
+    await page.waitForTimeout(3000);
+    await expect(page.getByTestId('notice-tools')).toHaveCount(0);
+    await expect(page.getByTestId('notice-unsupported')).toHaveCount(0);
 
     // Data that is not pushed: an agent-home file (the data disk) and an untracked workspace file (the /work mirror).
     expect((await run(page, 'mkdir -p ~/.claude && echo kept > ~/.claude/e2e-marker && echo local > notes-local.txt')).code).toBe(0);
@@ -155,10 +159,11 @@ test.describe('browser workbench', () => {
     await expect(page.locator('kt-workbench-frame')).toBeVisible({ timeout: 3 * 60_000 });
     console.log(`warm boot to workbench: ${((Date.now() - t1) / 1000).toFixed(1)} s`);
     await page.getByRole('button', { name: 'New shell terminal' }).click();
-    const kept = await run(page, 'cat notes-local.txt ~/.claude/e2e-marker && grep -c edited-in-monaco CLAUDE.md');
+    const kept = await run(page, 'cat notes-local.txt ~/.claude/e2e-marker && grep -c edited-in-monaco CLAUDE.md && go version');
     expect(kept.code, kept.out).toBe(0);
     expect(kept.out).toContain('local');
     expect(kept.out).toContain('kept');
+    expect(kept.out).toMatch(/go version go\d/); // after the reload the layers come from the attempt's languages
 
     // A second tab on the same workspace gets the handover choice, and can take the machine over.
     const second = await context.newPage();

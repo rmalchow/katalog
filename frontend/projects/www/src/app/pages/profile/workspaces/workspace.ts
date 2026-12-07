@@ -277,7 +277,8 @@ export class WorkspacePage {
     this.ws.set(w);
     if (!this.whereChosen) {
       this.whereChosen = true;
-      this.where.set(browserTabFirst(w) ? 'browser' : 'computer');
+      const asked = new URLSearchParams(location.search).get('where');
+      this.where.set(asked === 'computer' || asked === 'browser' ? asked : browserTabFirst(w) ? 'browser' : 'computer');
     }
     this.form.setValue({ persona: ref(w.persona), agent: ref(w.agent) });
     this.objectiveForm.setValue({ objective: w.objective });

@@ -1,6 +1,6 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { Subject } from 'rxjs';
-import { ApiClient, ApiError, InstanceInfo, Session, Toasts, type Workspace, type WorkspaceListPage } from '@katalog/shared';
+import { ApiClient, ApiError, InstanceInfo, Session, Toasts, type Attempt, type Workspace, type WorkspaceListPage } from '@katalog/shared';
 import type { MemoryFs, Pty, WorkerKernel } from 'unkernel/web';
 import { MachinePresence } from '../../shell/machine-presence';
 import { DeviceStore, dataDiskName } from './device-store';
@@ -21,6 +21,7 @@ import type {
   RepoState,
 } from './types';
 import { UNKERNEL_VERSION, loadUnkernel, machineCpus, unsupportedReason, type UnkernelModule } from './unkernel';
+import { chooseLayers, missingFor, needsOf, provides, rememberLayers, rememberedLayers, type ToolsNotice } from './layers';
 import { WorkMirror } from './work-mirror';
 
 // The machine of this tab (design.md Decision 2): one root service, so in-app navigation never stops it. It owns the
@@ -37,7 +38,17 @@ export interface VmIndex {
   format: number;
   version: string;
   unkernel: string;
-  images: { name: string; role: 'distro' | 'layer'; label: string; file: string; size: number; unpacked: number; sha256: string }[];
+  images: {
+    name: string;
+    role: 'distro' | 'layer';
+    label: string;
+    file: string;
+    size: number;
+    unpacked: number;
+    sha256: string;
+    /** Languages and tools the image provides, lowercase as katas declare them (absent from an older index). */
+    provides?: string[];
+  }[];
 }
 
 export class WorkspaceNotFoundError extends Error {}
@@ -156,6 +167,14 @@ export class MachineSession {
   readonly terminals = signal<MachineTerminal[]>([]);
   /** The /work mirror cannot be written (storage full): ux.html "Storage full". */
   readonly storageFull = signal(false);
+  /**
+   * Tools the workspace's katas need that this machine lacks: layers to restart with (`add`), or languages no image
+   * provides (`unsupported`, the CLI on the learner's computer is the way). null when nothing is missing.
+   */
+  readonly tools = signal<ToolsNotice | null>(null);
+  private index: VmIndex | null = null;
+  private attachedLayers: string[] = [];
+  private knownAttempts = new Set<string>();
   /** Persistent storage was refused: ux.html "Storage may be evicted". */
   readonly persisted = signal<boolean | null>(null);
   /** Boot took this long (ms), for the record. */
@@ -245,6 +264,8 @@ export class MachineSession {
     this.blocker.set(null);
     this.console.set('');
     this.repos.set([]);
+    this.tools.set(null);
+    this.knownAttempts = new Set();
     this.terminals.set([]);
     this.agentSignIn.set({ state: 'unknown', url: null });
     this.storageFull.set(false);
@@ -311,7 +332,14 @@ export class MachineSession {
       // Step 4: the kernel.
       const base = index.images.find((i) => i.role === 'distro');
       if (!base) throw new Error('The image index names no distro.');
-      const layers = index.images.filter((i) => i.role === 'layer');
+      // Layers from the languages of the workspace's attempts, plus any chosen earlier on this browser.
+      const needs = await this.workspaceNeeds(ws.id);
+      const choice = chooseLayers(index, needs, rememberedLayers(me.id, ws.id));
+      const layers = choice.layers;
+      this.index = index;
+      this.attachedLayers = layers.map((l) => l.name);
+      this.tools.set(choice.unsupported.length ? { add: [], unsupported: choice.unsupported } : null);
+      this.log(`layers: ${this.attachedLayers.join(', ') || 'none'}${needs.length ? ` (for ${[...new Set(needs)].join(', ')})` : ''}\n`);
       const cpus = machineCpus();
       this.cpus.set(cpus);
       this.tunnel = crypto.randomUUID();
@@ -488,6 +516,37 @@ export class MachineSession {
     this.state.set('stopping');
     await this.teardown();
     this.state.set('stopped');
+  }
+
+  /** The languages and tools of the workspace's open attempts (GET /api/v1/attempts); [] when unknown. */
+  private async workspaceNeeds(wsId: string): Promise<string[]> {
+    try {
+      const r = await fetch('/api/v1/attempts?limit=100', { credentials: 'same-origin' });
+      if (!r.ok) return [];
+      const { attempts } = (await r.json()) as { attempts: Attempt[] };
+      return attempts.filter((a) => a.workspaceId === wsId).flatMap((a) => needsOf(a.kata));
+    } catch {
+      return [];
+    }
+  }
+
+  /** After a new attempt appeared in the machine: does it need tools the machine lacks? */
+  private async checkTools(): Promise<void> {
+    const ws = this.workspace();
+    if (!ws || !this.index) return;
+    const m = missingFor(this.index, this.attachedLayers, await this.workspaceNeeds(ws.id));
+    this.tools.set(m.add.length || m.unsupported.length ? { add: m.add.map((l) => ({ name: l.name, size: l.size, provides: provides(l) })), unsupported: m.unsupported } : null);
+  }
+
+  /** "Restart with Python tools": remember the layers for this workspace on this browser, then restart. */
+  async restartWithTools(): Promise<void> {
+    const me = this.session.me();
+    const ws = this.workspace();
+    const t = this.tools();
+    if (!me || !ws || !t?.add.length) return;
+    rememberLayers(me.id, ws.id, [...new Set([...rememberedLayers(me.id, ws.id), ...this.attachedLayers, ...t.add.map((l) => l.name)])]);
+    this.tools.set(null);
+    await this.restart();
   }
 
   async restart(): Promise<void> {
@@ -773,6 +832,9 @@ export class MachineSession {
         repos.push(repoState(r.path, r.kind, parsePorcelainV2(s.stdout), this.pullRefused.has(r.path)));
       }
       this.repos.set(repos);
+      const fresh = repos.filter((x) => x.kind === 'attempt' && !this.knownAttempts.has(x.path));
+      for (const x of repos) this.knownAttempts.add(x.path);
+      if (fresh.length) void this.checkTools();
       const me = this.session.me();
       const ws = this.workspace();
       if (me && ws) this.device.setLocalCopySummary(me.id, ws.id, { place: worstPlace(repos), text: describeUnpushed(repos.filter((x) => x.place !== 'katalog')), at: new Date().toISOString() });

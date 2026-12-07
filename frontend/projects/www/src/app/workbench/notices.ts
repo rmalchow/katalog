@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { Action, Notice } from '@katalog/shared';
+import { needLabel } from './machine/layers';
 import { MachineSession } from './machine/machine-session';
 
 /**
@@ -8,7 +10,7 @@ import { MachineSession } from './machine/machine-session';
  */
 @Component({
   selector: 'kt-workbench-notices',
-  imports: [Action, Notice],
+  imports: [Action, Notice, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let h = machine.health();
@@ -30,6 +32,20 @@ import { MachineSession } from './machine/machine-session';
         Katalog can't be reached right now. The machine keeps running; pushing and the CLI wait until it is back.
       </kt-notice>
     }
+    @if (machine.tools(); as t) {
+      @if (t.add.length) {
+        <kt-notice tone="info" icon="cpu" data-testid="notice-tools">
+          A kata in this workspace needs {{ addLabel() }}, which this machine was started without.
+          <button ktAction kind="text" icon="refresh" (click)="machine.restartWithTools()">Restart with {{ addLabel() }} tools (+{{ addMb() }} MB)</button>
+        </kt-notice>
+      }
+      @if (t.unsupported.length) {
+        <kt-notice tone="warn" icon="alert" data-testid="notice-unsupported">
+          {{ unsupportedLabel() }} can't run in the browser yet. Work on that kata on your computer with the Katalog CLI.
+          <a ktAction kind="text" [routerLink]="setupLink()" [queryParams]="{ where: 'computer' }">Set up on your computer</a>
+        </kt-notice>
+      }
+    }
     @if (machine.storageFull()) {
       <kt-notice tone="bad" icon="storage">
         This browser has no space left for Katalog. Changes on the machine can't be saved here. Push what you have, then free space.
@@ -45,5 +61,17 @@ import { MachineSession } from './machine/machine-session';
 })
 export class WorkbenchNotices {
   protected readonly machine = inject(MachineSession);
+  /** "Python", "Python and Rust": what the layers to add provide, by the needs they cover. */
+  protected readonly addLabel = computed(() => list((this.machine.tools()?.add ?? []).map((l) => needLabel(l.provides[0] ?? l.name))));
+  protected readonly addMb = computed(() => Math.round((this.machine.tools()?.add ?? []).reduce((n, l) => n + l.size, 0) / 1024 / 1024));
+  protected readonly unsupportedLabel = computed(() => list((this.machine.tools()?.unsupported ?? []).map(needLabel)));
+  protected readonly setupLink = computed(() => {
+    const w = this.machine.workspace();
+    return w ? ['/', w.owner, 'workspaces', w.id] : ['/'];
+  });
   protected readonly evictable = computed(() => this.machine.persisted() === false && this.machine.state() === 'running');
+}
+
+function list(xs: string[]): string {
+  return xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 }
