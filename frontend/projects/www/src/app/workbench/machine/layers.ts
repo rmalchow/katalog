@@ -11,7 +11,7 @@ const BY_NAME: Record<string, string[]> = {
   node: ['node', 'nodejs', 'javascript', 'typescript', 'npm'],
   python: ['python', 'python3', 'pip'],
   rust: ['rust', 'cargo'],
-  java: ['java', 'kotlin', 'maven', 'gradle'],
+  java: ['java', 'javac', 'jdk', 'maven', 'mvn', 'junit'],
 };
 
 /** What an image provides, lowercase. */
@@ -60,7 +60,7 @@ function pick(index: VmIndex, needs: string[], extra: string[]): LayerChoice {
  * Needs that only count as unsupported when they are programming languages: a tool the distro has but does not list
  * (make, curl) must not be reported as missing.
  */
-const LANGUAGES = new Set(['go', 'golang', 'python', 'javascript', 'typescript', 'node', 'rust', 'java', 'kotlin', 'c', 'c++', 'cpp', 'csharp', 'c#', 'ruby', 'php', 'swift', 'scala', 'elixir', 'haskell', 'zig', 'dart', 'lua', 'perl', 'r', 'julia', 'ocaml', 'clojure', 'erlang']);
+const LANGUAGES = new Set(['go', 'golang', 'python', 'javascript', 'typescript', 'node', 'rust', 'java', 'kotlin', 'c', 'c++', 'cpp', 'csharp', 'c#', 'ruby', 'php', 'swift', 'scala', 'elixir', 'haskell', 'zig', 'dart', 'lua', 'perl', 'r', 'julia', 'ocaml', 'clojure', 'erlang', 'sql', 'hcl']);
 function isLanguage(n: string): boolean {
   return LANGUAGES.has(n);
 }

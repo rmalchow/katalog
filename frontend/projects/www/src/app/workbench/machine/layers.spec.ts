@@ -25,7 +25,7 @@ describe('chooseLayers', () => {
     expect(names(chooseLayers(index, ['go'], ['python']).layers)).toEqual(['go', 'python']);
   });
   it('reports languages no image provides, not unknown tools', () => {
-    expect(chooseLayers(index, ['go', 'rust', 'docker']).unsupported).toEqual(['rust']);
+    expect(chooseLayers(index, ['go', 'rust', 'docker', 'sql']).unsupported).toEqual(['rust', 'sql']);
   });
 });
 
