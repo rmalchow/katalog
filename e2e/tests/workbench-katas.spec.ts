@@ -180,10 +180,9 @@ test.describe('browser workbench: katas and questions', () => {
     await views(page).locator('[data-view="sync"]').click();
     const card = page.locator(`kt-sync-view [data-repo="${quizAttempt}"]`);
     await expect(card).toBeVisible({ timeout: 15_000 });
-    await card.getByRole('button', { name: 'Commit & push' }).click();
-    await page.getByTestId('commit-message').fill('e2e: the quiz answered in the browser');
-    await page.getByRole('dialog').getByRole('button', { name: 'Commit & push' }).click();
-    await expect(page.getByRole('dialog')).toBeHidden({ timeout: 60_000 });
+    // The CLI committed the answer and the tree is clean: only commits to push, so a plain Push (UAT round 2, 6).
+    await card.getByTestId('push-only').click();
+    await expect(card).toHaveClass(/\bkatalog\b/, { timeout: 60_000 });
     const pushed = await run(page, 'git fetch -q && test "$(git rev-parse HEAD)" = "$(git rev-parse @{u})" && git ls-remote origin refs/heads/main');
     expect(pushed.code, pushed.out).toBe(0);
     const attempts = (await (await api.get('/api/v1/attempts?limit=100')).json()).attempts as { id: string; name: string; workspace?: string }[];
