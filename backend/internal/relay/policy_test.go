@@ -17,6 +17,7 @@ func TestAllowlist(t *testing.T) {
 		"proxy.golang.org": true, "dl-cdn.alpinelinux.org": true, "storage.googleapis.com": true,
 		"pypi.org": true, "files.pythonhosted.org": true, "repo.maven.apache.org": true, "repo1.maven.org": true,
 		"registry.npmjs.org": true, "evil.pypi.org": false, "npmjs.org": false,
+		"crates.io": true, "index.crates.io": true, "static.crates.io": true, "evil.crates.io": false,
 		"example.org": false, "evilclaude.ai": false, "api.anthropic.com.evil.org": false, "anthropic.com": false,
 		"93.184.215.14": false, "": false,
 	} {

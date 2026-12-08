@@ -33,3 +33,11 @@ JDK_VERSION=25.0.5.1+2
 JDK_SHA256=0501ef55ea9ec19b14987def7a73e044cd1748f7f3b97237b49007d387a84a1a
 MAVEN_VERSION=3.9.16
 MAVEN_SHA512=831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6
+
+# Rust and SQL layers: Alpine's packages (rust, cargo, rustfmt, clippy; postgresql18,
+# sqlite), from ALPINE_BRANCH like the python layer.
+
+# Kotlin layer: JetBrains' compiler (https://github.com/JetBrains/kotlin/releases), on
+# the java layer's JDK.
+KOTLIN_VERSION=2.5.0
+KOTLIN_SHA256=eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27

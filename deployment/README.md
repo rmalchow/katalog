@@ -99,7 +99,7 @@ resolve to public addresses. Without `KATALOG_RELAY_EGRESS` the list is Claude C
 (`api.anthropic.com`, `console.anthropic.com`, `platform.claude.com`, `claude.ai`, `*.claude.ai`,
 `claude.com`), the Go module proxy (`proxy.golang.org`, `sum.golang.org`, `storage.googleapis.com`),
 Alpine's mirror (`dl-cdn.alpinelinux.org`) and the package registries katas install from (`pypi.org`,
-`files.pythonhosted.org`, `repo.maven.apache.org`, `repo1.maven.org`, `registry.npmjs.org`). To change it, set the whole list in `.env`, comma
+`files.pythonhosted.org`, `repo.maven.apache.org`, `repo1.maven.org`, `registry.npmjs.org`, `crates.io`, `index.crates.io`, `static.crates.io`). To change it, set the whole list in `.env`, comma
 separated, `*.` for subdomains:
 
 ```sh

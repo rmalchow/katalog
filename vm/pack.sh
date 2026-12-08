@@ -1,5 +1,5 @@
 #!/bin/sh
-# vm/pack.sh IN OUT: the erofs images from the root tarballs IN/{base,go,node,python,java}.tar
+# vm/pack.sh IN OUT: the erofs images from the root tarballs IN/{base,go,node,python,java,rust,sql,kotlin}.tar
 # (stage "pack" of vm/Dockerfile; needs mkfs.erofs with zstd). Writes to OUT:
 #   katalog-NAME-VERSION.erofs   one per tarball (base: label kwroot; a layer: kl-NAME)
 #   index.json                   what the page needs to attach them (see vm/README.md)
@@ -27,6 +27,11 @@ field() { printf %s "$1" | head -c "$2"; head -c $(($2 - ${#1})) /dev/zero; }
 provides_of() {
 	awk -v n="$1" '!/^#/ && $1 == n { k = split($2, a, ","); printf "["; for (i = 1; i <= k; i++) printf "%s\"%s\"", (i > 1 ? "," : ""), a[i]; printf "]" }' "$provides"
 }
+# requires NAME: ',"requires":[...]' when NAME's line has requires=LAYER,... (else nothing).
+requires_of() {
+	awk -v n="$1" '!/^#/ && $1 == n { for (f = 3; f <= NF; f++) if ($f ~ /^requires=/) {
+		k = split(substr($f, 10), a, ","); printf ",\"requires\":["; for (i = 1; i <= k; i++) printf "%s\"%s\"", (i > 1 ? "," : ""), a[i]; printf "]" } }' "$provides"
+}
 
 # header FILE DISTRO IMAGE: unkernel's distro header in the first 128 bytes
 # (KWDISTRO, version 1, length 128, image size, prefetch 0 = no hint, distro
@@ -40,7 +45,7 @@ header() {
 }
 
 entries=
-for name in base go node python java; do
+for name in base go node python java rust sql kotlin; do
 	[ -f "$in/$name.tar" ] || continue
 	f=katalog-$name-$VERSION.erofs
 	if [ $name = base ]; then label=kwroot; else label=kl-$name; fi
@@ -60,8 +65,8 @@ for name in base go node python java; do
 	echo "$f  $size bytes  (unpacked $unpacked)  sha256 $sha"
 	if [ $name = base ]; then role=distro; else role=layer; fi
 	grep -q "^$name[[:space:]]" "$provides" || { echo "pack: $name is not in $provides" >&2; exit 1; }
-	e=$(printf '{"name":"%s","role":"%s","label":"%s","file":"%s","size":%s,"unpacked":%s,"sha256":"%s","provides":%s}' \
-		"$name" "$role" "$label" "$f" "$size" "$unpacked" "$sha" "$(provides_of $name)")
+	e=$(printf '{"name":"%s","role":"%s","label":"%s","file":"%s","size":%s,"unpacked":%s,"sha256":"%s","provides":%s%s}' \
+		"$name" "$role" "$label" "$f" "$size" "$unpacked" "$sha" "$(provides_of $name)" "$(requires_of $name)")
 	entries="$entries${entries:+,
     }$e"
 done

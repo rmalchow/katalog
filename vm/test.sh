@@ -54,6 +54,9 @@ cp vm/test-guest.sh "$work/t/"
 cp -r examples/katas/go-worker-pool "$work/work/kata"
 cp -r vm/layers/python/warm "$work/work/py"
 cp -r vm/layers/java/warm/pinned "$work/work/java"
+cp -r vm/layers/rust/sample "$work/work/rust"
+cp -r vm/layers/sql/sample "$work/work/sql"
+cp -r vm/layers/kotlin/sample "$work/work/kotlin"
 cat >"$work/run.sh" <<RUN
 #!/bin/sh
 up() { cut -d' ' -f1 /proc/uptime; }
@@ -63,6 +66,7 @@ for phase in first second; do
 	npx -y "unkernel@$UNKERNEL_VERSION" \\
 		--distro "/img/$(img base)" --disk "/img/$(img go):ro" --disk "/img/$(img node):ro" \\
 		--disk "/img/$(img python):ro" --disk "/img/$(img java):ro" \\
+		--disk "/img/$(img rust):ro" --disk "/img/$(img sql):ro" --disk "/img/$(img kotlin):ro" \\
 		--data /s/data.img --mount /s/t:/t:ro --mount /s/work:/work \\
 		--no-net --mem 2048 --size 120x40 --timeout ${VM_TEST_TIMEOUT:-600} \\
 		--input "{2}sh /t/test-guest.sh \$phase 2>&1; sudo poweroff\\n" 2>&1 | tr -d '\\r' | grep -v '^\\[ *[0-9]'

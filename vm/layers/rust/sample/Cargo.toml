@@ -1,0 +1,5 @@
+# A kata-shaped crate for vm/test.sh: cargo test with no dependencies (offline).
+[package]
+name = "sample"
+version = "0.1.0"
+edition = "2021"

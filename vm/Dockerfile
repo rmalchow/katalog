@@ -23,6 +23,9 @@
 #                (apk --arch), the new files kept under root/ (linked into / at boot)
 #   java-layer   Temurin's JDK (Alpine aarch64) + Apache Maven
 #   java-warm    fills the java layer's Maven repository (Java bytecode: runs natively)
+#   rust-layer   Alpine's rust, cargo, rustfmt, clippy (vm/apk-layer.sh, as python)
+#   sql-layer    Alpine's PostgreSQL 18 and SQLite, katalog-pg
+#   kotlin-layer JetBrains' Kotlin compiler (needs the java layer)
 #   pack         mkfs.erofs for each, the unkernel distro header, index.json
 #   out          the files only (for --output)
 
@@ -289,6 +292,64 @@ COPY --from=java-warm /m2/ /layer/cache/m2/
 RUN set -eu; chown -R 1000:1000 /layer/cache/m2; \
 	tar -C /layer --numeric-owner --sort=name --mtime=@0 -cf /java.tar .
 
+# Rust: Alpine's toolchain (rustc, cargo, rustfmt, clippy, and gcc as the linker), as
+# the python layer: installed onto the base, the new files under root/. Without gcc's LTO
+# compiler (lto1, lto-dump: 70 MB; Rust's LTO is LLVM's, inside rustc).
+FROM ${ALPINE_IMAGE} AS rust-layer
+ARG VERSION
+ARG ALPINE_BRANCH
+RUN apk add --no-cache tar coreutils
+COPY --from=base /base.tar /
+COPY vm/apk-layer.sh /apk-layer.sh
+RUN set -eu; \
+	mkdir /tree; tar -C /tree --numeric-owner -xpf /base.tar; rm /base.tar; \
+	sh /apk-layer.sh /tree /layer "${ALPINE_BRANCH}" rust cargo rustfmt rust-clippy; \
+	test -x /layer/root/usr/bin/cargo; \
+	rm /layer/root/usr/bin/lto-dump /layer/root/usr/libexec/gcc/*/*/lto1; \
+	rustc=$(awk '/^P:rust$/ { p = 1 } p && /^V:/ { print substr($0, 3); exit }' /tree/lib/apk/db/installed); \
+	printf 'name=rust\nversion=%s\nrust=%s\n' "${VERSION}" "$rustc" > /layer/.katalog-layer; \
+	touch -h -d "1970-01-01 00:00:00" /layer/.katalog-layer; \
+	tar -C /layer --numeric-owner --sort=name -cf /rust.tar .
+
+# SQL: PostgreSQL 18 (server and client) and SQLite. Alpine links the PostgreSQL
+# programs into /usr/bin from an install script (not run here); the layer carries those
+# links itself. katalog-pg starts a throwaway server for the learner.
+FROM ${ALPINE_IMAGE} AS sql-layer
+ARG VERSION
+ARG ALPINE_BRANCH
+RUN apk add --no-cache tar coreutils
+COPY --from=base /base.tar /
+COPY vm/apk-layer.sh /apk-layer.sh
+RUN set -eu; \
+	mkdir /tree; tar -C /tree --numeric-owner -xpf /base.tar; rm /base.tar; \
+	APK_LAYER_ALLOW_SCRIPTS="postgresql-common postgresql18 icu-data-en" \
+		sh /apk-layer.sh /tree /layer "${ALPINE_BRANCH}" postgresql18 postgresql18-client sqlite; \
+	pg=/layer/root/usr/libexec/postgresql18; test -x $pg/postgres; \
+	for b in psql pg_ctl initdb createdb dropdb createuser pg_dump pg_restore pg_isready postgres; do \
+		[ -e /layer/root/usr/bin/$b ] || ln -s ../libexec/postgresql18/$b /layer/root/usr/bin/$b; done; \
+	find /layer/root/usr/bin -type l -exec touch -h -d "1970-01-01 00:00:00" {} +; \
+	printf 'name=sql\nversion=%s\npostgresql=18\n' "${VERSION}" > /layer/.katalog-layer
+COPY vm/layers/sql/bin/ /layer/bin/
+RUN set -eu; touch -h -d "1970-01-01 00:00:00" /layer/.katalog-layer /layer/bin /layer/bin/*; \
+	tar -C /layer --numeric-owner --sort=name -cf /sql.tar .
+
+# Kotlin: JetBrains' compiler (a JVM program: it runs on the java layer's JDK, which
+# index.json names as required); bin/kotlinc sets JVM flags for the emulated machine.
+FROM ${ALPINE_IMAGE} AS kotlin-layer
+ARG VERSION
+ARG KOTLIN_VERSION
+ARG KOTLIN_SHA256
+RUN apk add --no-cache curl tar unzip
+RUN set -eu; \
+	curl -fsSL -o /k.zip "https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN_VERSION}/kotlin-compiler-${KOTLIN_VERSION}.zip"; \
+	echo "${KOTLIN_SHA256}  /k.zip" | sha256sum -c -; \
+	mkdir -p /layer/bin; unzip -q /k.zip -d /layer; rm /k.zip; \
+	rm -f /layer/kotlinc/bin/*.bat; \
+	test -x /layer/kotlinc/bin/kotlinc; ln -s kotlinc /layer/bin/kotlin; ln -s kotlinc /layer/bin/kotlinc-jvm; \
+	printf 'name=kotlin\nversion=%s\nkotlin=%s\n' "${VERSION}" "${KOTLIN_VERSION}" > /layer/.katalog-layer
+COPY vm/layers/kotlin/bin/kotlinc /layer/bin/kotlinc
+RUN tar -C /layer --numeric-owner --sort=name --mtime=@0 -cf /kotlin.tar .
+
 FROM erofs AS pack
 ARG VERSION
 ARG SOURCE_DATE_EPOCH=0
@@ -298,6 +359,9 @@ COPY --from=go-pack /go.tar /in/go.tar
 COPY --from=node-layer /node.tar /in/node.tar
 COPY --from=python-layer /python.tar /in/python.tar
 COPY --from=java-pack /java.tar /in/java.tar
+COPY --from=rust-layer /rust.tar /in/rust.tar
+COPY --from=sql-layer /sql.tar /in/sql.tar
+COPY --from=kotlin-layer /kotlin.tar /in/kotlin.tar
 COPY vm/pack.sh vm/provides /
 RUN sh /pack.sh /in /out
 

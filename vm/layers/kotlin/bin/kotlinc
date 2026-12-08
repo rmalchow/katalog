@@ -1,0 +1,9 @@
+#!/bin/sh
+# kotlinc, kotlin, kotlinc-jvm (the kotlin layer): JetBrains' scripts with JVM flags that
+# suit the emulated machine when JAVA_OPTS is unset (as the java layer's mvn does): only
+# the C1 compiler, one compiler thread, the serial collector. kotlinc on a one-file kata:
+# ~70 s instead of ~120 s. Set JAVA_OPTS to override.
+: "${JAVA_OPTS=-Xmx512M -Xms128M -XX:TieredStopAtLevel=1 -XX:CICompilerCount=1 -XX:+UseSerialGC -XX:-UsePerfData}"
+export JAVA_OPTS
+here=$(dirname "$(readlink -f "$0")")
+exec "$here/../kotlinc/bin/${0##*/}" "$@"

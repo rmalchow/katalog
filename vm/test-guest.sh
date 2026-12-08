@@ -28,7 +28,7 @@ echo "== account"
 sudo -n true || fail "sudo -n true"
 
 echo "== layers"
-for l in go node python java; do
+for l in go node python java rust sql kotlin; do
 	grep -q "^name=$l$" /opt/katalog/$l/.katalog-layer 2>/dev/null || fail "layer $l not mounted"
 done
 
@@ -89,6 +89,30 @@ cd /work/java || fail "no /work/java"
 # Twice: the first run reads the layer cold.
 must mvn -B -q test
 must mvn -B -q test
+
+echo "== rust"
+cd /work/rust || fail "no /work/rust"
+must rustc --version
+must cargo --version
+must cargo fmt --version
+must cargo clippy --version
+# Cold (the first build of the crate), then warm (nothing to rebuild).
+rm -rf target
+must cargo test -q
+must cargo test -q
+
+echo "== sql"
+must sqlite3 :memory: 'select sqlite_version()'
+must katalog-pg
+must psql -c 'select version()'
+must psql -v ON_ERROR_STOP=1 -f /work/sql/check.sql
+must katalog-pg status
+must katalog-pg stop
+
+echo "== kotlin"
+cd /work/kotlin || fail "no /work/kotlin"
+must kotlinc Courier.kt -include-runtime -d /tmp/courier.jar
+must java -jar /tmp/courier.jar
 
 echo "== persistence"
 case $phase in

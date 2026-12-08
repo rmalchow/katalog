@@ -1,0 +1,61 @@
+#!/bin/sh
+# katalog-pg: a throwaway PostgreSQL for SQL katas, one command (the sql layer).
+#
+#   katalog-pg            start it (creating it on first use), then psql connects as is
+#   katalog-pg stop       stop it
+#   katalog-pg status     running or not, and where
+#   katalog-pg reset      stop it and delete its data (the next start begins empty)
+#
+# The data lives in ~/.local/share/katalog-pg (kept across reboots, like the rest of the
+# home); KATALOG_PG_DATA moves it. The server listens only on a Unix socket in
+# /run/postgresql (psql's default), no TCP; you are its superuser, without a password,
+# and a database named after you exists. Tuned for a small, disposable machine:
+# fsync off (a crash can lose recent writes; fine for exercises, not for real data).
+set -eu
+data=${KATALOG_PG_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/katalog-pg}
+sock=/run/postgresql
+bin=$(dirname "$(readlink -f "$(command -v pg_ctl)")")
+user=$(id -un)
+
+running() { "$bin/pg_ctl" -D "$data" status >/dev/null 2>&1; }
+
+start() {
+	if [ ! -d "$sock" ] || [ ! -w "$sock" ]; then
+		sudo -n mkdir -p "$sock" && sudo -n chown "$user" "$sock"
+	fi
+	if [ ! -f "$data/PG_VERSION" ]; then
+		echo "katalog-pg: creating a database cluster in $data (once)"
+		mkdir -p "$data"
+		"$bin/initdb" -D "$data" -U "$user" --auth=trust --no-sync -E UTF8 --locale=C.UTF-8 >"$data.initdb.log" 2>&1 ||
+			{ cat "$data.initdb.log" >&2; exit 1; }
+		cat >>"$data/postgresql.conf" <<CONF
+# katalog-pg
+listen_addresses = ''
+unix_socket_directories = '$sock'
+fsync = off
+synchronous_commit = off
+full_page_writes = off
+shared_buffers = 32MB
+max_connections = 20
+dynamic_shared_memory_type = mmap
+CONF
+		fresh=1
+	fi
+	if running; then
+		echo "katalog-pg: already running ($data)"
+	else
+		"$bin/pg_ctl" -D "$data" -l "$data/server.log" -w -t 120 start >/dev/null ||
+			{ tail -20 "$data/server.log" >&2; exit 1; }
+		echo "katalog-pg: running; connect with: psql   (log: $data/server.log)"
+	fi
+	if [ "${fresh:-0}" = 1 ]; then "$bin/createdb" -h "$sock" "$user"; fi
+}
+
+case ${1:-start} in
+start) start ;;
+stop) running && "$bin/pg_ctl" -D "$data" -w stop >/dev/null; echo "katalog-pg: stopped" ;;
+status) if running; then echo "katalog-pg: running ($data, socket $sock)"; else echo "katalog-pg: not running ($data)"; exit 3; fi ;;
+reset) running && "$bin/pg_ctl" -D "$data" -w stop >/dev/null; rm -rf "$data" "$data.initdb.log"; echo "katalog-pg: deleted $data" ;;
+-h | --help | help) sed -n '2,13s/^# \{0,1\}//p' "$0" ;;
+*) echo "usage: katalog-pg [start|stop|status|reset]" >&2; exit 2 ;;
+esac

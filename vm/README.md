@@ -6,13 +6,16 @@ container images: erofs file systems (compressed, read-only), read lazily with H
 requests. The decisions behind them: `openspec/changes/workbench-images/design.md`
 (after archiving: the `workbench-images` spec).
 
-| Image | Label | What | Size (2026-12-07) |
+| Image | Label | What | Size (2026-12-08) |
 | --- | --- | --- | --- |
 | `katalog-base-V.erofs` | `kwroot` (the distro) | unkernel's Alpine 3.24 image + bash, git, curl, ca-certificates, less, nano (vi is busybox's), make, ripgrep, libgcc/libstdc++, Claude Code, `katalog`, the helpers below | 240 MiB (422 MiB unpacked; Claude Code alone is 380 MiB) |
 | `katalog-go-V.erofs` | `kl-go` (a layer) | Go toolchain, gopls, a pre-warmed build cache | 125 MiB (321 MiB) |
 | `katalog-node-V.erofs` | `kl-node` (a layer) | Node.js (musl build), npm, npx, corepack | 71 MiB (158 MiB) |
 | `katalog-python-V.erofs` | `kl-python` (a layer) | Alpine's Python 3.14, pip, venv, pytest (with their bytecode), under `root/`, linked into `/usr` at boot; a prebuilt pip that `python3 -m venv` copies (`layers/python/ensurepip-prebuilt.py`) | 38 MiB (75 MiB) |
 | `katalog-java-V.erofs` | `kl-java` (a layer) | Temurin JDK 25 (musl), Maven 3.9, a Maven repository with what a JUnit 5 kata's `mvn test`/`verify`/`clean`/`install` needs offline (cache `m2`, `/var/cache/katalog/m2`); `mvn` runs Maven and the tests' JVM with C1 only (`layers/java/bin/mvn`) | 127 MiB (279 MiB) |
+| `katalog-rust-V.erofs` | `kl-rust` (a layer) | Alpine's Rust 1.96: rustc, cargo, rustfmt, clippy, with gcc and binutils as the linker (without gcc's LTO compiler), under `root/` like python (`apk-layer.sh`); no crate cache (no kata has dependencies; crates.io is on the relay's allowlist) | 216 MiB (481 MiB; of that LLVM 168, gcc 75, Rust's std 112) |
+| `katalog-sql-V.erofs` | `kl-sql` (a layer) | Alpine's PostgreSQL 18 (server, psql, pg_ctl, …) and SQLite 3 under `root/`; `katalog-pg` starts a throwaway server (below) | 17 MiB (33 MiB) |
+| `katalog-kotlin-V.erofs` | `kl-kotlin` (a layer) | JetBrains' Kotlin 2.5 compiler (`kotlinc`, `kotlin`), run by the java layer's JDK (index: `"requires":["java"]`); `bin/kotlinc` sets C1-only JVM flags unless `JAVA_OPTS` is set | 86 MiB (95 MiB) |
 
 What a session downloads is what it reads (unkernel fetches 256 KiB chunks on demand). Measured
 with `unkernel --stats` (compressed bytes read from the disks): boot to a shell 1.5 MiB,
@@ -37,8 +40,8 @@ images and `index.json`. About 3 minutes from scratch, seconds when cached.
 (until the page depends on unkernel, `vm/pins.sh` is the only pin and the test says so), checks
 `index.json` against the files, then boots the images twice with unkernel's CLI (the pinned npm
 version, in one `node:26-alpine` container; files go in with `docker cp`, so it also works where
-the docker daemon is the CI runner's host) on one new data disk, with the go and node layers and a copy of
-`examples/katas/go-worker-pool` at `/work`, running [`test-guest.sh`](test-guest.sh) as `user`:
+the docker daemon is the CI runner's host) on one new data disk, with every layer and copies of
+`examples/katas/go-worker-pool` and the layers' samples at `/work`, running [`test-guest.sh`](test-guest.sh) as `user`:
 the account and sudo, the layers, every tool, `go test ./...` under 30 s, and that
 `/home/user/.claude/x` survives the reboot while `/usr/local/bin/y` does not.
 
@@ -55,8 +58,11 @@ browser is slower, by roughly the factor the spike measured):
 | `python3 -m pytest -q` (the python layer's sample) | 4.6 s | 4.0 s |
 | `python3 -m venv .venv` | 4.0 s (Alpine's own ensurepip: 49–52 s) | 4.1 s |
 | `mvn -B -q test` (the java layer's sample, offline) | about 50 s (JVM defaults: 107–137 s) | about 50 s |
+| `cargo test` (the rust layer's sample, two tests), first build / again | 10.7 s / 0.7 s | 0.7 s |
+| `katalog-pg` (initdb + start) then `psql` queries | 8 s, then < 0.1 s | start < 1 s |
+| `kotlinc Courier.kt -include-runtime` (the kotlin layer's sample) | 70 s (JetBrains' JVM flags: 118–131 s) | same |
 | `git`, `curl`, `katalog`, `nano` | < 0.1 s | same |
-| whole test, `docker run` to poweroff | 14 s | 12 s |
+| whole test, `docker run` to poweroff (all layers) | 257 s | 229 s |
 
 The spike's first `go vet` in the browser, without a warm cache, took 264 s.
 
@@ -99,7 +105,7 @@ Edit [`pins.sh`](pins.sh) (each pin has its source URL and checksum next to it),
 | account `user`, uid 1000, `sudo` without password | unkernel's Alpine image (`doas` with the sudo shim) |
 | `/work` | the page's mount; `/etc/gitconfig` marks `/work` and `/work/*` safe, default branch `main` |
 | `/home/user` persistent, `HOME=/home/user` | `katalog-home` (inittab, before the terminal server): with a data disk (unkernel mounts the ext4 disk labelled `kwdata` at `/data`) it binds `/data/home/user` onto `/home/user`, created from `/etc/skel` for uid 1000 on first use; without one the home is in memory. The image names no `/usr/lib/kw-distro`, so nothing else of the root persists (the console shows unkernel's notice "the image has no valid /usr/lib/kw-distro …, so its changes cannot be kept": expected) |
-| on `PATH` | `git`, `curl`, `bash`, `vi`, `nano`, `less`, `rg`, `make`, `claude`, `katalog`; with layers `go`, `gofmt`, `gopls`, `node`, `npm`, `npx`, `python`/`python3`, `pip`, `pytest`, `java`, `javac`, `jshell`, `mvn`. No `xdg-open`: the page provides it as a host command (`/run/kw/bin` comes first) |
+| on `PATH` | `git`, `curl`, `bash`, `vi`, `nano`, `less`, `rg`, `make`, `claude`, `katalog`; with layers `go`, `gofmt`, `gopls`, `node`, `npm`, `npx`, `python`/`python3`, `pip`, `pytest`, `java`, `javac`, `jshell`, `mvn`, `rustc`, `cargo` (with `fmt`, `clippy`), `cc`, `psql`, `pg_ctl`, `sqlite3`, `katalog-pg`, `kotlinc`, `kotlin`. No `xdg-open`: the page provides it as a host command (`/run/kw/bin` comes first) |
 | layers | `katalog-layers` (inittab, after `katalog-home`): each disk labelled `kl-NAME` read-only at `/opt/katalog/NAME`, its `bin/*` linked from `/usr/local/bin`, its caches writable at `/var/cache/katalog/*` (overlay; upper on `/data/katalog/layers/NAME-VERSION/`, older versions' uppers dropped) |
 | `katalog-diagnostics` | image version, layers, home, disks, memory, the init steps' logs: for bug reports |
 | `/etc/katalog-image`, `/opt/katalog/NAME/.katalog-layer` | `name=`, `version=` lines (plus `claude=`, `go=`, `node=`) |
@@ -144,7 +150,9 @@ cross-origin-isolated page (COEP `require-corp`) accepts for its own origin. Any
     {"name":"go","role":"layer","label":"kl-go","file":"katalog-go-20261207-439a05f.erofs","size":133304320,"unpacked":340603254,"sha256":"…","provides":["go","golang","gofmt","gopls"]},
     {"name":"node","role":"layer","label":"kl-node","file":"katalog-node-20261207-439a05f.erofs","size":74194944,"unpacked":165484225,"sha256":"…","provides":["javascript","typescript","node","nodejs","npm","npx"]},
     {"name":"python","role":"layer","label":"kl-python","file":"katalog-python-20261207-439a05f.erofs","size":34910208,"unpacked":67335193,"sha256":"…","provides":["python","python3","pip","pytest","venv"]},
-    {"name":"java","role":"layer","label":"kl-java","file":"katalog-java-20261207-439a05f.erofs","size":133672960,"unpacked":292683845,"sha256":"…","provides":["java","javac","jdk","maven","mvn","junit"]}
+    {"name":"java","role":"layer","label":"kl-java","file":"katalog-java-20261207-439a05f.erofs","size":133672960,"unpacked":292683845,"sha256":"…","provides":["java","javac","jdk","maven","mvn","junit"]},
+    …
+    {"name":"kotlin","role":"layer","label":"kl-kotlin","file":"katalog-kotlin-20261208-7c272c4.erofs","size":90189824,"unpacked":99260899,"sha256":"…","provides":["kotlin","kotlinc"],"requires":["java"]}
   ]
 }
 ```
@@ -152,8 +160,12 @@ cross-origin-isolated page (COEP `require-corp`) accepts for its own origin. Any
 The page refuses an index whose `unkernel` differs from the unkernel it loaded. It attaches the
 distro and every layer whose `provides` holds one of the kata's `languages` or `tools`
 (katalog.yaml). `provides` comes from [`provides`](provides): add a name there when katas spell a
-language or tool another way. Languages without a layer (katas as of 2026-12: hcl/terraform,
-yaml/kubernetes, rust, sql, kotlin) need network installs or cannot run in the tab at all.
+language or tool another way. An image may also name `requires`: layers of the same index it
+cannot work without (kotlin needs java's JDK); the page attaches those too. In `provides` that is a
+third column, `requires=java`. Languages without a layer (katas as of 2026-12: hcl/terraform,
+yaml/kubernetes) need network installs or cannot run in the tab at all. `gradle` is in no
+`provides`: no kata ships a Gradle build, and Gradle under emulation would take minutes; the
+kotlin kata compiles with `kotlinc`.
 
 ### Booting
 
@@ -241,6 +253,25 @@ more. Two places mattered for katas:
   takes 4 s. The next lever would be a resident Maven (mvnd), which would change the Maven
   version and memory use; not done.
 
+
+### Rust, SQL and Kotlin
+
+- **Rust**: `cargo test` of a kata-sized crate builds in 3–11 s and reruns in under a second;
+  `cargo clippy` 2–3 s. No crate cache: no kata has dependencies yet; `cargo add` reaches
+  crates.io through the relay. The layer is Alpine's packages installed onto the base
+  (`apk-layer.sh`), which turns relative links to base files into absolute ones: musl-dev's
+  `libc.so -> ../../lib/ld-musl-aarch64.so.1` would otherwise dangle inside the layer and `ld`
+  would silently link `libc.a` (programs then crash when a thread exits).
+- **SQL**: `katalog-pg` starts a PostgreSQL 18 server for the learner: cluster in
+  `~/.local/share/katalog-pg` (kept across reboots), Unix socket in `/run/postgresql`, no TCP,
+  the learner as superuser with a database of the same name, so plain `psql` connects. fsync
+  is off (exercise data; `katalog-pg reset` starts over). `katalog-pg stop|status|reset|help`.
+  Alpine links PostgreSQL's programs into `/usr/bin` from an install script; the layer carries
+  those links. SQLite 3 too (`sqlite3`).
+- **Kotlin**: `kotlinc` takes about 70 s for a one-file kata; `kotlinc -version` alone is 42 s
+  (loading the compiler, not compiling). CDS does not help: JetBrains' Preloader loads the
+  compiler with its own class loader (details in the change workbench-more-languages). No
+  Gradle.
 
 ## Known issues
 

@@ -2,9 +2,13 @@
 # tools a kata may declare in katalog.yaml (`languages`, `tools`), lower case as katas
 # spell them. The page attaches every layer that provides one of a kata's languages or
 # tools; the base (the distro) is always attached. One line per image: name, then the
-# names it provides, comma separated.
+# names it provides, comma separated; then optionally requires=LAYER,... for layers it
+# cannot work without (index.json "requires"; the page attaches them too).
 base    bash,shell,git,curl,make
 go      go,golang,gofmt,gopls
 node    javascript,typescript,node,nodejs,npm,npx
 python  python,python3,pip,pytest,venv
 java    java,javac,jdk,maven,mvn,junit
+rust    rust,cargo,rustc,rustfmt,clippy
+sql     sql,postgresql,postgres,psql,sqlite,sqlite3
+kotlin  kotlin,kotlinc                                  requires=java
