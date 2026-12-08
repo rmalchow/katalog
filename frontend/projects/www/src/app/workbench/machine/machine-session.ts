@@ -21,7 +21,7 @@ import type {
   RepoState,
 } from './types';
 import { UNKERNEL_VERSION, loadUnkernel, machineCpus, unsupportedReason, type UnkernelModule } from './unkernel';
-import { chooseLayers, missingFor, needsOf, provides, rememberLayers, rememberedLayers, type ToolsNotice } from './layers';
+import { chooseLayers, missingFor, needsOf, rememberLayers, rememberedLayers, type ToolsNotice } from './layers';
 import { WorkMirror, repairInterruptedGit, type Restored } from './work-mirror';
 import { BROWSER_AGENTS } from '../browser-agents';
 import { rememberLaunch } from '../launched';
@@ -80,6 +80,8 @@ export interface VmIndex {
     sha256: string;
     /** Languages and tools the image provides, lowercase as katas declare them (absent from an older index). */
     provides?: string[];
+    /** Names of other images in this index that must be attached with this one (kotlin → java). */
+    requires?: string[];
   }[];
 }
 
@@ -819,8 +821,7 @@ export class MachineSession {
    */
   fitFor(kata: { languages?: string[]; tools?: string[] }): ToolsNotice | null {
     if (!this.index) return null;
-    const m = missingFor(this.index, this.attachedLayers, needsOf(kata));
-    return { add: m.add.map((l) => ({ name: l.name, size: l.size, provides: provides(l) })), unsupported: m.unsupported };
+    return missingFor(this.index, this.attachedLayers, needsOf(kata));
   }
 
   /** After a new attempt appeared in the machine: does it need tools the machine lacks? */
@@ -828,7 +829,7 @@ export class MachineSession {
     const ws = this.workspace();
     if (!ws || !this.index) return;
     const m = missingFor(this.index, this.attachedLayers, await this.workspaceNeeds(ws.id));
-    this.tools.set(m.add.length || m.unsupported.length ? { add: m.add.map((l) => ({ name: l.name, size: l.size, provides: provides(l) })), unsupported: m.unsupported } : null);
+    this.tools.set(m.add.length || m.unsupported.length ? m : null);
   }
 
   /** "Restart with Python tools": remember the layers for this workspace on this browser, then restart. */

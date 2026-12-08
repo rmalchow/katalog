@@ -19,7 +19,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { renderMarkdown } from '@katalog/shared/markdown';
 import { QUIZ_STATE, QUIZ_WHEN } from '../../pages/attempt/attempt-quizzes';
-import { needLabel } from '../machine/layers';
+import { named, needLabel, type ToolsNotice } from '../machine/layers';
 import { MachineSession } from '../machine/machine-session';
 import { WorkbenchUi } from '../workbench-ui';
 import { WorkbenchKata } from './workbench-kata';
@@ -148,7 +148,7 @@ const SEARCH_DELAY_MS = 300;
                   @if (afit?.unsupported?.length) {
                     <span><kt-badge tone="warn" icon="alert" data-testid="continue-unsupported" title="{{ labels(afit!.unsupported) }} can't run in the browser yet">can't run in the browser</kt-badge></span>
                   } @else if (afit?.add?.length) {
-                    <span><kt-badge tone="info" data-testid="continue-needs">needs {{ labels(afit!.add[0]!.provides.slice(0, 1)) }} tools +{{ mb(afit!.add) }} MB</kt-badge></span>
+                    <span><kt-badge tone="info" data-testid="continue-needs">needs {{ labels(first(afit!.add)) }} tools +{{ mb(afit!.add) }} MB</kt-badge></span>
                   }
                 </div>
                 @if (afit?.unsupported?.length) {
@@ -185,7 +185,7 @@ const SEARCH_DELAY_MS = 300;
                   @if (fit?.unsupported?.length) {
                     <span><kt-badge tone="warn" icon="alert" data-testid="kata-unsupported-badge">can't run in the browser</kt-badge></span>
                   } @else if (fit?.add?.length) {
-                    <span><kt-badge tone="info" data-testid="kata-needs-badge">needs {{ labels(fit!.add[0]!.provides.slice(0, 1)) }} tools +{{ mb(fit!.add) }} MB</kt-badge></span>
+                    <span><kt-badge tone="info" data-testid="kata-needs-badge">needs {{ labels(first(fit!.add)) }} tools +{{ mb(fit!.add) }} MB</kt-badge></span>
                   }
                 </span>
                 <kt-icon class="chev" [name]="open ? 'chevron-down' : 'chevron-right'" />
@@ -204,7 +204,7 @@ const SEARCH_DELAY_MS = 300;
                     </div>
                   } @else {
                     @if (fit?.add?.length) {
-                      <p class="fit muted" data-testid="kata-needs"><kt-icon name="info" /> Needs {{ labels(fit!.add[0]!.provides.slice(0, 1)) }} tools (+{{ mb(fit!.add) }} MB); the machine restarts with them.</p>
+                      <p class="fit muted" data-testid="kata-needs"><kt-icon name="info" /> Needs {{ labels(first(fit!.add)) }} tools (+{{ mb(fit!.add) }} MB); the machine restarts with them.</p>
                     }
                     <div class="actions">
                       <button ktAction tone="primary" icon="agent" (click)="start(k, true)">Start with {{ machine.agentTitle() }}</button>
@@ -305,6 +305,8 @@ export class KataView {
     return w ? ['/', w.owner, 'workspaces', w.id] : ['/'];
   });
   protected readonly labels = (needs: string[]) => list(needs.map(needLabel));
+  /** The first named layer's main need: "Kotlin" for kotlin + its java. */
+  protected readonly first = (add: ToolsNotice['add']) => (named(add)[0] ?? add[0])!.provides.slice(0, 1);
   protected readonly mb = (add: { size: number }[]) => Math.round(add.reduce((n, l) => n + l.size, 0) / (1024 * 1024));
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
   private searchSeq = 0;

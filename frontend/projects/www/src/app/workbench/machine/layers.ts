@@ -30,6 +30,8 @@ export interface LayerChoice {
   layers: Image[];
   /** Needs no image provides: unsupported in the browser. */
   unsupported: string[];
+  /** Layers attached only because another names them in `requires` (kotlin → java). */
+  required: Set<Image>;
 }
 
 /**
@@ -38,7 +40,7 @@ export interface LayerChoice {
  * mount, and an agent that starts a kata finds its tools.
  */
 export function chooseLayers(index: VmIndex, needs: string[], extra: string[] = []): LayerChoice {
-  if (!needs.length && !extra.length) return { layers: index.images.filter((i) => i.role === 'layer'), unsupported: [] };
+  if (!needs.length && !extra.length) return { layers: bootOrder(index, index.images.filter((i) => i.role === 'layer')), unsupported: [], required: new Set() };
   return pick(index, needs, extra);
 }
 
@@ -53,7 +55,29 @@ function pick(index: VmIndex, needs: string[], extra: string[]): LayerChoice {
     if (l) chosen.add(l);
     else if (isLanguage(n)) unsupported.push(n);
   }
-  return { layers: all.filter((l) => chosen.has(l)), unsupported };
+  const layers = bootOrder(index, [...chosen]);
+  return { layers, unsupported, required: new Set(layers.filter((l) => !chosen.has(l))) };
+}
+
+/**
+ * `layers` plus the images they name in `requires`, transitively and once each, in index order except that a required
+ * image always comes before the one that requires it. Unknown names are skipped with a warning.
+ */
+function bootOrder(index: VmIndex, layers: Image[]): Image[] {
+  const out: Image[] = [];
+  const seen = new Set<Image>();
+  const visit = (l: Image) => {
+    if (seen.has(l)) return;
+    seen.add(l);
+    for (const r of l.requires ?? []) {
+      const dep = index.images.find((i) => i.name === r && i.role === 'layer');
+      if (dep) visit(dep);
+      else console.warn(`vm index: ${l.name} requires unknown layer ${r}`);
+    }
+    out.push(l);
+  };
+  index.images.filter((i) => layers.includes(i)).forEach(visit);
+  return out;
 }
 
 /**
@@ -72,15 +96,22 @@ export function needLabel(n: string): string {
 }
 
 /** What a running machine lacks for `needs`: layers to add (with their size) and unsupported needs. */
-export function missingFor(index: VmIndex, attached: string[], needs: string[]): { add: Image[]; unsupported: string[] } {
+export function missingFor(index: VmIndex, attached: string[], needs: string[]): ToolsNotice {
   const c = pick(index, needs, []);
-  return { add: c.layers.filter((l) => !attached.includes(l.name)), unsupported: c.unsupported };
+  const add = c.layers.filter((l) => !attached.includes(l.name));
+  return { add: add.map((l) => ({ name: l.name, size: l.size, provides: provides(l), ...(c.required.has(l) ? { required: true } : {}) })), unsupported: c.unsupported };
 }
 
 /** What the workbench tells the learner about missing tools (MachineSession.tools). */
 export interface ToolsNotice {
-  add: { name: string; size: number; provides: string[] }[];
+  /** In boot order; `required` marks a layer added only for another's `requires`: counted in sizes, not named. */
+  add: { name: string; size: number; provides: string[]; required?: boolean }[];
   unsupported: string[];
+}
+
+/** The layers a notice names ("Kotlin", not "Java and Kotlin"). */
+export function named(add: ToolsNotice['add']): ToolsNotice['add'] {
+  return add.filter((l) => !l.required);
 }
 
 const key = (uid: string, wsId: string) => `katalog-workbench:${uid}:${wsId}:layers`;

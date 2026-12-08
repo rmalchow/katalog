@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signa
 import { RouterLink } from '@angular/router';
 import { Action, Notice } from '@katalog/shared';
 import { WorkbenchKata } from './kata/workbench-kata';
-import { needLabel, needsOf } from './machine/layers';
+import { named, needLabel, needsOf } from './machine/layers';
 import { MachineSession } from './machine/machine-session';
 
 type NoticeId = 'health' | 'agent-stopped' | 'narrow' | 'storage-full' | 'recovered' | 'tools' | 'unsupported' | 'evictable';
@@ -164,7 +164,7 @@ export class WorkbenchNotices {
     return c === null || c === undefined ? '' : ` (exit ${c})`;
   });
   /** "Python", "Python and Rust": what the layers to add provide, by the needs they cover. */
-  protected readonly addLabel = computed(() => list((this.machine.tools()?.add ?? []).map((l) => needLabel(l.provides[0] ?? l.name))));
+  protected readonly addLabel = computed(() => list(named(this.machine.tools()?.add ?? []).map((l) => needLabel(l.provides[0] ?? l.name))));
   protected readonly addMb = computed(() => Math.round((this.machine.tools()?.add ?? []).reduce((n, l) => n + l.size, 0) / 1024 / 1024));
   protected readonly unsupportedLabel = computed(() => list(this.unsupported().map(needLabel)));
   protected readonly setupLink = computed(() => {
