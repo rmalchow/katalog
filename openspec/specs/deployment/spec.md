@@ -4,7 +4,7 @@
 TBD - created by archiving change production-deployment. Update Purpose after archive.
 ## Requirements
 ### Requirement: Production images
-One script, `deployment/build.sh`, SHALL build every production image: one image per server binary, one web image serving both Angular apps, and one image serving the workbench VM images built by `vm/build.sh`. Server binaries SHALL be statically linked. The api image SHALL carry, as its downloads directory, the CLI build of the same source with that build's tag as its version, so that the instance serves the installer without further configuration. Images SHALL be tagged with the source commit, marked when the working tree differs from it, and optionally `latest` and further tags, and SHALL be pushed only to the project's own registry. The script SHALL refuse to push when the working tree differs from the commit or its state cannot be determined, unless an explicit override is set, in which case it SHALL warn.
+One script, `deployment/build.sh`, SHALL build every production image: one image per server binary, one web image serving both Angular apps and the documentation site, and one image serving the workbench VM images built by `vm/build.sh`. Server binaries SHALL be statically linked. The api image SHALL carry, as its downloads directory, the CLI build of the same source with that build's tag as its version, so that the instance serves the installer without further configuration. Images SHALL be tagged with the source commit, marked when the working tree differs from it, and optionally `latest` and further tags, and SHALL be pushed only to the project's own registry. The script SHALL refuse to push when the working tree differs from the commit or its state cannot be determined, unless an explicit override is set, in which case it SHALL warn.
 
 #### Scenario: Installer from a fresh deployment
 - **WHEN** the api image built at commit `08aa192` runs with no volume for downloads
@@ -21,6 +21,10 @@ One script, `deployment/build.sh`, SHALL build every production image: one image
 #### Scenario: VM image
 - **WHEN** `deployment/build.sh` runs at commit `08aa192`
 - **THEN** it also builds `katalog-vm:08aa192`, which serves `/vm/index.json` of that build
+
+#### Scenario: Documentation in the web image
+- **WHEN** the web image built at commit `08aa192` runs
+- **THEN** `GET /docs/` answers 200 with the documentation's overview of that commit
 
 ### Requirement: Production stack
 The production compose file SHALL run the database, the api, the mcp server, the git server, the relay, the VM image server and the web image from prebuilt images without source mounts, SHALL give each service only the environment variables it reads, and SHALL publish ports on a configurable bind address defaulting to loopback. Secrets SHALL come only from untracked files that have committed examples. `KATALOG_SECRETS_KEY` and the `KATALOG_AI_*` overrides SHALL reach the api only, each from an optional untracked file. The api SHALL migrate the database on start. One host SHALL serve the site: the reverse proxy SHALL send the api, OAuth, short-link and download paths to the api, `/mcp` to the mcp server, `/git/` to the git server, `/relay/` to the relay, `/vm/` to the VM image server and every other path to the web image, which serves the admin app under `/admin/`.

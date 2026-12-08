@@ -34,7 +34,7 @@ Opening a tunnel SHALL require an `Origin` equal to the public URL's origin or o
 - **THEN** it receives status 429
 
 ### Requirement: Egress policy
-A stream SHALL be opened only to port 443 of a host name matching the configured allowlist `KATALOG_RELAY_EGRESS`, whose entries are host names or `*.`-prefixed suffixes, and only when every resolved address is public; loopback, private, link-local, shared, benchmarking, multicast and unspecified addresses SHALL be refused. The relay SHALL connect to an address it checked. A refused stream SHALL be closed with Wisp reason `0x48`. Without `KATALOG_RELAY_EGRESS` the allowlist SHALL be the documented default for Claude Code, the Go module proxy, the Alpine package mirror and the package registries of PyPI, Maven Central and npm.
+A stream SHALL be opened only to port 443 of a host name matching the configured allowlist `KATALOG_RELAY_EGRESS`, whose entries are host names or `*.`-prefixed suffixes, and only when every resolved address is public; loopback, private, link-local, shared, benchmarking, multicast and unspecified addresses SHALL be refused. The relay SHALL connect to an address it checked. A refused stream SHALL be closed with Wisp reason `0x48`. Without `KATALOG_RELAY_EGRESS` the allowlist SHALL be the documented default for Claude Code, the Go module proxy, the Alpine package mirror and the package registries of PyPI, Maven Central, npm and crates.io.
 
 #### Scenario: Allowed host
 - **WHEN** the guest connects to `api.anthropic.com` port 443
@@ -51,6 +51,10 @@ A stream SHALL be opened only to port 443 of a host name matching the configured
 #### Scenario: Other port
 - **WHEN** the guest connects to `api.anthropic.com` port 80
 - **THEN** the stream is closed with reason `0x48`
+
+#### Scenario: Crate registry
+- **WHEN** the guest connects to `static.crates.io` port 443 without `KATALOG_RELAY_EGRESS` set
+- **THEN** the relay opens the stream
 
 ### Requirement: Tunnel limits
 A tunnel SHALL carry at most 64 open streams, refusing more with Wisp reason `0x49`; SHALL be limited to 4 MiB/s in each direction; SHALL close a connection attempt after 10 seconds with reason `0x43`; and SHALL be closed after 30 minutes without data in either direction and after 12 hours in any case. The relay SHALL grant stream credit so that it never holds more than the announced buffer of a stream.
