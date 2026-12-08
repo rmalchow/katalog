@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { Action, Icon } from '@katalog/shared';
 import { EditorArea } from './editor/editor-area';
 import { MachineSession, isLocalCallbackSignIn } from './machine/machine-session';
@@ -103,6 +103,11 @@ export class WorkbenchFrame {
 
   constructor() {
     effect(() => this.panel.set(PRESET_PANEL[this.ui.preset()]));
+    // A questionnaire is a form: in the Terminal focus layout its half is too small to use (UAT round 2, finding 7).
+    // Shown in front, it switches to Editor focus for now (the saved preset stays).
+    effect(() => {
+      if (this.ui.activeTab()?.kind === 'questionnaire' && untracked(() => this.ui.preset()) === 'agent') this.ui.preset.set('code');
+    });
     const sub = this.machine.openUrl.subscribe((url) => {
       // The agent's sign-in URL has its own control in the connect strip.
       // A questionnaire's address opens its tab instead (WorkbenchUi).

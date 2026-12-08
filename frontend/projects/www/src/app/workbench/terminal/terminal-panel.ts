@@ -26,6 +26,9 @@ import { TerminalView } from './terminal-view';
         </button>
       }
       <button type="button" class="tab add" aria-label="New shell terminal" title="New shell terminal" (click)="newShell()"><kt-icon name="add" /></button>
+      <span class="keys" data-testid="terminal-keys" [class.on]="ui.terminalTabFocus()">
+        {{ ui.terminalTabFocus() ? 'Tab moves focus · Ctrl+M: Tab to the terminal' : 'Ctrl+M: Tab moves focus' }}
+      </span>
     </div>
     @if (active()?.kind === 'agent' && strip(); as s) {
       <div class="strip" role="status" data-testid="agent-connect">
@@ -65,6 +68,9 @@ import { TerminalView } from './terminal-view';
     }
     .tab.active { color: var(--color-text); box-shadow: inset 0 -2px 0 var(--color-primary); }
     .tab:hover { background: var(--color-surface-hover); }
+    .keys { margin-left: auto; align-self: center; padding: 0 var(--space-3); font-size: var(--font-size-xs); color: var(--color-text-muted); white-space: nowrap; }
+    .keys.on { color: var(--color-text); font-weight: 600; }
+    @media (max-width: 64rem) { .keys:not(.on) { display: none; } }
     .x { display: inline-flex; margin-left: 2px; border-radius: var(--radius-s); }
     .x:hover { background: var(--color-surface-hover); }
     .strip {
@@ -87,7 +93,7 @@ import { TerminalView } from './terminal-view';
 export class TerminalPanel {
   protected readonly machine = inject(MachineSession);
   private readonly toasts = inject(Toasts);
-  private readonly ui = inject(WorkbenchUi);
+  protected readonly ui = inject(WorkbenchUi);
   /** The terminal shown: WorkbenchUi's, so that a typed prompt can show and focus the agent terminal. */
   protected readonly activeId = this.ui.terminalId;
   protected readonly active = computed(() => this.machine.terminals().find((t) => t.id === this.activeId()) ?? null);
@@ -114,7 +120,7 @@ export class TerminalPanel {
   protected async newShell(): Promise<void> {
     try {
       const t = await this.machine.terminal('shell');
-      this.activeId.set(t.id);
+      this.ui.showTerminal(t.id);
     } catch (e) {
       this.toasts.error(e instanceof Error ? e.message : 'Could not start a terminal.');
     }

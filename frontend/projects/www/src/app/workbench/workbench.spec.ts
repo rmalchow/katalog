@@ -5,7 +5,7 @@ import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Subject } from 'rxjs';
-import { MachineSession, codeFlowSignInUrl, isLocalCallbackSignIn, type RepoRecovery } from './machine/machine-session';
+import { MachineSession, codeFlowOf, codeFlowSignInUrl, isLocalCallbackSignIn, type RepoRecovery } from './machine/machine-session';
 import { WorkbenchKata } from './kata/workbench-kata';
 import type { Health, RepoState } from './machine/types';
 import type { ToolsNotice } from './machine/layers';
@@ -183,7 +183,39 @@ describe('sync view', () => {
     const buttons = [...document.querySelectorAll('.cdk-overlay-container button')] as HTMLButtonElement[];
     buttons.find((b) => b.textContent?.includes('Commit'))!.click();
     await f.whenStable();
-    expect(m.commitAndPush).toHaveBeenCalledWith('/work/x/bob/workspaces/my-ws', 'my message');
+    expect(m.commitAndPush).toHaveBeenCalledWith('/work/x/bob/workspaces/my-ws', 'my message', undefined);
+  });
+  it('the commit dialog lists the files, new ones too; only the ticked ones are committed', async () => {
+    const f = setup(SyncView);
+    m.repos.set([
+      repo({ place: 'browser', changed: [{ code: '.M', path: 'main.go' }, { code: '??', path: 'notes.txt' }] as RepoState['changed'] }),
+    ]);
+    f.detectChanges();
+    (q(f, '[data-repo="my-ws"] button') as HTMLButtonElement).click();
+    f.detectChanges();
+    await f.whenStable();
+    const files = document.querySelector('[data-testid="commit-files"]') as HTMLElement;
+    expect(files.textContent).toContain('notes.txt');
+    expect(files.textContent).toContain('new');
+    const boxes = [...files.querySelectorAll('input[type="checkbox"]')] as HTMLInputElement[];
+    expect(boxes.map((b) => b.checked)).toEqual([true, true]);
+    boxes[1].click();
+    f.detectChanges();
+    const buttons = [...document.querySelectorAll('.cdk-overlay-container button')] as HTMLButtonElement[];
+    buttons.find((b) => b.textContent?.includes('Commit'))!.click();
+    await f.whenStable();
+    expect(m.commitAndPush).toHaveBeenCalledWith('/work/x/bob/workspaces/my-ws', 'Update main.go, notes.txt', ['main.go']);
+  });
+  it('only commits to push: a plain Push, no message asked (UAT round 2, finding 6)', async () => {
+    const f = setup(SyncView);
+    m.repos.set([repo({ place: 'browser', ahead: 1 })]);
+    f.detectChanges();
+    const push = q(f, '[data-testid="push-only"]') as HTMLButtonElement;
+    expect(push.textContent).toContain('Push');
+    expect(text(f)).not.toContain('Commit & push');
+    push.click();
+    await f.whenStable();
+    expect(m.commitAndPush).toHaveBeenCalledWith('/work/x/bob/workspaces/my-ws', '', []);
   });
   it('a conflict asks the agent to merge', () => {
     const f = setup(SyncView);
@@ -220,19 +252,61 @@ describe('status bar', () => {
     f.detectChanges();
     expect(q(f, '[data-testid="katalog-dot"]')?.classList).toContain('off');
     expect(q(f, '[data-testid="sync-status"]')?.textContent).not.toContain('Everything on Katalog');
+    // UAT round 2, B: it says why, offers the sign-in, and does not claim "nothing to push".
+    expect(q(f, '[data-testid="sync-status"]')?.textContent).toContain('Signed out of Katalog');
+    expect(text(f)).not.toContain('Nothing to push');
+    expect(text(f)).not.toContain('not reachable');
+    (q(f, '[data-testid="status-sign-in"]') as HTMLButtonElement).click();
+    expect(m.openSignIn).toHaveBeenCalled();
+    m.repos.set([repo({ place: 'browser', ahead: 1 })]);
+    f.detectChanges();
+    expect(q(f, '[data-testid="sync-status"]')?.textContent).toContain('my-ws: 1 commit not on Katalog · Signed out of Katalog');
   });
 });
 
 describe('Claude Code sign-in URLs', () => {
   const local = 'https://claude.ai/oauth/authorize?code=true&client_id=x&redirect_uri=http%3A%2F%2Flocalhost%3A45123%2Fcallback&state=s';
-  const code = 'https://claude.ai/oauth/authorize?code=true&client_id=x&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&state=s';
+  const code = 'https://claude.ai/oauth/authorize?code=true&client_id=x&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&code_challenge=Fz2d1q3kq0Xv2hS5n1oQm0B3cXw8Ykq3n0QJb2zT4aE&state=s';
+  // The shapes Claude Code 2.1.337 builds (its binary: CLAUDE_AI_AUTHORIZE_URL "https://claude.com/cai/oauth/authorize").
+  const params = (redirect: string) =>
+    'code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=' + encodeURIComponent(redirect) +
+    '&scope=org%3Acreate_api_key+user%3Aprofile+user%3Ainference+user%3Asessions%3Aclaude_code+user%3Amcp_servers' +
+    '&code_challenge=Fz2d1q3kq0Xv2hS5n1oQm0B3cXw8Ykq3n0QJb2zT4aE&code_challenge_method=S256&state=Qm9vbGVhbi1zdGF0ZS12YWx1ZQ';
+  const cai = (redirect: string) => `https://claude.com/cai/oauth/authorize?${params(redirect)}`;
   it('tells the local-callback flow from the code flow', () => {
     expect(isLocalCallbackSignIn(local)).toBe(true);
     expect(isLocalCallbackSignIn(code)).toBe(false);
     expect(isLocalCallbackSignIn('https://example.com/?redirect_uri=http://localhost/')).toBe(false);
   });
-  it('takes the code-flow URL from the agent\'s output, never the local one', () => {
+  it('knows every host and path prefix of Claude\'s and Anthropic\'s sign-in', () => {
+    for (const host of ['https://claude.com/cai', 'https://claude.ai', 'https://platform.claude.com', 'https://console.anthropic.com', 'https://claude.com']) {
+      expect(isLocalCallbackSignIn(`${host}/oauth/authorize?${params('http://localhost:39401/callback')}`), host).toBe(true);
+      expect(isLocalCallbackSignIn(`${host}/oauth/authorize?${params('http://127.0.0.1:39401/callback')}`), host).toBe(true);
+      expect(isLocalCallbackSignIn(`${host}/oauth/authorize?${params('https://platform.claude.com/oauth/code/callback')}`), host).toBe(false);
+    }
+    expect(isLocalCallbackSignIn(`https://claude.com.evil.example/oauth/authorize?${params('http://localhost:1/callback')}`)).toBe(false);
+    expect(isLocalCallbackSignIn(`https://claude.com/cai/settings?${params('http://localhost:1/callback')}`)).toBe(false);
+    expect(isLocalCallbackSignIn(`https://evil.example/?u=${cai('http://localhost:1/callback')}`)).toBe(false);
+  });
+  it('turns the local-callback URL into its code-flow twin', () => {
+    const twin = codeFlowOf(cai('http://localhost:39401/callback'))!;
+    const u = new URL(twin);
+    expect(u.origin + u.pathname).toBe('https://claude.com/cai/oauth/authorize');
+    expect(u.searchParams.get('redirect_uri')).toBe('https://platform.claude.com/oauth/code/callback');
+    expect(u.searchParams.get('state')).toBe('Qm9vbGVhbi1zdGF0ZS12YWx1ZQ');
+    expect(u.searchParams.get('code_challenge')).toBe('Fz2d1q3kq0Xv2hS5n1oQm0B3cXw8Ykq3n0QJb2zT4aE');
+    expect(isLocalCallbackSignIn(twin)).toBe(false);
+    expect(codeFlowOf(cai('https://platform.claude.com/oauth/code/callback'))).toBeUndefined();
+  });
+  it('takes the code-flow URL from the agent\'s output, never the local one, nor a wrapped piece', () => {
     expect(codeFlowSignInUrl(`Opening ${local}\r\nBrowser didn't open? Use the url below\r\n${code}\r\n`)).toBe(code);
     expect(codeFlowSignInUrl(`Opening ${local}\r\n`)).toBeUndefined();
+    const manual = cai('https://platform.claude.com/oauth/code/callback');
+    expect(codeFlowSignInUrl(`Browser didn't open? Use the URL below to sign in\r\n\x1b]8;;${manual}\x07${manual.slice(0, 118)}\x1b]8;;\x07`)).toBe(manual);
+    expect(codeFlowSignInUrl(`Use the URL below to sign in\r\n${manual.slice(0, 118)}\r\n${manual.slice(118)}`)).toBeUndefined();
+    // 2.1.337 prints it shortened (its Okt(): scopes and client as base64url bits, then the 43-character challenge).
+    const short = 'https://claude.ai/oauth/authorize?z-LlSudKYptEwQn8N6ggwY3EbwQmU5IH2JvyG-4KjY_R8';
+    expect(codeFlowSignInUrl(`Browser didn't open? Use the URL below to sign in\r\n\x1b[4m${short}\x1b[24m\r\n`)).toBe(short);
+    expect(codeFlowSignInUrl(`\r\n${short.slice(0, 60)}\r\n`)).toBeUndefined();
   });
 });

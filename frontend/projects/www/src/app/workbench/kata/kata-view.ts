@@ -210,6 +210,8 @@ const SEARCH_DELAY_MS = 300;
     .picker-head { display: flex; align-items: center; justify-content: space-between; }
     .search { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-3); }
     .search input { flex: 1; min-width: 0; }
+    /* A visible ring, as everywhere else (UAT round 2, finding 7). */
+    .search input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
     .kata { display: flex; flex-direction: column; gap: var(--space-1); padding-bottom: var(--space-2); border-bottom: 1px solid var(--color-border); }
     .fit { display: flex; align-items: flex-start; gap: var(--space-1); margin: 0; font-size: var(--font-size-xs); }
     .fit kt-icon { flex: none; margin-top: 0.15em; }

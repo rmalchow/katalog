@@ -396,6 +396,64 @@ Blob reads on restore run 32 at a time: one at a time, the same restore took up 
 - **Skipped for now:** a "Sign out of Claude Code" menu item (Forget login on the workspace page does it) and
   change marks in the Files view.
 
+### UAT round 2 (2026-12-08)
+
+- **Claude Code's sign-in, as 2.1.337 really does it.** Read from its binary (`strings` on the pinned
+  `linux-arm64-musl` build): it builds both sign-in URLs in one function from one `state` and one PKCE challenge,
+  at `CLAUDE_AI_AUTHORIZE_URL = https://claude.com/cai/oauth/authorize`, differing only in
+  `redirect_uri` — `http://localhost:<port>/callback` for the URL it hands to `xdg-open`, the
+  `MANUAL_REDIRECT_URL` `https://platform.claude.com/oauth/code/callback` for the "code to paste" flow. What it
+  *prints* under "Browser didn't open? Use the URL below to sign in" is that manual URL **shortened**: its function
+  `Okt()` packs client and scopes into a few base64url characters and keeps the 43-character challenge, so the
+  terminal shows `https://claude.ai/oauth/authorize?z-LlSudKYpt…_R8` (claude.ai expands it; the env
+  `CLAUDE_CODE_FULL_SIGN_IN_LINK` would print the long one, which wraps in a 120-column terminal and then can't
+  be read back from the output). The page's matcher used to know only `claude.ai/oauth/authorize` and three hosts,
+  so the `claude.com/cai/…` URL from `xdg-open` slipped through and was *offered* in the "The machine wants to open"
+  banner next to the connect strip — two sign-in paths, one of which can never work. Now:
+  - any `https://` URL on claude.ai, claude.com or anthropic.com (any subdomain, any path prefix) ending in
+    `/oauth/authorize?…` counts as a sign-in URL, matched against the whole string (a sign-in URL inside another
+    site's query is not one);
+  - one whose `redirect_uri` is localhost / 127.0.0.1 / [::1] is never offered. Instead its **code-flow twin**
+    (the same URL with `redirect_uri` set to `MANUAL_REDIRECT_URL`) becomes the strip's "Open sign-in page" link:
+    it arrives whole through `xdg-open`, so it is preferred over anything read from the output;
+  - from the output, a URL counts only whole: the short form (`?` and at least 44 base64url characters), or a long
+    form with its `state` and `code_challenge`. A piece of a wrapped URL is ignored.
+  Rejected: setting `CLAUDE_CODE_FULL_SIGN_IN_LINK=1` (the long URL wraps, see above); following the printed
+  short URL only (it appears seconds after `xdg-open`, and an older Claude Code prints no short form).
+- **Signed out, the status bar says so.** It said "Nothing to push · Katalog not reachable" — neither true: Katalog
+  answered, it refused the session. Now the sync item says "Signed out of Katalog" with a "Sign in" link (the
+  same popup as the notice), "Offline" or "Katalog not reachable" when those are the reason, and unpushed work
+  keeps its count: "learn-go: 2 commits not on Katalog · Signed out of Katalog". The counts come from git in the
+  machine, so they stay honest without Katalog.
+- **Keyboard.** The agent terminal no longer takes focus when the workbench loads; a terminal takes it when asked
+  for (a new shell, a typed prompt, a click). Ctrl+M toggles the terminals' tab-focus mode, as it does in the
+  editor: on, Tab and Shift+Tab move focus out of the terminal instead of reaching the program. Ctrl+M is Enter
+  to a terminal program, so nothing is lost. The terminal panel's header shows "Ctrl+M: Tab moves focus" (bold
+  while on). Rejected: Escape twice (Claude Code and vi use Escape), a modifier on Tab (browsers and xterm both
+  claim them).
+- **The machine without network at boot** (the relay down or refused): the bridged CLI failed with Go's
+  `lookup katalog.internal on [::1]:53: … address family not supported` — the guest got no resolver from the
+  network, and Go falls back to `[::1]:53`. That is not a relay bug (the relay's container resolves through
+  Docker's `127.0.0.11`); with the relay unreachable the guest has no network at all. The page now recognises
+  such failures (`isNetworkFailure`): with a copy of the workspace in this browser the boot goes on with it, as
+  offline does ("Get your workspace" shows *cached*, the relay notice shows); without one it says "Can't reach
+  Katalog's network relay. Your files are safe in this browser. Try again in a moment." "Try again" goes
+  straight to the boot steps instead of flashing "learn-go is stopped" in between.
+- **Commit & push.** The dialog lists the changed files with a checkbox each (new files marked "new"), all ticked;
+  only the ticked ones are committed (`git add -A -- <paths>`; all ticked is plain `git add -A`). A repository
+  with commits but no changes gets a plain **Push** without a dialog — there is no message to ask for. Build
+  output stays out by default through the image's `core.excludesFile` (workbench-images).
+- **Layout.** The workbench must never be taller than the viewport; the e2e checks at 1440×900, 1280×640 and
+  768×700 that the document does not scroll and that the status bar and terminal panel are inside it. The status
+  bar's sync text and the editor's state shrink with an ellipsis; below 64rem the editor's state and the
+  CPU/memory item go, so "Editor focus" is never cut. A questionnaire brought to the front switches the layout
+  from Terminal focus to Editor focus for the moment (the saved preset stays): its form did not fit the small half.
+- **Smaller.** The setup dialog and the workspace page now say the same first download: the base plus the layers
+  the workspace's attempts need ("up to 240 MB" vs "up to 601 MB" before: the page summed every image). The
+  questionnaire tab says "Asked by a program in your machine. It gets your answers when you submit." instead of
+  "… is waiting", which stayed after the CLI had stopped waiting (Katalog does not know whether a client still
+  waits). "Forget Claude Code login" is offered only when a login is or may be stored.
+
 ## Risks / Trade-offs
 
 - [9p and OPFS speed for large checkouts] → katas are small; measure `git status` time in the e2e task and record it.

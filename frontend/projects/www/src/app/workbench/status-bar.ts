@@ -15,10 +15,13 @@ import { WorkbenchUi } from './workbench-ui';
   host: { '[attr.data-warmed]': 'machine.warmed()' },
   template: `
     <button type="button" class="item sync" [class]="place()" data-testid="sync-status" (click)="ui.view.set('sync')">
-      <span class="dot"></span>{{ syncText() }}
+      <span class="dot"></span><span class="txt">{{ syncText() }}</span>
     </button>
+    @if (signedOut()) {
+      <button type="button" class="item link" data-testid="status-sign-in" (click)="machine.openSignIn()">Sign in</button>
+    }
     @if (ui.activeTab(); as t) {
-      <span class="item muted">{{ t.title }}: {{ t.dirty ? 'unsaved (this tab)' : 'saved to machine' }}</span>
+      <span class="item muted tab-state">{{ t.title }}: {{ t.dirty ? 'unsaved (this tab)' : 'saved to machine' }}</span>
     }
     <span class="spacer"></span>
     <kt-menu [items]="agentMenu()" [label]="agentLabel()" data-testid="agent-menu">
@@ -30,7 +33,7 @@ import { WorkbenchUi } from './workbench-ui';
       <button type="button" [class.on]="ui.preset() === 'code'" [attr.aria-pressed]="ui.preset() === 'code'" title="Large editor"
               (click)="ui.setPreset('code')">Editor focus</button>
     </span>
-    <span class="item muted" [title]="cpuTitle()"><kt-icon name="cpu" />{{ machine.cpus() }} CPU{{ machine.cpus() === 1 ? '' : 's' }} · {{ mem() }}</span>
+    <span class="item muted cpu" [title]="cpuTitle()"><kt-icon name="cpu" />{{ machine.cpus() }} CPU{{ machine.cpus() === 1 ? '' : 's' }} · {{ mem() }}</span>
     <span class="item health" [class.off]="machine.health().relay === 'down' || !machine.health().online" data-testid="relay-dot"
           title="Relay: the machine's network (agent, downloads)">Relay <span class="dot"></span></span>
     <span class="item health" [class.off]="!katalogUp()" data-testid="katalog-dot"
@@ -41,9 +44,18 @@ import { WorkbenchUi } from './workbench-ui';
       display: flex; align-items: center; gap: var(--space-3); height: 1.6rem; padding: 0 var(--space-2); flex: none;
       font-size: var(--font-size-xs); background: var(--color-surface); border-top: 1px solid var(--color-border); overflow: hidden; white-space: nowrap;
     }
-    .item { display: inline-flex; align-items: center; gap: 4px; }
+    .item { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+    /* What may shrink: the sync text and the editor's state, with an ellipsis; nothing on the right is cut (UAT round 2:
+       "Editor focu" at 768 px). Narrow, the editor's state and the resources go. */
+    .sync, .tab-state { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .tab-state { display: block; white-space: nowrap; }
+    .sync .dot { flex: none; }
+    .txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .presets { flex: none; }
+    @media (max-width: 64rem) { .tab-state, .cpu { display: none; } }
     button.item { min-height: 0; padding: 0 4px; background: transparent; border: 0; font: inherit; color: inherit; }
     .spacer { flex: 1; }
+    button.link { color: var(--color-link, var(--color-primary)); text-decoration: underline; }
     .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--tone-ok); }
     .sync.browser { color: var(--color-ember); font-weight: 600; }
     .sync.browser .dot { background: var(--color-ember); }
@@ -74,20 +86,25 @@ export class StatusBar {
     if (h.katalog === 'signed-out' || this.session.me() === null) return 'Katalog: signed out';
     return h.katalog === 'down' ? 'Katalog: not reachable' : 'Katalog: git, CLI, live events';
   });
+  /** Online, but this tab is not signed in to Katalog (the api or the bridged CLI said so, or the shell signed out). */
+  protected readonly signedOut = computed(() => {
+    const h = this.machine.health();
+    return h.online && (h.katalog === 'signed-out' || this.session.me() === null);
+  });
   protected readonly place = computed(() => {
     const p = worstPlace(this.machine.repos());
     return p === 'katalog' && !this.katalogUp() ? 'unknown' : p;
   });
   protected readonly syncText = computed(() => {
     const bad = this.machine.repos().filter((r) => r.place !== 'katalog');
-    if (!bad.length) {
-      if (this.katalogUp()) return 'Everything on Katalog';
-      return 'Nothing to push · Katalog not reachable';
-    }
+    // Signed out or unreachable, "everything on Katalog" can't be checked: say why, not "nothing to push" (UAT round 2, B).
+    const why = this.signedOut() ? 'Signed out of Katalog' : !this.machine.health().online ? 'Offline' : 'Katalog not reachable';
+    if (!bad.length) return this.katalogUp() ? 'Everything on Katalog' : why;
     const r = bad[0];
     if (r.place === 'conflict') return `${r.name}: conflict with Katalog`;
     const what = r.ahead ? `${r.ahead} commit${r.ahead === 1 ? '' : 's'}` : `${r.changed.length} change${r.changed.length === 1 ? '' : 's'}`;
-    return `${r.name}: ${what} not on Katalog${bad.length > 1 ? ` (+${bad.length - 1})` : ''}`;
+    const text = `${r.name}: ${what} not on Katalog${bad.length > 1 ? ` (+${bad.length - 1})` : ''}`;
+    return this.katalogUp() ? text : `${text} · ${why}`;
   });
   /** running, stopped (its program ended), not-signed-in, or starting. */
   protected readonly agentState = computed(() => {

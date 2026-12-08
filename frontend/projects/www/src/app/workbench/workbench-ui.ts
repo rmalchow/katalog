@@ -90,6 +90,13 @@ export class WorkbenchUi {
   readonly terminalId = signal<number | null>(null);
   /** Bumped to focus the shown terminal again (a typed prompt). */
   readonly terminalFocus = signal(0);
+  /** A terminal to focus once its view exists (a new shell): showTerminal before the view was made. */
+  pendingTerminalFocus: number | null = null;
+  /**
+   * Terminals' tab-focus mode, toggled with Ctrl+M as in the editor: Tab and Shift+Tab move focus out of the terminal
+   * instead of reaching the program (UAT round 2, finding 2: a keyboard trap otherwise).
+   */
+  readonly terminalTabFocus = signal(false);
   /** The workbench address's `q` and `step` (set by the page): the step of the questionnaire tab shown. */
   readonly url = signal<{ q?: string; step?: string }>({});
   /** The step each questionnaire tab was last on, for the tabs not in the address. */
@@ -239,6 +246,7 @@ export class WorkbenchUi {
 
   /** Show a terminal and focus it. */
   showTerminal(id: number): void {
+    this.pendingTerminalFocus = id;
     this.terminalId.set(id);
     this.terminalFocus.update((n) => n + 1);
   }

@@ -101,8 +101,16 @@ const AGENT_LOGIN_CHECK =
   'd="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; test -s "$d/.credentials.json" || grep -qs \'"oauthAccount"\' "$HOME/.claude.json" "$d/.claude.json"';
 const AGENT_SIGN_OUT =
   'd="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; rm -f "$d/.credentials.json"; for f in "$HOME/.claude.json" "$d/.claude.json"; do [ -f "$f" ] && mv -f "$f" "$f.signed-out"; done; true';
-const SIGN_IN_URL = /https:\/\/(?:claude\.ai|console\.anthropic\.com|platform\.claude\.com)\/oauth\/authorize\?[^\s\x07\x1b"'<>]+/;
-const SIGN_IN_URLS = new RegExp(SIGN_IN_URL.source, 'g');
+/**
+ * An OAuth authorize URL of Claude's or Anthropic's sign-in, on any of their hosts and under any path prefix: Claude Code
+ * 2.1.337 signs in at https://claude.com/cai/oauth/authorize, earlier ones at claude.ai/oauth/authorize, the Console
+ * flow at platform.claude.com or console.anthropic.com (UAT round 2, finding A).
+ */
+const SIGN_IN_URL =
+  /https:\/\/(?:[a-z0-9-]+\.)*(?:claude\.ai|claude\.com|anthropic\.com)\/(?:[\w.~-]+\/)*oauth\/authorize\?[^\s\x07\x1b"'<>]+/i;
+const SIGN_IN_URLS = new RegExp(SIGN_IN_URL.source, 'gi');
+/** A whole string that is such a URL (not one that only contains it, as a parameter of another site's address). */
+const SIGN_IN_URL_ONLY = new RegExp(`^${SIGN_IN_URL.source}$`, 'i');
 
 /**
  * Claude Code's sign-in URL whose redirect_uri is the machine's own localhost callback server. Opened in the learner's
@@ -110,7 +118,7 @@ const SIGN_IN_URLS = new RegExp(SIGN_IN_URL.source, 'g');
  * prints, redirecting to a page that shows a code to paste) works in the workbench (UAT finding 4).
  */
 export function isLocalCallbackSignIn(url: string): boolean {
-  if (!SIGN_IN_URL.test(url)) return false;
+  if (!SIGN_IN_URL_ONLY.test(url)) return false;
   try {
     const r = new URL(url).searchParams.get('redirect_uri');
     return !!r && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//i.test(r);
@@ -119,9 +127,46 @@ export function isLocalCallbackSignIn(url: string): boolean {
   }
 }
 
-/** The code-flow sign-in URL in `text` (the last one, Claude Code reprints it), skipping local-callback ones. */
+/** What the page says when the machine's network (the relay) can't be reached at boot. */
+export const RELAY_UNREACHABLE = "Can't reach Katalog's network relay. Your files are safe in this browser. Try again in a moment.";
+
+/**
+ * The bridged CLI's or git's words for a machine without network: no DNS (Go's resolver falls back to [::1]:53 when
+ * the guest got no resolver), refused or unreachable connections, the bridge's own 502 (UAT round 2, finding 3).
+ */
+export function isNetworkFailure(text: string): boolean {
+  return /cannot reach http:\/\/katalog\.internal|lookup katalog\.internal|no such host|connection refused|network is unreachable|i\/o timeout|not reachable from the relay|Could not resolve host|bad_gateway/i.test(text);
+}
+
+/** Where Claude Code's code flow sends the browser: a page that shows the code to paste into the agent. */
+const CODE_FLOW_REDIRECT = 'https://platform.claude.com/oauth/code/callback';
+
+/**
+ * The code-flow URL of a local-callback sign-in: Claude Code builds both from one state and PKCE challenge and differs
+ * only in redirect_uri (2.1.337: `redirect_uri = isManual ? MANUAL_REDIRECT_URL : http://localhost:PORT/callback`, and
+ * the token exchange takes the code with either). The URL it opens comes whole; the one it prints may be wrapped.
+ */
+export function codeFlowOf(localUrl: string): string | undefined {
+  if (!isLocalCallbackSignIn(localUrl)) return undefined;
+  const u = new URL(localUrl);
+  u.searchParams.set('redirect_uri', CODE_FLOW_REDIRECT);
+  return u.toString();
+}
+
+/**
+ * The code-flow sign-in URL in `text` (the last one, Claude Code reprints it), skipping local-callback ones and pieces
+ * of a URL the terminal output wrapped. Claude Code 2.1.337 prints the code-flow URL shortened, as
+ * `https://claude.ai/oauth/authorize?<scopes and client, base64url><PKCE challenge, 43 characters>` (claude.ai expands
+ * it; CLAUDE_CODE_FULL_SIGN_IN_LINK=1 would print the long form, which wraps); a long form counts only whole, with
+ * its state and challenge.
+ */
 export function codeFlowSignInUrl(text: string): string | undefined {
-  return [...text.matchAll(SIGN_IN_URLS)].map((m) => m[0]).filter((u) => !isLocalCallbackSignIn(u)).pop();
+  const whole = (u: string) =>
+    /\?[\w-]{44,}(&|$)/.test(u) || (/[?&]state=[^&]+/.test(u) && /[?&]code_challenge=[\w-]{43}(&|$)/.test(u));
+  return [...text.matchAll(SIGN_IN_URLS)]
+    .map((m) => m[0])
+    .filter((u) => !isLocalCallbackSignIn(u) && whole(u))
+    .pop();
 }
 
 /**
@@ -288,6 +333,8 @@ export class MachineSession {
   private launching: Promise<void> | null = null;
   private generation = 0;
   private agentText = '';
+  /** The strip's sign-in URL came from the agent opening it (exact), not from its output. */
+  private signInFromOpen = false;
 
   constructor() {
     if (typeof BroadcastChannel !== 'undefined') {
@@ -371,6 +418,7 @@ export class MachineSession {
     this.bootMs.set(null);
     this.pullRefused.clear();
     this.agentText = '';
+    this.signInFromOpen = false;
     const ids: BootStepId[] = opts.attempt ? ['download', 'kernel', 'workspace', 'attempt', 'agent'] : ['download', 'kernel', 'workspace', 'agent'];
     this.steps.set(ids.map((id) => ({ id, label: id === 'attempt' ? `Get ${opts.attempt} from Katalog` : STEP_LABELS[id], state: 'pending' })));
 
@@ -682,6 +730,17 @@ export class MachineSession {
       const r = await this.exec('katalog', ['setup', ref, '--harness', agent.harness, '--editor', 'none', '--grant', '--yes', '--no-start'], { cwd: '/work' });
       this.log(r.stdout + r.stderr);
       if (r.exitCode === EXIT_SESSION_EXPIRED) throw new Error('You were signed out of Katalog. Sign in again, then restart.');
+      if (r.exitCode !== 0 && isNetworkFailure(r.stdout + r.stderr)) {
+        // The machine has no network (the relay is down or unreachable). A workspace this browser has keeps working,
+        // as offline does; without one there is nothing to work on yet (UAT round 2, finding 3).
+        this.healthMonitor.update({ relay: 'down' });
+        const dir = this.workspace()?.dir.slice('/work'.length);
+        if (!dir || !this.files?.exists(`${dir}/.git`)) throw new Error(RELAY_UNREACHABLE);
+        this.log('no network: continuing with the copy of the workspace in this browser\n');
+        await this.refreshRepos();
+        this.step('workspace', { state: 'cached', seconds: (performance.now() - s) / 1000, hint: undefined });
+        return;
+      }
       if (r.exitCode !== 0) throw new Error(`katalog setup failed (exit ${r.exitCode}): ${(r.stderr || r.stdout).trim().split('\n').pop() ?? ''}`);
       // Fast-forward every repository from Katalog; a refusal marks it conflict (ux.html § 8).
       for (const repo of await this.discoverRepos()) {
@@ -712,6 +771,7 @@ export class MachineSession {
     this.log(`$ katalog resume ${name} --no-editor\n`);
     const r = await this.exec('katalog', ['resume', name, '--no-editor'], { cwd: ws?.dir });
     this.log(r.stdout + r.stderr);
+    if (r.exitCode !== 0 && isNetworkFailure(r.stdout + r.stderr)) throw new Error(RELAY_UNREACHABLE);
     if (r.exitCode !== 0) throw new Error(`katalog resume ${name} failed (exit ${r.exitCode}): ${(r.stderr || r.stdout).trim().split('\n').pop() ?? ''}`);
     await this.refreshRepos();
   }
@@ -773,8 +833,14 @@ export class MachineSession {
 
   async restart(): Promise<void> {
     const name = this.workspace()?.name;
-    await this.stop();
-    if (name) await this.launch(name);
+    if (!name) return this.stop();
+    // Straight from the old machine to the boot steps, without the "is stopped" card in between (UAT round 2, finding 3).
+    this.generation++;
+    this.blocker.set(null);
+    this.state.set('stopping');
+    await this.teardown();
+    this.state.set('idle');
+    await this.launch(name);
   }
 
   private async teardown(): Promise<void> {
@@ -945,6 +1011,7 @@ export class MachineSession {
     await this.vm.exec('sh', ['-c', AGENT_SIGN_OUT], { env: this.env });
     this.stopLoginPoll();
     this.agentText = '';
+    this.signInFromOpen = false;
     this.agentSignIn.set({ state: 'unknown', url: null });
     this.agentLoggedIn.set(false);
     await this.restartAgent();
@@ -971,7 +1038,7 @@ export class MachineSession {
   /** Claude Code's sign-in, read from its output (ux.html § 4): the OAuth URL (also inside OSC 8), then "Login successful". */
   private readAgent(text: string): void {
     this.agentText = (this.agentText + text).slice(-16_384);
-    const url = codeFlowSignInUrl(this.agentText);
+    const url = this.signInFromOpen ? undefined : codeFlowSignInUrl(this.agentText);
     if (url && this.agentSignIn().url !== url && this.agentSignIn().state !== 'connected') this.signInUrl(url);
     // eslint-disable-next-line no-control-regex
     const plain = this.agentText.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '');
@@ -1004,6 +1071,7 @@ export class MachineSession {
     this.agentLoggedIn.set(true);
     this.agentSignIn.set({ state: 'connected', url: null });
     this.agentText = '';
+    this.signInFromOpen = false;
     this.stopLoginPoll();
   }
 
@@ -1028,9 +1096,20 @@ export class MachineSession {
 
   private xdgOpen(url: string | undefined): number {
     if (!url) return 1;
-    // The local-callback sign-in is not offered: it cannot work from the learner's browser (isLocalCallbackSignIn).
-    if (isLocalCallbackSignIn(url)) return 0;
-    if (SIGN_IN_URL.test(url) && this.agentSignIn().state !== 'connected') this.signInUrl(url);
+    // The local-callback sign-in is not offered: it cannot work from the learner's browser (isLocalCallbackSignIn). Its
+    // code-flow twin is the strip's link: exact, where the printed one may come wrapped (UAT round 2, finding A).
+    if (isLocalCallbackSignIn(url)) {
+      const code = codeFlowOf(url);
+      if (code && this.agentSignIn().state !== 'connected') {
+        this.signInFromOpen = true;
+        this.signInUrl(code);
+      }
+      return 0;
+    }
+    if (SIGN_IN_URL_ONLY.test(url) && this.agentSignIn().state !== 'connected') {
+      this.signInFromOpen = true;
+      this.signInUrl(url);
+    }
     this.openUrl.next(url);
     return 0;
   }
@@ -1046,10 +1125,15 @@ export class MachineSession {
     return out;
   }
 
-  /** Commit every change with the message and push (design.md Decision 7). Throws with git's words on failure. */
-  async commitAndPush(repoPath: string, message: string): Promise<void> {
-    const script = 'git add -A && { git diff --cached --quiet || git commit -q -m "$1"; } && git push -q 2>&1';
-    const r = await this.exec('sh', ['-c', script, 'sh', message], { cwd: repoPath });
+  /**
+   * Commit and push (design.md Decision 7): every change, or only `paths` (the commit dialog's ticked files); `paths`
+   * empty pushes the commits already made. Throws with git's words on failure.
+   */
+  async commitAndPush(repoPath: string, message: string, paths?: string[]): Promise<void> {
+    const add = paths === undefined ? 'git add -A' : paths.length ? 'git add -A -- "$@"' : 'true';
+    const commit = paths?.length === 0 ? 'true' : '{ git diff --cached --quiet || git commit -q -m "$m"; }';
+    const script = `m="$1"; shift; ${add} && ${commit} && git push -q 2>&1`;
+    const r = await this.exec('sh', ['-c', script, 'sh', message, ...(paths ?? [])], { cwd: repoPath });
     this.pullRefused.delete(repoPath);
     await this.refreshRepos();
     if (r.exitCode !== 0) throw new Error((r.stdout + r.stderr).trim() || `git exited with ${r.exitCode}`);

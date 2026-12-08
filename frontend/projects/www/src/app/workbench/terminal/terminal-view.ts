@@ -81,19 +81,44 @@ export class TerminalView {
       });
       xterm.onBinary((d) => !replaying && t.write(Uint8Array.from(d, (c) => c.charCodeAt(0))));
       xterm.onResize(({ cols, rows }) => t.resize(cols, rows));
+      // Ctrl+M toggles the terminals' tab-focus mode (as in the editor); in it Tab and Shift+Tab go to the page, so
+      // keyboard users can leave the terminal. Ctrl+M is Enter to a terminal program, so nothing is lost.
+      xterm.attachCustomKeyEventHandler((e) => {
+        if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.code === 'KeyM') {
+          if (e.type === 'keydown') {
+            e.preventDefault();
+            this.ui.terminalTabFocus.update((on) => !on);
+          }
+          return false;
+        }
+        return !(e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey && this.ui.terminalTabFocus());
+      });
       observer = new ResizeObserver(() => this.refit());
       observer.observe(this.host().nativeElement);
-      if (this.active()) xterm.focus();
+      // Not focused on load (UAT round 2, finding 2): only a terminal asked for (a new shell, a typed prompt).
+      if (this.active() && this.ui.pendingTerminalFocus === t.id) {
+        this.ui.pendingTerminalFocus = null;
+        xterm.focus();
+      }
     });
     effect(() => {
       const dark = this.theme.mode() === 'dark';
       if (this.xterm) this.xterm.options.theme = dark ? DARK : LIGHT;
     });
+    // Focus follows a tab switch or a request (terminalFocus), never the first render.
+    let first = true;
     effect(() => {
       this.ui.terminalFocus();
-      if (this.active()) queueMicrotask(() => {
+      const active = this.active();
+      if (first) {
+        first = false;
+        return;
+      }
+      if (active) queueMicrotask(() => {
         this.refit();
-        this.xterm?.focus();
+        if (!this.xterm) return;
+        if (this.ui.pendingTerminalFocus === this.terminal().id) this.ui.pendingTerminalFocus = null;
+        this.xterm.focus();
       });
     });
     destroy.onDestroy(() => {
