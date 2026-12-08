@@ -115,7 +115,16 @@ test.describe('browser workbench: katas and questions', () => {
     await page.getByTestId('kata-search').fill('katalog/go-worker-pool');
     const pick = page.locator('[data-kata="katalog/go-worker-pool"]');
     await expect(pick).toBeVisible({ timeout: 15_000 });
+    // Compact rows: no start buttons until the row expands (one at a time, a button with aria-expanded).
+    await expect(pick.getByRole('button', { name: 'Start with Claude Code' })).toHaveCount(0);
     await shot(page, 'katas-02-picker');
+    const toggle = pick.locator('button.toggle');
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(pick.getByTestId('kata-more')).toContainText('More on the kata page');
+    await expect(pick.getByTestId('kata-objective-count')).toContainText('3 objectives');
+    await shot(page, 'katas-02b-picker-expanded');
     // With the agent first: its prompt is typed into the stub, unsent.
     await pick.getByRole('button', { name: 'Start with Claude Code' }).click();
     await expect(page.getByTestId('prompt-strip')).toContainText('start katalog/go-worker-pool', { timeout: 60_000 });
@@ -129,7 +138,9 @@ test.describe('browser workbench: katas and questions', () => {
     if (stubbed) await expect.poll(() => terminalText(page)).not.toContain('Start the kata katalog/go-worker-pool.');
     // Without the agent: a new shell runs katalog start, visibly.
     await page.getByTestId('kata-search').fill('katalog/go-worker-pool');
-    await page.locator('[data-kata="katalog/go-worker-pool"]').getByRole('button', { name: 'Start without agent' }).click();
+    const again = page.locator('[data-kata="katalog/go-worker-pool"]');
+    if ((await again.locator('button.toggle').getAttribute('aria-expanded')) !== 'true') await again.locator('button.toggle').click();
+    await again.getByRole('button', { name: 'Start without agent' }).click();
     await expect.poll(() => terminalText(page), { timeout: 15_000 }).toContain('katalog start katalog/go-worker-pool');
     const attempt = page.getByTestId('kata-attempt');
     await expect(attempt).toHaveAttribute('data-attempt', 'go-worker-pool-1', { timeout: 3 * 60_000 });

@@ -3,6 +3,7 @@ import {
   ATTEMPT_STATUS,
   Action,
   ApiClient,
+  Badge,
   Icon,
   ObjectivesProgress,
   Prose,
@@ -10,10 +11,12 @@ import {
   TechTile,
   Time,
   leadTech,
+  type Kata,
   type KataSummary,
   type QuizStatus,
   type SearchResponse,
 } from '@katalog/shared';
+import { RouterLink } from '@angular/router';
 import { renderMarkdown } from '@katalog/shared/markdown';
 import { QUIZ_STATE, QUIZ_WHEN } from '../../pages/attempt/attempt-quizzes';
 import { needLabel } from '../machine/layers';
@@ -27,12 +30,13 @@ const SEARCH_DELAY_MS = 300;
  * The Kata view (ux.html § 5–6, workbench-katas-and-questions spec "Kata view"): for the current attempt its title,
  * the first paragraph of the learner instructions (the whole file opens as a rendered tab), objectives progress,
  * quizzes with their moment and state, submissions, and "Ask agent to submit". Without an attempt, or after "Pick
- * another kata", the picker: open attempts to continue, katas for the workspace's objective, and a search, each kata
- * with "Start with <agent>" and "Start without agent".
+ * another kata", the picker: open attempts to continue, katas for the workspace's objective, and a search. Kata rows
+ * are compact (what the machine lacks as a badge); a row expands, one at a time, to the kata's summary, its objectives
+ * count and "Start with <agent>" / "Start without agent" (or, when it can't run here, the way to the computer).
  */
 @Component({
   selector: 'kt-kata-view',
-  imports: [Action, Icon, ObjectivesProgress, Prose, Status, TechTile, Time],
+  imports: [Action, Badge, Icon, ObjectivesProgress, Prose, RouterLink, Status, TechTile, Time],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (kata.current(); as a) {
@@ -135,13 +139,23 @@ const SEARCH_DELAY_MS = 300;
           <h3>Continue</h3>
           <ul class="list">
             @for (a of continuable(); track a.id) {
+              @let afit = attemptFits().get(a.id);
               <li class="item" [attr.data-continue]="a.name">
                 <kt-tech-tile [value]="lead(a.kata)" />
                 <div class="names">
                   <span class="title kit-mono">{{ a.name }}</span>
                   <span class="muted small">{{ a.progress.met }} of {{ a.progress.total }} objectives</span>
+                  @if (afit?.unsupported?.length) {
+                    <span><kt-badge tone="warn" icon="alert" data-testid="continue-unsupported" title="{{ labels(afit!.unsupported) }} can't run in the browser yet">can't run in the browser</kt-badge></span>
+                  } @else if (afit?.add?.length) {
+                    <span><kt-badge tone="info" data-testid="continue-needs">needs {{ labels(afit!.add[0]!.provides.slice(0, 1)) }} tools +{{ mb(afit!.add) }} MB</kt-badge></span>
+                  }
                 </div>
-                <button ktAction (click)="resume(a.name)" [busy]="kata.getting() === a.name">Resume</button>
+                @if (afit?.unsupported?.length) {
+                  <a ktAction kind="text" icon="external" data-testid="open-on-computer" [routerLink]="setupLink()" [queryParams]="{ where: 'computer' }">Open on your computer</a>
+                } @else {
+                  <button ktAction (click)="resume(a.name)" [busy]="kata.getting() === a.name">Resume</button>
+                }
               </li>
             }
           </ul>
@@ -158,32 +172,51 @@ const SEARCH_DELAY_MS = 300;
         } @else if (!results().length) {
           <p class="muted small">No katas found.</p>
         }
-        <ul class="list">
+        <ul class="list katas" (keydown)="rowKey($event)">
           @for (k of results(); track k.id) {
-            <li class="kata" [attr.data-kata]="k.owner + '/' + k.name">
-              <div class="item">
+            @let fit = fits().get(k.id);
+            @let open = expanded() === k.id;
+            <li class="kata" [class.open]="open" [attr.data-kata]="k.owner + '/' + k.name">
+              <button type="button" class="toggle" [attr.aria-expanded]="open" [attr.aria-controls]="'kata-more-' + k.id" (click)="toggle(k)">
                 <kt-tech-tile [value]="lead(k)" />
-                <div class="names">
+                <span class="names">
                   <span class="title">{{ k.title || k.name }}</span>
                   <span class="muted small"><span class="kit-mono">{{ k.owner }}/{{ k.name }}</span>@if (k.difficulty) { · {{ k.difficulty }}}@if (k.estimatedMinutes) { · {{ k.estimatedMinutes }} min}</span>
-                </div>
-              </div>
-              @let fit = fits().get(k.id);
-              @if (fit?.unsupported?.length) {
-                <p class="fit warn" data-testid="kata-unsupported"><kt-icon name="alert" /> {{ labels(fit!.unsupported) }} can't run in the browser yet. Work on this kata on your computer with the Katalog CLI.</p>
-              } @else {
-                @if (fit?.add?.length) {
-                  <p class="fit muted" data-testid="kata-needs"><kt-icon name="info" /> Needs {{ labels(fit!.add[0]!.provides.slice(0, 1)) }} tools (+{{ mb(fit!.add) }} MB); the machine restarts with them.</p>
-                }
-                <div class="actions">
-                  <button ktAction tone="primary" icon="agent" (click)="start(k, true)">Start with {{ machine.agentTitle() }}</button>
-                  <button ktAction kind="text" icon="terminal" (click)="start(k, false)">Start without agent</button>
+                  @if (fit?.unsupported?.length) {
+                    <span><kt-badge tone="warn" icon="alert" data-testid="kata-unsupported-badge">can't run in the browser</kt-badge></span>
+                  } @else if (fit?.add?.length) {
+                    <span><kt-badge tone="info" data-testid="kata-needs-badge">needs {{ labels(fit!.add[0]!.provides.slice(0, 1)) }} tools +{{ mb(fit!.add) }} MB</kt-badge></span>
+                  }
+                </span>
+                <kt-icon class="chev" [name]="open ? 'chevron-down' : 'chevron-right'" />
+              </button>
+              @if (open) {
+                <div class="more" role="region" [id]="'kata-more-' + k.id" [attr.aria-label]="k.title || k.name" data-testid="kata-more">
+                  @if (k.summary) { <p class="summary">{{ k.summary }}</p> }
+                  <p class="muted small meta">
+                    @if (objectiveCount().get(k.id); as n) { <span data-testid="kata-objective-count">{{ n }} {{ n === 1 ? 'objective' : 'objectives' }}</span> · }
+                    <a [href]="'/katas/' + k.owner + '/' + k.name" target="_blank" rel="noopener">More on the kata page</a>
+                  </p>
+                  @if (fit?.unsupported?.length) {
+                    <p class="fit warn" data-testid="kata-unsupported"><kt-icon name="alert" /> {{ labels(fit!.unsupported) }} can't run in the browser yet. Work on this kata on your computer with the Katalog CLI.</p>
+                    <div class="actions">
+                      <a ktAction kind="text" icon="external" [routerLink]="setupLink()" [queryParams]="{ where: 'computer' }">Set up on your computer</a>
+                    </div>
+                  } @else {
+                    @if (fit?.add?.length) {
+                      <p class="fit muted" data-testid="kata-needs"><kt-icon name="info" /> Needs {{ labels(fit!.add[0]!.provides.slice(0, 1)) }} tools (+{{ mb(fit!.add) }} MB); the machine restarts with them.</p>
+                    }
+                    <div class="actions">
+                      <button ktAction tone="primary" icon="agent" (click)="start(k, true)">Start with {{ machine.agentTitle() }}</button>
+                      <button ktAction kind="text" icon="terminal" (click)="start(k, false)">Start without agent</button>
+                    </div>
+                  }
                 </div>
               }
             </li>
           }
         </ul>
-        <p class="muted small">Agent: {{ machine.agentTitle() }}. "Start with" types the request into its terminal; you press Enter.</p>
+        <p class="muted small note">"Start with {{ machine.agentTitle() }}" types the request into its terminal; you press Enter.</p>
       </section>
     }
   `,
@@ -213,7 +246,17 @@ const SEARCH_DELAY_MS = 300;
     .search input { flex: 1; min-width: 0; }
     /* A visible ring, as everywhere else (UAT round 2, finding 7). */
     .search input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
-    .kata { display: flex; flex-direction: column; gap: var(--space-1); padding-bottom: var(--space-2); border-bottom: 1px solid var(--color-border); }
+    .list.katas { gap: 0; }
+    .kata { border-bottom: 1px solid var(--color-border); }
+    .toggle { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 0; padding: var(--space-1) var(--space-1); text-align: left; background: none; border: 0; border-radius: var(--radius-s, 4px); color: inherit; font: inherit; cursor: pointer; }
+    .toggle:hover { background: var(--color-surface-hover, var(--tone-neutral-bg)); }
+    .toggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+    .names kt-badge { margin-top: 2px; }
+    .chev { flex: none; color: var(--color-text-muted); }
+    .more { display: flex; flex-direction: column; gap: var(--space-1); padding: 0 var(--space-1) var(--space-2) calc(var(--space-1) + 2.5rem + var(--space-2)); }
+    .summary { margin: 0; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+    .meta { margin: 0; }
+    .note { margin: var(--space-2) 0 0; }
     .fit { display: flex; align-items: flex-start; gap: var(--space-1); margin: 0; font-size: var(--font-size-xs); }
     .fit kt-icon { flex: none; margin-top: 0.15em; }
     .fit.warn { color: var(--color-warn-text, var(--color-text)); }
@@ -247,6 +290,19 @@ export class KataView {
   protected readonly fits = computed(() => {
     this.machine.state();
     return new Map(this.results().map((k) => [k.id, this.machine.fitFor(k)] as const));
+  });
+  /** Per open attempt: what the machine lacks for its kata (Resume would fail for a language the browser can't run). */
+  protected readonly attemptFits = computed(() => {
+    this.machine.state();
+    return new Map(this.continuable().map((a) => [a.id, this.machine.fitFor(a.kata)] as const));
+  });
+  /** The expanded kata row (one at a time). */
+  protected readonly expanded = signal<string | null>(null);
+  /** Objectives per kata id, fetched when its row first expands (search results don't carry them). */
+  protected readonly objectiveCount = signal(new Map<string, number>());
+  protected readonly setupLink = computed(() => {
+    const w = this.machine.workspace();
+    return w ? ['/', w.owner, 'workspaces', w.id] : ['/'];
   });
   protected readonly labels = (needs: string[]) => list(needs.map(needLabel));
   protected readonly mb = (add: { size: number }[]) => Math.round(add.reduce((n, l) => n + l.size, 0) / (1024 * 1024));
@@ -291,6 +347,33 @@ export class KataView {
     this.kata.wanted.set(null); // the new attempt becomes current once it is in attempts/
     if (withAgent) await this.kata.startWithAgent(ref);
     else await this.kata.startWithoutAgent(ref);
+  }
+
+  protected toggle(k: KataSummary): void {
+    const open = this.expanded() === k.id;
+    this.expanded.set(open ? null : k.id);
+    if (!open && !this.objectiveCount().has(k.id)) void this.loadObjectives(k);
+  }
+
+  private async loadObjectives(k: KataSummary): Promise<void> {
+    try {
+      const d = await this.api.get<Kata>(`/api/v1/katas/${k.owner}/${k.name}`);
+      if (d.objectives?.length) this.objectiveCount.update((m) => new Map(m).set(k.id, d.objectives!.length));
+    } catch {
+      // The count is a nicety; the row works without it.
+    }
+  }
+
+  /** Arrow keys, Home and End move between the kata rows (Enter and Space toggle them, as buttons). */
+  protected rowKey(e: KeyboardEvent): void {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const rows = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('button.toggle')];
+    const i = rows.indexOf(document.activeElement as HTMLButtonElement);
+    if (i < 0) return;
+    e.preventDefault();
+    const n = rows.length;
+    const j = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
+    rows[j]!.focus();
   }
 
   protected async resume(name: string): Promise<void> {
