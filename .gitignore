@@ -16,3 +16,6 @@ deployment/smtp.env
 deployment/smtp-password.env
 deployment/secrets-key.env
 deployment/ai.env
+
+# workbench VM images (vm/build.sh)
+vm/out/

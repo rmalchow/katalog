@@ -1,0 +1,27 @@
+# Katalog: what git ignores in every repository of the workbench machine
+# (core.excludesFile in /etc/gitconfig): build output, caches and dependency
+# folders of the toolchains in the images. A kata's own .gitignore adds to it.
+
+# Rust, Maven
+target/
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+*.egg-info/
+# Node
+node_modules/
+.npm/
+# Java, Gradle (not build/: a kata's own folder may have that name)
+*.class
+.gradle/
+# Go: test binaries and profiles
+*.test
+*.prof
+# Editors and the OS
+.DS_Store
+*.swp

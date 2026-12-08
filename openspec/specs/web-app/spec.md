@@ -1481,7 +1481,7 @@ The kata page SHALL offer users who may write the kata a Settings tab, not versi
 - **THEN** every step says that the agent may keep the answers in his private workspace and that Katalog deletes its copy 7 days after the agent fetched it
 
 ### Requirement: Questionnaire toasts
-Every open tab of `www` with a signed-in user SHALL, on `questionnaire.created`, show a toast naming the creating client and the number of questions with a control that opens the questionnaire's page, unless the tab already shows that page. The toast SHALL stay longer than a toast without a control and SHALL NOT navigate by itself.
+Every open tab of `www` with a signed-in user SHALL, on `questionnaire.created`, show a toast naming the creating client and the number of questions with a control that opens the questionnaire's page, unless the tab already shows that page. In a tab running a workbench machine the control SHALL open the questionnaire as a workbench tab instead, and no toast SHALL be shown when that tab is already open. The toast SHALL stay longer than a toast without a control and SHALL NOT navigate by itself.
 
 #### Scenario: Questions arrive
 - **WHEN** `bob` has `/katas` open and his agent, `Claude Code`, creates a questionnaire with 4 questions
@@ -1490,6 +1490,10 @@ Every open tab of `www` with a signed-in user SHALL, on `questionnaire.created`,
 #### Scenario: Already on the page
 - **WHEN** the tab already shows `/q/<id>` for that questionnaire
 - **THEN** no toast is shown
+
+#### Scenario: In the workbench
+- **WHEN** `bob`'s tab runs a machine and shows `/katas` when his agent creates a questionnaire
+- **THEN** the toast's Answer opens the questionnaire as a tab of the workbench and the machine keeps running
 
 ### Requirement: Questionnaires on the attempt page
 On the attempt page, the learner, and only the learner, SHALL be shown the questionnaires linked to the attempt with title, status and date, each linking to its page, when there are any. This part SHALL refresh on `questionnaire.*` events for its attempt. For other viewers the page SHALL NOT request questionnaires.

@@ -14,8 +14,9 @@ import { ToastRegion } from './toasts';
 import { UserMenu } from './user-menu';
 
 /** `aside`: as `app`, and `main` is wide enough for a kt-page [aside] beside the full content column.
- *  `aside-public`: the same for signed-out visitors, around the narrower public column. */
-export type ShellLayout = 'app' | 'aside' | 'aside-public' | 'public' | 'auth';
+ *  `aside-public`: the same for signed-out visitors, around the narrower public column.
+ *  `workbench`: full-bleed, `main` fills the viewport below the top bar, no footer (workbench-machine). */
+export type ShellLayout = 'app' | 'aside' | 'aside-public' | 'public' | 'auth' | 'workbench';
 
 /** `data.layout` of the deepest activated route that sets one, read after each navigation; for the apps' roots. */
 export function routeLayout(): Signal<ShellLayout | undefined> {
@@ -86,7 +87,7 @@ export class Shell {
     const l = this.info.instance()?.legal;
     return l && (l.imprint || l.privacy) ? l : null;
   });
-  protected readonly hasFooter = computed(() => !!this.legal() || this.footerLinks().length > 0);
+  protected readonly hasFooter = computed(() => this.layout() !== 'workbench' && (!!this.legal() || this.footerLinks().length > 0));
 
   constructor() {
     let path: string | null = null;

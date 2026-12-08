@@ -4,14 +4,16 @@ import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router
 import { filter, map } from 'rxjs';
 import { Action, FollowPill, Icon, InstanceInfo, Session, Shell, routeLayout, type ShellLayout } from '@katalog/shared';
 import { FollowAgent } from './shell/follow-agent';
+import { MachinePresence } from './shell/machine-presence';
 import { FollowNotice } from './shell/follow-notice';
 import { GlobalSearch } from './shell/global-search';
 import { Nav } from './shell/nav';
 import { QuestionnaireToasts } from './shell/questionnaire-toasts';
+import { SessionPill } from './shell/session-pill';
 
 @Component({
   selector: 'kt-root',
-  imports: [RouterOutlet, RouterLink, Shell, Action, Icon, GlobalSearch, FollowPill, FollowNotice],
+  imports: [RouterOutlet, RouterLink, Shell, Action, Icon, GlobalSearch, FollowPill, FollowNotice, SessionPill],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <kt-shell [brand]="brand()" [brandLink]="session.me() ? '/dashboard' : '/'" [userMenu]="nav.userMenu()" [layout]="layout()"
@@ -22,6 +24,8 @@ import { QuestionnaireToasts } from './shell/questionnaire-toasts';
         @if (session.me(); as me) {
           <!-- follow-agent design.md Decision 9: between the search box and the inbox. -->
           @if (follow.following()) { <kt-follow-pill (stop)="follow.set(false)" /> }
+          <!-- workbench-machine: the machine of this tab; lazy, so the machine code stays out of the initial bundle. -->
+          @if (machine.active()) { @defer { <kt-session-pill /> } }
           <a class="inbox" [routerLink]="['/', me.handle, 'inbox']" [attr.aria-label]="inboxLabel()">
             <kt-icon name="inbox" />
             <span class="badge" [class.muted]="!unread()" aria-hidden="true">{{ unread() > 99 ? '99+' : unread() }}</span>
@@ -56,12 +60,14 @@ export class App {
   private readonly questionnaireToasts = inject(QuestionnaireToasts);
   // Follow your agent (follow-agent design.md Decision 6): restores the tab's choice, listens to navigate.
   protected readonly follow = inject(FollowAgent);
+  protected readonly machine = inject(MachinePresence);
   protected readonly unread = this.nav.unread;
   protected readonly inboxLabel = computed(() => `Inbox, ${this.unread() ? `${this.unread()} unread` : 'no unread'}`);
 
   protected readonly footerLinks = [
     { label: 'Logo credits', link: '/legal/logos' },
     { label: 'AI on this instance', link: '/legal/ai' },
+    { label: 'Browser workbench software', link: '/legal/workbench' },
   ];
   protected readonly brand = computed(() => this.info.instance()?.name ?? 'Katalog');
 

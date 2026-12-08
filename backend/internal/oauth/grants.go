@@ -222,7 +222,7 @@ func (s *Server) refresh(ctx context.Context, clientID, refreshToken string, res
 }
 
 // issueTokens creates an access and a refresh token for g, then sweeps the user's expired tokens
-// and grants without an unexpired refresh token.
+// and grants without an unexpired refresh token (except the workbench grant, which never has one).
 // ponytail: sweeps run inline and only for the user at hand; a global periodic job is the upgrade
 // path if dead rows accumulate.
 func (s *Server) issueTokens(tx *gorm.DB, g *Grant) (TokenPair, error) {
@@ -240,8 +240,9 @@ func (s *Server) issueTokens(tx *gorm.DB, g *Grant) (TokenPair, error) {
 	if err := tx.Where("grant_id IN (?) AND expires_at < ?", userGrants, now).Delete(&Token{}).Error; err != nil {
 		return TokenPair{}, err
 	}
-	err := tx.Where("user_id = ? AND NOT EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.grant_id = oauth_grants.id AND t.kind = ? AND t.expires_at > ?)",
-		g.UserID, TokenRefresh, now).Delete(&Grant{}).Error
+	// The workbench grant has no refresh tokens by design; it is kept (the workbench endpoint sweeps its tokens).
+	err := tx.Where("user_id = ? AND client_id <> ? AND NOT EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.grant_id = oauth_grants.id AND t.kind = ? AND t.expires_at > ?)",
+		g.UserID, workbenchClientRowID, TokenRefresh, now).Delete(&Grant{}).Error
 	if err != nil {
 		return TokenPair{}, err
 	}

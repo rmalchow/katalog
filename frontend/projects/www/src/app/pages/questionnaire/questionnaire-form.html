@@ -1,0 +1,125 @@
+<kt-error-alert [error]="s.error()" />
+
+@if (s.q(); as qn) {
+  @if (qn.status !== 'open') {
+    <kt-notice [tone]="FINAL_NOTICE[qn.status].tone" [icon]="qn.status === 'submitted' ? 'ok' : 'info'" data-testid="final-notice">
+      @if (qn.status === 'submitted' && s.quiz()) {
+        Sent to your agent, which writes the answers into <span class="kit-mono">{{ s.quiz()!.path }}</span> of your attempt. You can go back to your terminal.
+      } @else {
+        {{ FINAL_NOTICE[qn.status].text }}
+      }
+    </kt-notice>
+  }
+
+  <div class="layout">
+    <kt-stepper class="stepper" label="Questions" noun="Question" [steps]="s.steps()" [current]="s.index()" (select)="s.go($event)" />
+
+    <section class="step" aria-labelledby="step-heading">
+      @if (s.introHtml(); as intro) {
+        @if (s.index() === 0 || s.index() === s.reviewIndex()) {
+          <div class="prose intro" [ktProse]="intro"></div>
+        }
+      }
+
+      @if (s.current(); as x) {
+        <h2 id="step-heading" tabindex="-1">
+          Question {{ s.index() + 1 }} of {{ s.questions().length }}@if (x.required) {<span class="req" aria-hidden="true"> *</span><span class="visually-hidden"> (required)</span>}
+        </h2>
+        <div class="prose prompt" id="step-prompt" [ktProse]="s.promptHtml()"></div>
+
+        @switch (x.type) {
+          @case ('scale') {
+            <kt-scale [label]="x.label || 'Question ' + (s.index() + 1)" [min]="x.min ?? 1" [max]="x.max ?? 5"
+                      [minLabel]="x.minLabel" [maxLabel]="x.maxLabel" [disabled]="!s.open()"
+                      [value]="scaleValue(x)" (valueChange)="s.edit(x.id, $event)" />
+          }
+          @case ('text') {
+            @if (x.multiline) {
+              <textarea class="answer" rows="6" autocomplete="off" aria-labelledby="step-heading step-prompt"
+                        [attr.aria-describedby]="count(x) ? 'step-count' : null" [attr.maxlength]="x.maxLength ?? 2000"
+                        [readOnly]="!s.open()" [value]="textValue(x)" (input)="s.edit(x.id, $any($event.target).value)"></textarea>
+            } @else {
+              <input class="answer" type="text" autocomplete="off" aria-labelledby="step-heading step-prompt"
+                     [attr.aria-describedby]="count(x) ? 'step-count' : null" [attr.maxlength]="x.maxLength ?? 2000"
+                     [readOnly]="!s.open()" [value]="textValue(x)" (input)="s.edit(x.id, $any($event.target).value)" />
+            }
+            @if (count(x); as c) { <p class="count" id="step-count">{{ c }} characters</p> }
+          }
+          @default {
+            <kt-choice-group [legend]="x.label || 'Question ' + (s.index() + 1)" hideLegend [options]="choiceOptions(x)"
+                             [multiple]="x.type === 'multiple'" [max]="x.type === 'multiple' ? (x.max ?? null) : null"
+                             [other]="x.type === 'single' && !!x.other" [disabled]="!s.open()"
+                             [value]="choiceValue(x)" (valueChange)="s.edit(x.id, $event)" />
+          }
+        }
+
+        <div class="nav">
+          @if (s.index() > 0) {
+            <button ktAction type="button" icon="chevron-left" (click)="s.go(s.index() - 1)">Previous</button>
+          }
+          <span class="spacer"></span>
+          <button ktAction type="button" [tone]="s.index() + 1 === s.reviewIndex() ? 'primary' : 'neutral'" (click)="s.go(s.index() + 1)">
+            {{ s.index() + 1 === s.reviewIndex() ? 'Review' : 'Next' }} <kt-icon name="chevron-right" />
+          </button>
+        </div>
+      } @else {
+        <h2 id="step-heading" tabindex="-1">Review</h2>
+        <ol class="review" data-testid="review">
+          @for (x of s.questions(); track x.id; let i = $index) {
+            @let problem = s.problems().get(x.id);
+            <li [class.missing]="s.open() && problem">
+              <div class="review-head">
+                <span class="review-label">{{ i + 1 }}. {{ x.label || 'Question ' + (i + 1) }}@if (x.required) {<span class="req" aria-hidden="true"> *</span>}</span>
+                <button ktAction kind="text" type="button" (click)="s.go(i)">
+                  {{ s.open() ? 'Change' : 'View' }}<span class="visually-hidden"> question {{ i + 1 }}</span>
+                </button>
+              </div>
+              @if (display(x); as d) {
+                <p class="review-answer">{{ d }}</p>
+              } @else {
+                <p class="review-answer muted">Not answered</p>
+              }
+              @if (s.open() && problem) {
+                <p class="problem"><kt-icon name="alert" /> {{ problem }}</p>
+              }
+            </li>
+          }
+        </ol>
+        @if (s.open()) {
+          <div class="nav">
+            <button ktAction type="button" icon="chevron-left" (click)="s.go(s.index() - 1)">Previous</button>
+            <span class="spacer"></span>
+            @if (s.problems().size) {
+              <p class="muted blocked" data-testid="submit-blocked">Answer the questions marked above to send your answers.</p>
+            } @else {
+              <button ktAction tone="primary" type="button" icon="check" [busy]="s.busy()" (click)="s.submit()">Submit</button>
+            }
+          </div>
+        }
+      }
+    </section>
+  </div>
+
+  <footer class="secrets" data-testid="secrets">
+    <div class="notices">
+      <p><kt-icon name="shield" /> <span>{{ s.quiz() ? "Written by the kata's author." : 'Written by your agent.' }} Never enter passwords, tokens or other secrets here.</span></p>
+      <!-- questionnaires-in-git Decision 9: where the answers go, and when Katalog deletes its copy. -->
+      <p class="answers-notice" data-testid="answers-notice">
+        <kt-icon [name]="s.quiz() ? 'commit' : 'lock'" />
+        @if (s.quiz(); as z) {
+          <span>Your agent commits your answers to <span class="kit-mono">{{ z.path }}</span> of your attempt, which every signed-in user and every reviewer can read. Katalog deletes its own copy 7 days after your agent fetched it.</span>
+        } @else {
+          <span>Your agent receives your answers and may keep them in your private workspace. Katalog deletes its own copy 7 days after your agent fetched it.</span>
+        }
+      </p>
+    </div>
+    @if (s.open()) {
+      <span class="footer-action">
+        <span class="muted hint">Your agent will be told you declined. Your drafts are kept for 30 days.</span>
+        <kt-confirm label="Not now" confirmLabel="Decline" tone="neutral" [busy]="s.busy()" (confirmed)="s.decline()" />
+      </span>
+    } @else {
+      <kt-confirm label="Delete" icon="delete" confirmLabel="Delete questionnaire" [busy]="s.busy()" (confirmed)="s.remove()" />
+    }
+  </footer>
+}

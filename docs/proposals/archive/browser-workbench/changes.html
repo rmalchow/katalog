@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenSpec Changes · Kata in the browser</title>
+<link rel="stylesheet" href="../proposal.css">
+</head>
+<body>
+<main>
+<p class="back"><a href="index.html">← Kata in the browser</a></p>
+<h1>OpenSpec changes</h1>
+<p class="status">Split of <a href="index.html">Kata in the browser</a> · 2026-12-07 · all five changes archived 2026-12-08</p>
+<div class="banner">
+  Shaping proposal. It has no authority. Where this page and the <a href="index.html">index</a> disagree,
+  the index wins.
+</div>
+
+<h2>What this page is</h2>
+<ul>
+  <li>The split of the proposal (with its learner journey <a href="ux.html">ux.html</a>) into five OpenSpec changes,
+    all proposed on 2026-12-07 under <code>openspec/changes/</code>, to be implemented in series.</li>
+  <li>The first shippable slice: a learner sets a workspace up in the web UI, launches it in the browser, signs
+    Claude Code in once, picks a kata, answers quizzes in tabs, and pushes; the agent login never leaves the browser.
+    Cuts are listed in the index § 10 and below.</li>
+  <li>External prerequisites: none. The spike (outside the repo) is not reused as code.</li>
+</ul>
+
+<h2>Recommended order</h2>
+<pre>
+workbench-relay ──▶ workbench-images ─┐
+       │                              ├──▶ workbench-machine ──▶ workbench-katas-and-questions
+       └──▶ workbench-bridged-cli ────┘
+</pre>
+<table>
+  <tr><th>Wave</th><th>Changes</th><th>Notes</th></tr>
+  <tr><td>1</td><td>A1 <code>workbench-relay</code></td><td>Backend only. The images (A2) can be built in parallel, but A2 archives after A1 (its MODIFIED <em>Production stack</em> includes the relay).</td></tr>
+  <tr><td>2</td><td>A2 <code>workbench-images</code>, A3 <code>workbench-bridged-cli</code></td><td>Independent of each other; A3's end-to-end check needs A1.</td></tr>
+  <tr><td>3</td><td>B1 <code>workbench-machine</code></td><td>Needs A1–A3 running on the stack. Creates the <code>workbench</code> capability.</td></tr>
+  <tr><td>4</td><td>B2 <code>workbench-katas-and-questions</code></td><td>ADDS requirements to <code>workbench</code> (no MODIFIED of it), so it could be proposed before B1 archived; archive after B1.</td></tr>
+</table>
+<ul>
+  <li>Implement in series (AGENTS.md): A1, A2, A3, B1, B2.</li>
+</ul>
+
+<h2>A — what the machine needs from the platform</h2>
+
+<div class="chg">
+<h3>A1 · <code>workbench-relay</code></h3>
+<dl>
+  <dt>Why</dt><dd>The machine's only network is a Wisp tunnel; Katalog must reach the guest's CLI, git and agent MCP
+    without a token in the VM, and without letting the agent act as the learner's browser.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>Go binary <code>backend/cmd/relay</code>: our Wisp v1 server at <code>/relay/wisp</code>, egress allowlist by
+      name (port 443, public addresses only), per-user limits, logs without payload.</li>
+    <li>Auth bridge for <code>katalog.internal:80</code>: <code>/api/</code>, <code>/git/</code>, <code>/mcp</code>
+      with a short-lived workbench access token (built-in client <code>katalog-workbench</code>, session-only
+      <code>POST /api/v1/me/workbench/token</code>); re-attach after sign-in; ping.</li>
+    <li>Dev and production compose services, Traefik routes.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>workbench-relay</code> (new) · ADD to <code>oauth</code> · MODIFIED <code>deployment</code> (Production stack)</dd>
+  <dt>Depends on</dt><dd>none</dd>
+  <dt>Carries</dt><dd>Additional deployments (Wisp relay, limits); integration tasks (Traefik route); § 9 auth bridge;
+    § 10 relay and token decisions; Open: "Relay: our own or hosted".</dd>
+  <dt>Settles</dt><dd>Relay ownership and limits (settled: own, values in design Decision 8).</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>A2 · <code>workbench-images</code></h3>
+<dl>
+  <dt>Why</dt><dd>The command-line tools, toolchain, agent and CLI must come as platform-supplied images with a
+    written guest contract the page can rely on.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li><code>vm/build.sh</code> (started by the image engineer): base (<code>kwroot</code>) + layers
+      (<code>kl-go</code> with warmed build cache, <code>kl-node</code>), <code>index.json</code>.</li>
+    <li>Guest contract: user 1000, <code>/work</code> page mount, only <code>/home/user</code> persists (on the data
+      disk), tools on <code>PATH</code>; <code>vm/test.sh</code> boots and checks it.</li>
+    <li>Served at <code>/vm/</code> (dev service, production image <code>katalog-vm</code>, CI).</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>workbench-images</code> (new) · MODIFIED <code>deployment</code> (Production images, Production stack)</dd>
+  <dt>Depends on</dt><dd>A1 for archive order only</dd>
+  <dt>Carries</dt><dd>Goal "pieces come with platform-supplied VM images"; Affected: CDN/bucket (replaced by
+    <code>/vm/</code>); Additional deployments: image build in CI; the image index endpoint (as a static file).</dd>
+  <dt>Settles</dt><dd>Image layout and index; per-kata layers deferred.</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>A3 · <code>workbench-bridged-cli</code></h3>
+<dl>
+  <dt>Why</dt><dd>The CLI and Claude Code inside the machine must work through the bridge with no stored login.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>CLI bridged mode (<code>KATALOG_BRIDGE</code>): api via the bridge, no credentials, clones rewrite
+      <code>&lt;instance&gt;/git/</code> with <code>insteadOf</code>, login/logout/setup-git/update refused.</li>
+    <li>Claude Code's <code>.mcp.json</code>: <code>${KATALOG_MCP_URL:-&lt;MCP URL&gt;}</code>.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD to <code>cli</code> (Bridged mode) · MODIFIED <code>workspaces</code> (Shipped agent definitions)</dd>
+  <dt>Depends on</dt><dd>A1 (end-to-end check only)</dd>
+  <dt>Carries</dt><dd>Affected services: cli (aarch64 build exists; "bridged" instance mode); spike stage 4 (MCP
+    from the VM).</dd>
+  <dt>Settles</dt><dd>How MCP is reached from the VM.</dd>
+</dl>
+</div>
+
+<h2>B — the workbench in the web app</h2>
+
+<div class="chg">
+<h3>B1 · <code>workbench-machine</code></h3>
+<dl>
+  <dt>Why</dt><dd>Puts it together: set up and launch a workspace in the browser, connect the agent, edit and push,
+    with the agent's login only in this browser.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>COOP/COEP (<code>credentialless</code>) on every www document.</li>
+    <li>Workspace page "In your browser" tab, setup dialog, "This browser" card; route
+      <code>/workbench/&lt;workspace&gt;</code>; boot steps; frame (activity bar, Monaco tabs, terminals, status bar);
+      session pill.</li>
+    <li><code>MachineSession</code> root service (page API for the designer), OPFS data disk per (user, agent) for
+      <code>/home/user</code>, OPFS mirror of <code>/work</code> per (user, workspace), Web Lock per workspace.</li>
+    <li>Sync view, Commit &amp; push, leave guard; health (offline / relay / Katalog / signed out with popup and
+      re-attach); <code>xdg-open</code> host command.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD <code>workbench</code> (new)</dd>
+  <dt>Depends on</dt><dd>A1, A2, A3</dd>
+  <dt>Carries</dt><dd>Goal; § 2 preflight (as the setup dialog), § 3 layout, § 4 workbench, § 6 editor and files,
+    § 7 states, § 8 session pill and dashboard-free parts, § 9 disks; ux.html § 1–4, 6, 8, 9.</dd>
+  <dt>Settles</dt><dd>Workbench address (settled); git and toolchain on 9p (measured in its verification);
+    persistence (settled: OPFS).</dd>
+</dl>
+</div>
+
+<div class="chg">
+<h3>B2 · <code>workbench-katas-and-questions</code></h3>
+<dl>
+  <dt>Why</dt><dd>Picking a kata and answering questionnaires without leaving the machine.</dd>
+  <dt>What changes</dt><dd><ul>
+    <li>Kata view and picker; typed prompts (never sent); "Start without agent".</li>
+    <li>Open in browser on the kata page, Resume in browser on the attempt page, <code>?then=browser</code> on new
+      workspace.</li>
+    <li>Questionnaire tabs (extracted <code>QuestionnaireForm</code>, step in the workbench URL), Questions view,
+      toasts and <code>xdg-open</code> open tabs.</li>
+    <li>The full end-to-end flow on the dev stack.</li>
+  </ul></dd>
+  <dt>Specs</dt><dd>ADD to <code>workbench</code> · MODIFIED <code>web-app</code> (Questionnaire toasts)</dd>
+  <dt>Depends on</dt><dd>B1</dd>
+  <dt>Carries</dt><dd>§ 1 entry points, § 5 questionnaires, § 8 (questionnaire toasts, attempt page); ux.html § 5, 7.</dd>
+  <dt>Settles</dt><dd>Questionnaire step in the workbench URL (written into its delta); starting an attempt
+    implicitly (settled: typed prompt).</dd>
+</dl>
+</div>
+
+<h2>Coverage check</h2>
+<table>
+  <tr><th>Proposal part</th><th>Carried by</th></tr>
+  <tr><td>Goal</td><td>B1 (with A1–A3), B2</td></tr>
+  <tr><td>Affected services: www</td><td>B1, B2</td></tr>
+  <tr><td>Affected services: api (workspace disk builder, bridge allowlist)</td><td>A1 (token endpoint; the disk builder is dropped: checkouts are cloned in the machine)</td></tr>
+  <tr><td>Affected services: cli (aarch64 build, bridged mode)</td><td>A2 (build in the image), A3</td></tr>
+  <tr><td>Affected services: workspaces (agent egress hosts)</td><td>deferred (one allowlist in A1)</td></tr>
+  <tr><td>Affected services: kata-manifest (machine needs)</td><td>deferred (one image set)</td></tr>
+  <tr><td>Outside: CDN, Wisp relay, unkernel</td><td>A2 (<code>/vm/</code> instead of a CDN), A1, B1 (pinned package, legal page)</td></tr>
+  <tr><td>New entities: workbench page, preflight, session pill</td><td>B1</td></tr>
+  <tr><td>New entities: image index endpoint</td><td>A2 (static <code>/vm/index.json</code>)</td></tr>
+  <tr><td>New entities: manifest machine block</td><td>deferred</td></tr>
+  <tr><td>Additional deployments: relay; image build in CI</td><td>A1; A2</td></tr>
+  <tr><td>Integration tasks: relay route, CDN, CI, COOP/COEP</td><td>A1, A2, A2, B1</td></tr>
+  <tr><td>Proposed solution § 1 entry points</td><td>B1 (workspace page), B2 (kata and attempt pages)</td></tr>
+  <tr><td>§ 2 preflight</td><td>B1 (setup dialog)</td></tr>
+  <tr><td>§ 3–4 layout and workbench</td><td>B1; Kata view, Questions view: B2; Ports/Preview, Reviews view, diff: deferred</td></tr>
+  <tr><td>§ 5 questionnaires</td><td>B2</td></tr>
+  <tr><td>§ 6 editor (Monaco, mount)</td><td>B1; language servers deferred</td></tr>
+  <tr><td>§ 7 states</td><td>B1</td></tr>
+  <tr><td>§ 8 fit with existing features</td><td>B1 (pill, navigation keeps the machine), B2 (toasts, attempt page); dashboard "Running in this tab": deferred</td></tr>
+  <tr><td>§ 9 underneath</td><td>A1 (bridge), A2 (disks), B1 (mount, persistence); Docker/k3s deferred</td></tr>
+  <tr><td>§ 10 decisions and cuts</td><td>A1–B2 designs record them</td></tr>
+  <tr><td>ux.html</td><td>B1 (§ 1–4, 6, 8, 9), B2 (§ 5, 7)</td></tr>
+  <tr><td>Rejected alternatives</td><td>recorded in each change's design.md</td></tr>
+</table>
+
+<div class="open">
+<h2>Open, and who settles it</h2>
+<table>
+  <tr><th>Open question (index Open list)</th><th>Settled by</th></tr>
+  <tr><td>Speed of Claude Code in the VM</td><td>B2 task 5.3 (owner UAT)</td></tr>
+  <tr><td>Workbench address</td><td>settled: <code>/workbench/&lt;workspace&gt;</code> (B1)</td></tr>
+  <tr><td>Language servers</td><td>deferred to a later proposal</td></tr>
+  <tr><td>git on 9p fast enough</td><td>B1 task 4.4 (measured)</td></tr>
+  <tr><td>Questionnaire step in the workbench URL</td><td>B2 (delta)</td></tr>
+  <tr><td>Snapshots</td><td>deferred</td></tr>
+  <tr><td>Starting an attempt implicitly</td><td>settled: typed prompt (B2)</td></tr>
+  <tr><td>Relay: own or hosted, limits</td><td>settled: own (A1)</td></tr>
+  <tr><td>Try without an account</td><td>deferred (the relay requires a session)</td></tr>
+  <tr><td>Autosave branch for unpushed work (ux.html)</td><td>deferred</td></tr>
+</table>
+</div>
+</main>
+</body>
+</html>

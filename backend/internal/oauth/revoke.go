@@ -7,7 +7,8 @@ import (
 
 // Revoke serves POST /oauth/revoke (RFC 7009). It always answers 200 with an empty body so a caller
 // cannot learn whether a token existed. Access and refresh tokens delete their whole grant, but only
-// for the client that owns it; personal access tokens are deleted whoever asks.
+// for the client that owns it; personal access tokens are deleted whoever asks. A workbench token
+// is deleted alone: its grant holds the tokens of the user's other tunnels.
 func (s *Server) Revoke(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
@@ -31,7 +32,11 @@ func (s *Server) revoke(r *http.Request, token, clientID string) {
 			JOIN oauth_grants g ON g.id = t.grant_id
 			JOIN oauth_clients c ON c.id = g.client_id
 			WHERE t.token_hash = ? AND c.client_id = ?`, h, clientID).Scan(&grantID)
-		if grantID != "" {
+		switch {
+		case grantID == "":
+		case clientID == WorkbenchClientID:
+			gdb.Exec("DELETE FROM oauth_tokens WHERE token_hash = ?", h)
+		default:
 			gdb.Exec("DELETE FROM oauth_grants WHERE id = ?", grantID)
 		}
 	case strings.HasPrefix(token, prefixPAT):

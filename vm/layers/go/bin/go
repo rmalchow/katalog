@@ -1,0 +1,7 @@
+#!/bin/sh
+# Katalog go layer: go with its build cache on the layer's pre-warmed, writable
+# cache (/var/cache/katalog/go-build, mounted by katalog-layers), else Go's default.
+# Never download another toolchain.
+export GOTOOLCHAIN="${GOTOOLCHAIN-local}"
+[ -w /var/cache/katalog/go-build ] && export GOCACHE="${GOCACHE-/var/cache/katalog/go-build}"
+exec "$(dirname "$(readlink -f "$0")")/../go/bin/go" "$@"

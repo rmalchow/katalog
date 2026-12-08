@@ -109,7 +109,7 @@ func (c *ctx) initKataRef(origin, url, ref, dir string) error {
 			return err
 		}
 	}
-	if err := c.configureHelperQuiet(dir, origin); err != nil {
+	if err := c.configureCloneQuiet(dir, origin); err != nil {
 		return err
 	}
 	hooks := filepath.Join(dir, ".git", "hooks")
@@ -124,10 +124,10 @@ func (c *ctx) initKataRef(origin, url, ref, dir string) error {
 	return nil
 }
 
-func (c *ctx) configureHelperQuiet(dir, origin string) error {
+func (c *ctx) configureCloneQuiet(dir, origin string) error {
 	q := *c
 	q.Stderr = io.Discard
-	return q.configureHelper(dir, origin)
+	return q.configureClone(dir, origin)
 }
 
 // refCheckoutMovable: the working tree is clean and HEAD is detached at a tag.

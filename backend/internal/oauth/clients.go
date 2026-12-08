@@ -212,7 +212,12 @@ func (s *Server) resolveClient(ctx context.Context, clientID string) (*Client, e
 }
 
 // lookupClient reads a client row by client_id without fetching anything (for the token endpoint).
+// The workbench client is unknown here: authorization, device and token requests naming it are
+// refused as for an unknown client (its tokens come only from the workbench token endpoint).
 func (s *Server) lookupClient(ctx context.Context, clientID string) (*Client, error) {
+	if clientID == WorkbenchClientID {
+		return nil, errUnknownClient
+	}
 	var c Client
 	err := s.DB.WithContext(ctx).Where("client_id = ?", clientID).Take(&c).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {

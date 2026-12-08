@@ -60,6 +60,8 @@
 
       @if (isLearner()) {
         <kt-section heading="Continue" icon="terminal">
+          <!-- workbench-katas-and-questions Decision 2: or in the browser's machine, with the agent continuing. -->
+          <p class="in-browser"><kt-open-in-browser [attempt]="{ name: a.name, workspace: a.workspace }" tone="primary" /></p>
           <p>Resume with the CLI:</p>
           <kt-copy-command [command]="'katalog resume ' + a.name" />
           <p>or clone it yourself:</p>

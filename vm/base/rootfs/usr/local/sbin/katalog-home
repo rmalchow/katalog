@@ -1,0 +1,24 @@
+#!/bin/sh
+# Katalog: the learner's home on the data disk (run once at boot from
+# /etc/inittab, as root, before the terminal server and the console shell).
+#
+# The image names no kw-distro, so unkernel keeps the root's changes in memory
+# only; /home/user is the one thing that persists. With a data disk (unkernel
+# mounts the ext4 disk labelled kwdata at /data), /data/home/user is bound onto
+# /home/user, created from /etc/skel for uid 1000 on first use. Without one,
+# /home/user stays the image's, in memory. Log: /run/katalog-home.log.
+exec >>/run/katalog-home.log 2>&1
+umask 022
+h=/data/home/user
+if ! mountpoint -q /data; then
+	echo "no data disk: /home/user is in memory"
+	exit 0
+fi
+if [ ! -d "$h" ]; then
+	mkdir -p /data/home
+	cp -a /etc/skel "$h.new" && chown -R 1000:1000 "$h.new" && chmod 700 "$h.new" && mv "$h.new" "$h" ||
+		{ echo "cannot create $h"; rm -rf "$h.new"; exit 0; }
+	echo "created $h from /etc/skel"
+fi
+mount --bind "$h" /home/user && echo "/home/user is $h" || echo "cannot bind $h onto /home/user"
+exit 0

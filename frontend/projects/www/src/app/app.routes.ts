@@ -44,6 +44,13 @@ export const routes: Routes = [
     canActivate: [() => (inject(Session).me() ? inject(Router).createUrlTree(['/dashboard']) : true)],
     loadComponent: () => import('./pages/home/home').then((m) => m.HomePage),
   },
+  // workbench-machine design.md Decision 8: where the workbench's sign-in popup ends.
+  {
+    path: 'signin/done',
+    data: { layout: 'auth' },
+    title: 'Signed in',
+    loadComponent: () => import('./pages/signin/signin-done').then((m) => m.SigninDonePage),
+  },
   { path: 'signin', data: { layout: 'auth' }, title: 'Sign in', loadComponent: () => import('./pages/signin/signin').then((m) => m.SigninPage) },
   { path: 'signup', data: { layout: 'auth' }, title: 'Sign up', loadComponent: () => import('./pages/signup/signup').then((m) => m.SignupPage) },
   {
@@ -142,9 +149,23 @@ export const routes: Routes = [
     canActivate: [authGuard],
     loadComponent: () => import('./pages/questionnaire/questionnaire').then((m) => m.QuestionnairePage),
   },
+  // workbench-machine: the browser workbench, own workspaces only (`workbench` is a reserved handle). Full-bleed
+  // layout keeping the top bar; everything it imports (unkernel loader, Monaco, xterm.js) is in its lazy chunk.
+  {
+    path: 'workbench/:workspace',
+    title: (r) => `${r.paramMap.get('workspace')} · Workbench`,
+    data: { layout: 'workbench' },
+    canActivate: [authGuard],
+    loadComponent: () => import('./workbench/workbench-page').then((m) => m.WorkbenchPage),
+  },
   // Not linked from any navigation; handles cannot contain "_".
   { path: '_kit', title: 'Kit', loadComponent: () => import('./pages/kit/kit').then((m) => m.KitPage) },
   { path: 'legal/logos', title: 'Logo credits', loadComponent: () => import('./pages/legal-logos/legal-logos').then((m) => m.LegalLogosPage) },
+  {
+    path: 'legal/workbench',
+    title: 'Software in the browser workbench',
+    loadComponent: () => import('./pages/legal-workbench/legal-workbench').then((m) => m.LegalWorkbenchPage),
+  },
   { path: 'legal/ai', title: 'AI on this instance', loadComponent: () => import('./pages/legal-ai/legal-ai').then((m) => m.LegalAiPage) },
   // profile-hub design.md Decision 2: one layout route, after every fixed path. Own-only tabs carry
   // `data.own`; `ownTab` lets another user's fall through to `**` (Decision 3).

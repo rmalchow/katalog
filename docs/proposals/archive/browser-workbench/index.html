@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kata in the Browser</title>
+<link rel="stylesheet" href="../proposal.css">
+<style>
+/* Mockups only: sketches of the workbench, not the kit's real styles. */
+.mock { --m-surface: #f6f7f9; --m-band: #eceef2; --m-tint: #eaf2fb; --m-ember: #b93d0b; --m-ok: #2e7d32;
+  --m-term: #11151b; --m-term-fg: #d7dce4; --m-go: #00add8; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .mock { --m-surface: #1b2027; --m-band: #232932; --m-tint: #16243a; --m-ember: #ff9a5c; --m-ok: #6fcf7f; --m-term: #0b0e12; }
+}
+:root[data-theme="dark"] .mock { --m-surface: #1b2027; --m-band: #232932; --m-tint: #16243a; --m-ember: #ff9a5c; --m-ok: #6fcf7f; --m-term: #0b0e12; }
+.mock { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); margin: 1em 0 1.6em; overflow: hidden; font-size: .8rem; line-height: 1.4; }
+.mock-label { font-size: .78rem; color: var(--muted); padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--code-bg); }
+.wide { width: min(1180px, calc(100vw - 32px)); position: relative; left: 50%; transform: translateX(-50%); }
+.top { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--m-band); border-top: 3px solid var(--m-go); }
+.top .logo { font-weight: 700; }
+.top .crumb { color: var(--muted); }
+.top .sp { flex: 1; }
+.pill { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; background: var(--bg); white-space: nowrap; }
+.pill.ember { border-color: var(--m-ember); color: var(--m-ember); }
+.pill.ok { border-color: var(--m-ok); color: var(--m-ok); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--m-ok); display: inline-block; }
+.btn { font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 6px; padding: 3px 9px; white-space: nowrap; }
+.btn.ember { background: var(--m-ember); border-color: var(--m-ember); color: #fff; font-weight: 600; }
+.btn.ghost { border-style: dashed; }
+.grid { display: grid; min-height: 380px; }
+.pane { border-right: 1px solid var(--line); padding: 8px 10px; overflow: hidden; }
+.pane:last-child { border-right: 0; }
+.pane h4 { margin: 0 0 6px; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: -8px -10px 8px; padding: 0 6px; background: var(--m-surface); }
+.tabs span { padding: 5px 9px; color: var(--muted); }
+.tabs span.on { color: var(--fg); border-bottom: 2px solid var(--accent); font-weight: 600; }
+.tabs span.add { margin-left: auto; }
+.tabs span.n { padding: 0; color: #fff; border: 0; }
+.term { background: var(--m-term); color: var(--m-term-fg); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .74rem;
+  padding: 8px 10px; margin: -8px -10px; min-height: 100%; white-space: pre-wrap; }
+.term .c { color: #7ea2ff; } .term .g { color: #6fcf7f; } .term .m { color: #8a93a3; } .term .y { color: #e6c26a; }
+.obj { list-style: none; padding: 0; margin: 4px 0 10px; }
+.obj li { margin: 3px 0; }
+.obj li::before { content: "○ "; color: var(--muted); }
+.obj li.met::before { content: "✓ "; color: var(--m-ok); }
+.md p { margin: 0 0 6px; }
+.md code { font-size: .74rem; }
+.status { margin: 0; }
+.sbar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 5px 10px; border-top: 1px solid var(--line); background: var(--m-surface); color: var(--muted); }
+.sbar b { color: var(--fg); font-weight: 600; }
+.sbar .sp { flex: 1; }
+.preview { background: var(--m-surface); border: 1px solid var(--line); border-radius: 6px; height: 150px; display: grid; place-items: center; color: var(--muted); }
+.urlbar { display: flex; gap: 6px; margin-bottom: 6px; }
+.urlbar span { flex: 1; border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; font-family: ui-monospace, monospace; font-size: .72rem; }
+.ports { list-style: none; padding: 0; margin: 6px 0 0; font-family: ui-monospace, monospace; font-size: .72rem; }
+.ports li { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px dotted var(--line); }
+.callout { position: relative; }
+.n { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--accent); color: #fff;
+  font-size: .66rem; font-weight: 700; vertical-align: 1px; margin-right: 3px; flex: none; }
+.ov { position: absolute; inset: 0; background: rgba(10, 14, 20, .55); display: grid; place-items: center; }
+.card { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; width: min(420px, 92%); }
+.card h5 { margin: 0 0 6px; font-size: .9rem; }
+.steps { list-style: none; padding: 0; margin: 6px 0; }
+.steps li { display: grid; grid-template-columns: 18px 1fr auto; gap: 6px; align-items: center; margin: 4px 0; }
+.steps .ok { color: var(--m-ok); }
+.prog { height: 5px; background: var(--line); border-radius: 3px; position: relative; }
+.prog i { position: absolute; inset: 0 40% 0 0; background: var(--accent); border-radius: 3px; }
+.muted { color: var(--muted); }
+.row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.band { background: var(--m-band); border-top: 3px solid var(--m-go); padding: 10px 14px; }
+.band h3 { margin: 2px 0; font-size: 1.05rem; }
+.mini { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.mini .mock { margin: 0; }
+.mini .grid { min-height: 150px; }
+.blk { background: var(--m-surface); border: 1px dashed var(--line); border-radius: 4px; display: grid; place-items: center; color: var(--muted); padding: 4px; text-align: center; }
+.blk.t { background: var(--m-term); color: var(--m-term-fg); border-style: solid; }
+.act { background: var(--m-band); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 10px; }
+.act span:not(.n) { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 5px; color: var(--muted); font-weight: 700; position: relative; }
+.act span.on { color: var(--fg); background: var(--bg); box-shadow: inset 2px 0 0 var(--accent); }
+.act b { position: absolute; top: -5px; right: -6px; background: var(--m-ember); color: #fff; border-radius: 8px; font-size: .6rem; padding: 0 4px; }
+.tabs span.q { color: var(--m-ember); }
+.code { display: grid; grid-template-columns: auto 1fr; gap: 10px; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .74rem; white-space: pre; flex: 1; }
+.code .ln { color: var(--muted); text-align: right; }
+.code .kw { color: var(--accent); }
+.code .del { background: rgba(200, 40, 40, .14); display: inline-block; width: 100%; }
+.code .add { background: rgba(46, 125, 50, .16); display: inline-block; width: 100%; }
+.seg { border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; }
+@media (max-width: 760px) { .mini { grid-template-columns: 1fr; } .wide { width: 100%; left: 0; transform: none; } }
+</style>
+</head>
+<body>
+<main>
+<p class="back"><a href="../index.html">← Proposals in shaping</a></p>
+<h1>Kata in the browser</h1>
+<p class="status">Shaping · started 2026-12-05 · split 2026-12-07 into five changes: <a href="changes.html">changes.html</a> · learner journey: <a href="ux.html">ux.html</a></p>
+<div class="banner">
+  Shaping proposal. It has no authority. Keep it brief: only <em>Proposed solution</em> may grow.
+  Once the shape is clear, split it into OpenSpec changes, then move it to
+  <code>docs/proposals/archive/</code>.
+</div>
+
+<h2>Goal</h2>
+<ul>
+  <li>"Open in browser" on a kata: a real Linux machine in the tab, with the kata checked out, the learner's
+    own coding agent and the kata's toolchain, without installing anything locally.</li>
+  <li>For first-time visitors and beginners, the shortest path from "this kata looks interesting" to
+    "my agent is working on it". It sidesteps the "never assume Go; git: test, inform, abort" problem of the local
+    setup entirely.</li>
+  <li>Katalog hosts files, not machines: the VM runs on the learner's device
+    (<a href="https://github.com/pithings/unkernel">unkernel</a>: Linux compiled to WebAssembly, running aarch64
+    Alpine or Debian userlands). We serve images, the page, and a network relay.</li>
+  <li>The local CLI stays the main path. This is a second way in, not a replacement.</li>
+</ul>
+
+<h2>Affected services</h2>
+<ul>
+  <li><strong>Components:</strong> www (workbench page with editor, questionnaire tabs, preflight, session pill), api (workspace disk
+    builder, bridge allowlist), cli (an aarch64 Linux build; a "bridged" instance mode with no stored
+    credentials), workspaces (agent definitions declare egress hosts), kata-manifest (machine needs).</li>
+  <li><strong>Outside this repo:</strong> a CDN or static bucket for images (base, toolchains); a Wisp relay
+    (TCP over WebSocket, because browsers cannot open raw sockets); unkernel itself (npm package, GPL-2.0 kernel
+    bundled).</li>
+</ul>
+
+<h2>New entities and API surfaces</h2>
+<ul>
+  <li><strong>UI pages:</strong> <code>/attempts/&lt;id&gt;/workbench</code> (editor frame: activity bar, editor
+    tabs incl. questionnaire tabs, terminal panel); the preflight dialog; a session pill in the top bar.</li>
+  <li><strong>Guest side:</strong> nothing new for the editor: the checkout is an unkernel mount (§ 6).</li>
+  <li><strong>Endpoints:</strong> the image index (which base and toolchain layers a kata needs).</li>
+  <li><strong>Manifest:</strong> an optional <code>machine</code> block: toolchain layer, CPUs, memory
+    (for example k3s needs Debian, 2 CPUs, about 2 GiB).</li>
+</ul>
+
+<h2>Additional deployments</h2>
+<ul>
+  <li>Wisp relay (one small service, egress allowlist, per-session rate limits).</li>
+  <li>Image build in CI: base image + one layer per toolchain (go, python, node, docker, k3s…), published to
+    the CDN.</li>
+</ul>
+
+<h2>Integration tasks</h2>
+<ul>
+  <li>Traefik route for the relay (<code>wss://relay.&lt;BASE_DOMAIN&gt;</code>); CDN/bucket; CI job that
+    builds and publishes layers; cross-origin isolation headers on the workbench route if the VM needs
+    <code>SharedArrayBuffer</code> (multi-CPU).</li>
+</ul>
+
+<h2>Proposed solution</h2>
+
+<p>This first pass is about <strong>what the learner sees</strong>: the entry points, the screens, and the
+elements on them. How the filesystem and authentication work underneath is summarised at the end.</p>
+
+<h3>The flow in one line</h3>
+<p>
+  Kata page → <b>Open in browser</b> → (an attempt is started, as with <code>katalog start</code>) →
+  preflight dialog (device check, downloads, first-time agent login) → workbench: the agent works in a
+  terminal, the learner follows its edits in an editor and answers the kata's quizzes and the agent's
+  questions in tabs → the agent submits as usual → the reviews arrive in the workbench's Kata view.
+</p>
+
+<h3>1 · Entry points</h3>
+<div class="mock wide">
+  <div class="mock-label">Kata page header band (existing), with the new control beside "Start attempt"</div>
+  <div class="band">
+    <div class="muted">Katas › go-worker-pool › Overview</div>
+    <h3>Go worker pool</h3>
+    <div class="row muted">by @alice · v1.2.0 · published 2026-11-20</div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn ember">Start attempt</button>
+      <button class="btn"><span class="n">1</span>Open in browser</button>
+      <span class="muted">Runs a Linux machine in this tab · Go · about 60 MB the first time</span>
+    </div>
+  </div>
+</div>
+<ul>
+  <li><span class="n">1</span><strong>Open in browser</strong> sits beside <em>Start attempt</em> (which stays
+    the warm accent and the main action). The hint under it says what will happen and how much is downloaded,
+    computed from the layers the kata needs and what is cached already ("ready instantly" when cached).</li>
+  <li>On the <strong>attempt page</strong> it becomes <em>Resume in browser</em>, next to the existing
+    <code>katalog resume go-worker-pool-1</code> command.</li>
+  <li>On a device that cannot run it (no JSPI, i.e. older browsers; phones; too little memory for the kata's
+    <code>machine</code> needs), the control is still shown but disabled, with the reason as its tooltip and a
+    link to the local setup. Hiding it would make the feature undiscoverable.</li>
+</ul>
+
+<h3>2 · Preflight</h3>
+<p>A dialog over the kata page, not a page of its own: it lasts seconds once everything is cached, and closing
+it changes nothing.</p>
+<div class="mock wide callout">
+  <div class="mock-label">Preflight, first time on this device</div>
+  <div style="height:300px; background:var(--m-surface)"></div>
+  <div class="ov">
+    <div class="card">
+      <h5>Open go-worker-pool in your browser</h5>
+      <ul class="steps">
+        <li><span class="ok">✓</span><span>This browser can run it <span class="muted">(4 cores, 8 GB)</span></span><span></span></li>
+        <li><span class="ok">✓</span><span>Linux · Alpine base</span><span class="muted">cached</span></li>
+        <li><span>⟳</span><span>Go toolchain<div class="prog"><i></i></div></span><span class="muted">34 / 58 MB</span></li>
+        <li><span>○</span><span>Your attempt's files</span><span class="muted">from git</span></li>
+        <li><span>○</span><span>Your agent: <b>Claude Code</b> <a href="#">change</a></span><span class="muted">sign in once</span></li>
+      </ul>
+      <p class="muted" style="margin:8px 0">Everything runs on this device. Your agent's login is stored only in
+        this browser; Katalog never sees it.</p>
+      <div class="row"><span style="flex:1"></span><button class="btn">Cancel</button><button class="btn ember">Open</button></div>
+    </div>
+  </div>
+</div>
+<ul>
+  <li><strong>Device check:</strong> browser features, cores and memory against the kata's <code>machine</code>
+    needs. A soft fail (enough to run, slow) is a warning, not a block.</li>
+  <li><strong>Layers</strong> with sizes and "cached". The learner can press <em>Open</em> before the downloads
+    finish; the workbench then shows the remaining progress.</li>
+  <li><strong>Agent choice</strong> from the workspace's agent definitions (Claude Code, Codex, …): it decides
+    which agent is pre-installed and which hosts the relay allows. Remembered per device.</li>
+</ul>
+
+<h3>3 · Workbench layout: an editor frame, not a page</h3>
+<p>Two requirements shape the layout. The learner needs an <strong>IDE</strong>: a bare-bones VS Code to read what
+the agent wrote, follow its edits and change code themselves. And <strong>questionnaires</strong> (an agent's
+questions, and a kata's quizzes asked <code>before_work</code>, <code>before_submit</code> and
+<code>after_pass</code>) must be answered without leaving the tab, because leaving the tab stops the machine.</p>
+<p>So the workbench takes the shape of VS Code: an <strong>activity bar</strong> (the narrow icon column on the
+far left) switches the <strong>side bar</strong> between views; <strong>editor tabs</strong> hold files and also
+questionnaires; a <strong>bottom panel</strong> holds the terminals with the agent; a <strong>status bar</strong>
+closes it off. Everything Katalog adds (kata, questions, reviews, ports) becomes one more view or one more tab in
+that frame, rather than a column of its own.</p>
+
+<div class="mini">
+  <div class="mock">
+    <div class="mock-label">Agent focus (default)</div>
+    <div class="grid" style="grid-template-columns: 14px 1fr 2.6fr; grid-template-rows: .8fr 1.6fr; gap:3px; padding:4px">
+      <div class="blk" style="grid-row: span 2; padding:0"></div>
+      <div class="blk" style="grid-row: span 2">side bar<br>Kata</div>
+      <div class="blk">editor (small)</div>
+      <div class="blk t">agent terminal</div>
+    </div>
+  </div>
+  <div class="mock">
+    <div class="mock-label">Code focus</div>
+    <div class="grid" style="grid-template-columns: 14px 1fr 2.6fr; grid-template-rows: 1.8fr .6fr; gap:3px; padding:4px">
+      <div class="blk" style="grid-row: span 2; padding:0"></div>
+      <div class="blk" style="grid-row: span 2">side bar<br>Files</div>
+      <div class="blk">editor</div>
+      <div class="blk t">terminal</div>
+    </div>
+  </div>
+  <div class="mock">
+    <div class="mock-label">Questions waiting</div>
+    <div class="grid" style="grid-template-columns: 14px 1fr 2.6fr; grid-template-rows: 1.6fr .8fr; gap:3px; padding:4px">
+      <div class="blk" style="grid-row: span 2; padding:0"></div>
+      <div class="blk" style="grid-row: span 2">side bar<br>Questions</div>
+      <div class="blk" style="border-color:var(--m-ember)">questionnaire tab</div>
+      <div class="blk t">agent: waiting…</div>
+    </div>
+  </div>
+</div>
+<ul>
+  <li>The three are <strong>one layout with two splitters</strong>, not three modes. Agent focus and code focus are
+    presets on a toggle in the status bar (and what the learner drags is remembered per device).</li>
+  <li class="rejected"><strong>Rejected: three fixed columns</strong> (kata | terminal | preview, the first sketch of
+    this proposal). With an editor added there is no room left on a 1440 px laptop, and each Katalog feature would
+    want a column of its own.</li>
+  <li class="rejected"><strong>Rejected: the kata page with a terminal drawer.</strong> No room for an editor at all,
+    and every navigation inside the page competes with the drawer. Its good idea stays: the machine outlives
+    navigation (the session pill, below).</li>
+</ul>
+
+<h3>4 · The workbench</h3>
+<div class="mock wide">
+  <div class="mock-label">/attempts/go-worker-pool-1/workbench: the agent is editing, a kata quiz waits</div>
+  <div class="top">
+    <span class="logo">katalog</span>
+    <span class="crumb">Your attempt › go-worker-pool-1 › Workbench</span>
+    <span class="sp"></span>
+    <span class="pill ok"><span class="dot"></span><span class="n">9</span>Machine running</span>
+    <span class="pill">@bob ▾</span>
+  </div>
+  <div class="grid" style="grid-template-columns: 38px 250px 1fr; min-height: 470px">
+    <div class="act">
+      <span class="on" title="Kata">K</span><span title="Files">F</span><span title="Questions">?<b>1</b></span><span title="Reviews">R</span><span title="Ports">P</span>
+      <span class="n" style="margin:4px auto 0">1</span>
+    </div>
+    <div class="pane">
+      <h4><span class="n">2</span>Kata · go worker pool</h4>
+      <div class="md"><p>Build a pool of <code>n</code> workers that process jobs from a channel and stop cleanly on
+        <code>ctx</code> cancellation… <a href="#">open instructions</a></p></div>
+      <h4>Objectives · 1 of 3 met</h4>
+      <ul class="obj">
+        <li class="met">Bounded concurrency</li>
+        <li>Graceful shutdown</li>
+        <li>Errors are collected, not lost</li>
+      </ul>
+      <h4>Quizzes</h4>
+      <ul class="obj">
+        <li class="met">Prediction <span class="muted">before work</span></li>
+        <li><a href="#">Reflection</a> <span class="muted">before submit · waiting</span></li>
+      </ul>
+      <h4>Submissions</h4>
+      <p class="status muted">#1 · AI review · needs work</p>
+      <div class="row" style="margin-top:8px"><button class="btn"><span class="n">3</span>Ask agent to submit</button></div>
+    </div>
+    <div style="display:grid; grid-template-rows: 1.25fr 1fr; min-width:0">
+      <div class="pane" style="border-right:0; border-bottom:1px solid var(--line); display:flex; flex-direction:column">
+        <div class="tabs"><span><span class="n">4</span>pool.go <span class="muted">●</span></span><span class="on">pool.go ↔ HEAD</span><span>KATA.md</span><span class="q"><span class="n">5</span>? Reflection · 3 questions</span></div>
+        <div class="code"><div class="ln">41
+42
+43
+44
+45
+46
+47
+48</div><div><span class="kw">func</span> (p *Pool) Close() {
+<span class="del">-	close(p.jobs)</span>
+<span class="add">+	p.once.Do(func() {</span>
+<span class="add">+		p.cancel()</span>
+<span class="add">+		close(p.jobs)</span>
+<span class="add">+	})</span>
+	p.wg.Wait()
+}</div></div>
+        <div class="muted" style="margin-top:4px"><span class="n">6</span>Edited by Claude Code · 20 s ago · <a href="#">follow edits</a> on</div>
+      </div>
+      <div class="pane" style="border-right:0; padding:0; display:flex; flex-direction:column">
+        <div class="tabs" style="margin:0"><span class="on"><span class="n">7</span>Claude Code</span><span>shell</span><span>Ports · 1</span><span>Preview</span><span class="add">+</span></div>
+        <div class="term" style="margin:0; flex:1"><span class="c">●</span> Fixed Close(): it now cancels workers once and waits.
+<span class="m">  ⎿ Edit pool.go (+4 −1)</span>
+<span class="c">●</span> Bash(go test -race ./...)
+<span class="g">  ⎿ ok  	example.com/pool	3.412s</span>
+<span class="c">●</span> Before I submit, the kata asks for a reflection.
+  I've opened it in your workbench; I'll wait for your answers.
+<span class="m">  ⎿ katalog questionnaire wait 7f3c… (3 questions)</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="sbar">
+    <span><span class="n">8</span><b>Saved</b> · main pushed 2 min ago · 1 unpushed commit · 1 changed file</span>
+    <span>Agent: <b>Claude Code</b></span>
+    <span class="sp"></span>
+    <span class="seg"><b>Agent</b> | Code</span>
+    <span>2 CPUs · 1.1 / 2 GB</span>
+    <span>Relay ●</span>
+    <button class="btn">Restart</button>
+    <button class="btn">Leave</button>
+  </div>
+</div>
+
+<table>
+  <tr><th>#</th><th>Element</th><th>What it does</th></tr>
+  <tr><td>1</td><td>Activity bar</td><td>Views: <b>Kata</b>, <b>Files</b>, <b>Questions</b> (badge: unanswered),
+    <b>Reviews</b>, <b>Ports</b>. Keyboard-reachable, and on narrow viewports the side bar overlays the editor instead
+    of pushing it.</td></tr>
+  <tr><td>2</td><td>Kata view</td><td>Short instructions (full text opens as a tab), live objectives
+    (<code>review.posted</code>, <code>attempt.updated</code>), the kata's quizzes with their <code>when</code> and
+    state, the submissions. The same components as the attempt page.</td></tr>
+  <tr><td>3</td><td>Ask agent to submit</td><td>Types a prepared prompt into the agent terminal rather than submitting
+    behind the agent's back.</td></tr>
+  <tr><td>4</td><td>Editor tabs</td><td>Files of the machine's filesystem, with a diff against the last commit
+    (<code>↔ HEAD</code>) one click away. Tabs are files, rendered Markdown (<code>KATA.md</code>), the preview, or
+    questionnaires (5).</td></tr>
+  <tr><td>5</td><td>Questionnaire tab</td><td>A questionnaire opens as an editor tab, in the ember accent, rendering the
+    existing questionnaire page's content (steps, drafts every 500 ms, review step, the notices on secrets and on
+    who reads the answers). Details in § 5.</td></tr>
+  <tr><td>6</td><td>Follow edits</td><td>When the agent changes a file, its tab opens (without taking focus from where
+    the learner is typing) and the change is highlighted. A toggle turns this off. A file the learner has unsaved
+    edits in is never replaced: the editor says the file changed on disk and offers a diff.</td></tr>
+  <tr><td>7</td><td>Bottom panel</td><td>Terminals (agent first, shell, more with <em>+</em>, logs from the kata's
+    <code>machine</code> block), plus <b>Ports</b> and <b>Preview</b> as panel tabs; a preview can also be dragged
+    into the editor area.</td></tr>
+  <tr><td>8</td><td>Status bar</td><td>Save state (git is the persistence: unpushed and uncommitted work in the ember
+    accent), the agent, the <b>Agent | Code</b> layout toggle, machine resources, relay, Restart, Leave.</td></tr>
+  <tr><td>9</td><td>Session pill</td><td>The machine lives in the app shell, not in the workbench route: the learner can
+    browse the catalogue and come back without a reboot. The pill links back; its menu has Stop.</td></tr>
+</table>
+
+<h3>5 · Questionnaires in the workbench</h3>
+<p>Today a questionnaire arrives as a toast ("Claude Code has 4 questions for you", with <em>Answer</em> linking to
+<code>/q/&lt;id&gt;</code>). In the workbench, following that link would end the machine. So:</p>
+<ul>
+  <li><strong>Arrival</strong> (<code>questionnaire.created</code>): the Questions view gets a badge, the toast's
+    <em>Answer</em> opens the questionnaire as an editor tab instead of navigating, and the tab opens in the
+    background if the learner is typing.</li>
+  <li><strong>The agent is blocked on it</strong> (it waits for the result, as in "Waiting for the result"): the tab is
+    brought to the front once, and the agent terminal says what it waits for. A kata quiz asked
+    <code>before_work</code> is the typical case: it is the first thing the learner sees after boot, before the agent
+    starts.</li>
+  <li><strong>Same content, different frame:</strong> the tab renders the questionnaire page's body with its rules
+    (one question per step, step list, drafts, review step, "Not now", the fixed notices). The step is kept in the
+    workbench's URL (<code>?q=&lt;id&gt;&amp;step=3</code>) rather than in <code>/q/&lt;id&gt;</code>'s own, so
+    Back still moves between steps without leaving the machine.</li>
+  <li><strong>After submitting:</strong> for a kata quiz the agent writes <code>answers/&lt;quiz&gt;.yaml</code>; with
+    follow edits on, that file opens next to the submitted questionnaire, so the learner sees what will be
+    committed.</li>
+  <li><strong>Questions view:</strong> the list the attempt page shows (title, state, date) for this attempt, plus open
+    questionnaires not linked to it. Submitted ones open read-only.</li>
+  <li class="rejected"><strong>Rejected: a modal.</strong> Questionnaires can be long and code-heavy, the learner may
+    want to look at the code while answering, and a modal blocks exactly that. A tab can sit beside a file in a
+    split.</li>
+  <li class="rejected"><strong>Rejected: answering inside the terminal</strong> (the agent asks in its own chat). It
+    works today without Katalog, but loses drafts, the review step, the notices on secrets, and the record on the
+    attempt.</li>
+</ul>
+
+<h3>6 · Which editor</h3>
+<table>
+  <tr><th>Option</th><th>What it is</th><th>For</th><th>Against</th></tr>
+  <tr><td><b>Monaco in the page</b></td><td>VS Code's editor component (the text area with highlighting, diff view,
+    find, multi-cursor) inside our own Angular frame. Files reach it through an unkernel mount (below).</td><td>Runs at native browser speed; a few MB; our frame, our
+    kit, our questionnaire tabs; diff view built in.</td><td>Not "VS Code": no extensions, no language server unless
+    we run one in the guest.</td></tr>
+  <tr><td><b>VS Code for the web, in the page</b></td><td>VS Code's whole workbench built for the browser (as on
+    vscode.dev), with a file-system provider extension that reads the guest through vsock.</td><td>Feels like VS Code
+    because it is; extensions that run in the browser work.</td><td>Its frame, not ours: Katalog views would have to be
+    VS Code extensions (webviews), questionnaires included; ~15–20 MB; theming apart from the kit.</td></tr>
+  <tr class="rejected"><td><b>openvscode-server in the guest</b></td><td>The VS Code server running inside the
+    machine, shown in an iframe through the preview.</td><td>Full VS Code, terminal and extensions included.</td>
+    <td>A large Node server on an emulated CPU, next to the agent, which already is one; hundreds of MB of RAM.
+    Rejected.</td></tr>
+</table>
+<ul>
+  <li><strong>Settled (owner, 2026-12-05): Monaco in the page</strong> as the bare-bones IDE. Everything above (activity bar,
+    questionnaire tabs, follow edits) is easiest in our own frame, and the editor stays fast even when the machine is
+    busy.</li>
+  <li><strong>Files: an unkernel mount, no guest daemon.</strong> unkernel serves file systems from JavaScript into the
+    guest over 9p (Linux's network file-system protocol) on vsock (a host↔guest socket), in the browser as in Node:
+    <code>createKernel({ mounts: { "/work": fs } })</code>. Its <code>MemoryFs</code> is readable and writable from
+    the page and reports every guest change (<code>fs.onChange(c =&gt; …)</code>: create, write, rename, remove). So the
+    attempt's checkout lives in a mount at <code>/work</code>: Monaco reads and writes the same object the guest sees,
+    and <em>follow edits</em> is <code>onChange</code>. A page-side save reaches the guest within 1 s (the guest caches
+    names and attributes for 1 s, a fixed option); a guest write reaches the page before the guest's
+    <code>write()</code> returns.</li>
+  <li>Limits found in its docs: no hard links in <code>MemoryFs</code>, no xattrs or device nodes; a page-side edit is
+    seen by guest file watchers only as far as 9p lets them (expect polling watchers to work, inotify not:
+    unverified); each file operation is a round trip to JavaScript, so <code>git status</code> or a build over many
+    files may be slower than on the ext4 disk (unmeasured). The contents live in the tab's memory: fine, because git is
+    the persistence; an own <code>Fs</code> on browser storage (OPFS) is possible later.</li>
+  <li class="rejected"><strong>Rejected: our own file daemon in the guest</strong> (list/read/write/watch over vsock).
+    It is what a mount already does, plus a program to ship and keep in step.</li>
+  <li>Language support later: a language server running in the guest (<code>gopls</code>, <code>pyright</code>)
+    talking to Monaco over the same vsock channel, only for katas whose toolchain layer ships one.</li>
+</ul>
+
+<h3>7 · States around the workbench</h3>
+<div class="mini">
+  <div class="mock">
+    <div class="mock-label">Booting</div>
+    <div class="term" style="margin:0; min-height:150px"><span class="m">[ 0.41] Linux 7.3.4 (wasm)</span>
+<span class="m">mounting workspace… ok</span>
+<span class="m">go toolchain… 51 / 58 MB</span>
+<span class="g">ready in 0.9 s</span></div>
+  </div>
+  <div class="mock">
+    <div class="mock-label">First time: agent login</div>
+    <div class="term" style="margin:0; min-height:150px">Claude Code needs you to sign in.
+Open <span class="c">https://claude.ai/oauth/…</span>
+and paste the code here:
+<span class="y">&gt;</span> █
+<span class="m">Stored only in this browser.</span></div>
+  </div>
+  <div class="mock">
+    <div class="mock-label">Leaving with unsaved work</div>
+    <div style="padding:10px">
+      <b>1 commit and 3 changed files are not pushed</b>
+      <p class="muted" style="margin:6px 0">The machine forgets them when it stops. Your attempt on Katalog keeps
+        only what is pushed.</p>
+      <div class="row"><button class="btn ember">Push and leave</button><button class="btn">Leave anyway</button></div>
+    </div>
+  </div>
+</div>
+<ul>
+  <li><strong>Booting</strong> shows the console, not a spinner: it is under a second when cached, and the console
+    is the honest progress indicator on a slow first download.</li>
+  <li><strong>Agent login</strong> happens in the agent's own terminal flow, with a one-line note from the page
+    above the terminal. Katalog never handles the credential, so it does not draw its own login form.</li>
+  <li><strong>Push and leave</strong> runs <code>git push</code> in the guest (through the auth bridge below),
+    rather than the page reading the disk.</li>
+  <li><strong>Unsupported or too small</strong> (see entry points): explained before boot, never as a crash.</li>
+  <li><strong>Crashed VM</strong> (a wasm trap ends the session): "The machine stopped" with Restart; the workspace is
+    rebuilt from git, so only unpushed work is lost, which the save state warned about.</li>
+</ul>
+
+<h3>8 · How it fits existing features</h3>
+<ul>
+  <li><strong>Following your agent</strong> (existing): the agent's <code>navigate</code> events must not take the
+    workbench tab away. While a machine runs, a navigate opens in the kata panel when it is one of its tabs (reviews,
+    quiz), and otherwise in another browser tab, with a toast.</li>
+  <li><strong>Questionnaire toasts</strong> keep appearing, but in the workbench their <em>Answer</em> opens a tab (§ 5).
+    Notifications keep working: the workbench keeps the top bar.</li>
+  <li><strong>Attempt page:</strong> gains <em>Resume in browser</em>; its commands block stays for the local path.</li>
+  <li><strong>Dashboard "Continue":</strong> a running machine shows as "Running in this tab".</li>
+</ul>
+
+<h3>9 · Underneath (from the exploration so far)</h3>
+<ul>
+  <li><strong>Disks:</strong> read-only base image + toolchain layer (shared, CDN-cached) + the attempt's
+    checkout in an unkernel mount at <code>/work</code>, cloned through the auth bridge at boot (so no workspace disk
+    has to be built on the server) + a device-local disk for the agent's login and
+    shell history, never uploaded.</li>
+  <li><strong>Auth bridge:</strong> inside the guest, the CLI, git and the MCP server use
+    <code>http://katalog.internal</code>, forwarded to the api with an allowlist of paths. No Katalog token
+    enters the VM. <em>Superseded by § 10: the bridge sits in the relay (as in the spike), not in the page, and
+    forwards with a bearer token, never with the session.</em></li>
+  <li><strong>The agent</strong> runs in the VM under the learner's own subscription and talks to its vendor through the
+    relay, TLS end to end.</li>
+  <li><strong>Docker and k3s</strong> work in unkernel (Debian image, k3s on 2+ CPUs, Ready in about a minute
+    according to the project); k3d is untested.</li>
+</ul>
+
+
+<h3>10 · Spike results and architecture decisions (2026-12-07)</h3>
+<p>Spike (2026-12-05, throwaway code outside the repo): boot 0.5 s cached; a <code>MemoryFs</code> mount at
+<code>/work</code>: guest→page change 13 ms, page→guest 0.6 s; <code>go vet</code> → Monaco markers ~2 s after save;
+cold <code>go vet</code> 264 s, warm <code>go test</code> 2–3 s; Claude Code "a bit slow but acceptable"; auth bridge
+behind the Wisp relay (relay resolves <code>katalog.internal</code> to itself, session from the WebSocket upgrade
+cookie, git token kept server-side): clone, push and POST worked with no token in the VM. unkernel's own fetch
+routes are GET/HEAD only, which is why the bridge left the page. MCP from the VM was not tried.</p>
+<table>
+  <tr><th>Decision</th><th>Why (rejected)</th></tr>
+  <tr><td>The machine runs a <strong>workspace</strong>, at <code>/workbench/&lt;workspace&gt;</code>
+    (<code>?attempt=</code>, <code>?start=</code>, <code>?q=</code>, <code>?step=</code>); attempts are cloned into
+    its <code>attempts/</code> as the CLI does. Adopted from <a href="ux.html">ux.html</a>.</td>
+    <td>Same AGENTS.md, persona and skills as locally; one boot serves many katas
+    (<code>/attempts/&lt;id&gt;/workbench</code>).</td></tr>
+  <tr><td><strong>Relay</strong> = new Go binary <code>backend/cmd/relay</code> at
+    <code>wss://www.&lt;domain&gt;/relay/wisp</code>: our own Wisp v1 server (the protocol unkernel's client speaks),
+    egress allowlist by host name, private addresses refused, per-user limits; <strong>bridge</strong> for
+    <code>katalog.internal:80</code> inside it.</td>
+    <td>Proven in the spike; Go proxies git's chunked push and long polls natively (bridge in the page: unkernel
+    routes are GET/HEAD only; wisp-js as a Node sidecar: a second runtime; hosted relay: no bridge, sees traffic).</td></tr>
+  <tr><td>The bridge forwards with a short-lived <strong>OAuth access token</strong> of a built-in client
+    <code>katalog-workbench</code>, minted from the session at tunnel open, held only in the relay.</td>
+    <td>Bearer tokens cannot answer questionnaires, mint tokens or approve devices (session-only endpoints), so the
+    agent in the VM cannot act as the learner's browser (forwarding the session cookie, as the spike did).</td></tr>
+  <tr><td>Guest CLI in <strong>bridged mode</strong> (<code>KATALOG_BRIDGE=http://katalog.internal</code>):
+    instance stays the public URL, requests go to the bridge without credentials, clones rewrite
+    <code>&lt;public&gt;/git/</code> to the bridge. Claude Code's <code>.mcp.json</code> takes
+    <code>${KATALOG_MCP_URL:-…}</code>.</td>
+    <td>Clones, layout and workspace files identical to a local setup.</td></tr>
+  <tr><td><strong>Persistence:</strong> <code>/work</code> is a <code>MemoryFs</code> mirrored to OPFS per
+    (Katalog user, workspace), so checkouts survive a reload; <code>/home/user</code> (agent login,
+    <code>~/.claude</code>) is an OPFS data disk per (Katalog user, agent), never read by the page, never uploaded.</td>
+    <td>Tab memory only loses a beginner's unpushed hour; an autosave branch is deferred.</td></tr>
+  <tr><td><strong>One image</strong> for the slice, <code>alpine-go</code> (git, Go with warmed build cache,
+    Claude Code, <code>katalog</code> linux-arm64), with <code>/vm/index.json</code> listing images and their sizes.</td>
+    <td>Toolchain layers and the manifest's machine block wait for a second toolchain.</td></tr>
+  <tr><td><strong>Cross-origin isolation</strong> on every www document: COOP <code>same-origin</code>, COEP
+    <code>credentialless</code>.</td>
+    <td>The machine lives in the app shell and survives in-app navigation, so every document must be isolated
+    (path-scoped headers); <code>require-corp</code> breaks external images in kata Markdown.</td></tr>
+  <tr><td>Claude Code only; the page types prompts, never sends them; questionnaires as editor tabs.</td>
+    <td>From the owner's settlements and ux.html.</td></tr>
+</table>
+<p><strong>Cut from the first slice</strong> (later proposals): toolchain layers and the manifest machine block,
+Codex and opencode in the browser, language servers and problem markers, Ports/Preview, snapshots and resume after
+reload, the autosave branch, egress hosts declared by agent definitions, trying a kata without an account.</p>
+
+<div class="open">
+<h2>Open</h2>
+<ul>
+  <li><s>Speed of Claude Code</s>: acceptable in the spike; the end-to-end check repeats it.</li>
+  <li><s>Workbench address</s>: <code>/workbench/&lt;workspace&gt;</code> (§ 10).</li>
+  <li>Deferred: language servers in the guest for Monaco: which toolchains, and is one fast enough on the emulated CPU?</li>
+  <li>git and the toolchain on a 9p mount: fast enough, or does <code>.git</code> belong on the ext4 disk? (§ 6.)</li>
+  <li>Questionnaire tabs keep the step in the workbench URL: a deviation from the questionnaire page's rule, to be
+    written into the spec delta.</li>
+  <li>Deferred: snapshots: unkernel can snapshot a running machine; resume a session after a reload instead of rebooting?</li>
+  <li><s>Starting an attempt implicitly</s>: the page types "Start the kata …" for the agent; the learner sends it.</li>
+  <li><s>Relay</s>: our own (§ 10), limits in <code>workbench-relay</code>.</li>
+  <li>Deferred: try a kata without an account (no attempt, nothing pushed) on the landing page?</li>
+</ul>
+</div>
+</main>
+</body>
+</html>

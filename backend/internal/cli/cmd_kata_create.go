@@ -89,7 +89,7 @@ func runKataCreate(c *ctx, args []string) error {
 		if err := c.gitStream(top, "remote", "add", "origin", k.CloneURL); err != nil {
 			return err
 		}
-		if err := c.configureHelper(top, origin); err != nil {
+		if err := c.configureClone(top, origin); err != nil {
 			return err
 		}
 	} else {

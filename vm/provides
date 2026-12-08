@@ -1,0 +1,10 @@
+# What each image provides, for index.json ("provides", vm/pack.sh): the languages and
+# tools a kata may declare in katalog.yaml (`languages`, `tools`), lower case as katas
+# spell them. The page attaches every layer that provides one of a kata's languages or
+# tools; the base (the distro) is always attached. One line per image: name, then the
+# names it provides, comma separated.
+base    bash,shell,git,curl,make
+go      go,golang,gofmt,gopls
+node    javascript,typescript,node,nodejs,npm,npx
+python  python,python3,pip,pytest,venv
+java    java,javac,jdk,maven,mvn,junit

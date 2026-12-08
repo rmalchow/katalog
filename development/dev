@@ -43,7 +43,7 @@ prepare() {
 		fi
 	done
 	mkdir -p "$KATALOG_DEV_CACHE/go" "$KATALOG_DEV_CACHE/go-build" \
-		"$dev/data/traefik" "$dev/data/downloads" "$dev/data/git" "$dev/data/qdrant" "$dev/data/ollama" \
+		"$root/vm/out" "$dev/data/traefik" "$dev/data/downloads" "$dev/data/git" "$dev/data/qdrant" "$dev/data/ollama" \
 		"$dev/data/ui/node_modules" "$dev/data/ui/angular-cache" "$dev/data/ui/angular-cache-admin" \
 		"$dev/data/ui/npm-cache"
 	if [ -d "$root/frontend" ]; then
@@ -99,6 +99,8 @@ usage: development/dev <command>
                         builds are katalog-dev, signed with and trusting only the local dev key
                         in development/data/keys/ (created on first use, never committed)
                         for /install.sh; `up` runs it when no build exists
+  vm-build              build the workbench VM images (unkernel erofs disks) into vm/out/<version>/ (vm/README.md)
+  vm-test [version]     boot the built VM images with unkernel's CLI and check and time the tools
 USAGE
 }
 
@@ -138,6 +140,8 @@ status)
 	echo "api       http://127.0.0.1:$(setting DEV_API_PORT 8280)   (/livez, /readyz)"
 	echo "mcp       http://127.0.0.1:$(setting DEV_MCP_PORT 8281)/mcp"
 	echo "git       http://127.0.0.1:$(setting DEV_GIT_PORT 8282)   (/readyz; clone via https://www.$domain/git/)"
+	echo "relay     http://127.0.0.1:$(setting DEV_RELAY_PORT 8285)   (/readyz; the workbench's Wisp relay at wss://www.$domain/relay/wisp)"
+	echo "vm        http://127.0.0.1:$(setting DEV_VM_PORT 8286)/vm/index.json   (workbench VM images; https://www.$domain/vm/; dev vm-build)"
 	if [ -n "$COMPOSE_PROFILES" ]; then
 		echo "ui        http://127.0.0.1:$(setting DEV_UI_PORT 4400)"
 		echo "admin-ui  http://127.0.0.1:$(setting DEV_ADMIN_UI_PORT 4401)/admin/"
@@ -302,6 +306,12 @@ downloads)
 	echo "built $v (katalog-dev, signed by ${key%%:*})"
 	echo "install    curl -fsSL https://www.$(setting BASE_DOMAIN katalog.acmealias.org)/install.sh | sh"
 	echo "uninstall  curl -fsSL https://www.$(setting BASE_DOMAIN katalog.acmealias.org)/uninstall.sh | sh   (-s -- --dry-run to preview)"
+	;;
+vm-build)
+	exec "$root/vm/build.sh" "$@"
+	;;
+vm-test)
+	exec "$root/vm/test.sh" "$@"
 	;;
 help | -h | --help)
 	usage

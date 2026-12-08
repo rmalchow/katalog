@@ -9,6 +9,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { Events, Session, type LiveEvent, type Me, type Questionnaire } from '@katalog/shared';
 import { routes } from '../../app.routes';
 import { QuestionnairePage, SAVE_DELAY_MS } from './questionnaire';
+import { QuestionnaireState } from './questionnaire-state';
 
 const ID = '9a3f0c00-0000-4000-8000-000000000001';
 const URL = `/api/v1/questionnaires/${ID}`;
@@ -66,7 +67,7 @@ async function settle(): Promise<void> {
 }
 const el = () => harness.routeNativeElement as HTMLElement;
 const text = () => el().textContent ?? '';
-const page = () => harness.routeDebugElement!.componentInstance as QuestionnairePage;
+const page = () => harness.routeDebugElement!.injector.get(QuestionnaireState);
 
 /** Opens `/q/<id><query>` and answers the GET with `q`. */
 async function open(q: Questionnaire | null, query = '', attempt?: object): Promise<void> {

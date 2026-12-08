@@ -14,7 +14,7 @@ Production runs images that CI built from a pushed commit (see [CI](#ci)); build
 trying an image locally.
 
 ```sh
-deployment/build.sh                 # api mcp git web, tagged :<TAG> and :latest
+deployment/build.sh                 # api mcp git relay web, tagged :<TAG> and :latest
 deployment/build.sh api             # a subset
 DRY_RUN=1 deployment/build.sh       # print the tag and the image refs, build nothing
 PUSH=1 deployment/build.sh          # push to $REGISTRY: refused on a dirty working tree
@@ -34,11 +34,12 @@ and prints a warning; such an image keeps its `-dirty-` tag unless `TAG` says ot
 | `katalog-api` | `cmd/api` plus the CLI build of the same commit (four platforms, `SHA256SUMS`, `current`) as `KATALOG_DOWNLOADS_DIR`, so `/install.sh` works with no volume |
 | `katalog-mcp` | `cmd/mcp` |
 | `katalog-git` | `cmd/git` plus `git` and `git-daemon` (`git http-backend`) |
+| `katalog-relay` | `cmd/relay`, the browser workbench's network relay |
 | `katalog-web` | nginx serving the `www` app at `/` and the `admin` app at `/admin/` (its base href `/admin/` comes from `angular.json`) |
 
-All four are targets of `deployment/Dockerfile`, built with the repository root as context
+All five are targets of `deployment/Dockerfile`, built with the repository root as context
 (narrowed by `Dockerfile.dockerignore` to `backend/`, `frontend/` and `deployment/web/`). Its
-`gobuild` stage compiles the Go binaries once (static, `CGO_ENABLED=0`) for the three Go targets;
+`gobuild` stage compiles the Go binaries once (static, `CGO_ENABLED=0`) for the four Go targets;
 `webbuild` builds both Angular apps. So building needs only docker with BuildKit and git, no
 Go or Node toolchain; CI runs it on the `harbor.rand0m.me/public/ci-tools` image.
 
@@ -56,8 +57,8 @@ docker compose pull && docker compose up -d
 
 The api migrates the database on start (`KATALOG_MIGRATE`, default true) and seeds the platform
 personas and agents. Every port is published on `${KATALOG_BIND}` (`127.0.0.1` by default; api 3020, mcp 3021, git 3022,
-web 3023). On vps-euc it is `KATALOG_BIND=10.254.0.1`, the host-only interface `proxy0` that only Traefik's
-bridge (and the host) can reach; Traefik routes to `http://10.254.0.1:3020`–`3023`. Anything on the host uses
+web 3023, relay 3024, vm 3025). On vps-euc it is `KATALOG_BIND=10.254.0.1`, the host-only interface `proxy0` that only Traefik's
+bridge (and the host) can reach; Traefik routes to `http://10.254.0.1:3020`–`3025`. Anything on the host uses
 those addresses too, not `127.0.0.1`. Traefik routes `www.ktlg.dev` by path:
 
 | Path | Service |
@@ -65,6 +66,7 @@ those addresses too, not `127.0.0.1`. Traefik routes `www.ktlg.dev` by path:
 | `/api…`, `/oauth/…`, `/.well-known/oauth-*`, `/k/…`, `/install.sh`, `/uninstall.sh`, `/downloads/…` | api |
 | `/mcp` | mcp |
 | `/git/…` | git |
+| `/relay/…` | relay |
 | everything else, including `/admin/` | web |
 
 `/admin`, `/admin/` and every unknown path below it get the admin app's `index.html`; the prefix
@@ -84,6 +86,44 @@ What production leaves out, on purpose:
 Instance settings (`KATALOG_SELF_SIGNUP=true`, `KATALOG_PASSWORD_AUTH=true`, name, profile
 visibility) are seeds: they apply on the first start only, after that they live in the database and
 change in the admin app. Email confirmation is always required for password accounts.
+
+## Workbench relay
+
+The relay (`cmd/relay`) carries the network of the Linux machine that "Open in browser" runs in the
+learner's tab: one WebSocket per tab at `wss://www.ktlg.dev/relay/wisp`, and inside it the TCP
+connections of the machine. It reaches Katalog only through the api with the learner's session,
+so it gets neither the database password nor `KATALOG_INTERNAL_SECRET`.
+
+Outside Katalog the machine reaches only port 443 of the hosts on an allowlist, and only when they
+resolve to public addresses. Without `KATALOG_RELAY_EGRESS` the list is Claude Code's
+(`api.anthropic.com`, `console.anthropic.com`, `platform.claude.com`, `claude.ai`, `*.claude.ai`,
+`claude.com`), the Go module proxy (`proxy.golang.org`, `sum.golang.org`, `storage.googleapis.com`),
+Alpine's mirror (`dl-cdn.alpinelinux.org`) and the package registries katas install from (`pypi.org`,
+`files.pythonhosted.org`, `repo.maven.apache.org`, `repo1.maven.org`, `registry.npmjs.org`). To change it, set the whole list in `.env`, comma
+separated, `*.` for subdomains:
+
+```sh
+KATALOG_RELAY_EGRESS=api.anthropic.com,*.claude.ai,proxy.golang.org,sum.golang.org,registry.npmjs.org
+```
+
+and recreate the relay (`docker compose up -d relay`). It logs the effective list at start, and
+one line per closed connection (user, host, port, bytes, close reason; never contents or tokens):
+`docker compose logs relay | grep 'stream closed'`.
+
+## Workbench VM images
+
+`katalog-vm` serves the disk images of the in-browser workbench at `https://www.ktlg.dev/vm/`
+(`vm/README.md`): `/vm/index.json` (`no-cache`) names the current build, `/vm/katalog-*-<version>.erofs`
+are its images and those of the build before (`immutable`, Range requests), so tabs that loaded the
+previous index keep working after an update. The image has no state; `deployment/build.sh` builds it
+(target `vm`: `vm/build.sh`, `vm/test.sh`, then nginx with the files, about 450 MB per build) and
+takes the previous build's files from the last `katalog-vm:latest`. Check after an update:
+
+```sh
+curl -sI https://www.ktlg.dev/vm/index.json | grep -i cache-control        # no-cache
+curl -s -o /dev/null -w '%{http_code} %{size_download}\n' -r 0-1023 \
+  "https://www.ktlg.dev/vm/$(curl -s https://www.ktlg.dev/vm/index.json | sed -n 's/.*"file":"\(katalog-base-[^"]*\)".*/\1/p')"   # 206 1024
+```
 
 ## Mail
 
@@ -223,7 +263,7 @@ docker compose exec -T postgres pg_dump -U katalog katalog | gzip > katalog-$(da
 | check | `openspec:validate` | `openspec validate --all --strict` | always |
 | publish | `images` | `deployment/build.sh` (pushes only on main and tags; MRs build with `PUSH=0`) | MRs, `main`, tags `vX.Y.Z`; after every check passed |
 
-Tags pushed for each of `katalog-api`, `-mcp`, `-git`, `-web`:
+Tags pushed for each of `katalog-api`, `-mcp`, `-git`, `-relay`, `-web`, `-vm`:
 
 | Ref | Tags |
 |---|---|
@@ -233,6 +273,12 @@ Tags pushed for each of `katalog-api`, `-mcp`, `-git`, `-web`:
 
 `<short sha>` is GitLab's `CI_COMMIT_SHORT_SHA` (8 characters, e.g. `08aa192c`), the same as the
 commit column on the pipeline page. The CLI inside the api image is stamped with it too.
+
+The `vm` target warms the Go layer's build cache by running aarch64 programs, which needs QEMU binfmt
+on the runner's Docker host. The job sets `VM_BINFMT=1`: `deployment/build.sh` registers it with a
+privileged `tonistiigi/binfmt --install arm64` when it is missing (until the host reboots). Merge
+requests set `ALLOW_COLD=1` instead, which builds a cold go layer rather than fail; nothing is pushed
+there. On `main` and tags a missing QEMU fails the job rather than publish a cold layer.
 
 Requirements on the GitLab side: runners tagged `shared` with the host's Docker socket mounted,
 and the file variable `CONFIG_JSON` (a Harbor robot account's `config.json` with push rights on

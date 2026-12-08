@@ -1,6 +1,6 @@
 name: katalog
 
-# The local stack: PostgreSQL, Mailpit, the api, mcp and git binaries built from
+# The local stack: PostgreSQL, Mailpit, the api, mcp, git and relay binaries built from
 # source and hot-reloaded by air, the Angular dev servers (www, and admin at /admin), and
 # Traefik in front at https://www.${BASE_DOMAIN} (the former admin host redirects to /admin).
 # Plus Qdrant (vector database) and Ollama (embedding model server) for
@@ -314,6 +314,73 @@ services:
       api:
         condition: service_started
 
+  # The browser workbench's network relay (cmd/relay): Wisp tunnels at /relay/wisp for the
+  # Linux machine in the tab, and the auth bridge for katalog.internal inside it. It talks to
+  # the api with the learner's session only: no database URL, no internal secret. Its egress
+  # allowlist is the built-in default unless KATALOG_RELAY_EGRESS is set in development/.env.
+  relay:
+    <<: *go-service
+    command: air -c ../development/air/relay.toml
+    environment:
+      <<: *go-env
+      KATALOG_LISTEN_ADDR: ":8083"
+      KATALOG_PUBLIC_URL: https://www.${BASE_DOMAIN}
+      # The page may also be on the browser-automation host (see the api).
+      KATALOG_EXTRA_ORIGINS: https://www.katalog.localhost
+      KATALOG_API_INTERNAL_URL: http://api:8080
+      KATALOG_GIT_INTERNAL_URL: http://git:8082
+      KATALOG_MCP_INTERNAL_URL: http://mcp:8081
+      KATALOG_RELAY_EGRESS: ${KATALOG_RELAY_EGRESS:-}
+    ports:
+      - "127.0.0.1:${DEV_RELAY_PORT:-8285}:8083"
+    labels:
+      - "traefik.enable=true"
+      # On the www hosts, so the browser sends the session cookie with the WebSocket upgrade.
+      - "traefik.http.routers.katalog-relay.rule=(Host(`www.${BASE_DOMAIN}`) || Host(`www.katalog.localhost`)) && PathPrefix(`/relay/`)"
+      - "traefik.http.routers.katalog-relay.tls=true"
+      - "traefik.http.routers.katalog-relay.service=katalog-relay"
+      - "traefik.http.services.katalog-relay.loadbalancer.server.port=8083"
+    healthcheck:
+      <<: *go-healthcheck
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8083/readyz"]
+    depends_on:
+      api:
+        condition: service_started
+
+  # The workbench VM images (vm/README.md) at https://www.${BASE_DOMAIN}/vm/: the current
+  # build's index.json (no-cache) and the images of the current and the previous build
+  # (immutable, Range). Serves whatever `development/dev vm-build` last wrote to vm/out/
+  # (re-linked every 5 s, no restart); until a first build it answers 404.
+  vm:
+    image: nginxinc/nginx-unprivileged:1.29-alpine
+    restart: unless-stopped
+    user: "${DEV_UID:?run through development/dev}:${DEV_GID:?run through development/dev}"
+    environment:
+      WATCH: "1"
+    entrypoint: ["/serve/serve.sh"]
+    volumes:
+      - ../vm/out:/vm-out:ro
+      - ../vm/serve/serve.sh:/serve/serve.sh:ro
+      - ../vm/serve/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    tmpfs:
+      - /srv/vm:mode=1777
+    ports:
+      - "127.0.0.1:${DEV_VM_PORT:-8286}:8080"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.katalog-vm.rule=(Host(`www.${BASE_DOMAIN}`) || Host(`www.katalog.localhost`)) && PathPrefix(`/vm/`)"
+      - "traefik.http.routers.katalog-vm.tls=true"
+      - "traefik.http.routers.katalog-vm.service=katalog-vm"
+      - "traefik.http.services.katalog-vm.loadbalancer.server.port=8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # Traefik routes to a container only once it is healthy.
+      start_period: 10s
+      start_interval: 1s
+
   # The public Angular app (project `www` of the frontend/ workspace) with hot
   # reload. Under the `ui` profile until frontend/ exists; `development/dev up`
   # adds the profile once it does.
@@ -350,6 +417,11 @@ services:
       # Lowest priority, so /api and /mcp win.
       - "traefik.http.routers.katalog-ui.priority=1"
       - "traefik.http.routers.katalog-ui.service=katalog-ui"
+      # workbench-machine design.md Decision 1: every document of the public app cross-origin isolated
+      # (several CPUs for the in-browser machine need SharedArrayBuffer).
+      - "traefik.http.routers.katalog-ui.middlewares=katalog-isolated"
+      - "traefik.http.middlewares.katalog-isolated.headers.customresponseheaders.Cross-Origin-Opener-Policy=same-origin"
+      - "traefik.http.middlewares.katalog-isolated.headers.customresponseheaders.Cross-Origin-Embedder-Policy=credentialless"
       - "traefik.http.services.katalog-ui.loadbalancer.server.port=4400"
 
   # The admin Angular app (project `admin` of the same workspace) at

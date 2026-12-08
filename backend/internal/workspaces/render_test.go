@@ -92,7 +92,7 @@ func TestRenderDefaults(t *testing.T) {
 			if err := json.Unmarshal([]byte(m[".mcp.json"]), &mcp); err != nil {
 				t.Fatalf(".mcp.json: %v", err)
 			}
-			if k := mcp.MCPServers["katalog"]; k.Type != "http" || k.URL != "https://www.katalog.acmealias.org/mcp" {
+			if k := mcp.MCPServers["katalog"]; k.Type != "http" || k.URL != "${KATALOG_MCP_URL:-https://www.katalog.acmealias.org/mcp}" {
 				t.Errorf(".mcp.json katalog = %+v", k)
 			}
 			if !json.Valid([]byte(m[".claude/settings.json"])) {

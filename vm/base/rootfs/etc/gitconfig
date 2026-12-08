@@ -1,0 +1,19 @@
+# Katalog: the system git config of the workbench machine.
+[safe]
+	# The kata checkout is a host mount (the page's files), not owned by the user.
+	directory = /work
+	directory = /work/*
+[init]
+	defaultBranch = main
+# git's background housekeeping in the foreground: a detached gc/maintenance (a
+# daemonized child outliving the git command) corrupts repositories under unkernel
+# (vm/README.md, Known issues). Foreground gc costs a pause now and then, nothing else.
+[gc]
+	autoDetach = false
+[maintenance]
+	autoDetach = false
+# Build output and dependency folders of the workbench's toolchains are never
+# committed, even in a kata without a .gitignore (UAT round 2, finding 5). A
+# repository's own .gitignore and `git add -f` still win.
+[core]
+	excludesFile = /etc/katalog/gitignore

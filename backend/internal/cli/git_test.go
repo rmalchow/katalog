@@ -103,7 +103,7 @@ func TestCloneRepoWritesHelper(t *testing.T) {
 		}
 	}
 	check()
-	if err := c.configureHelper(dst, origin); err != nil { // idempotent
+	if err := c.configureClone(dst, origin); err != nil { // idempotent
 		t.Fatal(err)
 	}
 	check()

@@ -2,7 +2,7 @@
   "mcpServers": {
     "katalog": {
       "type": "http",
-      "url": {{json .MCPURL}}
+      "url": {{json (printf "${KATALOG_MCP_URL:-%s}" .MCPURL)}}
     }
   }
 }

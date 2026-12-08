@@ -1,0 +1,8 @@
+#!/bin/sh
+# Katalog: Claude Code as the image ships it (/usr/local/lib/claude/claude,
+# pinned in vm/pins.sh). The image is read-only and its version is the
+# platform's choice, so the self-updater is off. NO_FLICKER: fewer full
+# redraws, which are slow on an emulated CPU (unkernel's own shim sets it too).
+export DISABLE_AUTOUPDATER="${DISABLE_AUTOUPDATER-1}"
+export CLAUDE_CODE_NO_FLICKER="${CLAUDE_CODE_NO_FLICKER-1}"
+exec /usr/local/lib/claude/claude "$@"

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Katalog java layer: Maven with JVM options for unkernel's emulated CPU, where C2's
+# compilations cost more than they save: C1 only, one compiler thread, serial GC, no
+# perf-data file. Measured under vm/test.sh: mvn -B -q test of a JUnit 5 project 107 s
+# with the JVM's defaults, 50 s with these. The tests' JVM (surefire's fork) gets the
+# same through the argLine property in Maven's global settings. A MAVEN_OPTS set by the
+# learner replaces these. (Tried and dropped: an AppCDS archive of Maven's classes:
+# Maven loads them through its own class loaders, which CDS does not archive; -Xint:
+# twice as slow; no bytecode verification: within noise.)
+if [ -z "${MAVEN_OPTS+x}" ]; then
+	MAVEN_OPTS="-XX:TieredStopAtLevel=1 -XX:CICompilerCount=1 -XX:+UseSerialGC -XX:-UsePerfData"
+	export MAVEN_OPTS
+fi
+exec "$(dirname "$(readlink -f "$0")")/../maven/bin/mvn" "$@"

@@ -26,6 +26,9 @@ func (c *ctx) session(requireLogin bool) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
+	if c.isBridged() {
+		return c.bridgedSession(dir)
+	}
 	creds, err := loadCredentials(dir, c.warn)
 	if err != nil {
 		return nil, err
@@ -43,6 +46,24 @@ func (c *ctx) session(requireLogin bool) (*session, error) {
 		return s, nil
 	}
 	s.api = newAPIClient(inst, s.token)
+	return s, nil
+}
+
+// bridgedSession is the session of bridged mode (workbench-bridged-cli design.md Decision 2): the
+// instance resolved as always but without the credentials file, an api client on the bridge
+// without a token, and a synthetic entry of kind "bridged" whose handle is the bridge's user.
+func (c *ctx) bridgedSession(dir string) (*session, error) {
+	inst, err := c.instance("")
+	if err != nil {
+		return nil, err
+	}
+	c.bridgeOrigin = originOf(inst)
+	s := &session{c: c, dir: dir, instance: inst, api: newAPIClient(c.bridge, nil), entry: &entry{Kind: "bridged"}}
+	var me struct{ Handle string }
+	if err := s.do(c.Ctx, http.MethodGet, "/api/v1/me", nil, nil, &me); err != nil {
+		return nil, err
+	}
+	s.entry.Handle = me.Handle
 	return s, nil
 }
 
@@ -71,6 +92,9 @@ func refresherFor(instance string) func(ctx context.Context, refreshToken string
 // expiry or force is set (a no-op for a PAT). Call it before starting git (design.md Decision 9)
 // so the credential helper child finds a fresh token.
 func (s *session) fresh(ctx context.Context, force bool) (*entry, error) {
+	if s.entry != nil && s.entry.Kind == "bridged" {
+		return s.entry, nil // the bridge holds the token
+	}
 	e, err := freshToken(ctx, s.dir, s.instance, s.c.Now, s.refresh, force)
 	if err != nil {
 		return nil, err
@@ -102,6 +126,9 @@ func (s *session) doStatus(ctx context.Context, method, path string, query url.V
 	var e *Error
 	if s.entry == nil || !errors.As(err, &e) || e.Status != http.StatusUnauthorized {
 		return status, err
+	}
+	if s.entry.Kind == "bridged" {
+		return 0, loginErr("session_expired", "your Katalog session in the browser ended; sign in again in the workbench")
 	}
 	if s.entry.Kind == "pat" {
 		if ferr := s.forget(s.entry.AccessToken); ferr != nil {

@@ -361,7 +361,8 @@ func (c *ctx) originRepo(instance, dir string) (top, owner, name string, err err
 		return "", "", "", nil
 	}
 	top = strings.TrimSpace(out)
-	if out, err = c.quietGit(top, "remote", "get-url", "origin"); err != nil {
+	// The configured URL, not get-url's: a bridged clone's insteadOf would rewrite it to the bridge.
+	if out, err = c.quietGit(top, "config", "--get", "remote.origin.url"); err != nil {
 		return top, "", "", nil
 	}
 	owner, name, _ = parseOrigin(instance, strings.TrimSpace(out))
@@ -626,7 +627,7 @@ func runResume(c *ctx, args []string) error {
 		if _, err := s.fresh(c.Ctx, false); err != nil {
 			return err
 		}
-		if err := c.configureHelper(target, originOf(s.instance)); err != nil {
+		if err := c.configureClone(target, originOf(s.instance)); err != nil {
 			return err
 		}
 		if err := c.ensureExclude(target); err != nil {

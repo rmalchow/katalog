@@ -23,6 +23,7 @@ append any setting new in `.env.example` to your `.env`.
 | `api` | 8280 | `backend/cmd/api`, hot-reloaded by air |
 | `mcp` | 8281 | `backend/cmd/mcp`, hot-reloaded by air; serves MCP at `/mcp`, reaches data only through the api, gets no DB credentials |
 | `git` | 8282 | `backend/cmd/git`, hot-reloaded by air; smart-HTTP git server, repositories in `development/data/git/`; reaches data only through the api |
+| `relay` | 8285 | `backend/cmd/relay`, hot-reloaded by air; the browser workbench's network relay at `/relay/` (Wisp tunnels, egress allowlist, auth bridge for `katalog.internal`); reaches Katalog only through the api with the learner's session, gets no DB credentials and no internal secret |
 | `ui` | 4400 | `ng serve www` (public app) of `frontend/`; joins automatically once `frontend/package.json` exists |
 | `admin-ui` | 4401 | `ng serve admin` (admin app) of the same workspace; shares `node_modules`, waits for `ui`'s install |
 | `qdrant` | 8283 | vector database for semantic search, data in `development/data/qdrant/`; dashboard at `/dashboard` |
@@ -293,6 +294,46 @@ Routing on `www.$BASE_DOMAIN`:
 | `/api/*` | `katalog-api` | api |
 | `/k/*` | `katalog-shortlinks` | api |
 
+## Workbench relay
+
+`relay` carries the network of the Linux machine the browser workbench boots in the tab
+(openspec change `workbench-relay`). The page opens one WebSocket per tab:
+
+```
+wss://www.$BASE_DOMAIN/relay/wisp?tunnel=<fresh UUID>     (or www.katalog.localhost)
+```
+
+- **Admission**: `Origin` must be `https://www.$BASE_DOMAIN` or `https://www.katalog.localhost`
+  (else 403), the tunnel id a fresh UUID (400), the request must carry a session cookie for which
+  the api issues a workbench token (401; 503 when the api is down), at most 2 tunnels per user (429).
+- **Protocol**: Wisp v1, TCP only. The relay sends `CONTINUE(128)` on stream 0 right after the
+  upgrade; a `CONNECT` names a host and port.
+- **Egress**: port 443 of allowlisted hosts with public addresses only (default list in
+  `backend/internal/relay/policy.go`; override with `KATALOG_RELAY_EGRESS=a.example,*.b.example`
+  in `development/.env`, then `development/dev up`). Everything else is closed with reason `0x48`.
+- **Bridge**: `katalog.internal:80` is answered by the relay itself: `/api/…`, `/git/…` and `/mcp`
+  are forwarded to api, git and mcp with the learner's workbench token (OAuth client
+  `katalog-workbench`, listed as "Browser workbench" under connected applications); other paths 404.
+- `GET /relay/v1/ping` answers 204 (health); `POST /relay/v1/tunnels/<id>/session` re-attaches a
+  tunnel to a new session of the same user after sign-in (204, 409 for another user).
+
+Watch it:
+
+```sh
+development/dev logs relay          # "tunnel opened/closed", one "stream closed" line per connection
+                                    # (host, port, bytes, close reason), one "bridge request" line per
+                                    # katalog.internal request; never contents, cookies or tokens
+curl -s -o /dev/null -w '%{http_code}\n' https://www.katalog.localhost/relay/v1/ping -k   # 204
+```
+
+The scenario test against the running stack (a real e2e user, a real tunnel through Traefik:
+`GET /api/v1/me`, an allowed and a refused host, a clone and a push through the bridge):
+
+```sh
+KATALOG_RELAY_E2E_SESSION=<session cookie of a *.localhost e2e user> \
+  go test -tags relaye2e -run E2E -v ./internal/relay/      # from backend/, on the host
+```
+
 ## The katalog CLI
 
 `development/dev cli <args>` builds the CLI (a static binary, no cgo) into
@@ -344,6 +385,16 @@ Next to it, `config.json` remembers per instance the *base folder* under which t
 `<base>/<host>/<owner>/{workspaces,attempts,katas}/<name>`, the host folder without `www.`, so the
 dev stack's clones land in `~/Katalog/katalog.acmealias.org/` and never mix with production's
 `~/Katalog/ktlg.dev/`. For a throwaway run set `KATALOG_BASE_DIR` (or `HOME`) to a temp dir too.
+
+Bridged mode (the CLI inside the workbench machine, `KATALOG_BRIDGE`) has a scenario test against
+the running stack: a local proxy adds a real workbench token as the relay's bridge does, and the
+CLI, without a credentials file, sets up a workspace, starts an attempt and pushes. Not part of
+`dev test`; the user must be a `*.localhost` e2e user, never a real account:
+
+```sh
+KATALOG_BRIDGED_E2E_SESSION=<katalog_session of a *.localhost e2e user> \
+  go test -tags bridgede2e -run BridgedE2E -v ./internal/cli/      # from backend/, on the host
+```
 
 ## CLI downloads and the installer
 
@@ -660,6 +711,35 @@ Self-hosting notes:
 - Keep idle timeouts above 30 s (the heartbeat is 25 s).
 - Do not compress `text/event-stream`.
 - Each api process holds one extra database connection for `LISTEN`.
+
+## Workbench VM images
+
+The browser workbench boots disk images built from `vm/` (details: `vm/README.md`).
+
+```sh
+development/dev vm-build      # vm/out/<UTC date>-<git sha>/ and vm/out/latest (about 3 min from scratch)
+development/dev vm-test       # pins, index and guest contract: boots them twice with unkernel's CLI
+```
+
+- Rebuild after changing `vm/` (pins, Dockerfile, guest scripts), the CLI (`backend/`, the image
+  carries `katalog` of the same source) or `examples/katas/go-worker-pool` (it warms the go cache).
+- The go layer's cache is warmed by running aarch64 binaries under QEMU: the host needs QEMU user
+  emulation registered with binfmt_misc (Fedora: `qemu-user-static`; elsewhere once
+  `docker run --privileged --rm tonistiigi/binfmt --install arm64`). Without it,
+  `WARM=0 development/dev vm-build` builds a cold go layer (the first `go vet` in the browser then
+  compiles the standard library: minutes).
+- `vm-test` needs no QEMU (unkernel is wasm) and no network in the guest; it pulls `node:26-alpine`
+  and the pinned `unkernel` from npm.
+- The stack serves the images at `https://www.$BASE_DOMAIN/vm/` (service `vm`, nginx, also on
+  `127.0.0.1:${DEV_VM_PORT:-8286}`): `/vm/index.json` of the last build (`no-cache`) and the images
+  of the last and the previous build (`immutable`, Range). A new `vm-build` is picked up within 5 s,
+  no restart. Check:
+
+  ```sh
+  curl -sk https://www.katalog.localhost/vm/index.json
+  curl -sk -o /dev/null -w '%{http_code} %{size_download}\n' -r 0-1023 \
+    https://www.katalog.localhost/vm/katalog-base-<version>.erofs        # 206 1024
+  ```
 
 ## Images
 

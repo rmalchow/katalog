@@ -76,6 +76,7 @@ type fakeAPI struct {
 	// set; gitReqs are the paths of /git/ requests, as received.
 	kataPrivate bool
 	gitReqs     []string
+	public      string // the instance URL in clone URLs when it differs from the server's (bridged tests)
 
 	// Kata quizzes (questionnaires-in-git): GET …/versions/{version} answers quizzes[version] (none:
 	// []); POST /api/v1/questionnaires stores what qCreate makes of the body (default: open), GET
@@ -326,6 +327,14 @@ func (f *fakeAPI) run(dir string, args ...string) (string, error) {
 	return string(out), nil
 }
 
+// pub is the instance's public URL: f.public, else the server's own.
+func (f *fakeAPI) pub() string {
+	if f.public != "" {
+		return f.public
+	}
+	return f.URL
+}
+
 func (f *fakeAPI) repo(owner, name string) string { return filepath.Join(f.root, owner, name+".git") }
 
 func fakeErr(w http.ResponseWriter, status int, code, msg string) {
@@ -397,7 +406,7 @@ func (f *fakeAPI) createKata(w http.ResponseWriter, r *http.Request) {
 		fakeErr(w, 500, "internal", err.Error())
 		return
 	}
-	writeJSON(w, 201, map[string]any{"owner": b.Owner, "name": b.Name, "draft": true, "cloneUrl": f.URL + "/git/" + b.Owner + "/" + b.Name + ".git"})
+	writeJSON(w, 201, map[string]any{"owner": b.Owner, "name": b.Name, "draft": true, "cloneUrl": f.pub() + "/git/" + b.Owner + "/" + b.Name + ".git"})
 }
 
 // renameKata moves the bare repository like PATCH {"name"}: 404 unknown, 409 repository_exists.
@@ -423,7 +432,7 @@ func (f *fakeAPI) renameKata(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"owner": owner, "name": b.Name, "draft": true, "visibility": "private",
-		"cloneUrl": f.URL + "/git/" + owner + "/" + b.Name + ".git", "shortId": "k7Qx2m", "shortUrl": f.URL + "/k/k7Qx2m"})
+		"cloneUrl": f.pub() + "/git/" + owner + "/" + b.Name + ".git", "shortId": "k7Qx2m", "shortUrl": f.URL + "/k/k7Qx2m"})
 }
 
 // deleteKata removes a draft's bare repository: 204, 404 unknown, 409 kata_published.
@@ -489,7 +498,7 @@ func (f *fakeAPI) view(a *fakeAttempt, detail bool) map[string]any {
 	}
 	v := map[string]any{"id": a.id, "learner": "bob", "name": a.name, "branch": "main", "version": a.version,
 		"kata":     map[string]any{"owner": a.kataOwner, "name": a.kata, "title": "Worker pool with channels", "available": !f.kataPrivate},
-		"cloneUrl": f.URL + "/git/bob/" + a.name + ".git", "status": a.status, "progress": map[string]int{"met": 0, "total": 2},
+		"cloneUrl": f.pub() + "/git/bob/" + a.name + ".git", "status": a.status, "progress": map[string]int{"met": 0, "total": 2},
 		"startedAt": time.Now().UTC(), "lastActivityAt": time.Now().UTC(), "passedAt": nil, "submissionCount": len(a.subs), "passedTrust": nil, "abandonedAt": nil}
 	if a.abandoned {
 		v["abandonedAt"] = time.Now().UTC()
@@ -625,7 +634,7 @@ func (f *fakeAPI) addWorkspaceFor(name, agent, agentTitle string) {
 	}
 	f.state(func() {
 		f.workspaces = append(f.workspaces, map[string]any{"id": fmt.Sprintf("0193d7a2-0000-7000-8000-%012d", len(f.workspaces)+1), "owner": "bob", "name": name,
-			"cloneUrl": f.URL + "/git/bob/" + name + ".git", "generatedCommit": "0123456789abcdef0123456789abcdef01234567",
+			"cloneUrl": f.pub() + "/git/bob/" + name + ".git", "generatedCommit": "0123456789abcdef0123456789abcdef01234567",
 			"generatedAt": "2026-12-03T10:14:05Z", "outdated": true,
 			"persona": map[string]string{"owner": "katalog", "name": "mentor", "title": "Mentor"},
 			"agent":   map[string]string{"owner": "katalog", "name": agent, "title": agentTitle}})
@@ -669,7 +678,7 @@ func (f *fakeAPI) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	agent := strings.TrimPrefix(body["agent"], "katalog/")
 	ws := map[string]any{"id": "0193d7a2-0000-7000-8000-0000000000c1", "owner": "bob", "name": body["name"], "objective": body["objective"],
-		"cloneUrl": f.URL + "/git/bob/" + body["name"] + ".git", "outdated": false, "generatedCommit": "0123456789abcdef0123456789abcdef01234567",
+		"cloneUrl": f.pub() + "/git/bob/" + body["name"] + ".git", "outdated": false, "generatedCommit": "0123456789abcdef0123456789abcdef01234567",
 		"persona": map[string]string{"owner": "katalog", "name": body["persona"], "title": "Persona"},
 		"agent":   map[string]string{"owner": "katalog", "name": agent, "title": "Agent"}}
 	if h, ok := harnessFor(agent); ok {

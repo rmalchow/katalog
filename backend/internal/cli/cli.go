@@ -54,28 +54,54 @@ func OS() Env {
 }
 
 func openBrowser(url string) error {
-	var openers [][]string
+	openers := browserOpeners(os.Getenv("BROWSER"), url)
 	switch {
+	case len(openers) > 0:
+		// $BROWSER first (the browser workbench's machine sets BROWSER=xdg-open, bridged to the page, and has no DISPLAY).
 	case runtime.GOOS == "darwin":
-		openers = [][]string{{"open"}}
+		openers = [][]string{{"open", url}}
 	case runtime.GOOS == "windows":
-		openers = [][]string{{"rundll32", "url.dll,FileProtocolHandler"}}
+		openers = [][]string{{"rundll32", "url.dll,FileProtocolHandler", url}}
 	case os.Getenv("WSL_DISTRO_NAME") != "": // the Windows browser; explorer.exe exits 1 even on success
-		openers = [][]string{{"wslview"}, {"explorer.exe"}, {"xdg-open"}}
+		openers = [][]string{{"wslview", url}, {"explorer.exe", url}, {"xdg-open", url}}
 	case os.Getenv("SSH_CONNECTION") != "" || os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "":
 		return errors.New("no local graphical session") // xdg-open would start and then fail silently
 	default:
-		openers = [][]string{{"xdg-open"}}
+		openers = [][]string{{"xdg-open", url}}
 	}
 	var err error
 	for _, o := range openers {
-		cmd := exec.Command(o[0], append(o[1:], url)...)
+		cmd := exec.Command(o[0], o[1:]...)
 		if err = cmd.Start(); err == nil {
 			go cmd.Wait() // reap the opener; its result does not matter
 			return nil
 		}
 	}
 	return err
+}
+
+// browserOpeners reads $BROWSER the way Python's webbrowser and git web--browse do: a colon-separated list of
+// commands, each tried in turn; "%s" in one is replaced by the URL, else the URL is its last argument.
+func browserOpeners(env, url string) [][]string {
+	var out [][]string
+	for _, c := range strings.Split(env, ":") {
+		f := strings.Fields(c)
+		if len(f) == 0 {
+			continue
+		}
+		replaced := false
+		for i, a := range f {
+			if strings.Contains(a, "%s") {
+				f[i] = strings.ReplaceAll(a, "%s", url)
+				replaced = true
+			}
+		}
+		if !replaced {
+			f = append(f, url)
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 // command is one entry of the command table. usage is "<args>\t<one-line summary>", e.g.
@@ -105,6 +131,9 @@ type ctx struct {
 	gitChecked bool // gitPreflight ran; gitErr is its result
 	gitErr     error
 
+	bridge       string // KATALOG_BRIDGE, validated; "" outside bridged mode (bridged.go)
+	bridgeOrigin string // the instance's origin once a bridged session resolved it, for git's rewrite
+
 	in *bufio.Reader // Stdin for questions, created on the first one
 }
 
@@ -116,7 +145,7 @@ type ctx struct {
 // invalid_manifest, exists, wrong_account, dir_exists, device_unsupported, not_in_workspace,
 // not_in_kata, not_confirmed, no_submission, no_platform_review, no_cli_build, release_unsigned,
 // signature_invalid, manifest_invalid, downgrade_refused, download_mismatch, not_writable,
-// update_unsupported, no_answer, no_persona, harness_missing, harness_failed, invalid_file (1).
+// update_unsupported, no_answer, no_persona, harness_missing, harness_failed, invalid_file, bridged (1).
 type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -164,7 +193,7 @@ type instanceInfo struct {
 
 // fetchInstanceInfo reads GET /api/v1/instance anonymously, giving up after 3 s.
 func fetchInstanceInfo(c *ctx, inst string) (*instanceInfo, error) {
-	a := newAPIClient(inst, nil)
+	a := newAPIClient(c.apiBase(inst), nil)
 	a.http.Timeout = 3 * time.Second
 	var info instanceInfo
 	if err := a.do(c.Ctx, "GET", "/api/v1/instance", nil, nil, &info); err != nil {
@@ -222,9 +251,11 @@ func runVersion(c *ctx, args []string) error {
 	if err != nil {
 		return err
 	}
-	creds, err := loadCredentials(dir, c.warn)
-	if err != nil {
-		return err
+	creds := &credentials{}
+	if !c.isBridged() {
+		if creds, err = loadCredentials(dir, c.warn); err != nil {
+			return err
+		}
 	}
 	if inst, err = c.instance(creds.Current); err != nil {
 		var e *Error
@@ -326,6 +357,11 @@ func (c *ctx) dispatch(args []string) error {
 		c.name = ""
 		return usageErr("unknown command %q", name)
 	}
+	bridge, err := bridgeEnv(c.Getenv)
+	if err != nil {
+		return err
+	}
+	c.bridge = bridge
 	return cmd.run(c, rest)
 }
 
@@ -420,7 +456,7 @@ func (c *ctx) printUsage(w io.Writer, prefix string) {
 // cannot be resolved; for help texts only, so it never fails and never warns.
 func (c *ctx) knownInstance() string {
 	current := ""
-	if dir, err := configDir(c.Getenv); err == nil {
+	if dir, err := configDir(c.Getenv); err == nil && !c.isBridged() {
 		if creds, err := loadCredentials(dir, nil); err == nil {
 			current = creds.Current
 		}

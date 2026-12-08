@@ -45,6 +45,7 @@ import { PageTitle } from '../../title-strategy';
 import { attemptCrumbs } from '../crumbs';
 import { QUESTIONNAIRE_STATUS } from '../questionnaire/status';
 import { AttemptQuizzes } from './attempt-quizzes';
+import { OpenInBrowser } from '../../workbench/open-in-browser';
 import { AttemptSummary } from './attempt-summary';
 import { markPassedSeen, onDay, passedSeen } from './passed-moment';
 import { PlatformReview } from './platform-review';
@@ -74,6 +75,7 @@ const REVIEW_POLL_MS = 15 * 1000;
 @Component({
   selector: 'kt-attempt-page',
   imports: [
+    OpenInBrowser,
     RouterLink, Action, AttemptQuizzes, AttemptSummary, Badge, Confirm, CopyCommand, DangerOp, DangerZone, Field, ErrorAlert, Icon, Identifier, List, NotFound, Notice, Page, Passed, Row, Section,
     Status, Time, ReviewForm, PlatformReview, ReviewWaiting,
   ],

@@ -99,6 +99,13 @@ main {
 :host(.layout-public), :host(.layout-aside-public) { --page-column: var(--public-max-width); }
 :host(.layout-aside) main, :host(.layout-aside-public) main { max-width: none; } /* kt-page keeps the column centred where every page has it; its [aside] uses the margin. */
 :host(.layout-public) main { max-width: calc(var(--public-max-width) + 2 * var(--space-6)); }
+// The workbench is exactly the viewport. Every height on the way down is definite (the shell's, a minmax(0, 1fr) row,
+// .body, main), so the workbench page's height: 100% resolves; with `min-height: 100dvh` and a 1fr row, a long
+// side-bar list (the kata picker) made the page grow past the viewport and pushed the status bar and terminals
+// below the fold (UAT round 2, finding 1).
+:host(.layout-workbench) { height: 100dvh; min-height: 0; grid-template-rows: var(--topbar-height) minmax(0, 1fr); }
+:host(.layout-workbench) .body { min-height: 0; overflow: hidden; }
+:host(.layout-workbench) main { max-width: none; min-height: 0; padding: 0; overflow: hidden; }
 :host(.layout-auth) main { max-width: calc(24rem + 2 * var(--space-6)); padding-top: var(--space-6); }
 footer {
   display: flex;
@@ -128,6 +135,7 @@ footer a { color: inherit; }
   }
   :host(.open) nav { visibility: visible; transform: none; }
   main { padding: var(--space-4) var(--space-4) 6rem; }
+  :host(.layout-workbench) main { padding: 0; }
   footer { padding: var(--space-3) var(--space-4); }
 }
 

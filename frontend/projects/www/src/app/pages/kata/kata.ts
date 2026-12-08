@@ -29,6 +29,7 @@ import {
   leadTech,
   techAccent,
 } from '@katalog/shared';
+import { OpenInBrowser } from '../../workbench/open-in-browser';
 import { renderMarkdown } from '@katalog/shared/markdown';
 import { maySeeKataChecks, mayWriteKata } from './kata-writer';
 import { KataSidebar } from './sidebar';
@@ -101,7 +102,7 @@ const TAB_NAMES: Record<KataTab['key'], string> = { overview: 'Overview', files:
  */
 @Component({
   selector: 'kt-kata-page',
-  imports: [KataSidebar, RouterLink, RouterOutlet, Action, Badge, ErrorAlert, NotFound, Notice, Page, State, Subnav, TechTile],
+  imports: [KataSidebar, RouterLink, RouterOutlet, Action, Badge, ErrorAlert, NotFound, Notice, OpenInBrowser, Page, State, Subnav, TechTile],
   templateUrl: './kata.html',
   styles: `
     p { margin: 0; }

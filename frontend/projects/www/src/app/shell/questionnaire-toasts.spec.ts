@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { Events, Toasts, type LiveEvent } from '@katalog/shared';
+import { MachinePresence } from './machine-presence';
 import { QuestionnaireToasts } from './questionnaire-toasts';
 
 type Sub = { types: readonly string[]; match: (e: LiveEvent) => boolean; refetch: () => unknown };
@@ -65,9 +66,43 @@ describe('QuestionnaireToasts', () => {
     expect(info).not.toHaveBeenCalled();
   });
 
+  it('after a reconnect (a refetch without events) the open questionnaires created meanwhile are announced once', async () => {
+    const { emit, info, http } = setup();
+    const later = new Date(Date.now() + 60_000).toISOString();
+    const reconnect = async () => {
+      const done = emit([], {});
+      http.expectOne((r) => r.url === '/api/v1/questionnaires').flush({ items: [{ ...q('q9', 1, null), createdAt: later }, { ...q('q0', 1, null), createdAt: '2000-01-01T00:00:00Z' }] });
+      await new Promise((r) => setTimeout(r, 0));
+      http.match('/api/v1/questionnaires/q9').forEach((r) => r.flush(q('q9', 1, null)));
+      await done;
+    };
+    await reconnect();
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(info.mock.calls[0]![0]).toBe('You have 1 question');
+    await reconnect();
+    expect(info).toHaveBeenCalledTimes(1);
+  });
+
   it('nothing when the questionnaire cannot be fetched', async () => {
     const { emit, info } = setup();
     await emit([{ type: 'questionnaire.created', questionnaire: 'q1' }], { q1: null });
     expect(info).not.toHaveBeenCalled();
+  });
+
+  describe('in a tab running a workbench machine (workbench-katas-and-questions Decision 4)', () => {
+    it('Answer opens the questionnaire as a workbench tab', async () => {
+      const { emit, info } = setup('/katas');
+      TestBed.inject(MachinePresence).workspace.set('go-practice');
+      await emit([{ type: 'questionnaire.created', questionnaire: 'q1' }], { q1: q('q1', 4) });
+      const link = info.mock.calls[0][1]!.action!.link;
+      expect(TestBed.inject(Router).serializeUrl(link as never)).toBe('/workbench/go-practice?q=q1');
+    });
+
+    it('no toast while the workbench shows: the questionnaire arrives as its tab', async () => {
+      const { emit, info } = setup('/workbench/go-practice?attempt=go-worker-pool-1');
+      TestBed.inject(MachinePresence).workspace.set('go-practice');
+      await emit([{ type: 'questionnaire.created', questionnaire: 'q1' }], { q1: q('q1', 4) });
+      expect(info).not.toHaveBeenCalled();
+    });
   });
 });

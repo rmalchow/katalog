@@ -61,6 +61,9 @@ func runUpdate(c *ctx, args []string) error {
 	if len(pos) > 0 {
 		return usageErr("update takes no arguments")
 	}
+	if err := c.refuseBridged("update: the workbench image ships the CLI"); err != nil {
+		return err
+	}
 	running := buildVersion()
 
 	// 1. Platform.
