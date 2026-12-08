@@ -9,9 +9,15 @@
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test } from '../lib/fixtures';
-import { createDraft, gitToken, kataName, pushKata, repoRoot } from '../lib/katalog';
+import { expect, test as base } from '../lib/fixtures';
+import { createDraft, createUser, gitToken, kataName, pushKata, repoRoot, type TestUser } from '../lib/katalog';
 import { nextMarker, run, shot, terminalText, typeCommand, waitMarker } from '../lib/workbench';
+
+// Its own fresh author (overriding the worker fixture gives this file its own worker): the "no workspace yet" path
+// must not depend on whether the other workbench specs ran first with the shared worker's author.
+const test = base.extend<object, { author: TestUser }>({
+  author: [async ({}, use) => use(await createUser()), { scope: 'worker' }],
+});
 
 const PREDICTION = {
   title: 'Before you change anything',
