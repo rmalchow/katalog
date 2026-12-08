@@ -64,7 +64,7 @@ for phase in first second; do
 		--distro "/img/$(img base)" --disk "/img/$(img go):ro" --disk "/img/$(img node):ro" \\
 		--disk "/img/$(img python):ro" --disk "/img/$(img java):ro" \\
 		--data /s/data.img --mount /s/t:/t:ro --mount /s/work:/work \\
-		--no-net --mem 2048 --size 120x40 --timeout 600 \\
+		--no-net --mem 2048 --size 120x40 --timeout ${VM_TEST_TIMEOUT:-600} \\
 		--input "{2}sh /t/test-guest.sh \$phase 2>&1; sudo poweroff\\n" 2>&1 | tr -d '\\r' | grep -v '^\\[ *[0-9]'
 	echo "host: \$(awk -v a="\$s" -v b="\$(up)" 'BEGIN { printf "%.1f", b - a }') s from unkernel start to poweroff"
 done
@@ -74,6 +74,13 @@ docker cp "$dir/." "$cid:/img"
 docker cp "$work/." "$cid:/s"
 docker start -a "$cid" >"$work/log" 2>&1 || true
 cat "$work/log"
-grep -q '^FAIL' "$work/log" && failed=1
+# VM_SOFT_TIMING=1 (CI, whose shared runners are several times slower than a desktop): the
+# time limits only warn; every functional check still fails the run.
+if [ "${VM_SOFT_TIMING:-0}" = 1 ]; then
+	grep '^FAIL: .* took .* or more' "$work/log" | sed 's/^FAIL/WARNING (VM_SOFT_TIMING)/'
+	grep '^FAIL' "$work/log" | grep -qv ' took .* or more' && failed=1
+else
+	grep -q '^FAIL' "$work/log" && failed=1
+fi
 [ "$(grep -c '^== done' "$work/log")" = 2 ] || fail "a boot did not finish the guest script"
 [ $failed = 0 ] && echo "vm/test.sh: ok" || { echo "vm/test.sh: FAILED"; exit 1; }

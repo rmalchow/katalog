@@ -33,6 +33,8 @@
 #   VM_BINFMT=1     register QEMU binfmt on the docker host first (a privileged
 #                   tonistiigi/binfmt run; CI sets it)
 #   VM_TEST=0       skip vm/test.sh
+#   VM_TEST_TIMEOUT seconds per test boot (default 600); VM_SOFT_TIMING=1 makes vm/test.sh's
+#                   time limits warnings (CI: slow shared runners)
 #
 # Every image is a target of deployment/Dockerfile (context: the repository root);
 # the compiling happens in its build stages, so the only tools needed here are git
