@@ -22,7 +22,8 @@ import { WorkbenchUi, sourceName } from '../workbench-ui';
       <header>
         @if (s.q(); as q) {
           @if (q.status === 'open' && q.client) {
-            <p class="waiting" data-testid="agent-waiting">{{ waiter(q.client) }} is waiting for your answers.</p>
+            <!-- Not "is waiting": the program may have stopped waiting meanwhile (UAT round 2, finding 7). -->
+            <p class="waiting" data-testid="agent-waiting">Asked by {{ waiter(q.client) }}. It gets your answers when you submit.</p>
           }
           <div class="title"><h1>{{ q.title }}</h1><kt-questionnaire-badge /></div>
           <kt-questionnaire-line data-testid="header-line" />
@@ -45,10 +46,10 @@ export class QuestionnaireTab {
   private readonly ui = inject(WorkbenchUi);
   private readonly router = inject(Router);
   private readonly machine = inject(MachineSession);
-  /** "A program in your machine" for the bridged CLI, else the client's name. */
+  /** "a program in your machine" for the bridged CLI, else the client's name. */
   protected waiter(client: string): string {
     const n = sourceName(client);
-    return n === 'your machine' ? 'A program in your machine' : (n ?? client);
+    return n === 'your machine' ? 'a program in your machine' : (n ?? client);
   }
   private readonly step = computed(() => this.ui.stepOf(this.id()));
 

@@ -10,6 +10,26 @@ import { chooseLayers, needsOf } from '../../../workbench/machine/layers';
 const MB = 1024 * 1024;
 const mb = (bytes: number) => `${Math.round(bytes / MB)} MB`;
 
+/**
+ * What a first launch of the workspace downloads at most: the base, and the layers its attempts' languages need. The
+ * setup dialog and the panel both say this one number (UAT round 2: "up to 240 MB" in one, "up to 601 MB" in the other).
+ */
+function firstImages(index: VmIndex, needs: string[]): VmIndex['images'] {
+  return [...index.images.filter((x) => x.role === 'distro'), ...(needs.length ? chooseLayers(index, needs).layers : [])];
+}
+
+/** The languages and tools of the workspace's attempts (empty before the first one, or when they can't be read). */
+async function workspaceNeeds(workspaceId: string): Promise<string[]> {
+  try {
+    const r = await fetch('/api/v1/attempts?limit=100', { credentials: 'same-origin' });
+    if (!r.ok) return [];
+    const { attempts } = (await r.json()) as { attempts: { workspaceId?: string; kata: { languages?: string[]; tools?: string[] } }[] };
+    return attempts.filter((a) => a.workspaceId === workspaceId).flatMap((a) => needsOf(a.kata));
+  } catch {
+    return [];
+  }
+}
+
 interface Check {
   label: string;
   state: 'ok' | 'warn' | 'bad' | 'running';
@@ -133,8 +153,7 @@ export class BrowserSetupDialog {
   protected readonly images = computed(() => {
     const i = this.index();
     if (!i) return [];
-    const needs = this.needs();
-    return [...i.images.filter((x) => x.role === 'distro'), ...(needs.length ? chooseLayers(i, needs).layers : [])];
+    return firstImages(i, this.needs());
   });
   protected readonly onDemand = computed(() => {
     const shown = new Set(this.images().map((x) => x.name));
@@ -176,7 +195,7 @@ export class BrowserSetupDialog {
     ];
     this.checks.set(checks);
     const patch = (i: number, c: Partial<Check>) => this.checks.update((cs) => cs.map((x, j) => (j === i ? { ...x, ...c } : x)));
-    const [ms, storage, index, needs] = await Promise.all([pingRelay(), this.device.storage(), fetchVmIndex().catch(() => null), this.workspaceNeeds()]);
+    const [ms, storage, index, needs] = await Promise.all([pingRelay(), this.device.storage(), fetchVmIndex().catch(() => null), workspaceNeeds(this.workspace().id)]);
     patch(2, ms === null ? { state: 'bad', detail: 'not reachable' } : { state: 'ok', detail: `${ms} ms` });
     this.needs.set(needs);
     this.index.set(index);
@@ -184,17 +203,6 @@ export class BrowserSetupDialog {
     const free = storage.free;
     patch(3, free === null ? { state: 'ok', detail: 'unknown' } : { state: free < need ? 'bad' : free < 4 * need ? 'warn' : 'ok', detail: `${(free / 1024 ** 3).toFixed(1)} GB` });
     if (!index) patch(2, { state: 'bad', detail: 'machine images not available' });
-  }
-
-  private async workspaceNeeds(): Promise<string[]> {
-    try {
-      const r = await fetch('/api/v1/attempts?limit=100', { credentials: 'same-origin' });
-      if (!r.ok) return [];
-      const { attempts } = (await r.json()) as { attempts: { workspaceId?: string; kata: { languages?: string[]; tools?: string[] } }[] };
-      return attempts.filter((a) => a.workspaceId === this.workspace().id).flatMap((a) => needsOf(a.kata));
-    } catch {
-      return [];
-    }
   }
 
   protected async store(): Promise<void> {
@@ -233,7 +241,8 @@ export class BrowserSetupDialog {
         <div class="row">
           <dt>{{ agentTitle() }} login</dt>
           <dd data-testid="agent-login">{{ loginText() }}</dd>
-          @if (disk()?.exists) {
+          <!-- Offered only for a login there is or may be (UAT round 2, finding 7: offered when not signed in). -->
+          @if (disk()?.exists && loginText() !== 'not signed in') {
             <kt-confirm kind="text" [label]="'Forget ' + agentTitle() + ' login'" [confirmLabel]="'Forget ' + agentTitle() + ' login now'"
                         [busy]="busy() === 'login'" (confirmed)="forgetLogin()" />
           }
@@ -466,13 +475,18 @@ export class BrowserSetupPanel {
   });
   protected readonly runningHere = computed(() => this.machine.running() && this.machine.workspace()?.id === this.workspace().id);
   private readonly index = signal<VmIndex | null>(null);
+  private readonly needs = signal<string[]>([]);
   protected readonly firstTime = computed(() => {
     const i = this.index();
-    return i ? mb(i.images.reduce((n, x) => n + x.size, 0)) : 'a few hundred MB';
+    return i ? mb(firstImages(i, this.needs()).reduce((n, x) => n + x.size, 0)) : 'a few hundred MB';
   });
 
   constructor() {
     void fetchVmIndex().then((i) => this.index.set(i), () => undefined);
+    effect(() => {
+      const id = this.workspace().id;
+      untracked(() => void workspaceNeeds(id).then((n) => this.needs.set(n)));
+    });
     effect(() => {
       const d = this.dialog();
       if (!this.autoSetup() || this.autoDone || this.agentMissing() || this.unsupported()) return;
