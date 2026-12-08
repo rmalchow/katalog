@@ -1,0 +1,20 @@
+---
+import Page from '../../layouts/Page.astro';
+import { href, pagesOf, sections, type Section } from '../../sections';
+
+export function getStaticPaths() {
+  return sections.map((s) => ({ params: { section: s.key }, props: { s } }));
+}
+
+const { s } = Astro.props as { s: Section };
+const pages = await pagesOf(s.key);
+---
+<Page title={s.title} description={s.blurb} section={s.key}>
+  <h1>{s.title}</h1>
+  <p class="lead">{s.blurb}</p>
+  <ul class="toc card">
+    {pages.map((p) => (
+      <li><a href={href(s.key, p.id)}>{p.data.title}</a><span>{p.data.description}</span></li>
+    ))}
+  </ul>
+</Page>

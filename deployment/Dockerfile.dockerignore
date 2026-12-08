@@ -1,8 +1,15 @@
-# The images need only the Go module, the Angular workspace and the nginx config.
+# The images need only the Go module, the Angular workspace, the documentation and the nginx config.
 *
 !backend/
 !frontend/
 !deployment/web/
+!docs/site/
+!docs/learn/
+!docs/write/
+!docs/about/
+docs/site/node_modules/
+docs/site/dist/
+docs/site/.astro/
 frontend/node_modules/
 frontend/dist/
 frontend/.angular/

@@ -436,7 +436,8 @@ export class BrowserStorageCard {
           <span class="muted">up to {{ firstTime() }} the first time, downloaded as used</span>
         }
       </div>
-      <p class="muted small"><kt-icon name="lock" /> Your agent's login is stored in this browser only. Katalog's servers never receive it.</p>
+      <p class="muted small"><kt-icon name="lock" /> Your agent's login is stored in this browser only. Katalog's servers never receive it.
+        <a href="/docs/learn/browser-workbench/#your-agents-login-stays-in-this-browser" target="_blank" rel="noopener">How this works</a></p>
       @if (consented()) { <kt-browser-storage-card [workspace]="workspace()" /> }
       <kt-browser-setup-dialog #dialog [workspace]="workspace()" [then]="then()" (stored)="version.set(version() + 1)" />
     }
@@ -446,7 +447,7 @@ export class BrowserStorageCard {
     p { margin: 0; }
     .launch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
     .unsupported { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
-    .small { font-size: var(--font-size-s); display: flex; align-items: center; gap: var(--space-1); }
+    .small { font-size: var(--font-size-s); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
   `,
 })
 export class BrowserSetupPanel {

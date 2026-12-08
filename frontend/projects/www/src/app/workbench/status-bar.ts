@@ -38,6 +38,9 @@ import { WorkbenchUi } from './workbench-ui';
           title="Relay: the machine's network (agent, downloads)">Relay <span class="dot"></span></span>
     <span class="item health" [class.off]="!katalogUp()" data-testid="katalog-dot"
           [title]="katalogTitle()">Katalog <span class="dot"></span></span>
+    <!-- docs-site: the workbench's documentation, in a new tab so the running machine stays. -->
+    <a class="item help" href="/docs/learn/browser-workbench/" target="_blank" rel="noopener" data-testid="workbench-help"
+       title="How the browser workbench works (opens in a new tab)"><kt-icon name="question" />Help</a>
   `,
   styles: `
     :host {
@@ -56,6 +59,8 @@ import { WorkbenchUi } from './workbench-ui';
     button.item { min-height: 0; padding: 0 4px; background: transparent; border: 0; font: inherit; color: inherit; }
     .spacer { flex: 1; }
     button.link { color: var(--color-link, var(--color-primary)); text-decoration: underline; }
+    a.help { color: inherit; text-decoration: none; }
+    a.help:hover { text-decoration: underline; }
     .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--tone-ok); }
     .sync.browser { color: var(--color-ember); font-weight: 600; }
     .sync.browser .dot { background: var(--color-ember); }

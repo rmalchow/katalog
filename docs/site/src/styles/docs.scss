@@ -1,0 +1,195 @@
+// The documentation's look: Katalog's own design tokens and base styles, used as they are from the
+// web app (frontend/projects/shared/src/styles), so a colour changed there changes here too
+// (docs-site design.md Decision 5). Below: only the layout of the docs pages, written from the
+// app's shell (kit/shell/shell.scss, side-nav.ts). Light and dark follow the system, or the choice
+// made in the app (public/theme.js sets data-theme).
+@use '../../../../frontend/projects/shared/src/styles/tokens';
+@use '../../../../frontend/projects/shared/src/styles/base';
+
+:root {
+  --page-max: 60rem;
+}
+
+.skip {
+  position: absolute;
+  left: var(--space-2);
+  top: -4rem;
+  z-index: 100;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
+  border-radius: var(--radius-m);
+  &:focus { top: var(--space-2); color: var(--color-text-inverse); }
+}
+
+// Top bar, as the app's.
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  height: var(--topbar-height);
+  padding: 0 var(--space-4);
+  background: var(--color-topbar-bg);
+  border-bottom: 1px solid var(--color-border);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text);
+  text-decoration: none;
+  font-size: 1rem;
+  font-weight: 600;
+  &:hover { color: var(--color-text); }
+  .brand-mark { width: 1.75rem; height: 1.75rem; image-rendering: pixelated; }
+  .sub { color: var(--color-text-muted); font-weight: 400; padding-left: var(--space-2); border-left: 1px solid var(--color-border); }
+}
+.top-links {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  a { color: var(--color-text); text-decoration: none; font-weight: 500; }
+  a:hover { color: var(--color-primary); text-decoration: underline; }
+  .app {
+    padding: var(--space-1) var(--space-3);
+    color: var(--color-text-inverse);
+    background: var(--color-primary);
+    border-radius: var(--radius-m);
+    &:hover { color: var(--color-text-inverse); background: var(--color-primary-hover); text-decoration: none; }
+  }
+}
+
+// The dark navigation column beside the content, as the app's side nav.
+.shell {
+  display: grid;
+  grid-template-columns: var(--sidenav-width) minmax(0, 1fr);
+  min-height: calc(100dvh - var(--topbar-height));
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3) var(--space-2);
+  background: var(--color-nav-bg);
+  color: var(--color-nav-text);
+  border-right: 1px solid var(--color-border);
+  a {
+    display: block;
+    padding: var(--space-2) var(--space-3);
+    color: var(--color-nav-text);
+    text-decoration: none;
+    border-radius: var(--radius-m);
+    &:hover, &[aria-current='page'] { background: var(--color-nav-active-bg); color: var(--color-nav-text); }
+    &[aria-current='page'] { font-weight: 600; }
+    &:focus-visible { outline: 2px solid var(--color-nav-text); outline-offset: -2px; }
+  }
+  .top-link { font-weight: 500; }
+  .sub-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0 0 var(--space-2) var(--space-3);
+    padding-left: var(--space-2);
+    border-left: 1px solid rgb(255 255 255 / 14%);
+    a { font-size: var(--font-size-s); color: var(--color-nav-muted); }
+    a:hover, a[aria-current='page'] { color: var(--color-nav-text); }
+  }
+}
+
+main {
+  min-width: 0;
+  max-width: calc(var(--page-max) + 2 * var(--space-6));
+  padding: var(--space-6);
+}
+.lead { font-size: var(--font-size-l); color: var(--color-text-muted); max-width: 68ch; }
+h1 { font-size: 2rem; }
+
+// Rendered Markdown: the app's .prose (base), plus headings' anchors, images and tables.
+.prose {
+  h2 { padding-top: var(--space-2); border-top: 1px solid var(--color-border); }
+  h2, h3 { scroll-margin-top: calc(var(--topbar-height) + var(--space-3)); }
+  // A paragraph holding only a screenshot uses the full column, not the reading measure.
+  p:has(> img) { max-width: none; }
+  img {
+    display: block;
+    height: auto;
+    margin: var(--space-2) 0;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-m);
+    box-shadow: var(--shadow-section);
+  }
+  table { width: auto; max-width: 100%; display: block; overflow-x: auto; }
+  th { background: var(--color-surface-sunken); }
+  .align-left { text-align: left; }
+  .align-center { text-align: center; }
+  .align-right { text-align: right; }
+  li > p { margin-bottom: 0.25em; }
+}
+
+// Overview cards.
+.topic-group { margin-top: var(--space-6); }
+.topic-group > h2 a { color: inherit; text-decoration: none; }
+.topic-group > h2 a:hover { color: var(--color-primary); }
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--space-4);
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-4);
+  color: var(--color-text);
+  text-decoration: none;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-section);
+  h3 { margin-bottom: var(--space-2); }
+  p { color: var(--color-text-muted); margin-bottom: var(--space-2); }
+  .more { margin-top: auto; color: var(--color-link); font-weight: 500; }
+  &:hover { border-color: var(--color-primary); color: var(--color-text); }
+}
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-5);
+  align-items: center;
+  img { width: 7rem; height: 7rem; image-rendering: pixelated; }
+}
+
+// A section's table of contents.
+.toc {
+  list-style: none;
+  padding: 0;
+  li { display: flex; flex-direction: column; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-border); }
+  li:last-child { border-bottom: 0; }
+  a { font-weight: 600; font-size: var(--font-size-l); }
+  span { color: var(--color-text-muted); }
+}
+.toc.card { padding: 0; }
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--font-size-s);
+  a { color: var(--color-text-muted); }
+}
+
+@media (max-width: 52rem) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .side { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--color-border); }
+  .side .sub-list { flex-basis: 100%; }
+  main { padding: var(--space-5) var(--space-4); }
+  .top-links a:not(.app) { display: none; }
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  .hero img { display: none; }
+}

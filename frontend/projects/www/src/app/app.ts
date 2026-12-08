@@ -65,6 +65,8 @@ export class App {
   protected readonly inboxLabel = computed(() => `Inbox, ${this.unread() ? `${this.unread()} unread` : 'no unread'}`);
 
   protected readonly footerLinks = [
+    // docs-site: the documentation is static pages beside the app, not a route of it.
+    { label: 'Documentation', link: '/docs/', external: true },
     { label: 'Logo credits', link: '/legal/logos' },
     { label: 'AI on this instance', link: '/legal/ai' },
     { label: 'Browser workbench software', link: '/legal/workbench' },

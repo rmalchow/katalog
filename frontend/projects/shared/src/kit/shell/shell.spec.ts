@@ -27,7 +27,7 @@ class Page {}
 class Host {
   readonly layout = signal<ShellLayout>('app');
   readonly sub = signal<string | null>(null);
-  readonly footerLinks = signal<{ label: string; link: string }[]>([]);
+  readonly footerLinks = signal<{ label: string; link: string; external?: boolean }[]>([]);
   readonly nav = signal<NavSection[]>([
     {
       label: 'Learn',
@@ -211,6 +211,14 @@ describe('Shell', () => {
     fixture.componentInstance.footerLinks.set([{ label: 'Logo credits', link: '/legal/logos' }]);
     fixture.detectChanges();
     expect(Array.from(el.querySelectorAll('footer a')).map((a) => a.textContent)).toEqual(['Logo credits']);
+  });
+
+  it('renders an external footer link as a plain href, outside the router', async () => {
+    const { el, fixture } = await render();
+    fixture.componentInstance.footerLinks.set([{ label: 'Documentation', link: '/docs/', external: true }, { label: 'Logo credits', link: '/legal/logos' }]);
+    fixture.detectChanges();
+    const links = Array.from(el.querySelectorAll<HTMLAnchorElement>('footer a'));
+    expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Documentation', '/docs/'], ['Logo credits', '/legal/logos']]);
   });
 
   it('opens the event stream at start for a signed-in user', async () => {

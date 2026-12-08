@@ -45,10 +45,10 @@ prepare() {
 	mkdir -p "$KATALOG_DEV_CACHE/go" "$KATALOG_DEV_CACHE/go-build" \
 		"$root/vm/out" "$dev/data/traefik" "$dev/data/downloads" "$dev/data/git" "$dev/data/qdrant" "$dev/data/ollama" \
 		"$dev/data/ui/node_modules" "$dev/data/ui/angular-cache" "$dev/data/ui/angular-cache-admin" \
-		"$dev/data/ui/npm-cache"
+		"$dev/data/ui/npm-cache" "$dev/data/docs/node_modules"
 	if [ -d "$root/frontend" ]; then
 		# Nested mount points, created as the user before dockerd would.
-		mkdir -p "$root/frontend/node_modules" "$root/frontend/.angular"
+		mkdir -p "$root/frontend/node_modules" "$root/frontend/.angular" "$root/docs/site/node_modules"
 	fi
 	if ! docker image inspect "$KATALOG_GO_DEV_IMAGE" >/dev/null 2>&1; then
 		echo "building $KATALOG_GO_DEV_IMAGE"
@@ -87,7 +87,8 @@ usage: development/dev <command>
   psql [psql args]      a psql shell on the development database
   test [go test args]   the test suite, as CI runs it (starts its own postgres)
   check                 the structural checks, as CI runs them (backend, then ui-check)
-  ui-check              frontend build and unit tests (frontend/scripts/check.sh)
+  ui-check              frontend build and unit tests (frontend/scripts/check.sh), then the
+                        documentation site's build with its link check (docs/site/check.sh)
   seed                  publish examples/katas/go-worker-pool as katalog/go-worker-pool v1.0.0
   ai-openrouter         DEV ONLY: preset AI settings for OpenRouter (no key) while AI is unconfigured
   e2e [playwright args] the Playwright suite in e2e/ against https://www.katalog.localhost (stack must be up);
@@ -134,7 +135,7 @@ status)
 	compose ps
 	echo
 	domain=$(setting BASE_DOMAIN katalog.acmealias.org)
-	echo "site      https://www.$domain   (traefik: /api, /mcp, /admin the admin ui, everything else the ui)"
+	echo "site      https://www.$domain   (traefik: /api, /mcp, /admin the admin ui, /docs the docs, everything else the ui)"
 	echo "admin     https://www.$domain/admin   (https://admin.$domain redirects there)"
 	echo "mail      https://mail.$domain"
 	echo "api       http://127.0.0.1:$(setting DEV_API_PORT 8280)   (/livez, /readyz)"
@@ -145,6 +146,7 @@ status)
 	if [ -n "$COMPOSE_PROFILES" ]; then
 		echo "ui        http://127.0.0.1:$(setting DEV_UI_PORT 4400)"
 		echo "admin-ui  http://127.0.0.1:$(setting DEV_ADMIN_UI_PORT 4401)/admin/"
+		echo "docs      https://www.$domain/docs/   (astro dev: http://127.0.0.1:$(setting DEV_DOCS_PORT 4402)/docs/)"
 	else
 		echo "ui        off   (no frontend/ yet; admin-ui too)"
 	fi
@@ -181,6 +183,7 @@ ui-check)
 	# The one-off container inherits the ui service's Traefik labels; without this Traefik would
 	# balance live site requests onto it while the check runs (intermittent 502s).
 	compose --profile ui run --rm --no-deps --label traefik.enable=false ui sh scripts/check.sh
+	compose --profile ui run --rm --no-deps --label traefik.enable=false docs sh check.sh
 	;;
 ai-openrouter)
 	# DEV ONLY: preset AI settings for OpenRouter (no key) while AI is still unconfigured;

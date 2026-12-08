@@ -5,14 +5,17 @@
 #
 #   docker build -f deployment/Dockerfile --target api --build-arg VERSION=dev .
 #
-# Build context: the repository root, narrowed to backend/, frontend/ and deployment/web/
-# by Dockerfile.dockerignore next to this file.
+# Build context: the repository root, narrowed to backend/, frontend/, the documentation
+# (docs/site, docs/learn, docs/write, docs/about) and deployment/web/ by Dockerfile.dockerignore
+# next to this file.
 #
 # Stages:
 #   gobuild   compiles api, mcp, git and relay (static, linux/amd64) and the CLI for the four
 #             installer platforms, stamped with VERSION, plus SHA256SUMS and `current`.
 #             The four Go targets share it, so BuildKit compiles once per build.
 #   webbuild  builds both Angular apps.
+#   docsbuild builds the documentation site (docs/site, Astro) with its link check; it reads the
+#             design tokens from frontend/projects/shared/src/styles.
 #   api/mcp/git/relay/web   minimal runtime images that only COPY from those stages.
 
 FROM golang:1.26-alpine AS gobuild
@@ -48,6 +51,20 @@ RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN node_modules/.bin/ng build www \
  && node_modules/.bin/ng build admin
+
+# The paths match the repository's, so the site's relative imports (../../../../frontend/…, ../learn)
+# resolve as in a checkout.
+FROM node:24-bookworm-slim AS docsbuild
+ENV ASTRO_TELEMETRY_DISABLED=1
+WORKDIR /src/docs/site
+COPY docs/site/package.json docs/site/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY frontend/projects/shared/src/styles/ /src/frontend/projects/shared/src/styles/
+COPY docs/learn/ /src/docs/learn/
+COPY docs/write/ /src/docs/write/
+COPY docs/about/ /src/docs/about/
+COPY docs/site/ ./
+RUN node_modules/.bin/astro build
 
 # api: the HTTP api. It also serves the CLI build of the same source: /install.sh and /downloads/.
 FROM alpine:3.22 AS api
@@ -102,12 +119,14 @@ EXPOSE 8083
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD wget -qO- http://127.0.0.1:8083/readyz >/dev/null || exit 1
 ENTRYPOINT ["/usr/local/bin/relay"]
 
-# web: both Angular apps, served by nginx as static files with SPA fallback.
+# web: both Angular apps, served by nginx as static files with SPA fallback, and the documentation.
 #   /          the public app (www)
 #   /admin/    the admin app (base href /admin/, set in angular.json)
+#   /docs/     the documentation site (static pages, no fallback)
 FROM nginxinc/nginx-unprivileged:1.29-alpine AS web
 COPY deployment/web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=webbuild /src/dist/www/browser/ /usr/share/nginx/html/
 COPY --from=webbuild /src/dist/admin/browser/ /usr/share/nginx/admin/
+COPY --from=docsbuild /src/docs/site/dist/ /usr/share/nginx/docs/
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s CMD wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1

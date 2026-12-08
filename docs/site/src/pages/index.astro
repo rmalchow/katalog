@@ -1,0 +1,60 @@
+---
+import Page from '../layouts/Page.astro';
+import { href, sections, type SectionKey } from '../sections';
+
+// The overview: what Katalog is in a few lines, then the topics most readers need, one card each,
+// grouped by section. Every page stays one click away in the navigation and on its section's index.
+interface Topic {
+  slug: string;
+  title: string;
+  text: string;
+}
+
+const topics: Record<SectionKey, Topic[]> = {
+  learn: [
+    { slug: 'how-it-works', title: 'How it works', text: 'Workspaces, katas, attempts, objectives and reviews: how a lesson runs from start to pass.' },
+    { slug: 'getting-started', title: 'Getting started with the CLI', text: 'One install command on Linux or macOS. Needs git, never a particular language.' },
+    { slug: 'browser-workbench', title: 'The browser workbench', text: 'A Linux machine in your browser tab, with Claude Code, an editor and a terminal. Your agent login stays in the browser.' },
+    { slug: 'agents', title: 'Your agent and Katalog', text: 'Claude Code, Codex or opencode, connected through the MCP server, teaching in the persona you pick.' },
+    { slug: 'reviews-and-questionnaires', title: 'Reviews and questionnaires', text: 'Who judges a submission, which review counts, and the questions and quizzes your agent sends.' },
+  ],
+  write: [
+    { slug: 'writing-katas', title: 'Writing a kata', text: 'The katalog.yaml manifest, objectives with checks a reviewer can judge, and a complete example.' },
+    { slug: 'publishing', title: 'Publishing a kata', text: 'Drafts, versions as git tags, and the AI kata check before a version is listed.' },
+  ],
+  about: [
+    { slug: 'about', title: 'About Katalog', text: 'Why the project exists, its principles, who runs it, and the source code.' },
+    { slug: 'privacy-and-security', title: 'Privacy and security', text: 'What is stored, who sees what, when an AI reads code, and how credentials are kept.' },
+    { slug: 'faq', title: 'Questions and answers', text: 'Beginners, languages, cost, agents, the workbench and writing katas.' },
+  ],
+};
+---
+<Page title="Katalog documentation" description="Learn to code with your AI agent: how Katalog works, getting started, the browser workbench, writing katas, privacy.">
+  <div class="hero">
+    <div>
+      <h1>Learn to code with your AI agent</h1>
+      <p class="lead">
+        Katalog is a catalogue of <strong>katas</strong>: short coding lessons in any language or tool, for
+        beginners and up. Your coding agent is the teacher; Katalog provides the lessons, keeps your work
+        in git, and tracks what you reached, objective by objective. Take katas on your own computer with
+        the CLI, or right in your browser.
+      </p>
+      <p><a href="/docs/learn/how-it-works/">How it works →</a></p>
+    </div>
+    <img src="/logo.svg" alt="" width="112" height="112" />
+  </div>
+  {sections.map((s) => (
+    <section class="topic-group">
+      <h2><a href={href(s.key)}>{s.title}</a></h2>
+      <div class="cards">
+        {topics[s.key].map((t) => (
+          <a class="card topic" href={href(s.key, t.slug)}>
+            <h3>{t.title}</h3>
+            <p>{t.text}</p>
+            <span class="more">Read more →</span>
+          </a>
+        ))}
+      </div>
+    </section>
+  ))}
+</Page>

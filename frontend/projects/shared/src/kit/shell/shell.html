@@ -35,7 +35,10 @@
   <main id="main" tabindex="-1"><ng-content /></main>
   @if (hasFooter()) {
     <footer>
-      @for (f of footerLinks(); track f.link) { <a [routerLink]="f.link">{{ f.label }}</a> }
+      @for (f of footerLinks(); track f.link) {
+        <!-- A path outside the app (the documentation at /docs/) is a plain link: the router would show the not-found page. -->
+        @if (f.external) { <a [href]="f.link">{{ f.label }}</a> } @else { <a [routerLink]="f.link">{{ f.label }}</a> }
+      }
       @if (legal(); as legal) {
         @if (legal.imprint) { <a [href]="legal.imprint">Imprint</a> }
         @if (legal.privacy) { <a [href]="legal.privacy">Privacy</a> }

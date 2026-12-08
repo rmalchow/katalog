@@ -1,0 +1,74 @@
+---
+// Every page: Katalog's top bar (brand, "Docs", a way back to the app), then the navigation beside
+// <main>: Overview, then each section; the section the page is in is expanded to its pages.
+// The only script is /docs/theme.js, a file of its own, which applies the theme chosen in the app
+// (docs-site design.md Decision 5).
+import '@fontsource-variable/roboto-condensed/wght.css';
+import '@fontsource-variable/roboto-condensed/wght-italic.css';
+import '@fontsource-variable/jetbrains-mono/wght.css';
+import '../styles/docs.scss';
+import { href, pagesOf, sections, type SectionKey } from '../sections';
+
+interface Props {
+  title: string;
+  description?: string;
+  section?: SectionKey;
+  current?: string;
+}
+
+const { title, description, section, current } = Astro.props;
+const pages = section ? await pagesOf(section) : [];
+const home = Astro.url.pathname === '/docs/' || Astro.url.pathname === '/docs' || Astro.url.pathname === '/';
+const full = title === 'Katalog documentation' ? title : `${title} · Katalog documentation`;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>{full}</title>
+    {description && <meta name="description" content={description} />}
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script is:inline src="/docs/theme.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <a class="brand" href="/docs/" aria-label="Katalog documentation">
+        <img class="brand-mark" src="/favicon.svg" alt="" width="28" height="28" />
+        <span class="name">Katalog</span><span class="sub">Docs</span>
+      </a>
+      <nav class="top-links" aria-label="Katalog">
+        <a href="/katas">Browse katas</a>
+        <a class="app" href="/">Open Katalog</a>
+      </nav>
+    </header>
+    <div class="shell">
+      <nav class="side" aria-label="Documentation">
+        <a class="top-link" href="/docs/" aria-current={home ? 'page' : undefined}>Overview</a>
+        {sections.map((s) => (
+          <>
+            <a class="top-link" href={href(s.key)} aria-current={s.key === section && !current ? 'page' : undefined}
+              aria-expanded={s.key === section ? 'true' : 'false'}>{s.nav}</a>
+            {s.key === section && pages.length > 0 && (
+              <div class="sub-list">
+                {pages.map((p) => (
+                  <a href={href(section, p.id)} aria-current={p.id === current ? 'page' : undefined}>{p.data.title}</a>
+                ))}
+              </div>
+            )}
+          </>
+        ))}
+      </nav>
+      <main id="main" tabindex="-1">
+        <slot />
+        <footer class="foot">
+          <a href="/docs/about/about/">About Katalog</a>
+          <a href="/docs/about/privacy-and-security/">Privacy and security</a>
+          <a href="https://gitlab.rand0m.me/share/katalog">Source code</a>
+        </footer>
+      </main>
+    </div>
+  </body>
+</html>

@@ -4,7 +4,7 @@
 # (work happens on branches from main; pushing a branch alone starts nothing).
 #
 #   check    every pipeline: the same scripts `development/dev check` / `dev test`
-#            run locally (backend/scripts/*.sh, frontend/scripts/check.sh), plus
+#            run locally (backend/scripts/*.sh, frontend/scripts/check.sh, docs/site/check.sh), plus
 #            `openspec validate --strict --all`.
 #   publish  after every check passed, deployment/build.sh builds the images (targets of
 #            deployment/Dockerfile, on the ci-tools image); it pushes
@@ -111,6 +111,18 @@ frontend:check:
   script:
     - sh frontend/scripts/check.sh
 
+# The documentation site: astro build with its link and CSP check (docs/site/check.sh).
+docs:check:
+  stage: check
+  image: node:24-bookworm-slim
+  variables:
+    npm_config_cache: $CI_PROJECT_DIR/.npm
+  cache:
+    key: { files: [docs/site/package-lock.json] }
+    paths: [.npm]
+  script:
+    - sh docs/site/check.sh
+
 openspec:validate:
   stage: check
   image: node:24-bookworm-slim
@@ -127,7 +139,7 @@ openspec:validate:
 images:
   stage: publish
   image: harbor.rand0m.me/public/ci-tools
-  needs: [backend:check, backend:test, frontend:check, openspec:validate]
+  needs: [backend:check, backend:test, frontend:check, docs:check, openspec:validate]
   rules:
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
       variables: { EXTRA_TAGS: $CI_COMMIT_TAG }

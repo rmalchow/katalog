@@ -64,8 +64,9 @@ export class Shell {
   readonly nav = input<NavSection[]>([]);
   readonly userMenu = input<MenuItem[]>([]);
   readonly layout = input<ShellLayout>('app');
-  /** Router links shown in the footer before the instance's legal links. */
-  readonly footerLinks = input<{ label: string; link: string }[]>([]);
+  /** Links shown in the footer before the instance's legal links: router links, or with `external` plain hrefs
+   *  (a path of this host outside the app, such as /docs/). */
+  readonly footerLinks = input<{ label: string; link: string; external?: boolean }[]>([]);
 
   protected readonly session = inject(Session);
   /** Instantiated here, at app start, so a signed-in tab opens its live stream at once. */

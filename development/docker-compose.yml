@@ -1,7 +1,8 @@
 name: katalog
 
 # The local stack: PostgreSQL, Mailpit, the api, mcp, git and relay binaries built from
-# source and hot-reloaded by air, the Angular dev servers (www, and admin at /admin), and
+# source and hot-reloaded by air, the Angular dev servers (www, and admin at /admin), the
+# documentation site's astro dev at /docs, and
 # Traefik in front at https://www.${BASE_DOMAIN} (the former admin host redirects to /admin).
 # Plus Qdrant (vector database) and Ollama (embedding model server) for
 # semantic search; only the api talks to them.
@@ -463,6 +464,40 @@ services:
       - "traefik.http.routers.katalog-admin-old.middlewares=katalog-admin-old"
       - "traefik.http.middlewares.katalog-admin-old.redirectregex.regex=^https?://admin\\.([^/:]+)(:[0-9]+)?/?(.*)$$"
       - "traefik.http.middlewares.katalog-admin-old.redirectregex.replacement=https://www.$${1}/admin/$${3}"
+
+  # The documentation site (docs/site) under astro dev with live reload, at
+  # https://www.${BASE_DOMAIN}/docs/; the pages are docs/learn, docs/write and docs/about (*.md).
+  # Every path of it is below /docs, Vite's own (/docs/@vite/…, /docs/node_modules/…) and the HMR
+  # socket (/docs/__hmr) included (astro.config.mjs), so it never collides with the ui's dev server
+  # on the same host. The repository is mounted whole: the site reads the design tokens from
+  # frontend/projects/shared. --ignore-lock: Astro's .astro/dev.json in the mounted checkout may name
+  # a pid of another PID namespace. node_modules in development/data/docs/, pre-created by `dev`.
+  # Under the ui profile, like the other dev servers.
+  docs:
+    image: node:24-bookworm-slim
+    profiles: [ui]
+    restart: unless-stopped
+    user: "${DEV_UID:?run through development/dev}:${DEV_GID:?run through development/dev}"
+    environment:
+      HOME: /tmp
+      npm_config_cache: /cache/npm
+      ASTRO_TELEMETRY_DISABLED: "1"
+    working_dir: /src/docs/site
+    ports:
+      - "127.0.0.1:${DEV_DOCS_PORT:-4402}:4402"
+    volumes:
+      - ..:/src
+      - ./data/docs/node_modules:/src/docs/site/node_modules
+      - ./data/ui/npm-cache:/cache/npm
+    command: ["sh", "-c", "[ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; exec node_modules/.bin/astro dev --host 0.0.0.0 --port 4402 --ignore-lock --allowed-hosts www.${BASE_DOMAIN},www.katalog.localhost"]
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.katalog-docs.rule=(Host(`www.${BASE_DOMAIN}`) || Host(`www.katalog.localhost`)) && (Path(`/docs`) || PathPrefix(`/docs/`))"
+      - "traefik.http.routers.katalog-docs.tls=true"
+      - "traefik.http.routers.katalog-docs.service=katalog-docs"
+      # The same isolation headers as every www document (the ui's middleware).
+      - "traefik.http.routers.katalog-docs.middlewares=katalog-isolated"
+      - "traefik.http.services.katalog-docs.loadbalancer.server.port=4402"
 
   # https://www.${BASE_DOMAIN} (and the redirecting admin.${BASE_DOMAIN}) on :443. Reads
   # the routers from the other services' labels through the docker socket and

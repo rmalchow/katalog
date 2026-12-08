@@ -26,6 +26,7 @@ append any setting new in `.env.example` to your `.env`.
 | `relay` | 8285 | `backend/cmd/relay`, hot-reloaded by air; the browser workbench's network relay at `/relay/` (Wisp tunnels, egress allowlist, auth bridge for `katalog.internal`); reaches Katalog only through the api with the learner's session, gets no DB credentials and no internal secret |
 | `ui` | 4400 | `ng serve www` (public app) of `frontend/`; joins automatically once `frontend/package.json` exists |
 | `admin-ui` | 4401 | `ng serve admin` (admin app) of the same workspace; shares `node_modules`, waits for `ui`'s install |
+| `docs` | 4402 | `astro dev` of the documentation site (`docs/site/`, pages in `docs/learn`, `docs/write`, `docs/about`) at `/docs/` with live reload; every path of it below `/docs/` (openspec change `docs-site`, design.md Decision 6) |
 | `qdrant` | 8283 | vector database for semantic search, data in `development/data/qdrant/`; dashboard at `/dashboard` |
 | `ollama` | 8284 | embedding model server (`/v1/embeddings`), models in `development/data/ollama/` |
 | `ollama-pull` | none | one-shot: downloads `nomic-embed-text`, then exits 0 |
@@ -70,8 +71,9 @@ a file rebuilds and the browser reloads.
 - **Live reload** needs no `--public-host`: Vite's client opens its WebSocket on the page's own host
   and port (443 through Traefik), falling back to `localhost:4400` only if that fails.
 - **`development/dev ui-check`** runs `frontend/scripts/check.sh` (production builds of both apps,
-  then the unit tests, Vitest on jsdom) in a one-off `ui` container. `dev check` runs it after the
-  backend check; CI will run the same script.
+  then the unit tests, Vitest on jsdom) in a one-off `ui` container, then `docs/site/check.sh` (the
+  documentation site's build with its link and CSP checks) in a one-off `docs` container. `dev check`
+  runs it after the backend check; CI runs the same scripts.
 
 #### The ui kit
 
@@ -122,6 +124,7 @@ because the file provider does not interpolate `${BASE_DOMAIN}` and labels do.
 | `www.$BASE_DOMAIN` | `/k/…` | api (short kata links, redirect to the kata page) |
 | `www.$BASE_DOMAIN` | `/mcp…` | mcp |
 | `www.$BASE_DOMAIN` | `/git/…` | git |
+| `www.$BASE_DOMAIN` | `/docs`, `/docs/…` | docs |
 | `www.$BASE_DOMAIN` | everything else | ui |
 | `admin.$BASE_DOMAIN` | `/api…` | api (admin endpoints check the role) |
 | `admin.$BASE_DOMAIN` | everything else | admin-ui |
