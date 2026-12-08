@@ -1,17 +1,21 @@
 // workbench-machine task 3.9: the workbench's components against a faked MachineSession (no unkernel, no VM).
-import { computed, signal, type Type } from '@angular/core';
+import { NO_ERRORS_SCHEMA, computed, signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Subject } from 'rxjs';
-import { MachineSession, codeFlowOf, codeFlowSignInUrl, isLocalCallbackSignIn, type RepoRecovery } from './machine/machine-session';
+import { MachineSession, codeFlowOf, codeFlowSignInUrl, isLocalCallbackSignIn, shellTitle, type RepoRecovery } from './machine/machine-session';
 import { WorkbenchKata } from './kata/workbench-kata';
 import type { Health, RepoState } from './machine/types';
 import type { ToolsNotice } from './machine/layers';
 import { WorkbenchNotices } from './notices';
 import { StatusBar } from './status-bar';
 import { SyncView } from './views/sync-view';
+import { FilesView } from './views/files-view';
+import { TerminalPanel } from './terminal/terminal-panel';
+import { TerminalView } from './terminal/terminal-view';
+import { WorkbenchUi, isNewTerminalKey, shownPath } from './workbench-ui';
 
 function fakeMachine() {
   const repos = signal<RepoState[]>([]);
@@ -308,5 +312,104 @@ describe('Claude Code sign-in URLs', () => {
     const short = 'https://claude.ai/oauth/authorize?z-LlSudKYptEwQn8N6ggwY3EbwQmU5IH2JvyG-4KjY_R8';
     expect(codeFlowSignInUrl(`Browser didn't open? Use the URL below to sign in\r\n\x1b[4m${short}\x1b[24m\r\n`)).toBe(short);
     expect(codeFlowSignInUrl(`\r\n${short.slice(0, 60)}\r\n`)).toBeUndefined();
+  });
+});
+
+describe('the current kata and a plain shell (UAT round 3)', () => {
+  /** A MemoryFs over a few paths (files; folders implied). */
+  function fakeFs(files: string[]) {
+    const dirs = new Set<string>();
+    for (const f of files) for (let p = f.slice(0, f.lastIndexOf('/')); p; p = p.slice(0, p.lastIndexOf('/'))) dirs.add(p);
+    return {
+      list: (d: string) => [...new Set([...files, ...dirs].filter((p) => p.startsWith(`${d}/`)).map((p) => p.slice(d.length + 1).split('/')[0]))],
+      stat: (p: string) => (files.includes(p) ? { type: 'file', size: 10 } : dirs.has(p) ? { type: 'dir' } : null),
+      readlink: () => '',
+      exists: (p: string) => files.includes(p) || dirs.has(p),
+    };
+  }
+  const ATTEMPT = '/x/bob/attempts/go-worker-pool-1';
+
+  function fakeShell(id: number, cwd = '/work/x/bob/workspaces/my-ws') {
+    return { id, kind: 'shell', title: 'Terminal', cwd, ended: false, history: () => [new Uint8Array([36])], subscribe: () => () => undefined, write: vi.fn() };
+  }
+
+  it('paths read from the attempt or workspace folder on; Ctrl+Shift+` by key position; shells are "Terminal", "Terminal 2"', () => {
+    expect(shownPath('/katalog.localhost/bob/attempts/go-worker-pool-1/pool.go')).toBe('go-worker-pool-1/pool.go');
+    expect(shownPath('/katalog.localhost/bob/workspaces/go-practice/AGENTS.md')).toBe('go-practice/AGENTS.md');
+    expect(shownPath('/elsewhere/a.txt')).toBe('/elsewhere/a.txt');
+    const k = { ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, code: 'Backquote' };
+    expect(isNewTerminalKey(k)).toBe(true);
+    expect(isNewTerminalKey({ ...k, shiftKey: false })).toBe(false);
+    expect(isNewTerminalKey({ ...k, code: 'KeyT' })).toBe(false);
+    expect([shellTitle(1), shellTitle(2)]).toEqual(['Terminal', 'Terminal 2']);
+  });
+
+  it('the Files view puts the current attempt on top, the workspace folded below', () => {
+    const f = TestBed.configureTestingModule({
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: MachineSession, useValue: (m = fakeMachine()) }, { provide: WorkbenchKata, useValue: { current } }],
+    });
+    (m as unknown as { files: unknown }).files = fakeFs([`${ATTEMPT}/README.md`, `${ATTEMPT}/pool.go`, '/x/bob/workspaces/my-ws/AGENTS.md']);
+    f.inject(WorkbenchUi).attemptDir.set(ATTEMPT);
+    const c = TestBed.createComponent(FilesView);
+    c.detectChanges();
+    const top = q(c, '[data-testid="files-attempt"]')!;
+    expect(top.getAttribute('data-attempt')).toBe('go-worker-pool-1');
+    expect(top.querySelector('[data-path="pool.go"]')).not.toBeNull();
+    expect(top.querySelector('[data-path="README.md"]')).not.toBeNull();
+    const ws = q(c, '[data-testid="files-workspace"]') as HTMLDetailsElement;
+    expect(ws.open).toBe(false);
+    expect(ws.textContent).toContain('Workspace · my-ws');
+    // A click opens the file by its /work path.
+    (top.querySelector('[data-path="pool.go"]') as HTMLElement).click();
+    expect(f.inject(WorkbenchUi).active()).toBe(`${ATTEMPT}/pool.go`);
+  });
+
+  it('a new shell starts in the current attempt; reveal opens the instructions and moves only an untouched shell there', async () => {
+    m = fakeMachine();
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: MachineSession, useValue: m }] });
+    const ui = TestBed.inject(WorkbenchUi);
+    const shell = fakeShell(7);
+    m.terminal.mockResolvedValue(shell);
+    ui.attemptDir.set(ATTEMPT);
+    await ui.newShell();
+    expect(m.terminal).toHaveBeenCalledWith('shell', { cwd: `/work${ATTEMPT}` });
+    expect(ui.terminalId()).toBe(7);
+
+    vi.useFakeTimers();
+    try {
+      const untouched = fakeShell(8);
+      m.terminals.set([{ kind: 'agent' }, untouched] as never);
+      ui.reveal(ATTEMPT, `${ATTEMPT}/README.md`);
+      expect(ui.active()).toBe(`${ATTEMPT}/README.md`);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(untouched.write).toHaveBeenCalledWith(`cd /work${ATTEMPT}\r`);
+      expect(untouched.cwd).toBe(`/work${ATTEMPT}`);
+
+      const typedIn = fakeShell(9);
+      m.terminals.set([{ kind: 'agent' }, typedIn] as never);
+      ui.typed(9, 'ls');
+      ui.reveal('/x/bob/attempts/other-1', null);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(typedIn.write).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the terminal panel: "Claude Code" and "Terminal" tabs, a labelled New terminal button', () => {
+    m = fakeMachine();
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: MachineSession, useValue: m },
+        { provide: WorkbenchKata, useValue: { current, waiting: signal(null), prompt: signal(null) } }],
+    });
+    TestBed.overrideComponent(TerminalPanel, { remove: { imports: [TerminalView] }, add: { schemas: [NO_ERRORS_SCHEMA] } });
+    const f = TestBed.createComponent(TerminalPanel);
+    m.terminals.set([{ id: 1, kind: 'agent', title: 'Claude Code', history: () => [], subscribe: () => () => undefined }, { id: 2, kind: 'shell', title: 'Terminal', history: () => [], subscribe: () => () => undefined }] as never);
+    f.detectChanges();
+    const tabs = [...f.nativeElement.querySelectorAll('[role="tab"]')].map((t) => (t as HTMLElement).textContent!.trim());
+    expect(tabs).toEqual(['Claude Code', 'Terminal']);
+    const add = q(f, '[data-testid="new-terminal"]')!;
+    expect(add.textContent).toContain('New terminal');
+    expect(add.getAttribute('title')).toContain('Ctrl+Shift+`');
   });
 });

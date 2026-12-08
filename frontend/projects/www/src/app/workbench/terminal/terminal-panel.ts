@@ -1,18 +1,19 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
-import { Action, Icon, Toasts } from '@katalog/shared';
+import { Action, Icon, Menu, type MenuItem } from '@katalog/shared';
 import { MachineSession, isLocalCallbackSignIn } from '../machine/machine-session';
 import type { MachineTerminal } from '../machine/types';
-import { WorkbenchUi } from '../workbench-ui';
+import { NEW_TERMINAL_KEYS, WorkbenchUi } from '../workbench-ui';
 import { PromptStrip } from '../kata/prompt-strip';
 import { TerminalView } from './terminal-view';
 
 /**
- * The bottom panel (ux.html § 4, § 6): the agent terminal first, then shell terminals, "+" for another shell. Above
+ * The bottom panel (ux.html § 4, § 6): the agent terminal ("Claude Code") first, then shell terminals ("Terminal",
+ * one from the boot on, UAT round 3), "+ New terminal" (also Ctrl+Shift+` and the panel's menu) for another. Above
  * the agent terminal, while the agent is not signed in on this browser, the connect strip guides its sign-in.
  */
 @Component({
   selector: 'kt-terminal-panel',
-  imports: [Action, Icon, TerminalView, PromptStrip],
+  imports: [Action, Icon, Menu, TerminalView, PromptStrip],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="tabs" role="tablist" aria-label="Terminals">
@@ -25,7 +26,8 @@ import { TerminalView } from './terminal-view';
           }
         </button>
       }
-      <button type="button" class="tab add" aria-label="New shell terminal" title="New shell terminal" (click)="newShell()"><kt-icon name="add" /></button>
+      <button type="button" class="tab add" data-testid="new-terminal" [title]="'New terminal (' + keys + ')'" (click)="ui.newShell()"><kt-icon name="add" />New terminal</button>
+      <kt-menu class="more" [items]="menu()" label="Terminal actions" data-testid="terminal-menu" />
       <span class="keys" data-testid="terminal-keys" [class.on]="ui.terminalTabFocus()">
         {{ ui.terminalTabFocus() ? 'Tab moves focus · Ctrl+M: Tab to the terminal' : 'Ctrl+M: Tab moves focus' }}
       </span>
@@ -71,6 +73,8 @@ import { TerminalView } from './terminal-view';
     .keys { margin-left: auto; align-self: center; padding: 0 var(--space-3); font-size: var(--font-size-xs); color: var(--color-text-muted); white-space: nowrap; }
     .keys.on { color: var(--color-text); font-weight: 600; }
     @media (max-width: 64rem) { .keys:not(.on) { display: none; } }
+    .add { color: var(--color-text); }
+    .more { align-self: center; }
     .x { display: inline-flex; margin-left: 2px; border-radius: var(--radius-s); }
     .x:hover { background: var(--color-surface-hover); }
     .strip {
@@ -92,7 +96,6 @@ import { TerminalView } from './terminal-view';
 })
 export class TerminalPanel {
   protected readonly machine = inject(MachineSession);
-  private readonly toasts = inject(Toasts);
   protected readonly ui = inject(WorkbenchUi);
   /** The terminal shown: WorkbenchUi's, so that a typed prompt can show and focus the agent terminal. */
   protected readonly activeId = this.ui.terminalId;
@@ -117,14 +120,14 @@ export class TerminalPanel {
     });
   }
 
-  protected async newShell(): Promise<void> {
-    try {
-      const t = await this.machine.terminal('shell');
-      this.ui.showTerminal(t.id);
-    } catch (e) {
-      this.toasts.error(e instanceof Error ? e.message : 'Could not start a terminal.');
-    }
-  }
+  protected readonly keys = NEW_TERMINAL_KEYS;
+  protected readonly menu = computed<MenuItem[]>(() => {
+    const items: MenuItem[] = [{ label: `New terminal (${this.keys})`, icon: 'terminal', run: () => void this.ui.newShell() }];
+    const agent = this.machine.terminals().find((t) => t.kind === 'agent' && !t.ended);
+    if (agent) items.push({ label: `Show ${this.machine.agentTitle()}`, icon: 'agent', run: () => this.ui.showTerminal(agent.id) });
+    else items.push({ label: `Start ${this.machine.agentTitle()}`, icon: 'agent', run: () => void this.machine.terminal('agent').then((t) => this.ui.showTerminal(t.id)) });
+    return items;
+  });
 
   protected close(t: MachineTerminal, e: Event): void {
     e.stopPropagation();

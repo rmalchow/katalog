@@ -52,7 +52,7 @@ test.describe('browser workbench: UAT regressions', () => {
     await shot(page, 'uat-01-slash');
 
     // Finding 4: the local-callback sign-in is not offered; the code flow is, and its first step is ticked once opened.
-    await page.getByRole('button', { name: 'New shell terminal' }).click();
+    await page.getByRole('button', { name: 'New terminal', exact: true }).click();
     expect((await run(page, `xdg-open '${LOCAL_SIGN_IN}'`)).code).toBe(0);
     await page.waitForTimeout(1500);
     await expect(page.locator('kt-workbench-frame .offer')).toHaveCount(0);
@@ -86,7 +86,7 @@ test.describe('browser workbench: UAT regressions', () => {
     await expect(page.getByTestId('notice-offline')).toHaveCount(0, { timeout: 30_000 });
 
     // Finding 3b: an agent that ends is detected: the status bar says stopped, the notice restarts it.
-    await page.locator('[data-terminal="shell"]').click();
+    await page.locator('[data-terminal="shell"]').last().click();
     await run(page, 'pkill -f /usr/local/lib/claude/claude; true');
     await expect(page.getByTestId('notice-agent-stopped')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('agent-menu')).toContainText('stopped');

@@ -1,9 +1,11 @@
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Subject } from 'rxjs';
-import { ApiClient, Events, type Questionnaire } from '@katalog/shared';
+import { ApiClient, Events, Toasts, type Questionnaire } from '@katalog/shared';
 import { MachinePresence } from '../shell/machine-presence';
 import { DeviceStore, type LayoutPreset } from './machine/device-store';
 import { MachineSession } from './machine/machine-session';
+import type { MachineTerminal } from './machine/types';
+import { whenQuiet } from './terminal/when-quiet';
 
 /**
  * What an editor tab shows: a file of /work in Monaco, a questionnaire's form (workbench-katas-and-questions
@@ -67,6 +69,27 @@ export function questionnaireIdOf(url: string, origins: string | string[]): stri
 }
 
 /**
+ * How a /work path reads in the editor's path bar and tab tooltips: from the attempt or workspace folder on
+ * (`go-worker-pool-1/pool.go`, `go-practice/AGENTS.md`), never `/katalog.localhost/bob/attempts/…` (UAT round 3).
+ */
+export function shownPath(path: string): string {
+  return /^\/[^/]+\/[^/]+\/(?:attempts|workspaces)\/(.+)$/.exec(path)?.[1] ?? path;
+}
+
+/** The keyboard shortcut for a new shell terminal, as VS Code has it (no browser takes Ctrl+Shift+`). */
+export const NEW_TERMINAL_KEYS = 'Ctrl+Shift+`';
+
+/** Whether a key event is the new-terminal shortcut (by key position: on many layouts ` is a dead key). */
+export function isNewTerminalKey(e: Pick<KeyboardEvent, 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey' | 'code'>): boolean {
+  return e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === 'Backquote';
+}
+
+/** A guest path quoted for bash. */
+function shellQuote(p: string): string {
+  return /^[\w./-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
  * The workbench frame's state (open tabs, active view, layout), kept in the root injector so that it survives
  * navigating away from the workbench and back, as the machine does. It also receives questionnaires while a machine
  * runs (Decision 4): each new one opens as a background tab and comes to the front once, when the learner is not
@@ -78,6 +101,7 @@ export class WorkbenchUi {
   private readonly device = inject(DeviceStore);
   private readonly api = inject(ApiClient);
   private readonly presence = inject(MachinePresence);
+  private readonly toasts = inject(Toasts);
 
   readonly tabs = signal<EditorTab[]>([]);
   readonly active = signal<string | null>(null);
@@ -107,6 +131,15 @@ export class WorkbenchUi {
   readonly questionnaires = signal<Questionnaire[]>([]);
   /** The attempt the Kata and Questions views are about (its id), set by WorkbenchKata. */
   readonly attemptId = signal<string | null>(null);
+  /**
+   * The current attempt's clone (MemoryFs path, e.g. /katalog.localhost/bob/attempts/go-worker-pool-1), set by
+   * WorkbenchKata: the Files view's root, where new shell terminals start.
+   */
+  readonly attemptDir = signal<string | null>(null);
+  /** Terminals the learner typed in: the page never types a `cd` into those. */
+  private readonly touched = new Set<number>();
+  /** Attempt folders already revealed (instructions opened, shell moved there) for this workspace. */
+  private readonly revealed = new Set<string>();
   readonly unanswered = computed(() => this.questionnaires().filter((q) => q.status === 'open').length);
   /** The workspace whose tabs these are; another workspace starts with none. */
   private workspaceId: string | null = null;
@@ -180,6 +213,8 @@ export class WorkbenchUi {
     this.active.set(null);
     this.steps.clear();
     this.arrived.clear();
+    this.revealed.clear();
+    this.touched.clear();
   }
 
   open(path: string, background = false): void {
@@ -241,6 +276,7 @@ export class WorkbenchUi {
   /** The learner typed in the editor or a terminal (`terminal`: its id, `data`: the keys). */
   typed(terminal?: number, data?: string): void {
     this.lastTypedAt = Date.now();
+    if (terminal !== undefined) this.touched.add(terminal);
     if (terminal !== undefined && data?.includes('\r')) this.sent.next(terminal);
   }
 
@@ -249,6 +285,40 @@ export class WorkbenchUi {
     this.pendingTerminalFocus = id;
     this.terminalId.set(id);
     this.terminalFocus.update((n) => n + 1);
+  }
+
+  /** A new shell terminal in the current attempt (the workspace without one), shown and focused. */
+  async newShell(): Promise<MachineTerminal | null> {
+    const dir = this.attemptDir();
+    try {
+      const t = await this.machine.terminal('shell', { cwd: dir ? `/work${dir}` : undefined });
+      this.showTerminal(t.id);
+      return t;
+    } catch (e) {
+      this.toasts.error(e instanceof Error ? e.message : 'Could not start a terminal.');
+      return null;
+    }
+  }
+
+  /**
+   * A kata became the current one (started, picked, resumed; UAT round 3): its learner instructions open in the
+   * editor, and the first shell terminal, while the learner has not typed in it, changes into its folder.
+   * Once per attempt folder and workspace.
+   */
+  reveal(dir: string, instructions: string | null): void {
+    if (this.revealed.has(dir)) return;
+    this.revealed.add(dir);
+    if (instructions) this.open(instructions);
+    void this.moveShell(`/work${dir}`);
+  }
+
+  private async moveShell(guest: string): Promise<void> {
+    const t = this.machine.terminals().find((x) => x.kind === 'shell' && !x.ended);
+    if (!t || t.cwd === guest || this.touched.has(t.id)) return;
+    await whenQuiet(t, 300, 20_000);
+    if (t.ended || this.touched.has(t.id)) return;
+    t.cwd = guest;
+    t.write(`cd ${shellQuote(guest)}\r`);
   }
 
   /** The step a questionnaire tab shows: the address's while it is the one in the address, else its last one. */

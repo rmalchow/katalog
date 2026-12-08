@@ -77,6 +77,8 @@ export interface MachineTerminal {
   readonly id: number;
   readonly kind: 'agent' | 'shell';
   readonly title: string;
+  /** Guest path it started in, or was moved to by a `cd` the page typed. */
+  cwd: string | undefined;
   /** Everything it printed so far (capped), to replay into a fresh xterm.js. */
   history(): Uint8Array[];
   /** Output from now on; returns the unsubscribe function. */

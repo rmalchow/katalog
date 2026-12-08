@@ -59,6 +59,7 @@ const SEARCH_DELAY_MS = 300;
               <h3>Instructions</h3>
               @if (firstHtml(); as html) { <div class="prose first" data-testid="kata-instructions" [ktProse]="html"></div> }
               <button ktAction kind="text" icon="file" data-testid="open-instructions" (click)="openInstructions(ins.path)">Open the instructions</button>
+              <button ktAction kind="text" icon="folder" data-testid="show-files" (click)="ui.view.set('files')">Show its files</button>
             </div>
           }
 
@@ -225,7 +226,7 @@ const SEARCH_DELAY_MS = 300;
 export class KataView {
   protected readonly kata = inject(WorkbenchKata);
   protected readonly machine = inject(MachineSession);
-  private readonly ui = inject(WorkbenchUi);
+  protected readonly ui = inject(WorkbenchUi);
   private readonly api = inject(ApiClient);
   protected readonly ATTEMPT_STATUS = ATTEMPT_STATUS;
   protected readonly QUIZ_STATE = QUIZ_STATE;

@@ -194,6 +194,47 @@ still writes lost part of a `.git`, and the next boot's `katalog setup` refused 
 - **Learner-facing source.** The bridged CLI's OAuth client is called "Browser workbench"; the Questions view says
   "from your machine" and the tab "A program in your machine is waiting for your answers".
 
+### After the third UAT round (2026-12-08)
+
+The owner, as a regular user: "It took me a moment to find the kata in Files because I wasn't aware I had to look in
+the attempts folder", and "I don't know how to get a normal shell to run commands".
+
+- **The kata is the Files view's root.** Before, the Files view was rooted at the workspace folder
+  (`/work/katalog.localhost/bob/workspaces/go-practice`), with `attempts/go-worker-pool-1/pool.go` two folders down
+  and collapsed. Now, while `WorkbenchKata.current` is cloned, the view is:
+
+  ```
+  CURRENT KATA
+  [folder] go-worker-pool-1
+     README.md  go.mod  katalog.yaml  pool.go
+  > WORKSPACE · go-practice           (folded; AGENTS.md, CLAUDE.md, attempts/… inside)
+  ```
+
+  Without a current attempt it is the old tree. The attempt's folder reaches `WorkbenchUi.attemptDir` (set by
+  `WorkbenchKata`, as `attemptId` is), so the Files view, new shells and the editor's path bar agree on it. The Kata
+  view gets "Show its files". Rejected: switching the side bar to Files by itself when a kata starts: the Kata view's
+  objectives and quizzes are what the learner reads first (ux.html § 5), and the instructions open anyway.
+- **The instructions open in the editor once per attempt.** When a kata becomes current (started by the agent or a
+  shell, picked under Continue, resumed through `?attempt=`), `WorkbenchUi.reveal` opens its learner instructions
+  file (`README.md` unless `katalog.yaml` names another) in a Monaco tab in front, once per attempt folder and
+  workspace. A Monaco tab rather than the rendered one because the owner asked to see the file where the code is;
+  "Open the instructions" still renders it.
+- **Paths read from the attempt.** The editor's path bar shows `go-worker-pool-1 › pool.go` (and
+  `go-practice › AGENTS.md`), never `/katalog.localhost/bob/attempts/go-worker-pool-1/pool.go` (`shownPath`).
+- **A plain shell from the start.** The boot now starts a shell terminal titled "Terminal" right after the agent
+  terminal ("Claude Code"), so it is there even while Claude Code waits for its sign-in; the panel's "+ New terminal"
+  is labelled, Ctrl+Shift+` (VS Code's key, taken by no browser; matched by key position as on many layouts ` is a
+  dead key, and caught before Monaco and xterm.js see it) and the panel's menu ("New terminal") open more. New shells
+  start in the current attempt's folder, with the agent's environment (`KATALOG_*`). The boot's "Terminal" starts in
+  the attempt of `?attempt=`, else in the workspace; when a kata becomes current and the learner has not typed in
+  that shell yet, the page types `cd /work/…/attempts/go-worker-pool-1` into it, visibly. Rejected: restarting that
+  shell silently in the new folder (it would change its tab under the learner), and typing `cd` into a shell the
+  learner used (it may be running something).
+- **The agent stays in the workspace folder.** The owner suggested starting the agent in the attempt too; it keeps
+  starting in the workspace, because its `AGENTS.md`, `CLAUDE.md` and `.mcp.json` (Katalog's MCP server) are there
+  (workbench-machine design.md, boot step 7) and the CLI layout is the same on the learner's computer. "Start without
+  agent" also still runs `katalog start` in a new shell in the workspace.
+
 ## Risks / Trade-offs
 
 - [The agent waits while the tab stays in the background] → the badge and the agent terminal's own "waiting"

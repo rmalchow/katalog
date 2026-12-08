@@ -3,6 +3,9 @@ import { ApiClient, Events, Toasts, type Attempt, type AttemptDetail } from '@ka
 import { MachineSession } from '../machine/machine-session';
 import type { MachineTerminal } from '../machine/types';
 import { WorkbenchUi } from '../workbench-ui';
+import { whenQuiet } from '../terminal/when-quiet';
+
+export { whenQuiet };
 
 /** How often a waiting prompt checks the agent's login. */
 export const LOGIN_RECHECK_MS = 3000;
@@ -22,26 +25,6 @@ export interface TypedPrompt {
   text: string;
   /** "start katalog/go-rate-limiter", "continue go-worker-pool-1", "submit go-worker-pool-1". */
   what: string;
-}
-
-/**
- * Resolves once `t` has printed something and then printed nothing for `quietMs` (or after `timeoutMs` anyway).
- * Output replayed from its history counts as printed just now.
- */
-export function whenQuiet(t: Pick<MachineTerminal, 'history' | 'subscribe' | 'ended'>, quietMs: number, timeoutMs = 180_000): Promise<void> {
-  return new Promise((resolve) => {
-    let last = t.history().length ? Date.now() : 0;
-    const off = t.subscribe(() => (last = Date.now()));
-    const start = Date.now();
-    const timer = setInterval(() => {
-      const now = Date.now();
-      if ((last && now - last >= quietMs) || now - start > timeoutMs || t.ended) {
-        clearInterval(timer);
-        off();
-        resolve();
-      }
-    }, 100);
-  });
 }
 
 /** The first paragraph of a Markdown text: headings, code, lists and HTML skipped. */
@@ -136,6 +119,15 @@ export class WorkbenchKata {
   });
 
   constructor() {
+    // The current attempt's folder: the Files view's root and new shells' cwd; once there, its instructions open in
+    // the editor and the untouched shell changes into it (UAT round 3: "I had to look in the attempts folder").
+    effect(() => {
+      const dir = this.folder();
+      untracked(() => this.ui.attemptDir.set(dir));
+      if (!dir || this.machine.state() !== 'running') return;
+      const ins = this.instructions();
+      untracked(() => this.ui.reveal(dir, ins?.path ?? null));
+    });
     effect(() => {
       const a = this.current();
       untracked(() => this.ui.attemptId.set(a?.id ?? null));

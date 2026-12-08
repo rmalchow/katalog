@@ -1,11 +1,15 @@
 ## ADDED Requirements
 
 ### Requirement: Kata view
-The workbench SHALL have a Kata view. For the attempt being worked on it SHALL show the kata's title, the first paragraph of its learner instructions with a control opening them rendered as an editor tab, the objectives progress, the attempt's quizzes with their moment and state, its submissions, and a control "Ask agent to submit". Without an attempt it SHALL offer continuing the user's open attempts, katas matching the workspace's objective, and a search, each kata with "Start with <agent>" and "Start without agent". The view SHALL refresh on the attempt's live events.
+The workbench SHALL have a Kata view. For the attempt being worked on it SHALL show the kata's title, the first paragraph of its learner instructions with a control opening them rendered as an editor tab, the objectives progress, the attempt's quizzes with their moment and state, its submissions, and a control "Ask agent to submit". Without an attempt it SHALL offer continuing the user's open attempts, katas matching the workspace's objective, and a search, each kata with "Start with <agent>" and "Start without agent". The view SHALL refresh on the attempt's live events. While an attempt is being worked on and cloned in the machine, the Files view SHALL show its folder as the root on top, named after the attempt, with the workspace's files below it in a folded section; when an attempt becomes the one worked on, its learner instructions SHALL open in an editor tab.
 
 #### Scenario: Objective met
 - **WHEN** a review marks an objective of `go-worker-pool-1` as met while `bob` has the Kata view open
 - **THEN** the view shows the objective as met without a reload
+
+#### Scenario: Kata started
+- **WHEN** `go-worker-pool-1` appears in `bob`'s machine after he started `katalog/go-worker-pool`
+- **THEN** the Files view shows `go-worker-pool-1` as its top root, the workspace folded below, and `README.md` of the attempt is open in the editor
 
 #### Scenario: No attempt yet
 - **WHEN** `bob` launches `go-practice` with no open attempt

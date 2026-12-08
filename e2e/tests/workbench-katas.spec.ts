@@ -100,7 +100,7 @@ test.describe('browser workbench: katas and questions', () => {
 
     // Signed in now (a login file in the agent's home); the agent's home must never be pushed: a marker in it.
     const stubbed = true;
-    await page.getByRole('button', { name: 'New shell terminal' }).click();
+    await page.getByRole('button', { name: 'New terminal', exact: true }).click();
     const stub = await run(page, 'mkdir -p ~/.claude && echo kept > ~/.claude/e2e-home-marker && echo "{\\"e2e\\":1}" > ~/.claude/.credentials.json');
     expect(stub.code, stub.out).toBe(0);
 
@@ -130,13 +130,19 @@ test.describe('browser workbench: katas and questions', () => {
     await expect(page.getByTestId('kata-instructions')).toContainText('A worker pool is a fixed number of goroutines');
     await expect(page.getByTestId('kata-objectives')).toContainText('At most N jobs run at the same time');
     await expect(page.getByTestId('kata-objectives').locator('kt-objectives-progress')).toContainText('0 of 3');
+    // UAT round 3: the started kata on top of the Files view, its README open in the editor.
+    await expect(page.locator('kt-editor-area [role="tab"][aria-selected="true"]')).toHaveAttribute('data-path', /\/go-worker-pool-1\/README\.md$/);
+    await page.getByTestId('show-files').click();
+    await expect(page.getByTestId('files-attempt')).toHaveAttribute('data-attempt', 'go-worker-pool-1');
+    await views(page).locator('[data-view="kata"]').click();
     await page.getByTestId('open-instructions').click();
     await expect(page.getByTestId('markdown-tab')).toContainText('What is a worker pool?');
     await shot(page, 'katas-04-kata-view');
 
     // The quiz kata, started in a shell; its before_work quiz sent with --wait arrives as a tab (Decision 4).
-    await page.getByRole('button', { name: 'New shell terminal' }).click();
-    const started = await run(page, `katalog start ${quizKata} --no-editor`, 3 * 60_000);
+    await page.getByRole('button', { name: 'New terminal', exact: true }).click();
+    // A new terminal starts in the current attempt (go-worker-pool-1; UAT round 3): katalog start from the workspace.
+    const started = await run(page, `cd /work/*/*/workspaces/${name} && katalog start ${quizKata} --no-editor`, 3 * 60_000);
     expect(started.code, started.out).toBe(0);
     const quizAttempt = `${k.name}-1`;
     await expect(attempt).toHaveAttribute('data-attempt', quizAttempt, { timeout: 60_000 });
@@ -242,7 +248,7 @@ test.describe('browser workbench: katas and questions', () => {
     page.once('dialog', (d) => void d.accept());
     await page.reload();
     await expect(page.locator('kt-workbench-frame')).toBeVisible({ timeout: 3 * 60_000 });
-    await page.getByRole('button', { name: 'New shell terminal' }).click();
+    await page.getByRole('button', { name: 'New terminal', exact: true }).click();
     const kept = await run(page, `ls ../../attempts && grep -c 'panics' ../../attempts/${quizAttempt}/answers/prediction.yaml`);
     expect(kept.code, kept.out).toBe(0);
     expect(kept.out).toContain('go-worker-pool-1');

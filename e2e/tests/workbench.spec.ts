@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { expect, test } from '../lib/fixtures';
 import { repoRoot } from '../lib/katalog';
-import { run, shot } from '../lib/workbench';
+import { run, shot, terminalText } from '../lib/workbench';
 
 test.describe('browser workbench', () => {
   test.describe.configure({ timeout: 15 * 60_000 });
@@ -51,8 +51,8 @@ test.describe('browser workbench', () => {
     await shot(page, '04-workbench');
 
     // A shell: git, the bridged CLI, Katalog's MCP server through the bridge.
-    await page.getByRole('button', { name: 'New shell terminal' }).click();
-    await expect(page.locator('[data-terminal="shell"]')).toBeVisible();
+    await page.getByRole('button', { name: 'New terminal', exact: true }).click();
+    await expect(page.locator('[data-terminal="shell"]').last()).toBeVisible();
     expect((await run(page, 'git --version')).out).toMatch(/git version \d/);
     const who = await run(page, 'katalog whoami');
     expect(who.code).toBe(0);
@@ -80,15 +80,51 @@ test.describe('browser workbench', () => {
     await page.locator('[data-terminal="agent"]').click();
     await expect(page.getByTestId('agent-connect')).toContainText('is connected');
     await shot(page, '05b-agent-connected');
-    await page.locator('[data-terminal="shell"]').click();
+    await page.locator('[data-terminal="shell"]').last().click();
     expect((await run(page, 'rm ~/.claude/.credentials.json')).code).toBe(0);
 
     // Start the seeded example kata in the shell: the attempt appears in the Files view and the Sync view.
     const started = await run(page, 'katalog start katalog/go-worker-pool --no-editor', 120_000);
     expect(started.code, started.out).toBe(0);
-    await expect(page.locator('kt-files-view')).toContainText('attempts');
+    // UAT round 3: the started kata is the Files view's root, its README open in the editor (paths from the attempt
+    // on); the "Terminal" shell from the boot changed into it; a new terminal starts there, Go works there.
+    const filesAttempt = page.getByTestId('files-attempt');
+    // The user may hold an earlier attempt of the kata (another test of the run): go-worker-pool-<n>.
+    await expect(filesAttempt).toHaveAttribute('data-attempt', /^go-worker-pool-\d+$/, { timeout: 60_000 });
+    const pool = (await filesAttempt.getAttribute('data-attempt'))!;
+    await expect(filesAttempt.locator('[data-path="pool.go"]')).toBeVisible();
+    await expect(page.getByTestId('files-workspace')).not.toHaveAttribute('open', /.*/);
+    await expect(page.locator('kt-editor-area [role="tab"][aria-selected="true"]')).toHaveAttribute('data-path', new RegExp(`/attempts/${pool}/README\\.md$`));
+    await expect(page.getByTestId('editor-path')).toHaveText(`${pool} › README.md`);
+    await expect(filesAttempt.locator('[data-path="README.md"]')).toHaveAttribute('aria-selected', 'true');
+    const terminalTabs = page.locator('kt-terminal-panel [role="tab"]');
+    await expect(terminalTabs.first()).toHaveText('Claude Code');
+    await expect(page.locator('[data-terminal="shell"]').first()).toHaveText('Terminal');
+    await page.locator('[data-terminal="shell"]').first().click();
+    await expect.poll(() => terminalText(page), { timeout: 30_000 }).toContain('cd /work/');
+    const pwd = await run(page, 'pwd && go version');
+    expect(pwd.code, pwd.out).toBe(0);
+    expect(pwd.out).toMatch(new RegExp(`/work/[^/\\s]+/[^/\\s]+/attempts/${pool}\\n`));
+    expect(pwd.out).toMatch(/go version go\d/);
+    await shot(page, 'fix3-01-kata-on-top');
+    const shells = await page.locator('[data-terminal="shell"]').count();
+    await page.getByRole('button', { name: 'New terminal', exact: true }).click();
+    await expect(page.locator('[data-terminal="shell"]')).toHaveCount(shells + 1);
+    await expect(page.locator('[data-terminal="shell"]').last()).toHaveAttribute('aria-selected', 'true');
+    const pwd2 = await run(page, 'pwd');
+    expect(pwd2.out).toMatch(new RegExp(`/attempts/${pool}\\n`));
+    // Ctrl+Shift+` too, from the terminal (xterm.js) and from the editor (Monaco).
+    await page.keyboard.press('Control+Shift+Backquote');
+    await expect(page.locator('[data-terminal="shell"]')).toHaveCount(shells + 2);
+    await page.locator('kt-editor-area .monaco-editor').click({ position: { x: 120, y: 20 } }); // the lines run below the fold
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('kt-editor-area .monaco-editor'))).toBe(true);
+    await page.keyboard.press('Control+Shift+Backquote');
+    await expect(page.locator('[data-terminal="shell"]')).toHaveCount(shells + 3);
+    await expect(page.getByTestId('terminal-menu')).toBeVisible();
+    await shot(page, 'fix3-02-new-terminals');
+    expect((await run(page, `cd /work/*/*/workspaces/${name}`)).code).toBe(0);
     // Timings in the attempt (task 4.4): git status, and the first go test (fresh build cache).
-    const timed = await run(page, '(cd ../../attempts/go-worker-pool-1 && time -p git status >/dev/null && time -p go test ./... >/dev/null 2>&1); true', 10 * 60_000);
+    const timed = await run(page, `(cd ../../attempts/${pool} && time -p git status >/dev/null && time -p go test ./... >/dev/null 2>&1); true`, 10 * 60_000);
     const reals = [...timed.out.matchAll(/real ([\d.]+)/g)].map((x) => Number(x[1]));
     console.log(`git status in the attempt: ${reals[0]} s; first go test: ${reals[1]} s`);
     // The machine has the Go layer the kata needs: no tools notice.
@@ -100,6 +136,7 @@ test.describe('browser workbench', () => {
     expect((await run(page, 'mkdir -p ~/.claude && echo kept > ~/.claude/e2e-marker && echo local > notes-local.txt')).code).toBe(0);
 
     // Monaco: edit CLAUDE.md, saved into /work within a second or two.
+    await page.getByTestId('files-workspace').locator('summary').click();
     await page.locator('kt-files-view').getByText('CLAUDE.md', { exact: true }).click();
     const editor = page.locator('kt-editor-area .monaco-editor textarea');
     await expect(page.locator('kt-editor-area .view-lines')).toBeVisible();
@@ -108,7 +145,7 @@ test.describe('browser workbench', () => {
     await page.keyboard.type('\nedited-in-monaco\n');
     await expect(page.locator('kt-status-bar')).toContainText('saved to machine', { timeout: 10_000 });
     await shot(page, '06-monaco');
-    await page.locator('[data-terminal="shell"]').click();
+    await page.locator('[data-terminal="shell"]').last().click();
     expect((await run(page, 'grep -c edited-in-monaco CLAUDE.md')).code).toBe(0);
     void editor;
 
@@ -132,8 +169,8 @@ test.describe('browser workbench', () => {
     await page.reload();
     await expect(page.locator('kt-workbench-frame')).toBeVisible({ timeout: 3 * 60_000 });
     console.log(`warm boot to workbench: ${((Date.now() - t1) / 1000).toFixed(1)} s`);
-    await page.getByRole('button', { name: 'New shell terminal' }).click();
-    const kept = await run(page, 'cat notes-local.txt ~/.claude/e2e-marker && grep -c edited-in-monaco CLAUDE.md && go version');
+    await page.getByRole('button', { name: 'New terminal', exact: true }).click();
+    const kept = await run(page, `cd /work/*/*/workspaces/${name} && cat notes-local.txt ~/.claude/e2e-marker && grep -c edited-in-monaco CLAUDE.md && go version`);
     expect(kept.code, kept.out).toBe(0);
     expect(kept.out).toContain('local');
     expect(kept.out).toContain('kept');
@@ -152,7 +189,7 @@ test.describe('browser workbench', () => {
     // The Katalog session ends: the CLI says so, the page offers the sign-in popup, and after it the tunnel is
     // re-attached to the new session, so the CLI works again in the same machine.
     await page.close();
-    await second.getByRole('button', { name: 'New shell terminal' }).click();
+    await second.getByRole('button', { name: 'New terminal', exact: true }).click();
     execFileSync(join(repoRoot, 'development', 'dev'), ['psql', '-q', '-c', `DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE handle = '${author.handle}')`]);
     // The relay re-checks a tunnel's session at most once a minute (relay limits SessionCheck).
     const ended = await run(second, 'for i in $(seq 45); do katalog whoami >/dev/null 2>&1; c=$?; [ $c = 3 ] && break; sleep 2; done; katalog whoami; (exit $c)', 120_000);

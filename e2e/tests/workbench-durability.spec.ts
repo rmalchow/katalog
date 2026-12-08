@@ -39,8 +39,8 @@ async function launched(page: Page): Promise<number> {
 }
 
 async function shell(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'New shell terminal' }).click();
-  await expect(page.locator('[data-terminal="shell"]')).toBeVisible();
+  await page.getByRole('button', { name: 'New terminal', exact: true }).click();
+  await expect(page.locator('[data-terminal="shell"]').last()).toBeVisible();
 }
 
 /** Kill the page as `how` says and open the workbench again in a new page where needed. */

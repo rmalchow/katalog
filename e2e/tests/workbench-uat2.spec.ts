@@ -99,7 +99,7 @@ test.describe('browser workbench: UAT round 2 regressions', () => {
     await expect(page.getByTestId('terminal-keys')).not.toHaveClass(/on/);
 
     // A: Claude Code 2.1.337's local-callback URL (claude.com/cai) is never offered; the strip links its code flow.
-    await page.getByRole('button', { name: 'New shell terminal' }).click();
+    await page.getByRole('button', { name: 'New terminal', exact: true }).click();
     await expect.poll(() => inTerminal(page), { timeout: 10_000 }).toBe(true); // a new shell is focused
     expect((await run(page, `xdg-open '${LOCAL}'`)).code).toBe(0);
     await page.waitForTimeout(1500);
@@ -110,7 +110,7 @@ test.describe('browser workbench: UAT round 2 regressions', () => {
     await shot(page, 'uat2-02-sign-in');
 
     // 5 and 6: build output stays out of git without a .gitignore; commits only get a plain Push.
-    await page.locator('[data-terminal="shell"]').click();
+    await page.locator('[data-terminal="shell"]').last().click();
     const ignored = await run(page, 'mkdir -p target __pycache__ && touch target/app __pycache__/m.pyc && git status --porcelain --untracked-files=all | grep -c -e target/ -e __pycache__/; git commit -q --allow-empty -m "e2e: push only"');
     expect(ignored.out).toMatch(/^0$/m);
     await page.getByTestId('sync-status').click();
@@ -145,9 +145,9 @@ test.describe('browser workbench: UAT round 2 regressions', () => {
       await tab.setViewportSize({ width: 1440, height: 900 });
       await tab.goto(`/workbench/${name}`);
       await expect(tab.locator('kt-workbench-frame')).toBeVisible({ timeout: 5 * 60_000 });
-      await tab.getByRole('button', { name: 'New shell terminal' }).click();
+      await tab.getByRole('button', { name: 'New terminal', exact: true }).click();
     } else {
-      await tab.locator('[data-terminal="shell"]').click();
+      await tab.locator('[data-terminal="shell"]').last().click();
     }
     expect((await run(tab, 'katalog whoami')).code).toBe(0);
 

@@ -27,7 +27,7 @@ The workspace page's set-up section SHALL offer the tabs "In your browser" and "
 - **THEN** the browser tab says that Codex cannot run in the browser yet and offers no launch
 
 ### Requirement: Workbench route
-`/workbench/<workspace>` SHALL be a signed-in page for the user's own workspace of that name; any other name SHALL show the not-found state. It SHALL show named boot steps (downloads with progress, start the machine, get the workspace from Katalog, start the agent) with the console behind a Details control, then the workbench frame: an activity bar switching the side bar's views, editor tabs, a bottom panel of terminals with the agent first, and a status bar. Only the user's own workspace SHALL ever be booted.
+`/workbench/<workspace>` SHALL be a signed-in page for the user's own workspace of that name; any other name SHALL show the not-found state. It SHALL show named boot steps (downloads with progress, start the machine, get the workspace from Katalog, start the agent) with the console behind a Details control, then the workbench frame: an activity bar switching the side bar's views, editor tabs, a bottom panel of terminals with the agent first and a shell terminal next to it from the start, a control and a keyboard shortcut opening further shell terminals, and a status bar. Shell terminals SHALL run bash with the agent's environment and SHALL NOT depend on the agent's sign-in. Only the user's own workspace SHALL ever be booted.
 
 #### Scenario: Launch
 - **WHEN** `bob` opens `/workbench/go-practice`

@@ -9,7 +9,7 @@ import { KataView } from './kata/kata-view';
 import { QuestionsView } from './questions/questions-view';
 import { FilesView } from './views/files-view';
 import { SyncView } from './views/sync-view';
-import { WorkbenchUi, questionnaireIdOf, type SideView } from './workbench-ui';
+import { WorkbenchUi, isNewTerminalKey, questionnaireIdOf, type SideView } from './workbench-ui';
 
 /** Share of the editor column the bottom panel takes in each preset. */
 const PRESET_PANEL: Record<'agent' | 'code', number> = { agent: 0.62, code: 0.3 };
@@ -115,7 +115,19 @@ export class WorkbenchFrame {
       if (isLocalCallbackSignIn(url)) return;
       if (this.machine.agentSignIn().url !== url && !questionnaireIdOf(url, [location.origin, this.machine.publicUrl()])) this.offer.set(url);
     });
-    inject(DestroyRef).onDestroy(() => sub.unsubscribe());
+    // Ctrl+Shift+` opens a new shell terminal wherever the focus is (editor, terminal, page), as in VS Code: caught
+    // before Monaco or xterm.js see it.
+    const keys = (e: KeyboardEvent) => {
+      if (!isNewTerminalKey(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.type === 'keydown' && !e.repeat && this.machine.state() === 'running') void this.ui.newShell();
+    };
+    window.addEventListener('keydown', keys, true);
+    inject(DestroyRef).onDestroy(() => {
+      sub.unsubscribe();
+      window.removeEventListener('keydown', keys, true);
+    });
   }
 
   protected short(url: string): string {

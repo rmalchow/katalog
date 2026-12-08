@@ -193,6 +193,11 @@ const STEP_LABELS: Record<BootStepId, string> = {
   agent: 'Start the agent',
 };
 
+/** The title of the n-th shell terminal: "Terminal", "Terminal 2", … (the agent's is its name, "Claude Code"). */
+export function shellTitle(n: number): string {
+  return n === 1 ? 'Terminal' : `Terminal ${n}`;
+}
+
 /** A terminal in the machine: reads its pty all the time (the guest blocks otherwise) and keeps a replay history. */
 class Terminal implements MachineTerminal {
   private readonly chunks: Uint8Array[] = [];
@@ -206,6 +211,8 @@ class Terminal implements MachineTerminal {
     readonly kind: 'agent' | 'shell',
     readonly title: string,
     private readonly pty: Pty,
+    /** Guest path it started in (a shell: moved on by WorkbenchUi's `cd` into the current attempt). */
+    public cwd: string | undefined,
     onBytes?: (b: Uint8Array) => void,
   ) {
     this.exited = pty.ended.then(
@@ -588,6 +595,10 @@ export class MachineSession {
       this.step('agent', { state: 'active' });
       const sAgent = performance.now();
       await this.spawnTerminal('agent', browserAgent.title, agentCommand(browserAgent.command), []);
+      // A plain shell next to the agent from the start (UAT round 3): in the attempt of ?attempt=, else the workspace;
+      // WorkbenchUi moves it into the current attempt once that is known. It needs no agent login.
+      const attemptDir = opts.attempt && this.hasAttempt(opts.attempt) ? `${paths.attempts}/${opts.attempt}` : undefined;
+      await this.terminal('shell', { cwd: attemptDir });
       this.step('agent', { state: 'done', seconds: (performance.now() - sAgent) / 1000 });
       this.state.set('running');
       void this.refreshAgentLogin();
@@ -942,16 +953,22 @@ export class MachineSession {
 
   // ---- terminals ---------------------------------------------------------------------------------------------
 
-  /** The agent terminal, or a new shell terminal. */
-  async terminal(kind: 'agent' | 'shell'): Promise<MachineTerminal> {
+  /**
+   * The agent terminal, or a new shell terminal ("Terminal", "Terminal 2", …) in `cwd` (a guest path; the workspace
+   * folder by default). The agent always starts in the workspace folder: its AGENTS.md, CLAUDE.md and .mcp.json are
+   * there (design.md, boot step 7).
+   */
+  async terminal(kind: 'agent' | 'shell', opts: { cwd?: string } = {}): Promise<MachineTerminal> {
     if (kind === 'agent') {
       const t = this.terminals().find((x) => x.kind === 'agent' && !x.ended);
       if (t) return t;
       const a = BROWSER_AGENTS[this.workspace()?.agent ?? ''];
       return this.spawnTerminal('agent', a?.title ?? 'Agent', agentCommand(a?.command ?? 'bash'), []);
     }
-    const n = this.terminals().filter((x) => x.kind === 'shell').length + 1;
-    return this.spawnTerminal('shell', n === 1 ? 'shell' : `shell ${n}`, 'bash', []);
+    const taken = new Set(this.terminals().filter((x) => x.kind === 'shell').map((x) => x.title));
+    let n = 1;
+    while (taken.has(shellTitle(n))) n++;
+    return this.spawnTerminal('shell', shellTitle(n), 'bash', [], opts.cwd);
   }
 
   /** Close a terminal and drop it from the panel. */
@@ -960,16 +977,16 @@ export class MachineSession {
     this.terminals.update((ts) => ts.filter((x) => x !== t));
   }
 
-  private async spawnTerminal(kind: 'agent' | 'shell', title: string, file: string, args: string[]): Promise<MachineTerminal> {
+  private async spawnTerminal(kind: 'agent' | 'shell', title: string, file: string, args: string[], dir?: string): Promise<MachineTerminal> {
     if (!this.vm) throw new Error('The machine is not running.');
-    const cwd = this.workspace()?.dir;
+    const cwd = (kind === 'shell' && dir) || this.workspace()?.dir;
     // The agent starts through a shell: spawned directly, an executable without a `#!` line (or with a BOM before it)
     // fails with "Exec format error", where a shell falls back to running it as a script. `exec` keeps the pid, so
     // the exit status and signals are the agent's own; env and cwd are unchanged.
     const [f, a] = kind === 'agent' ? ['/bin/sh', ['-c', 'exec "$0" "$@"', file, ...args]] : [file, args];
     const pty = await this.vm.spawn(f, a, { cwd, env: this.env, cols: 120, rows: 30 });
     const decoder = new TextDecoder();
-    const t = new Terminal(this.nextTerminalId++, kind, title, pty, (b) => {
+    const t = new Terminal(this.nextTerminalId++, kind, title, pty, cwd, (b) => {
       const text = decoder.decode(b, { stream: true });
       // The bridged CLI's words when the Katalog session ended (workbench-bridged-cli, exit 3 session_expired).
       if (text.includes('session in the browser ended')) this.healthMonitor.update({ katalog: 'signed-out' });

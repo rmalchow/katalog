@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { Router } from '@angular/router';
-import { FileTree, type RepoTreeEntry } from '@katalog/shared';
+import { FileTree, Icon, type RepoTreeEntry } from '@katalog/shared';
+import { WorkbenchKata } from '../kata/workbench-kata';
 import { MachineSession } from '../machine/machine-session';
 import { WorkbenchUi } from '../workbench-ui';
 
@@ -9,33 +11,64 @@ const HIDDEN = new Set(['.git', 'node_modules']);
 const MAX_ENTRIES = 5000;
 
 /**
- * The Files view (ux.html § 6): kt-file-tree over /work, rooted at the workspace folder, with the attempts folder
- * folded in (the workspace's `attempts` link points at ../../attempts). Tree paths are relative to the workspace;
- * a file opens in an editor tab.
+ * The Files view (ux.html § 6). With a current attempt (UAT round 3: the learner did not know to look in
+ * `attempts/`), its folder is the root on top, named after it (`go-worker-pool-1`), tree paths relative to it; the
+ * workspace (AGENTS.md, the other attempts) follows, folded, under "Workspace". Without one, the workspace is the
+ * root. The workspace tree folds the attempts folder in (the workspace's `attempts` link points at ../../attempts).
+ * A file opens in an editor tab.
  */
 @Component({
   selector: 'kt-files-view',
-  imports: [FileTree],
+  imports: [FileTree, Icon, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h2 class="head">{{ machine.workspace()?.name }}</h2>
-    @if (entries().length) {
-      <kt-file-tree label="Files" [entries]="entries()" [selected]="selected()" [link]="link" (click)="pick($event)" />
+    @if (attemptName(); as name) {
+      <section class="attempt" data-testid="files-attempt" [attr.data-attempt]="name">
+        <h2 class="head"><span class="what">Current kata</span></h2>
+        <div class="root" [title]="kata.current()?.kata?.title ?? name"><kt-icon name="folder-open" /><span class="kit-mono">{{ name }}</span></div>
+        @if (attemptEntries().length) {
+          <kt-file-tree [label]="name" [entries]="attemptEntries()" [selected]="attemptSelected()" [link]="link" (click)="pickIn($event, attemptDir())" />
+        } @else {
+          <p class="muted none">No files yet.</p>
+        }
+      </section>
+      <details class="workspace" data-testid="files-workspace" [open]="workspaceOpen()" (toggle)="workspaceOpen.set($any($event.target).open)">
+        <summary class="head">Workspace · {{ machine.workspace()?.name }}</summary>
+        <ng-container *ngTemplateOutlet="workspaceTree" />
+      </details>
     } @else {
-      <p class="muted none">No files yet.</p>
+      <h2 class="head">{{ machine.workspace()?.name }}</h2>
+      <ng-container *ngTemplateOutlet="workspaceTree" />
     }
-    @if (truncated()) { <p class="muted none">Showing the first {{ max }} files.</p> }
+    <ng-template #workspaceTree>
+      @if (entries().length) {
+        <kt-file-tree label="Workspace files" [entries]="entries()" [selected]="selected()" [link]="link" (click)="pick($event)" />
+      } @else {
+        <p class="muted none">No files yet.</p>
+      }
+      @if (truncated()) { <p class="muted none">Showing the first {{ max }} files.</p> }
+    </ng-template>
   `,
   styles: `
     :host { display: block; padding: var(--space-2); }
     .head { margin: 0 0 var(--space-2); padding: 0 var(--space-2); font-size: var(--font-size-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-text-muted); }
     kt-file-tree { font-size: var(--font-size-s); }
+    .root { display: flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-2) var(--space-1); font-weight: 600; font-size: var(--font-size-s); }
+    .attempt { margin-bottom: var(--space-3); }
+    .workspace { border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
+    summary.head { cursor: pointer; list-style-position: inside; }
     .none { padding: 0 var(--space-2); font-size: var(--font-size-s); }
   `,
 })
 export class FilesView {
   protected readonly machine = inject(MachineSession);
+  protected readonly kata = inject(WorkbenchKata);
   private readonly ui = inject(WorkbenchUi);
+  /** The current attempt's folder (MemoryFs path) and name. */
+  protected readonly attemptDir = this.ui.attemptDir;
+  protected readonly attemptName = computed(() => this.attemptDir()?.split('/').pop() ?? null);
+  /** The Workspace section under a current attempt starts folded. */
+  protected readonly workspaceOpen = signal(false);
   private readonly router = inject(Router);
   protected readonly max = MAX_ENTRIES;
   private readonly version = signal(0);
@@ -45,8 +78,17 @@ export class FilesView {
 
   protected readonly entries = computed<RepoTreeEntry[]>(() => {
     this.version();
+    return this.list(this.root());
+  });
+
+  protected readonly attemptEntries = computed<RepoTreeEntry[]>(() => {
+    this.version();
+    return this.list(this.attemptDir());
+  });
+
+  /** The files under `root` (MemoryFs path), paths relative to it; symlinked folders outside it folded in. */
+  private list(root: string | null): RepoTreeEntry[] {
     const fs = this.machine.files;
-    const root = this.root();
     if (!fs || !root) return [];
     const out: RepoTreeEntry[] = [];
     const walk = (real: string, shown: string, depth: number) => {
@@ -75,13 +117,20 @@ export class FilesView {
     };
     walk(root, '', 0);
     return out;
-  });
+  }
 
   protected readonly truncated = computed(() => this.entries().length >= MAX_ENTRIES);
 
+  /** The open file in the workspace tree, unless the attempt's tree shows it (the folded section stays folded). */
   protected readonly selected = computed(() => {
     const a = this.ui.active();
-    return a ? this.shownPath(a) : null;
+    return a && !this.attemptSelected() ? this.shownPath(a) : null;
+  });
+
+  protected readonly attemptSelected = computed(() => {
+    const a = this.ui.active();
+    const dir = this.attemptDir();
+    return a && dir && a.startsWith(`${dir}/`) ? a.slice(dir.length + 1) : null;
   });
 
   /** Files are not router links here: clicking opens a tab (pick); the link keeps the page where it is. */
@@ -110,6 +159,14 @@ export class FilesView {
     const shown = a.getAttribute('data-path')!;
     const real = this.realPath(shown);
     if (real) this.ui.open(real);
+  }
+
+  /** Clicking a file of the attempt's tree (paths relative to `dir`). */
+  protected pickIn(e: MouseEvent, dir: string | null): void {
+    const a = (e.target as HTMLElement).closest('a[data-path]');
+    if (!a || !dir) return;
+    e.preventDefault();
+    this.ui.open(`${dir}/${a.getAttribute('data-path')!}`);
   }
 
   /** The MemoryFs path of a tree path (resolving the attempts link). */

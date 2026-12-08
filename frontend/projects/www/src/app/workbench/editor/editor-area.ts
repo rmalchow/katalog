@@ -3,7 +3,7 @@ import { Icon, Theme } from '@katalog/shared';
 import { MachineSession } from '../machine/machine-session';
 import { QuestionnaireTab } from '../questions/questionnaire-tab';
 import { MarkdownTab } from './markdown-tab';
-import { WorkbenchUi } from '../workbench-ui';
+import { WorkbenchUi, shownPath } from '../workbench-ui';
 import * as monaco from './monaco';
 
 // Monaco tabs over /work (ux.html § 6, design.md Decision 9): one model per open file, saved to the machine one
@@ -39,7 +39,7 @@ let applyingGuest = false;
     <div class="tabs" #tabs role="tablist" aria-label="Open files">
       @for (t of ui.tabs(); track t.path) {
         <div class="tab" role="tab" [attr.aria-selected]="t.path === ui.active()" [class.active]="t.path === ui.active()" [class.questionnaire]="t.kind === 'questionnaire'"
-             [attr.data-path]="t.path" [attr.data-kind]="t.kind" (click)="ui.active.set(t.path)" (keydown.enter)="ui.active.set(t.path)" tabindex="0" [title]="t.path">
+             [attr.data-path]="t.path" [attr.data-kind]="t.kind" (click)="ui.active.set(t.path)" (keydown.enter)="ui.active.set(t.path)" tabindex="0" [title]="t.kind === 'questionnaire' ? t.title : shown(t.ref ?? t.path)">
           @if (t.kind === 'questionnaire') { <kt-icon name="question" class="kind" /> } @else if (t.kind === 'markdown') { <kt-icon name="file" class="kind" /> }
           <span class="name">{{ t.title }}</span>
           @if (t.dirty) { <span class="dot" aria-label="unsaved"></span> }
@@ -49,7 +49,7 @@ let applyingGuest = false;
     </div>
     @if (fileTab(); as t) {
       <div class="bar">
-        <span class="path kit-mono">{{ t.path }}</span>
+        <span class="path kit-mono" data-testid="editor-path" [title]="shown(t.path)">{{ crumbs(t.path) }}</span>
         @if (t.changedInMachine) {
           <span class="changed" role="status">Changed in the machine. Your text is kept.
             <button type="button" class="link" (click)="reload(t.path)">Load the machine's version</button></span>
@@ -108,6 +108,11 @@ export class EditorArea {
   protected readonly machine = inject(MachineSession);
   protected readonly ui = inject(WorkbenchUi);
   private readonly theme = inject(Theme);
+  protected readonly shown = shownPath;
+  /** The path bar: from the attempt or workspace folder on, as breadcrumbs (`go-worker-pool-1 › pool.go`). */
+  protected crumbs(path: string): string {
+    return shownPath(path).split('/').join(' › ');
+  }
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('host');
   private readonly tabsEl = viewChild.required<ElementRef<HTMLElement>>('tabs');
   private editor: monaco.editor.IStandaloneCodeEditor | null = null;
